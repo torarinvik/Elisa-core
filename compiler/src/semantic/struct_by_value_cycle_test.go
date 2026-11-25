@@ -3,6 +3,7 @@ package semantic
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"elisacore/src/lexer"
 	"elisacore/src/parser"
@@ -42,5 +43,57 @@ func TestStructSelfReferenceThroughIndirectionIsAccepted(t *testing.T) {
 		if got := structCycleErrors(t, src); strings.Contains(got, "by value") {
 			t.Fatalf("indirect/acyclic struct wrongly rejected:\n%s\n%s", src, got)
 		}
+	}
+}
+
+// structCycleErrorsWithin fails instead of hanging the suite when analysis does not finish.
+func structCycleErrorsWithin(t *testing.T, src string) string {
+	t.Helper()
+	done := make(chan string, 1)
+	go func() { done <- structCycleErrors(t, src) }()
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatalf("analysis did not terminate:\n%s", src)
+		return ""
+	}
+}
+
+// Two by-value self fields used to hang analysis after the diagnostic: field-recursive walks
+// such as callback-carrying type specialization are bounded by depth only, so they visited
+// 2^256 nodes (one input ran for 43 hours). The fields that close the cycle are now cut.
+func TestStructWithTwoSelfFieldsByValueTerminates(t *testing.T) {
+	for _, src := range []string{
+		"struct Node:\n    left: Node\n    right: Node\n\ndef copy(value: Node) -> Node:\n    result: Node = value\n    result\n",
+		"struct A:\n    b1: B\n    b2: B\nstruct B:\n    a1: A\n    a2: A\n\ndef copy(value: A) -> A:\n    result: A = value\n    result\n",
+	} {
+		got := structCycleErrorsWithin(t, src)
+		if !strings.Contains(got, "cannot contain") || strings.Contains(got, "recursion limit") {
+			t.Fatalf("want only the by-value cycle diagnostic:\n%s\n%s", src, got)
+		}
+	}
+}
+
+// A generic struct naming an instance of itself by value has no finite layout for any type
+// argument. It used to pass the check and overflow the Go stack or hang in later walks.
+func TestGenericStructContainingItselfByValueIsRejected(t *testing.T) {
+	for _, src := range []string{
+		"struct Node[T]:\n    value: T\n    left: Node[T]\n\ndef copy(value: Node[i64]) -> Node[i64]:\n    result: Node[i64] = value\n    result\n",
+		"struct Box[T]:\n    value: T\nstruct Node[T]:\n    left: Node[Box[T]]\n    right: Node[Box[T]]\n\ndef copy(value: Node[i64]) -> Node[i64]:\n    result: Node[i64] = value\n    result\n",
+	} {
+		if got := structCycleErrorsWithin(t, src); !strings.Contains(got, `struct "Node" cannot contain "Node" by value`) {
+			t.Fatalf("generic self-containment not rejected:\n%s\n%s", src, got)
+		}
+	}
+}
+
+// Nesting a generic struct through its type parameter is finite and stays legal.
+func TestGenericStructNestedThroughTypeParameterIsAccepted(t *testing.T) {
+	src := "struct Wrap[T]:\n    value: T\nstruct Pair[T]:\n    first: Wrap[T]\n    second: Wrap[T]\nstruct List[T]:\n    value: T\n    next: List[T]&?\n\n" +
+		"def nested(value: Wrap[Wrap[i64]]) -> Wrap[Wrap[i64]]:\n    result: Wrap[Wrap[i64]] = value\n    result\n\n" +
+		"def main() -> i32:\n    inner: Wrap[i64] = Wrap[i64]{value: 3}\n    outer: Wrap[Wrap[i64]] = nested(Wrap[Wrap[i64]]{value: inner})\n    pair: Pair[i64] = Pair[i64]{first: inner, second: outer.value}\n    return 0\n"
+	if got := structCycleErrorsWithin(t, src); got != "" {
+		t.Fatalf("finite generic nesting wrongly rejected:\n%s", got)
 	}
 }

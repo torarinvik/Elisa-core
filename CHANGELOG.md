@@ -63,6 +63,7 @@ All notable changes to this repository should be documented in this file.
 
 ### Fixed
 
+- A struct with two or more by-value fields of its own type (`left: Node`, `right: Node`) no longer hangs semantic analysis after the `cannot contain ... by value` diagnostic. Field-recursive type walks are bounded by depth only, so they visited 2^256 nodes; the fields that close a by-value cycle now get the invalid type once the cycle is reported. Generic structs that name an instance of themselves by value (`left: Node[T]`, `left: Node[Box[T]]`) are now rejected with the same diagnostic instead of overflowing the Go stack or hanging. Nesting through a type parameter (`Wrap[Wrap[i64]]`) stays legal.
 - A plain `assert(COND)` statement (no `by:` proof block) now lowers correctly instead of crashing with `unknown identifier "assert" during LLVM lowering`. The analyzer already treated it as a first-class assertion — discharging COND through the proof ladder and recording it as a downstream flow fact — but the LLVM backend fell through to ordinary call emission and failed to resolve the reserved `assert` identifier as a callee. The backend now special-cases the asserted-call form exactly like `assert … by:`: a debug-gated runtime check (panics on a false condition at `-O0`) that is erased at higher opt levels. This also makes the verifier's own "add `assert(...)` before the call" suggestion actionable. Regression: `src/plain_assert_lowering_runtime_test.go`.
 
 ### Changed
