@@ -117,6 +117,18 @@ returned value**. Concretely:
 Recursion falls out for free: `make` calls `make` with the same `ρ` (the body is already inside
 `ρ`), so every node in the recursion shares one region and the tree is coherent.
 
+**Grown container parameters.** A function that grows a region-less container parameter gets an
+inferred `__rg_<param>` region parameter instead (`inferRegionParamsForGrownContainerParams`). It
+spells the explicit form for the user:
+
+- a reference, `def fill(out: mutable darray[T]&)`, becomes `fill[@r](out: mutable darray[T]& @r)`;
+- a by-value darray that every `return` hands back (the build-and-return idiom),
+  `def add(xs: mutable darray[T]) -> darray[T]`, becomes
+  `add[@r](xs: mutable darray[T] @r) -> darray[T] @r`.
+
+The growth then lands in the caller's region. It never lands in the callee's synthesized `__auto_*`
+body region, which is freed on return.
+
 ## Relationship to `tree`
 
 `tree X:` already does (1)–(4) for a hidden **store** param (`__tree_store_X`, auto-threaded through
