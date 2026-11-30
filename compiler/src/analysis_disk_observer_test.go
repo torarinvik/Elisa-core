@@ -78,6 +78,20 @@ func TestLexerCapacityReportPreservesCompilerCacheIdentity(t *testing.T) {
 	}
 }
 
+func TestMemoryProfileGCPreservesCompilerCacheIdentity(t *testing.T) {
+	clearAnalysisDiskObserverEnvironment(t)
+	t.Setenv("ELISACORE_MEMPROFILE_GC", "0")
+	baseline := compilerCacheEnvKey()
+	t.Setenv("ELISACORE_MEMPROFILE_GC", "1")
+	if !buildCacheEnvironmentEqual(baseline, compilerCacheEnvKey()) || buildCacheRequestObserverEnabled() {
+		t.Fatal("dormant profile GC changed compiler cache behavior")
+	}
+	t.Setenv("ELISACORE_MEMPROFILE", "heap.pprof")
+	if !buildCacheEnvironmentEqual(baseline, compilerCacheEnvKey()) || !buildCacheRequestObserverEnabled() {
+		t.Fatal("active heap profiling must preserve cache identity and capture this invocation")
+	}
+}
+
 func TestAnalysisDiskRequestObserverPredicate(t *testing.T) {
 	clearAnalysisDiskObserverEnvironment(t)
 	if analysisDiskRequestObserverEnabled() {
