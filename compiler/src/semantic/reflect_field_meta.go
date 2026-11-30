@@ -20,6 +20,7 @@ type reflectTypeMeta struct {
 	fields                []reflect.StructField
 	exportedFields        []int
 	compositeFields       []int
+	valueIdentFields      []int
 	storageViewNameFields []int
 	storeScanPlaceFields  [][]int
 	// byName maps every name t.FieldByName resolves (direct or promoted, unambiguous) to its
@@ -68,6 +69,14 @@ func reflectMetaSlow(t reflect.Type) *reflectTypeMeta {
 			meta.exportedFields = append(meta.exportedFields, i)
 			if f.Name == "Names" || f.Name == "Binding" || f.Name == "Bindings" || strings.HasSuffix(f.Name, "Name") {
 				meta.storageViewNameFields = append(meta.storageViewNameFields, i)
+			}
+		}
+		// The value-identifier walker descends through these kinds regardless
+		// of field visibility. Source positions contain only scalar fields.
+		if f.Type != syntaxWalkPositionType {
+			switch f.Type.Kind() {
+			case reflect.Pointer, reflect.Interface, reflect.Struct, reflect.Slice, reflect.Array:
+				meta.valueIdentFields = append(meta.valueIdentFields, i)
 			}
 		}
 		if f.IsExported() && f.Type != syntaxWalkPositionType {

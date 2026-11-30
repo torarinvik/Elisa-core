@@ -10,6 +10,26 @@ import (
 	"elisacore/src/ast"
 )
 
+func TestValueIdentScanFollowsNestedFieldKinds(t *testing.T) {
+	type wrapped struct {
+		Items [2]any
+	}
+	input := struct {
+		Fields []wrapped
+		Empty  *wrapped
+	}{
+		Fields: []wrapped{{Items: [2]any{
+			&ast.Ident{Name: "first"},
+			[]ast.Expr{&ast.Ident{Name: "second"}},
+		}}},
+	}
+	names := map[string]bool{}
+	scanValueUsedIdents(reflect.ValueOf(input), names)
+	if !reflect.DeepEqual(names, map[string]bool{"first": true, "second": true}) {
+		t.Fatalf("lost nested identifier: %v", names)
+	}
+}
+
 func TestScanValueUsedIdentsStopsAtLoweredCallCycle(t *testing.T) {
 	callee := &ast.Ident{Name: "callee"}
 	callback := &ast.Ident{Name: "callback"}

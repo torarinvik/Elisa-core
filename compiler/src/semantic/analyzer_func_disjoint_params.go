@@ -322,16 +322,19 @@ func scanValueUsedIdentsWithMemo(v reflect.Value, names map[string]bool, memo *s
 		if v.IsNil() {
 			return
 		}
+		// Identifiers have no descendants. The name set already deduplicates
+		// them, including a value use following a skipped direct callee.
+		node := v.Interface()
+		if ident, ok := node.(*ast.Ident); ok {
+			names[ident.Name] = true
+			return
+		}
 		visit := scanValueIdentVisit{typ: v.Type(), ptr: v.Pointer()}
 		if _, ok := memo.seen[visit]; ok {
 			return
 		}
 		memo.seen[visit] = struct{}{}
-		switch n := v.Interface().(type) {
-		case *ast.Ident:
-			names[n.Name] = true
-			return
-		case *ast.CallExpr:
+		if n, ok := node.(*ast.CallExpr); ok {
 			// A skipped direct callee is intentionally not visited/memoized here: the
 			// same Ident pointer may occur later as an actual function value.
 			if _, direct := n.Func.(*ast.Ident); !direct {
@@ -345,7 +348,7 @@ func scanValueUsedIdentsWithMemo(v reflect.Value, names map[string]bool, memo *s
 		}
 		scanValueUsedIdentsWithMemo(v.Elem(), names, memo)
 	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
+		for _, i := range reflectMetaOf(v.Type()).valueIdentFields {
 			scanValueUsedIdentsWithMemo(v.Field(i), names, memo)
 		}
 	case reflect.Slice, reflect.Array:
