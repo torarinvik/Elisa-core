@@ -7,7 +7,7 @@ import (
 )
 
 func TestTestRunnerCacheKeysCodegenEnvironment(t *testing.T) {
-	for _, name := range []string{"ELISACORE_TARGET_CPU", "ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_NOALIAS_MUTABLE_REFS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_NO_LINK_BINDING_CHECK", "ELISA_LINEAR_MUTATION"} {
+	for _, name := range []string{"ELISACORE_TARGET_CPU", "ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_MAY_ALIAS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_NO_LINK_BINDING_CHECK", "ELISA_LINEAR_MUTATION"} {
 		t.Run(name, func(t *testing.T) {
 			key := func() string {
 				h := sha256.New()

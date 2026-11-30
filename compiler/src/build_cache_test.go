@@ -93,7 +93,7 @@ func TestBuildObjectCacheKeysEveryCodegenFlag(t *testing.T) {
 	t.Setenv("ELISAC_BUILD_CACHE_DIR", filepath.Join(dir, "cache"))
 	t.Setenv("ELISACORE_BUILD_CACHE", "1")
 	t.Setenv("ELISACORE_TEST_CACHE_DEBUG", "1")
-	flagEnvs := []string{"ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_NOALIAS_MUTABLE_REFS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_TARGET_CPU"}
+	flagEnvs := []string{"ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_MAY_ALIAS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_TARGET_CPU"}
 	for _, name := range flagEnvs {
 		t.Setenv(name, "") // restored after the test; the CLI sets these process-wide
 	}

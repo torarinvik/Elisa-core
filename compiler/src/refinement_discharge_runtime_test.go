@@ -197,7 +197,7 @@ func TestRefinementDischargeElidedInRelease(t *testing.T) {
 	// These are process-wide backend switches. Running this test in parallel with a test that
 	// enables -fbounds-check or -fnoalias races the environment and can turn a valid release
 	// build into a spurious trap.
-	for _, key := range []string{"ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_NOALIAS_MUTABLE_REFS"} {
+	for _, key := range []string{"ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_MAY_ALIAS"} {
 		if prev, had := os.LookupEnv(key); had {
 			_ = os.Unsetenv(key)
 			t.Cleanup(func() { _ = os.Setenv(key, prev) })
@@ -368,7 +368,7 @@ func TestInvariantRecheckViolatedTrapsInDebug(t *testing.T) {
 func TestInvariantRecheckElidedInRelease(t *testing.T) {
 	// Keep this environment-sensitive release assertion out of the parallel test group; the
 	// backend reads these process-wide switches while compiling the child program.
-	for _, key := range []string{"ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_NOALIAS_MUTABLE_REFS"} {
+	for _, key := range []string{"ELISACORE_FORCE_BOUNDS_CHECK", "ELISACORE_MAY_ALIAS"} {
 		if prev, had := os.LookupEnv(key); had {
 			_ = os.Unsetenv(key)
 			t.Cleanup(func() { _ = os.Setenv(key, prev) })

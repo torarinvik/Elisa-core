@@ -29,27 +29,28 @@ const noaliasScalarRefSrc = `def bump(x: mutable i32&) -> void:
 `
 
 func TestNoaliasStampedOnScalarMutableRef(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "na_scalar.elisa", noaliasScalarRefSrc)
 	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
 		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
 	}
 	if !defineLineHasNoalias(output) {
-		t.Fatalf("expected noalias on a scalar mutable-ref param under opt-in, got:\n%s", output)
+		t.Fatalf("expected noalias on a scalar mutable-ref param by default, got:\n%s", output)
 	}
 }
 
 // Without the opt-in the attribute must be absent: a noalias miscompile is silent,
 // so the stamp stays gated behind the explicit env flag.
-func TestNoaliasAbsentByDefault(t *testing.T) {
+func TestNoaliasAbsentWhenParametersMayAlias(t *testing.T) {
+	t.Setenv("ELISACORE_MAY_ALIAS", "1")
 	result := parseAndAnalyzeBackendTest(t, "na_default.elisa", noaliasScalarRefSrc)
 	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
 		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
 	}
 	if defineLineHasNoalias(output) {
-		t.Fatalf("expected NO noalias without the opt-in flag, got:\n%s", output)
+		t.Fatalf("expected NO noalias under -fmay-alias, got:\n%s", output)
 	}
 }
 
@@ -63,7 +64,7 @@ def bump(p: mutable P&) -> void:
 `
 
 func TestNoaliasNotStampedOnStructRef(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "na_struct.elisa", noaliasStructRefSrc)
 	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -81,7 +82,7 @@ const noaliasImmutableRefSrc = `def peek(x: i32&) -> i32:
 `
 
 func TestNoaliasNotStampedOnImmutableRef(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "na_immutable.elisa", noaliasImmutableRefSrc)
 	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -99,7 +100,7 @@ const noaliasDarrayRefSrc = `def take(xs: mutable darray[i32]&) -> void:
 `
 
 func TestNoaliasNotStampedOnDarrayRef(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "na_darray.elisa", noaliasDarrayRefSrc)
 	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {

@@ -249,11 +249,12 @@ func parseArgs(args []string) (cliOptions, error) {
 			// program reproducing another implementation's FP results bit-for-bit needs.
 			_ = os.Setenv("ELISACORE_STRICT_FP", "1")
 		case arg == "-fnoalias":
-			// Stamp LLVM `noalias` only on the eligible numeric-scalar `mutable T&` subset.
-			// Mutable darray references are forwarded through nested calls and are deliberately
-			// excluded. The opt-in stays OFF by default because a noalias miscompile is silent.
-			// Read at codegen time (in-process build), same env the backend generator consults.
-			_ = os.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+			// The no-alias promise is on by default; this flag withdraws an earlier -fmay-alias.
+			_ = os.Unsetenv("ELISACORE_MAY_ALIAS")
+		case arg == "-fmay-alias":
+			// Withdraw the promise that a `mutable T&` parameter is the only way to reach what
+			// it refers to. Read at codegen time, the same environment the backend consults.
+			_ = os.Setenv("ELISACORE_MAY_ALIAS", "1")
 		case arg == "-Wperf":
 			// Graduated strictness (docs/70): promote the performance-friction lints
 			// (pointer-graph, allocation churn) from warnings to hard errors for shipped code.

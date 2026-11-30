@@ -13,7 +13,7 @@ func TestRuntimeObjectCacheKeysCodegenEnvironment(t *testing.T) {
 			t.Skipf("clang selector is not cacheable: %v", err)
 		}
 	}
-	for _, name := range []string{"ELISACORE_TARGET_CPU", "ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_NOALIAS_MUTABLE_REFS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISA_LINEAR_MUTATION"} {
+	for _, name := range []string{"ELISACORE_TARGET_CPU", "ELISACORE_FAST_MATH", "ELISACORE_STRICT_FP", "ELISACORE_MAY_ALIAS", "ELISACORE_FORCE_BOUNDS_CHECK", "ELISA_LINEAR_MUTATION"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, "0")
 			before, err := runtimeObjectCacheArtifactFor(backend.DefaultPackedLoweringProfile(), "")

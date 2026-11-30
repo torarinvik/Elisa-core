@@ -182,11 +182,12 @@ func parseProjectCLIArgs(args []string) (projectCLIOptions, error) {
 			// program reproducing another implementation's FP results bit-for-bit needs.
 			_ = os.Setenv("ELISACORE_STRICT_FP", "1")
 		case arg == "-fnoalias":
-			// Stamp LLVM `noalias` only on the eligible numeric-scalar `mutable T&` subset.
-			// Mutable darray references are forwarded through nested calls and are deliberately
-			// excluded. Keep the opt-in OFF by default because a noalias miscompile is silent.
-			// Read at codegen time, same env the backend generator consults.
-			_ = os.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+			// The no-alias promise is on by default; this flag withdraws an earlier -fmay-alias.
+			_ = os.Unsetenv("ELISACORE_MAY_ALIAS")
+		case arg == "-fmay-alias":
+			// Withdraw the promise that a `mutable T&` parameter is the only way to reach what
+			// it refers to. Read at codegen time, the same environment the backend consults.
+			_ = os.Setenv("ELISACORE_MAY_ALIAS", "1")
 		case arg == "-Wperf":
 			options.perfStrict = true
 		case arg == "-Wflow":

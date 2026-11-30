@@ -235,12 +235,12 @@ def main() -> int can[Console.Write, Memory.Allocate, Console.Format, Abort.Pani
 
 	buildAndRun := func(t *testing.T, opt backend.OptimizationLevel, noalias bool) string {
 		t.Helper()
-		const envKey = "ELISACORE_NOALIAS_MUTABLE_REFS"
+		const envKey = "ELISACORE_MAY_ALIAS"
 		prev, had := os.LookupEnv(envKey)
 		if noalias {
-			_ = os.Setenv(envKey, "1")
-		} else {
 			_ = os.Unsetenv(envKey)
+		} else {
+			_ = os.Setenv(envKey, "1")
 		}
 		t.Cleanup(func() {
 			if had {

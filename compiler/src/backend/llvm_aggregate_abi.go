@@ -273,13 +273,11 @@ func pointeeEligibleForNoalias(elem semantic.Type) bool {
 }
 
 // applyMutableRefNoaliasAttrs stamps LLVM `noalias` on the eligible subset of
-// `mutable T&` parameters when opted in (ELISACORE_NOALIAS_MUTABLE_REFS).
+// `mutable T&` parameters unless the promise is withdrawn (ELISACORE_MAY_ALIAS).
 //
 // Soundness rests on the aliasing checker rejecting two live mutable scalar references to
 // the same storage. Darray refs are excluded because internal forwarding can preserve the
-// same darray across nested calls. This is OFF by default: a
-// noalias miscompile is silent, so it stays an explicit opt-in pending empirical
-// validation before it can become a default.
+// same darray across nested calls.
 func (g *llvmGenerator) applyMutableRefNoaliasAttrs(fn llvmIRValueRef, fnType *semantic.FuncType, base int) {
 	if fn == nil || fnType == nil || !g.noaliasMutableRefs {
 		return

@@ -36,7 +36,7 @@ func irHasDisjointParamScopes(ir string) bool {
 }
 
 func TestDisjointParamScopesStampedUnderFlag(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_stamp.elisa", disjointAxpyKernelSrc)
 	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -134,16 +134,17 @@ func metadataTreeContains(md map[string]string, id string, needle string, seen m
 	return false
 }
 
-// Default (flag off): no disjoint scopes — a noalias miscompile is silent, so the whole
-// feature stays gated. The existing shared hdr/elt tagging is unaffected.
-func TestDisjointParamScopesAbsentByDefault(t *testing.T) {
+// With the promise withdrawn there are no disjoint scopes. The existing shared hdr/elt
+// tagging is unaffected.
+func TestDisjointParamScopesAbsentWhenParametersMayAlias(t *testing.T) {
+	t.Setenv("ELISACORE_MAY_ALIAS", "1")
 	result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_off.elisa", disjointAxpyKernelSrc)
 	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
 		t.Fatalf("GenerateLLVMIRWithOpt error: %v", err)
 	}
 	if strings.Contains(ir, "elisa.disjoint.") {
-		t.Fatalf("expected NO disjoint param scopes without -fnoalias, got:\n%s", ir)
+		t.Fatalf("expected NO disjoint param scopes under -fmay-alias, got:\n%s", ir)
 	}
 }
 
@@ -163,7 +164,7 @@ def driver() -> void:
 `
 
 func TestDisjointParamScopesAliasedCallSiteNotStamped(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_aliased.elisa", disjointAxpyAliasedSrc)
 	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -189,7 +190,7 @@ def driver() -> void:
 `
 
 func TestDisjointParamScopesHeaderCopyNotStamped(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_headercopy.elisa", disjointAxpyHeaderCopySrc)
 	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -212,7 +213,7 @@ def driver() -> void:
 `
 
 func TestDisjointParamScopesCloneStamped(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_clone.elisa", disjointAxpyCloneSrc)
 	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
 	if err != nil {
@@ -240,7 +241,7 @@ def main() -> int can[Memory.Allocate]:
 
 func TestDisjointParamScopesElideO3RuntimeMemcheck(t *testing.T) {
 	t.Run("flag off keeps runtime memcheck", func(t *testing.T) {
-		t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "")
+		t.Setenv("ELISACORE_MAY_ALIAS", "1")
 		result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_o3_off.elisa", disjointAxpyMainSrc)
 		ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel3)
 		if err != nil {
@@ -255,7 +256,7 @@ func TestDisjointParamScopesElideO3RuntimeMemcheck(t *testing.T) {
 	})
 
 	t.Run("flag on elides runtime memcheck", func(t *testing.T) {
-		t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+		t.Setenv("ELISACORE_MAY_ALIAS", "")
 		result := parseAndAnalyzeBackendTest(t, "disjoint_axpy_o3_on.elisa", disjointAxpyMainSrc)
 		ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel3)
 		if err != nil {
@@ -271,7 +272,7 @@ func TestDisjointParamScopesElideO3RuntimeMemcheck(t *testing.T) {
 }
 
 func TestDisjointParamScopesAbsentAfterHelperHeaderRebind(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	source := strings.Split(disjointAxpyKernelSrc, "def driver()")[0] + `
 def replace(p: mutable darray[f64]&, q: darray[f64]) -> void:
     p <- q

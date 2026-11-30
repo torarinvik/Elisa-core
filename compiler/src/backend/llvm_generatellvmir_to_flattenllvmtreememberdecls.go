@@ -148,13 +148,11 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 	// most code and fatal in the one place it matters: reproducing another implementation's FP
 	// results bit-for-bit. Off by default, since strict FP costs the fma.
 	g.strictFP = os.Getenv("ELISACORE_STRICT_FP") != ""
-	// ELISACORE_NOALIAS_MUTABLE_REFS (set by the `-fnoalias` CLI flag) stamps LLVM `noalias`
-	// on the eligible subset of `mutable T&` params (scalar/darray pointee). OFF by default:
-	// a noalias miscompile is silent, so it stays an explicit opt-in. NOTE (empirically
-	// measured): sound but currently low-value at O3 — darray header-pointer noalias does not
-	// cover the SROA'd inner data buffer, and scalar refs are arg-promoted by value before it
-	// matters. Real kernel-vectorization wins need buffer-level alias.scope metadata.
-	g.noaliasMutableRefs = os.Getenv("ELISACORE_NOALIAS_MUTABLE_REFS") != ""
+	// LLVM `noalias` is stamped on the eligible subset of `mutable T&` params, because the
+	// single-writer rule rejects a call that lends one place to a writer and to anything
+	// else. ELISACORE_MAY_ALIAS (set by the `-fmay-alias` CLI flag) withdraws the promise
+	// for programs that opt out of that rule.
+	g.noaliasMutableRefs = os.Getenv("ELISACORE_MAY_ALIAS") == ""
 	g.profileHotFunctions = profileHotFunctionsFromEnvironment()
 	g.optLevel = optLevel
 	g.packedProfile = profile

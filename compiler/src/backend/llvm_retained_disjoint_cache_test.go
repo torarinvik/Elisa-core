@@ -216,7 +216,7 @@ func writeRetainedDisjointObject(t *testing.T, cacheRoot, outputRoot, revision s
 // Result must remove and restore the noalias stamp; partition cache misses must be
 // limited to axpy's and the caller's owners, with unrelated partitions reused.
 func TestRetainedDisjointProofChangesNoaliasPartitionCache(t *testing.T) {
-	t.Setenv("ELISACORE_NOALIAS_MUTABLE_REFS", "1")
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
 	t.Setenv("ELISACORE_PARALLEL_IR", "1")
 
 	const filename = "retained-disjoint-noalias-cache.elisa"

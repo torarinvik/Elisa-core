@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-// The `-fnoalias` CLI flag is the stable, non-env entrypoint for the noalias stamp.
-// It must (a) turn the stamp on for a build and (b) leave the default OFF when absent.
-// The flag sets a process-global env var at parse time, so each subtest restores it to
-// avoid leaking the opt-in into other tests (notably backend's default-OFF assertion).
-func TestNoaliasCLIFlagStampsAndDefaultsOff(t *testing.T) {
-	const envKey = "ELISACORE_NOALIAS_MUTABLE_REFS"
+// The noalias stamp is on by default and `-fmay-alias` is the stable, non-env way to
+// withdraw it; `-fnoalias` restores it after an earlier `-fmay-alias`. The flags change a
+// process-global env var at parse time, so each subtest restores it to avoid leaking the
+// choice into other tests.
+func TestNoaliasStampsByDefaultAndMayAliasWithdrawsIt(t *testing.T) {
+	const envKey = "ELISACORE_MAY_ALIAS"
 	repoRoot := repoRootFromMainTest(t)
 	path := filepath.Join(repoRoot, "compiler", "noalias_cli_probe.elisa")
 
@@ -45,15 +45,21 @@ func TestNoaliasCLIFlagStampsAndDefaultsOff(t *testing.T) {
 		return false
 	}
 
-	t.Run("flag on stamps noalias", func(t *testing.T) {
-		if !defineHasNoalias(emit(t, "-fnoalias")) {
-			t.Fatal("expected -fnoalias to stamp noalias on the scalar mutable-ref param")
+	t.Run("default stamps noalias", func(t *testing.T) {
+		if !defineHasNoalias(emit(t)) {
+			t.Fatal("expected noalias on the scalar mutable-ref param by default")
 		}
 	})
 
-	t.Run("default off", func(t *testing.T) {
-		if defineHasNoalias(emit(t)) {
-			t.Fatal("expected NO noalias without -fnoalias")
+	t.Run("may-alias withdraws it", func(t *testing.T) {
+		if defineHasNoalias(emit(t, "-fmay-alias")) {
+			t.Fatal("expected NO noalias under -fmay-alias")
+		}
+	})
+
+	t.Run("noalias after may-alias restores it", func(t *testing.T) {
+		if !defineHasNoalias(emit(t, "-fmay-alias", "-fnoalias")) {
+			t.Fatal("expected -fnoalias to restore the stamp after -fmay-alias")
 		}
 	})
 }
