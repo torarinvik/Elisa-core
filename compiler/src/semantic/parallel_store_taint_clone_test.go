@@ -86,3 +86,37 @@ func TestParallelBodyWorkerTaintCacheOwnership(t *testing.T) {
 		t.Fatal("nil taint cache became allocated")
 	}
 }
+
+func TestSpecializationReadsFrozenTaintRows(t *testing.T) {
+	decl := &ast.FuncDecl{Name: "callee", Params: []ast.ParamDecl{{Name: "first"}, {Name: "second"}}}
+	key := storeScanTaintKey{decl, 0, "second"}
+	base := map[storeScanTaintKey]storeScanTaintResult{
+		key: {header: map[string]bool{"frozen": true}, holders: map[string]bool{"frozenHolder": true}},
+	}
+	worker := &Analyzer{}
+	worker.parallel = &parallelWorkerState{
+		imported:       map[*ast.FuncDecl]bool{decl: true},
+		specialization: &specializationContext{storeScanTaint: base},
+	}
+	_, header, _, _, _ := worker.storeScanTaint(decl, 0, "second", nil)
+	if !header["frozen"] || !worker.storeScanLastHolders["frozenHolder"] || worker.storeScanTaintCache != nil {
+		t.Fatal("worker failed to read the frozen row and holder set in place")
+	}
+	worker.storeScanTaint(decl, 1, "first", nil)
+	if len(base) != 1 || len(worker.storeScanTaintCache) != 1 {
+		t.Fatal("new taint row escaped the specialization")
+	}
+	worker.storeScanTaintCache[key] = storeScanTaintResult{}
+	_, header, _, _, _ = worker.storeScanTaint(decl, 0, "second", nil)
+	if header != nil || worker.storeScanLastHolders != nil || !base[key].header["frozen"] {
+		t.Fatal("private empty row must shadow the complete frozen row")
+	}
+	// A private declaration can have different facts even at the same source position.
+	shadow := *decl
+	worker.parallel.imported = nil
+	worker.parallel.original = map[*ast.FuncDecl]*ast.FuncDecl{&shadow: decl}
+	_, header, _, _, _ = worker.storeScanTaint(&shadow, 0, "second", nil)
+	if !header["first"] || header["frozen"] || len(base) != 1 {
+		t.Fatal("private declaration inherited the canonical declaration's taint")
+	}
+}

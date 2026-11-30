@@ -32,6 +32,7 @@ type specializationContext struct {
 	storeScanTargetHit bool
 	storeTargets       map[*ast.FuncDecl][]map[int]bool
 	graph              specializationGraphBase
+	storeScanTaint     map[storeScanTaintKey]storeScanTaintResult
 	inputReads         *specializationInputTrace
 	err                error
 }
@@ -129,6 +130,7 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 	var resolvedTypeNamesBase map[ast.TypeExpr]string
 	var sharedStoreTargets map[*ast.FuncDecl][]map[int]bool
 	var graph specializationGraphBase
+	var storeScanTaint map[storeScanTaintKey]storeScanTaintResult
 	var hasRetained bool
 	func() {
 		// Take a shallow value snapshot while query methods may populate analyzer
@@ -146,7 +148,10 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 			graph = specializationGraphBase{edges: analyzerSnapshot.callEdgeCache, components: analyzerSnapshot.storeFlowSCC}
 			analyzerSnapshot.callEdgeCache = nil
 			analyzerSnapshot.storeFlowSCC = nil
-			analyzerSnapshot.callAlignedAliasArgs = nil
+			// The taint scanner only inserts settled rows. The root stays
+			// frozen while workers build their private specializations.
+			storeScanTaint = analyzerSnapshot.storeScanTaintCache
+			analyzerSnapshot.storeScanTaintCache = nil
 		}
 		if r.shared != nil {
 			// Shared codegen freezes canonical declaration facts. Semantic reads
@@ -172,7 +177,7 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 		targetExprs = map[ast.Expr]struct{}{}
 		collectSpecializedFunctionExprs(fn, targetExprs)
 	}
-	ctx := &specializationContext{base: r, worker: a, syntax: newSpecializationSyntax(), declarations: map[*ast.FuncDecl]*ast.FuncDecl{}, targetDecl: fn, storeTargets: sharedStoreTargets, graph: graph}
+	ctx := &specializationContext{base: r, worker: a, syntax: newSpecializationSyntax(), declarations: map[*ast.FuncDecl]*ast.FuncDecl{}, targetDecl: fn, storeTargets: sharedStoreTargets, storeScanTaint: storeScanTaint, graph: graph}
 	if selected.inputAudit {
 		ctx.inputReads = &specializationInputTrace{}
 	}

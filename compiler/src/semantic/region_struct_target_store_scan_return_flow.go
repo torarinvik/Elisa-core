@@ -208,7 +208,11 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 	// fixpoint. Results are read-only to callers; types learned later only make taint smaller,
 	// so a result computed earlier is conservative (as the scalar / view caches already are).
 	key := storeScanTaintKey{decl, other, targetName}
-	if r, ok := a.storeScanTaintCache[key]; ok {
+	r, ok := a.storeScanTaintCache[key]
+	if !ok && a.parallel != nil && a.parallel.specialization != nil {
+		r, ok = a.parallel.specialization.storeScanTaint[key]
+	}
+	if ok {
 		a.storeScanLastHolders = r.holders
 		return r.params, r.header, r.content, r.targets, r.views
 	}
