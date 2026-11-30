@@ -24,7 +24,7 @@ func TestDecodeWithLimitChargesOneAliasSlab(t *testing.T) {
 
 	minimum := minimumSuccessfulDecodeBudget(t, r, data)
 	objectCount := encodedStateObjectCount(t, data)
-	slabBytes := min(uint64(decodedAliasChunkSize), objectCount) * uint64(unsafe.Sizeof(nodeAlias{}))
+	slabBytes := min(uint64(decodedAliasChunkSize), objectCount) * uint64(unsafe.Sizeof(decodedAlias{}))
 	if minimum < slabBytes {
 		t.Fatalf("minimum decode budget %d does not cover one alias slab (%d bytes)", minimum, slabBytes)
 	}
@@ -63,7 +63,7 @@ func TestDecodeWithLimitChargesSecondAliasSlabAtBoundary(t *testing.T) {
 	objectCount := encodedStateObjectCount(t, data)
 	firstSlab := min(uint64(decodedAliasChunkSize), objectCount)
 	secondSlab := min(uint64(decodedAliasChunkSize), objectCount-firstSlab)
-	slabBytes := (firstSlab + secondSlab) * uint64(unsafe.Sizeof(nodeAlias{}))
+	slabBytes := (firstSlab + secondSlab) * uint64(unsafe.Sizeof(decodedAlias{}))
 	if minimum < slabBytes {
 		t.Fatalf("minimum decode budget %d does not cover two alias slabs (%d bytes)", minimum, slabBytes)
 	}
@@ -84,12 +84,12 @@ func TestDecodeWithLimitChargesSecondAliasSlabAtBoundary(t *testing.T) {
 
 func TestDecodedAliasTableBoundsAndChargesSmallSlab(t *testing.T) {
 	wantAliases := uint64(2)
-	chunkBytes := wantAliases * uint64(unsafe.Sizeof(nodeAlias{}))
-	directoryBytes := uint64(unsafe.Sizeof([]nodeAlias{}))
+	chunkBytes := wantAliases * uint64(unsafe.Sizeof(decodedAlias{}))
+	directoryBytes := uint64(unsafe.Sizeof([]decodedAlias{}))
 	for _, limit := range []uint64{chunkBytes + directoryBytes - 1, chunkBytes + directoryBytes} {
 		d := &decoder{budget: limit}
 		aliases := decodedAliasTable{maxAliases: wantAliases}
-		_, err := aliases.append(d, nodeAlias{})
+		_, err := aliases.append(d, decodedAlias{})
 		if limit < chunkBytes+directoryBytes {
 			if err == nil || aliases.capacity() != 0 {
 				t.Fatalf("alias slab allocation exceeded limit %d: err=%v capacity=%d", limit, err, aliases.capacity())

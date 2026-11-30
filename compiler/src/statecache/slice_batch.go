@@ -27,7 +27,7 @@ func smallSliceBatchEligible(t reflect.Type, capacity int) bool {
 func (d *decoder) allocateSliceBatches(descriptions []objectDescription, batches []sliceBatch) error {
 	for id := 1; id < len(descriptions); id++ {
 		desc := descriptions[id]
-		if desc.aliasIndex != 0 {
+		if desc.isAlias() {
 			continue
 		}
 		typeID, length, capacity, ok := d.objectDetails(id, desc)

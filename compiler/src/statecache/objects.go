@@ -6,13 +6,18 @@ import (
 )
 
 type objectDescription struct {
-	typeID     uint32
-	sizes      uint32
-	aliasIndex uint32 // zero means no alias; otherwise index+1 in decoder.aliases
+	typeID uint32
+	sizes  uint32
+}
+
+// A zero typeID with a nonzero sizes word references a decodedAlias. The
+// all-zero descriptor still refers to wide dimensions keyed by object ID.
+func (desc objectDescription) isAlias() bool {
+	return desc.typeID == 0 && desc.sizes != 0
 }
 
 // Oversized extents are rare. Keep them in a sparse side table so the common
-// object descriptor remains three pointer-free uint32 values (12 bytes).
+// object descriptor remains two pointer-free uint32 values (8 bytes).
 type wideObjectDescription struct {
 	typeID           uint64
 	length, capacity int
@@ -143,11 +148,11 @@ func (d *decoder) readObjects() error {
 					return err
 				}
 			}
-			aliasIndex, err := d.aliases.append(d, alias)
+			aliasIndex, err := d.aliases.append(d, decodedAlias{nodeAlias: alias, dimensions: desc})
 			if err != nil {
 				return err
 			}
-			desc.aliasIndex = aliasIndex
+			desc = objectDescription{sizes: aliasIndex}
 		} else {
 			var v reflect.Value
 			switch t.Kind() {
@@ -199,9 +204,9 @@ func (d *decoder) readObjects() error {
 		}
 	}
 	if hasAliases {
-		visiting := make([]bool, count+1)
+		visiting := make([]bool, d.aliases.count)
 		for id := 1; id <= count; id++ {
-			if descriptions[id].aliasIndex != 0 {
+			if descriptions[id].isAlias() {
 				if err := d.resolveAlias(id, descriptions, visiting, 0); err != nil {
 					return err
 				}
@@ -212,7 +217,7 @@ func (d *decoder) readObjects() error {
 		return d.readFramedBodies(descriptions)
 	}
 	for id := 1; id <= count; id++ {
-		if descriptions[id].aliasIndex == 0 {
+		if !descriptions[id].isAlias() {
 			if err := d.fillObject(id, descriptions[id]); err != nil {
 				return err
 			}
@@ -289,22 +294,23 @@ func (d *decoder) resolveAlias(id int, descriptions []objectDescription, visitin
 	if d.objects[id].IsValid() {
 		return nil
 	}
-	if depth > 4096 || visiting[id] {
+	desc := descriptions[id]
+	a, ok := d.aliases.get(desc.sizes)
+	if !desc.isAlias() || !ok {
+		return fmt.Errorf("missing state allocation")
+	}
+	index := desc.sizes - 1
+	if depth > 4096 || visiting[index] {
 		return fmt.Errorf("cyclic state storage alias")
 	}
-	visiting[id] = true
-	desc := descriptions[id]
+	visiting[index] = true
 	// Type IDs were checked before any description was stored. Keeping the ID
 	// avoids retaining a reflected type interface for every graph object.
-	typeID, length, capacity, ok := d.objectDetails(id, desc)
+	typeID, length, capacity, ok := d.objectDetails(id, a.dimensions)
 	if !ok || typeID == 0 || typeID > uint64(len(d.registry.types)) {
 		return fmt.Errorf("missing or invalid state object dimensions")
 	}
 	t := d.registry.types[typeID-1]
-	a, ok := d.aliases.get(desc.aliasIndex)
-	if !ok {
-		return fmt.Errorf("missing state allocation")
-	}
 	if err := d.resolveAlias(int(a.owner), descriptions, visiting, depth+1); err != nil {
 		return err
 	}
@@ -362,7 +368,7 @@ func (d *decoder) resolveAlias(id int, descriptions []objectDescription, visitin
 	stable := reflect.New(t).Elem()
 	stable.Set(restored)
 	d.objects[id] = stable
-	visiting[id] = false
+	visiting[index] = false
 	return nil
 }
 

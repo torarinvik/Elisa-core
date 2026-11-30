@@ -20,7 +20,7 @@ type pointerBatch struct {
 func (d *decoder) allocatePointerBatches(descriptions []objectDescription, batches []pointerBatch) error {
 	for id := 1; id < len(descriptions); id++ {
 		desc := descriptions[id]
-		if desc.aliasIndex != 0 {
+		if desc.isAlias() {
 			continue
 		}
 		typeID := uint64(desc.typeID)
