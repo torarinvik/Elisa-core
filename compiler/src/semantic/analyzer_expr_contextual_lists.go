@@ -143,6 +143,9 @@ func (a *Analyzer) analyzeListLitExprWithExpected(expr *ast.ListLitExpr, expecte
 		}
 		merged := MergeTypes(elemType, itemType)
 		if IsInvalidType(merged) {
+			merged = a.widenLiteralElements(expr.Elems[:i+1], elemType, itemType)
+		}
+		if IsInvalidType(merged) {
 			a.errorf(elem.Pos(), "array literal elements are incompatible: %s and %s", elemType, itemType)
 			a.exprTypes[expr] = invalidType
 			return invalidType
@@ -482,4 +485,28 @@ func (a *Analyzer) lowerParallelListComprehension(expr *ast.ListComprehensionExp
 	expr.LoweredParallel = lowered
 	a.exprTypes[expr] = result
 	return result
+}
+
+// widenLiteralElements finds the element type for an array literal that mixes string
+// literals with string views: the views' type. A string literal converts to a view where
+// one is expected, so every literal seen so far is analysed again against the view type
+// and records the type it is stored as. Only literals convert; a `static u8&` value has
+// no known length.
+func (a *Analyzer) widenLiteralElements(elems []ast.Expr, elemType Type, itemType Type) Type {
+	wider := itemType
+	if isStringViewType(elemType) && isStaticStringLiteralRefType(itemType) {
+		wider = elemType
+	} else if !(isStaticStringLiteralRefType(elemType) && isStringViewType(itemType)) {
+		return invalidType
+	}
+	for _, elem := range elems {
+		if !isStaticStringLiteralRefType(a.exprTypes[elem]) {
+			continue
+		}
+		if _, isLiteral := stripOptimizationParens(elem).(*ast.StringLit); !isLiteral {
+			return invalidType
+		}
+		a.analyzeValueExpr(elem, wider)
+	}
+	return wider
 }
