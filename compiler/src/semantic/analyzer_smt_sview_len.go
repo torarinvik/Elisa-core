@@ -101,12 +101,16 @@ func (tr *smtTranslator) sviewSliceLengthTerm(slice *ast.SliceExpr, env map[stri
 	// The view length field is an i64 (StringView {data, i64 len}), so it is below 2^63; without this
 	// a usize bound >= 2^63 (read by the runtime as negative) could not be ruled out of [0, L].
 	tr.enumDecls["~svlen_i64_"+base] = "(assert (< " + base + " " + smtPow2(63) + "))\n"
-	lo0 := "(ite (> " + start + " 0) " + start + " 0)"
-	lo := "(ite (> " + lo0 + " " + base + ") " + base + " " + lo0 + ")"
-	hi0 := "(ite (>= " + end + " 0) " + end + " " + base + ")"
-	hi1 := "(ite (> " + hi0 + " " + base + ") " + base + " " + hi0 + ")"
-	hi := "(ite (< " + hi1 + " " + lo + ") " + lo + " " + hi1 + ")"
-	return "(ite (<= " + base + " 0) 0 (- " + hi + " " + lo + "))", true
+	return smtClampedSliceLength(base, start, end), true
+}
+
+// Bind the three caller terms simultaneously, so their own free names stay in
+// the caller's scope. Each later binding uses only those local integer values.
+func smtClampedSliceLength(base, start, end string) string {
+	return "(let ((n " + base + ") (s " + start + ") (e " + end + ")) " +
+		"(let ((lo0 (ite (> s 0) s 0)) (hi0 (ite (>= e 0) e n))) " +
+		"(let ((lo (ite (> lo0 n) n lo0)) (hi1 (ite (> hi0 n) n hi0))) " +
+		"(ite (<= n 0) 0 (- (ite (< hi1 lo) lo hi1) lo)))))"
 }
 
 // linkSViewArrayLength equates the length of a view minted as a byte array (`v_text`, length

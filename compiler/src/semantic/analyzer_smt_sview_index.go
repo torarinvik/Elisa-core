@@ -209,13 +209,7 @@ func (tr *smtTranslator) sliceLengthTerm(obj ast.Expr, env map[string]string) (s
 	asI64 := func(t string) string {
 		return "(ite (>= " + t + " 9223372036854775808) (- " + t + " 18446744073709551616) " + t + ")"
 	}
-	s, e, l := asI64(start), asI64(end), length
-	lo0 := "(ite (> " + s + " 0) " + s + " 0)"
-	lo := "(ite (> " + lo0 + " " + l + ") " + l + " " + lo0 + ")"
-	hi0 := "(ite (>= " + e + " 0) " + e + " " + l + ")"
-	hi1 := "(ite (> " + hi0 + " " + l + ") " + l + " " + hi0 + ")"
-	hi := "(ite (< " + hi1 + " " + lo + ") " + lo + " " + hi1 + ")"
-	return "(ite (<= " + l + " 0) 0 (- " + hi + " " + lo + "))", true
+	return smtClampedSliceLength(length, asI64(start), asI64(end)), true
 }
 
 // immutableSliceLocalInit returns the initializer of an immutable sview local `name: sview =

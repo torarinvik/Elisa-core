@@ -1,11 +1,13 @@
 package semantic
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
+	"elisacore/src/smt"
 )
 
 func TestSMTImmutableSviewSuffixIndex(t *testing.T) {
@@ -99,5 +101,31 @@ func TestSMTSviewIndexRejectsSubstitutionShadowingAndCalls(t *testing.T) {
 				t.Fatalf("accepted=%v", got)
 			}
 		})
+	}
+}
+
+func TestSMTClampedSliceLengthMatchesExpandedTerm(t *testing.T) {
+	if _, err := exec.LookPath(smt.ResolveBinary("")); err != nil {
+		t.Skip("solver unavailable")
+	}
+	solver, err := smt.Open(smt.Options{PerQueryTimeoutMillis: 2000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer solver.Close()
+
+	// Use the compact term's own binder names as free names in the inputs.
+	// A change to the binding order can capture them and change the result.
+	n, start, end := "(+ n s)", "(- s e)", "(+ e n)"
+	lo0 := "(ite (> " + start + " 0) " + start + " 0)"
+	lo := "(ite (> " + lo0 + " " + n + ") " + n + " " + lo0 + ")"
+	hi0 := "(ite (>= " + end + " 0) " + end + " " + n + ")"
+	hi1 := "(ite (> " + hi0 + " " + n + ") " + n + " " + hi0 + ")"
+	hi := "(ite (< " + hi1 + " " + lo + ") " + lo + " " + hi1 + ")"
+	expanded := "(ite (<= " + n + " 0) 0 (- " + hi + " " + lo + "))"
+	query := "(declare-const n Int)\n(declare-const s Int)\n(declare-const e Int)\n" +
+		"(assert (not (= " + expanded + " " + smtClampedSliceLength(n, start, end) + ")))"
+	if verdict, _ := solver.Check(query); verdict != smt.Unsat {
+		t.Fatalf("slice length terms differ or could not be compared: %v", verdict)
 	}
 }
