@@ -31,6 +31,7 @@ type specializationContext struct {
 	targetDecl         *ast.FuncDecl
 	storeScanTargetHit bool
 	storeTargets       map[*ast.FuncDecl][]map[int]bool
+	graph              specializationGraphBase
 	inputReads         *specializationInputTrace
 	err                error
 }
@@ -127,6 +128,7 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 	var resolvedTypeNames map[ast.TypeExpr]string
 	var resolvedTypeNamesBase map[ast.TypeExpr]string
 	var sharedStoreTargets map[*ast.FuncDecl][]map[int]bool
+	var graph specializationGraphBase
 	var hasRetained bool
 	func() {
 		// Take a shallow value snapshot while query methods may populate analyzer
@@ -141,6 +143,10 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 			analyzerSnapshot.funcDeclUsings = nil
 			sharedStoreTargets = analyzerSnapshot.paramStoreTargets
 			analyzerSnapshot.paramStoreTargets = nil
+			graph = specializationGraphBase{edges: analyzerSnapshot.callEdgeCache, components: analyzerSnapshot.storeFlowSCC}
+			analyzerSnapshot.callEdgeCache = nil
+			analyzerSnapshot.storeFlowSCC = nil
+			analyzerSnapshot.callAlignedAliasArgs = nil
 		}
 		if r.shared != nil {
 			// Shared codegen freezes canonical declaration facts. Semantic reads
@@ -166,7 +172,7 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 		targetExprs = map[ast.Expr]struct{}{}
 		collectSpecializedFunctionExprs(fn, targetExprs)
 	}
-	ctx := &specializationContext{base: r, worker: a, syntax: newSpecializationSyntax(), declarations: map[*ast.FuncDecl]*ast.FuncDecl{}, targetDecl: fn, storeTargets: sharedStoreTargets}
+	ctx := &specializationContext{base: r, worker: a, syntax: newSpecializationSyntax(), declarations: map[*ast.FuncDecl]*ast.FuncDecl{}, targetDecl: fn, storeTargets: sharedStoreTargets, graph: graph}
 	if selected.inputAudit {
 		ctx.inputReads = &specializationInputTrace{}
 	}

@@ -60,7 +60,7 @@ func (a *Analyzer) funcIsCyclic(fn *ast.FuncDecl) bool {
 // callEdgesOf returns the declarations fn's body may call, resolved by last name segment.
 func (a *Analyzer) callEdgesOf(decl *ast.FuncDecl) []*ast.FuncDecl {
 	decl = a.readDecl(decl)
-	if edges, ok := a.callEdgeCache[decl]; ok {
+	if edges, ok := a.cachedGraphRow(decl, &a.callEdgeCache, false); ok {
 		if mapped, changed := a.parallelReadDeclSlice(edges); changed {
 			// The worker owns a cloned cache map. Replace only its entry so later
 			// reads reuse the correctly shadowed edge slice.

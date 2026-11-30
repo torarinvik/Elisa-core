@@ -36,3 +36,33 @@ func TestSpecializationGraphClone(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedSpecializationGraphRows(t *testing.T) {
+	source, target, unrelated := &ast.FuncDecl{}, &ast.FuncDecl{}, &ast.FuncDecl{}
+	backing := []*ast.FuncDecl{target, unrelated}
+	graph := specializationGraphBase{
+		edges:      map[*ast.FuncDecl][]*ast.FuncDecl{source: backing[:1], unrelated: nil},
+		components: map[*ast.FuncDecl][]*ast.FuncDecl{source: {source}},
+	}
+	worker := func() *Analyzer {
+		return &Analyzer{parallel: &parallelWorkerState{imported: map[*ast.FuncDecl]bool{source: true, target: true}, specialization: &specializationContext{graph: graph}}}
+	}
+	first, second := worker(), worker()
+	edges := first.callEdgesOf(source)
+	if len(edges) != 1 || edges[0] != target || cap(edges) != 1 || len(first.callEdgeCache) != 1 {
+		t.Fatal("expected only the requested, capacity-limited edge row")
+	}
+	if component := first.storeFlowComponent(source); len(component) != 1 || component[0] != source {
+		t.Fatal("edge and component rows were mixed")
+	}
+	first.callEdgeCache[source] = nil
+	if first.callEdgesOf(source) != nil || second.callEdgesOf(source)[0] != target {
+		t.Fatal("worker-local nil override escaped its scope")
+	}
+	if row, found := first.cachedGraphRow(unrelated, &first.callEdgeCache, false); !found || row != nil {
+		t.Fatal("cached nil edges must be distinguishable from a missing row")
+	}
+	if second.storeFlowSCC != nil || graph.edges[source][0] != target || backing[1] != unrelated {
+		t.Fatal("worker changed the canonical graph or populated an unrelated cache")
+	}
+}

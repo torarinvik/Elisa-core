@@ -15,7 +15,7 @@ import (
 // function's component is computed once.
 func (a *Analyzer) storeFlowComponent(decl *ast.FuncDecl) []*ast.FuncDecl {
 	decl = a.readDecl(decl)
-	if comp, ok := a.storeFlowSCC[decl]; ok {
+	if comp, ok := a.cachedGraphRow(decl, &a.storeFlowSCC, true); ok {
 		if mapped, changed := a.parallelReadDeclSlice(comp); changed {
 			// Warm SCCs contain canonical declarations. Translate them into this
 			// worker's read identities and keep the shadow-bearing slice local.
@@ -33,7 +33,7 @@ func (a *Analyzer) storeFlowComponent(decl *ast.FuncDecl) []*ast.FuncDecl {
 			if !storeFlowSummarizable(c) {
 				continue
 			}
-			if _, done := a.storeFlowSCC[c]; !done {
+			if _, done := a.cachedGraphRow(c, &a.storeFlowSCC, true); !done {
 				out = append(out, c)
 			}
 		}
