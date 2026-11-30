@@ -348,3 +348,26 @@ func fillMayAdoptPreludeFor() string {
 	}
 	return fillMayAdoptScopePrelude
 }
+
+func TestSpecializationUsesFrozenFillSummary(t *testing.T) {
+	grow := &ast.FuncDecl{Name: "grow"}
+	read := &ast.FuncDecl{Name: "read"}
+	summary := map[*ast.FuncDecl]bool{grow: true, read: false}
+	worker := &Analyzer{parallel: &parallelWorkerState{specialization: &specializationContext{
+		graph: specializationGraphBase{fillMayAdopt: summary},
+	}}}
+	private := *read
+	if !worker.fillMayAdopt(grow) || worker.fillMayAdopt(read) || !worker.fillMayAdopt(&private) {
+		t.Fatal("expected frozen facts for canonical declarations and conservative treatment of private declarations")
+	}
+	if worker.fillMayAdoptSet != nil {
+		t.Fatal("specialization materialized a private summary for a frozen graph")
+	}
+	worker.fillMayAdoptSet = map[*ast.FuncDecl]bool{&private: false, grow: false}
+	if worker.fillMayAdopt(&private) || worker.fillMayAdopt(grow) || worker.fillMayAdopt(read) {
+		t.Fatal("expected private rows to take precedence while retaining canonical rows")
+	}
+	if !summary[grow] || len(summary) != 2 {
+		t.Fatal("private facts changed the frozen summary")
+	}
+}

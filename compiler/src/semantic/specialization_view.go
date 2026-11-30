@@ -145,7 +145,8 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 			analyzerSnapshot.funcDeclUsings = nil
 			sharedStoreTargets = analyzerSnapshot.paramStoreTargets
 			analyzerSnapshot.paramStoreTargets = nil
-			graph = specializationGraphBase{edges: analyzerSnapshot.callEdgeCache, components: analyzerSnapshot.storeFlowSCC}
+			graph = specializationGraphBase{edges: analyzerSnapshot.callEdgeCache, components: analyzerSnapshot.storeFlowSCC, fillMayAdopt: analyzerSnapshot.fillMayAdoptSet}
+			analyzerSnapshot.fillMayAdoptSet = nil
 			analyzerSnapshot.callEdgeCache = nil
 			analyzerSnapshot.storeFlowSCC = nil
 			// The taint scanner only inserts settled rows. The root stays

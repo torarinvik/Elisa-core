@@ -41,8 +41,9 @@ func cloneSpecializationFuncDeclSliceMap(src map[*ast.FuncDecl][]*ast.FuncDecl, 
 // Shared codegen freezes these canonical tables for the worker lifetime.
 // A row copied on first access has the same append isolation as a cloned row.
 type specializationGraphBase struct {
-	edges      map[*ast.FuncDecl][]*ast.FuncDecl
-	components map[*ast.FuncDecl][]*ast.FuncDecl
+	fillMayAdopt map[*ast.FuncDecl]bool
+	edges        map[*ast.FuncDecl][]*ast.FuncDecl
+	components   map[*ast.FuncDecl][]*ast.FuncDecl
 }
 
 func (a *Analyzer) cachedGraphRow(decl *ast.FuncDecl, local *map[*ast.FuncDecl][]*ast.FuncDecl, component bool) ([]*ast.FuncDecl, bool) {

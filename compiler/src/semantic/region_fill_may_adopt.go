@@ -11,6 +11,16 @@ import (
 // syntactic over-approximation used for callees whose body summary (ambientFillAnalyzed /
 // ambientFillFresh) is not available yet — declared later, or recursive and still in progress.
 func (a *Analyzer) fillMayAdopt(decl *ast.FuncDecl) bool {
+	if a.parallel != nil && a.parallel.specialization != nil {
+		if base := a.parallel.specialization.graph.fillMayAdopt; base != nil {
+			// copyDecl installs facts for private declarations in the worker map.
+			if adopt, known := a.fillMayAdoptSet[decl]; known {
+				return adopt
+			}
+			adopt, known := base[decl]
+			return adopt || !known
+		}
+	}
 	if a.fillMayAdoptSet == nil {
 		a.fillMayAdoptSet = a.computeFillMayAdopt()
 	}
