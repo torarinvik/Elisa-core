@@ -1,4 +1,4 @@
-include "../worktrees/elisa-core-nw/compiler/runtime/elisacore_std/elisacore_runtime.elisa"
+include "../compiler/runtime/elisacore_std/elisacore_runtime.elisa"
 
 # A reduction of nw-core's display list: a STRUCT holding two darrays that grow
 # interleaved, then serialized into a THIRD darray, then read back. That third
