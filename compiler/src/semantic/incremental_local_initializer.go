@@ -254,7 +254,7 @@ func (a *Analyzer) analyzeLocalInitializer(n *ast.VarDeclStmt, expected Type) Ty
 
 var primitiveLocalSchemaValid = func() bool {
 	typ := reflect.TypeOf(ast.VarDeclStmt{})
-	fields := []string{"Position:lexer.Pos", "Name:string", "Mutable:bool", "BindingExplicit:bool", "Type:ast.TypeExpr", "Value:ast.Expr", "Owner:ast.Expr", "Ghost:bool"}
+	fields := []string{"Position:lexer.Pos", "Name:string", "Mutable:bool", "BindingExplicit:bool", "Type:ast.TypeExpr", "Value:ast.Expr", "Owner:ast.Expr", "Ghost:bool", "Binder:bool"}
 	if typ.NumField() != len(fields) {
 		return false
 	}

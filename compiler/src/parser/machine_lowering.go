@@ -183,7 +183,7 @@ func (p *Parser) lowerMachineArm(arm *machineArm, st *machineState, stateByName 
 		case pat.wild:
 		case pat.bind != "":
 			if pat.bind != field.name {
-				aliasDecls = append(aliasDecls, &ast.VarDeclStmt{Position: pat.pos, Name: pat.bind, Value: &ast.Ident{Position: pat.pos, Name: field.name}})
+				aliasDecls = append(aliasDecls, &ast.VarDeclStmt{Position: pat.pos, Name: pat.bind, Value: &ast.Ident{Position: pat.pos, Name: field.name}, Binder: true})
 			}
 		case pat.cond != nil:
 			if exprMentionsIdent(pat.cond, field.name) {
@@ -228,7 +228,7 @@ func (p *Parser) lowerMachineArm(arm *machineArm, st *machineState, stateByName 
 		guard = &ast.ExprBlock{
 			Position: arm.pos,
 			Stmts: []ast.Stmt{
-				&ast.VarDeclStmt{Position: arm.pos, Name: arm.inputBind, Value: &ast.Ident{Position: arm.pos, Name: inputVar}},
+				&ast.VarDeclStmt{Position: arm.pos, Name: arm.inputBind, Value: &ast.Ident{Position: arm.pos, Name: inputVar}, Binder: true},
 			},
 			Value: guard,
 		}
@@ -239,7 +239,7 @@ func (p *Parser) lowerMachineArm(arm *machineArm, st *machineState, stateByName 
 	if arm.inputBind != "" {
 		// The body has a separate arm-local binder. The guard's ExprBlock above
 		// has its own scope, so neither path leaks the name to a sibling arm.
-		body = append(body, &ast.VarDeclStmt{Position: arm.pos, Name: arm.inputBind, Value: &ast.Ident{Position: arm.pos, Name: inputVar}})
+		body = append(body, &ast.VarDeclStmt{Position: arm.pos, Name: arm.inputBind, Value: &ast.Ident{Position: arm.pos, Name: inputVar}, Binder: true})
 	}
 	body = append(body, aliasDecls...)
 	body = append(body, arm.body...)

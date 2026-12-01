@@ -93,3 +93,34 @@ def fill(values: mutable i64[4]&, seed: i64) -> void:
 		}
 	}
 }
+
+// A machine arm's payload alias may share its spelling with a field of another state, whose slot
+// is a local of the enclosing scope. The parser declares the alias for the pattern; the source
+// never wrote `value = ...`, so it is not a silent shadow. A source line in the arm still is.
+func TestMachinePayloadAliasIsNotAnUntypedShadow(t *testing.T) {
+	machine := func(body string) string {
+		return `
+def main() -> i64:
+    ticks: mutable i64 = 0
+    machine over ticks while ticks < 2:
+        state Run(source: i64)
+        state Check(value: i64)
+        start Run(1)
+        Run(value), _:
+            ticks <- ticks + 1
+` + body + `
+            -> Check(value + 1)
+        Check(value), _:
+            return value
+    return 0
+`
+	}
+	accepted := allDiagnostics(analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "machine_payload_alias.elisa", machine(""), AnalyzeOptions{}))
+	if strings.Contains(accepted, "declares a new local") {
+		t.Fatalf("payload alias reported as a silent shadow:\n%s", accepted)
+	}
+	rejected := allDiagnostics(analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "machine_arm_shadow.elisa", machine("            if ticks > 0:\n                ticks = 5"), AnalyzeOptions{}))
+	if !strings.Contains(rejected, `"ticks" = ... declares a new local that shadows the outer local "ticks"`) {
+		t.Fatalf("a written shadow inside a machine arm went unreported:\n%s", rejected)
+	}
+}

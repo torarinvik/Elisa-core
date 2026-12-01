@@ -11,7 +11,7 @@ func (a *Analyzer) checkUntypedShadow(n *ast.VarDeclStmt) {
 	if a.reportWrappedBodyParamRedeclaration(n) {
 		return
 	}
-	if n == nil || n.Type != nil || n.Mutable || n.Ghost || n.Name == "_" || a.currentScope == nil {
+	if n == nil || n.Type != nil || n.Mutable || n.Ghost || n.Binder || n.Name == "_" || a.currentScope == nil {
 		return
 	}
 	if _, here := a.currentScope.Symbols[n.Name]; here {

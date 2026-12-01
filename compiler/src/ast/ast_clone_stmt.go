@@ -49,7 +49,7 @@ func CloneStmtSubst(stmt Stmt, subst map[string]Expr) Stmt {
 		if (n.Value != nil && value == nil) || (n.Owner != nil && owner == nil) {
 			return nil
 		}
-		return &VarDeclStmt{Position: n.Position, Name: n.Name, Mutable: n.Mutable, Type: n.Type, Value: value, Owner: owner, Ghost: n.Ghost}
+		return &VarDeclStmt{Position: n.Position, Name: n.Name, Mutable: n.Mutable, Type: n.Type, Value: value, Owner: owner, Ghost: n.Ghost, Binder: n.Binder}
 	case *AssignStmt:
 		target := CloneExprSubst(n.Target, subst)
 		value := CloneExprSubst(n.Value, subst)

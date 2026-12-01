@@ -66,6 +66,10 @@ type VarDeclStmt struct {
 	// ERASED from codegen. SOUNDNESS: no real variable/return/field/effect may depend on a ghost
 	// value (enforced in the analyzer), and the backend emits nothing for a ghost decl.
 	Ghost bool
+	// Binder marks a local the parser declares for a name a pattern binds, such as a machine
+	// arm's payload alias or input binder. The source never wrote `name = value`, so the local
+	// is not the untyped redeclaration that the silent-shadow diagnostic looks for.
+	Binder bool
 }
 type LetDestructureStmt struct {
 	Position lexer.Pos

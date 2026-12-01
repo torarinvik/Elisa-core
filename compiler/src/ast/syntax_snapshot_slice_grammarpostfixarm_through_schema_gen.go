@@ -491,7 +491,7 @@ var syntaxFastTypes = map[reflect.Type][]string{
 	reflect.TypeOf(UnaryExpr{}):                 {"Position:lexer.Pos", "Op:lexer.TokenKind", "Operand:ast.Expr", "LoweredCall:*ast.CallExpr"},
 	reflect.TypeOf(UnwrapElseExpr{}):            {"Position:lexer.Pos", "Value:ast.Expr", "Fallback:ast.Expr", "Recovery:*ast.RecoveryClause", "LegacyImplicitElse:bool"},
 	reflect.TypeOf(UsingDecl{}):                 {"Position:lexer.Pos", "Name:string", "Member:string", "Alias:string"},
-	reflect.TypeOf(VarDeclStmt{}):               {"Position:lexer.Pos", "Name:string", "Mutable:bool", "BindingExplicit:bool", "Type:ast.TypeExpr", "Value:ast.Expr", "Owner:ast.Expr", "Ghost:bool"},
+	reflect.TypeOf(VarDeclStmt{}):               {"Position:lexer.Pos", "Name:string", "Mutable:bool", "BindingExplicit:bool", "Type:ast.TypeExpr", "Value:ast.Expr", "Owner:ast.Expr", "Ghost:bool", "Binder:bool"},
 	reflect.TypeOf(VariantTestExpr{}):           {"Position:lexer.Pos", "Pattern:*ast.MatchVariantPattern"},
 	reflect.TypeOf(VisitArm{}):                  {"Position:lexer.Pos", "TargetName:string", "BindName:string", "ChildResultsName:string", "ChildBindings:[]ast.VisitArmChildBinding", "Guard:ast.Expr", "Wildcard:bool", "Body:[]ast.Stmt"},
 	reflect.TypeOf(VisitArmChildBinding{}):      {"Position:lexer.Pos", "FieldName:string", "BindName:string"},
