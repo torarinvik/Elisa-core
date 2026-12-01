@@ -2,7 +2,10 @@
 
 package semantic
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // SOUNDNESS: SMT symbols are keyed by spelling, so a binding that shadows another must not inherit
 // the other's facts. Each case returns a value that violates its ensure for some input, and each
@@ -106,5 +109,58 @@ def shadowed(x: i64) -> i64:
 	result := analyzeContractStrict(t, "shadow_ensure_call.elisa", src)
 	if ensureFailuresFor(result.Errors(), "shadowed") != 1 {
 		t.Fatalf("exactly the shadowed return must stay unproven; got: %v", result.Errors())
+	}
+}
+
+// SOUNDNESS: a struct field's `where` refinement must not be discharged by the fact of a parameter
+// that the value's name shadows. A proven assertion matched the instantiated goal by spelling, so
+// `Positive{value: value}` with a loop's `value` took the refined parameter's `value > 0`.
+func TestShadowedRefinedParamDoesNotDischargeFieldRefinement(t *testing.T) {
+	cases := map[string]string{
+		"loop_binding": `
+struct Positive:
+    value: i64 where value > 0
+
+def loop_binding(value: i64 where value > 0, inputs: darray[i64]) -> i64:
+    total: mutable i64 = 0
+    for value in inputs |total|:
+        item: Positive = Positive{value: value}
+        total <- total + item.value
+    return total
+`,
+		"nested_local": `
+struct Positive:
+    value: i64 where value > 0
+
+def nested_local(value: i64 where value > 0, other: i64) -> i64:
+    if other > 3:
+        value: i64 = other - 10
+        item: Positive = Positive{value: value}
+        return item.value
+    return 1
+`,
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			errs := strings.Join(analyzeContractStrict(t, name+".elisa", src).Errors(), "\n")
+			if !strings.Contains(errs, "could not be proven statically") {
+				t.Fatalf("%s: the shadowing value is unrefined and must not satisfy the field's refinement; got: %s", name, errs)
+			}
+		})
+	}
+}
+
+// The parameter's own fact still discharges the field refinement where the name is not shadowed.
+func TestRefinedParamStillDischargesFieldRefinement(t *testing.T) {
+	src := `
+struct Positive:
+    value: i64 where value > 0
+
+def unshadowed(value: i64 where value > 0) -> i64:
+    item: Positive = Positive{value: value}
+    return item.value
+`
+	if errs := analyzeContractStrict(t, "unshadowed.elisa", src).Errors(); len(errs) != 0 {
+		t.Fatalf("the parameter's refinement proves the field's; got: %v", errs)
 	}
 }

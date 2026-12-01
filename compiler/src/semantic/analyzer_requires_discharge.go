@@ -408,14 +408,21 @@ func (a *Analyzer) proveRequiresClause(expr ast.Expr, subst map[string]ast.Expr)
 	// particularly important for field-place assertions: affineOf intentionally does not model an
 	// arbitrary `object.field` as an immutable scalar, while the assertion fact is nevertheless sound
 	// and is invalidated whenever that place (or one of its roots) may be mutated.
+	// Facts match by spelling, so a fact counts only while each of its names still denotes the
+	// binding it denoted when the fact was recorded: a loop binding or local that shadows a refined
+	// parameter must not inherit the parameter's `where` fact.
 	instantiated := substituteIdents(expr, subst)
 	goalKey := optimizationExprString(stripOptimizationParens(instantiated))
 	if goalKey != "" {
 		for sc := a.currentScope; sc != nil; sc = sc.Parent {
 			for _, fact := range sc.smtAssertFacts {
-				if optimizationExprString(stripOptimizationParens(fact.Expr)) == goalKey {
+				if optimizationExprString(stripOptimizationParens(fact.Expr)) == goalKey &&
+					a.hypothesisFactBindingsCurrent(sc, assertHypothesisFact{fact: fact}) {
 					return requiresProven
 				}
+			}
+			if sc.closedWorld {
+				break
 			}
 		}
 	}
