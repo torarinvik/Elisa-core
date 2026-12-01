@@ -204,8 +204,10 @@ func (a *Analyzer) analyzeMoveExpr(expr *ast.MoveExpr) Type {
 // invalidateStorageViewsForMovedContainer: `move xs` hands xs's buffer (and its elements) to a
 // new owner -- a callee that may free or drain it, or a `for e in move xs` drain that moves every
 // element out. A reference or view taken into xs before the move (`x = &xs[0]`, `xs.as_sview()`)
-// no longer points into storage this function owns, exactly as after a relocating push, so it is
-// funnelled through the same storage-view invalidation and a later use is a stale reference.
+// no longer points into storage this function owns, so it is funnelled through the same
+// storage-view invalidation and a later use is a stale reference. Unlike a relocating push, the
+// new owner may free the buffer, so a stable reserve_commit backing does not keep it valid: the
+// invalidation is marked replaced, which the stable-backing post-pass never drops.
 func (a *Analyzer) invalidateStorageViewsForMovedContainer(operand ast.Expr, operandType Type) {
 	if a == nil || operand == nil || len(a.currentStorageViewDeps) == 0 {
 		return
@@ -220,5 +222,5 @@ func (a *Analyzer) invalidateStorageViewsForMovedContainer(operand ast.Expr, ope
 	default:
 		return
 	}
-	a.invalidateStorageViewsForSource(stripOptimizationParens(operand), storageViewMutationReason(operand, "move"))
+	a.invalidateStorageViewsForSourceMode(stripOptimizationParens(operand), storageViewMutationReason(operand, "move"), true)
 }

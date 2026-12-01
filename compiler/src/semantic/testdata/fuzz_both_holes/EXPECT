@@ -10,3 +10,5 @@ aff_closure_one_shot_unbound.neg.elisa	default	:13:18-20: a closure that moves c
 aff_closure_one_shot_in_loop.neg.elisa	default	is consumed on every iteration
 drain_with_live_ref.neg.elisa	strict	:8:12-13: stale reference requires can[Unsafe]
 move_with_live_view.neg.elisa	strict	:9:12-13: stale reference requires can[Unsafe]
+drain_with_live_ref.neg.elisa	default	:8:12-13: view "x" cannot be used: storage dependency facts were invalidated by move of buf
+move_with_live_view.neg.elisa	default	:9:12-13: view "v" cannot be used: storage dependency facts were invalidated by move of buf

@@ -61,10 +61,11 @@ type storageViewDependencyState struct {
 	// (`&xs[i]`), not merely a value derived from it. Only these are invalidated by a callee's
 	// mutable borrow; see invalidateStorageViewsForMutableRefArg.
 	Interior bool
-	// Replaced: the invalidation was a whole-value store (`xs <- [...]`), which points the
-	// container at a different buffer. A reserve_commit/fixed backing keeps the OLD base in
-	// place across growth, but that does not make the view alias the new contents, so the
-	// stable-backing post-pass must not drop it.
+	// Replaced: the invalidation took the buffer away from the container: a whole-value store
+	// (`xs <- [...]`) points the container at a different buffer, and a move (`move xs`) hands
+	// the buffer to a new owner that may free it. A reserve_commit/fixed backing keeps the OLD
+	// base in place across growth, but that does not make the view alias the new contents or
+	// keep a moved buffer alive, so the stable-backing post-pass must not drop it.
 	Replaced bool
 }
 

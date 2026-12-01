@@ -13,7 +13,8 @@ import (
 //   - F3: a call passes a container by mutable reference AND a view of it (validateCallArgAliasAccess
 //     now treats view parameters as borrows of the viewed storage; strict, like `&buf[0]`);
 //   - F12: a closure moving a captured affine value is one-shot (analyzer_one_shot_closure.go);
-//   - F16: `move xs` (a callee or a drain) leaves earlier views/refs into xs stale (strict).
+//   - F16: `move xs` (a callee or a drain) leaves earlier views/refs into xs stale, in strict
+//     mode and by default, even when xs's buffer would otherwise get a stable backing.
 //
 // F1 (a returned view of a local darray / struct field) is NOT a stage0 hole: see
 // view_return_adopted.pos.elisa.
