@@ -51,7 +51,15 @@ endif
 ifeq ($(origin CGO_CXXFLAGS),undefined)
 export CGO_CXXFLAGS := -O2 -g -I$(LLVM_INCLUDE_DIR)
 endif
+# MSYS2 names LLVM's import library after its version (libLLVM-23.dll.a), so the Windows
+# #cgo lines give only the directories and the library comes from llvm-config here.
+# Windows has no rpath; the LLVM DLL is found beside clang on PATH.
+ifeq ($(OS),Windows_NT)
+LLVM_WINDOWS_LIBRARY := $(shell $(LLVM_CONFIG) --link-shared --libs)
 ifeq ($(origin CGO_LDFLAGS),undefined)
+export CGO_LDFLAGS := -L$(LLVM_LIBRARY_DIR) $(LLVM_WINDOWS_LIBRARY)
+endif
+else ifeq ($(origin CGO_LDFLAGS),undefined)
 export CGO_LDFLAGS := -L$(LLVM_LIBRARY_DIR) -Wl,-rpath,$(LLVM_LIBRARY_DIR)
 endif
 endif
@@ -62,6 +70,10 @@ endif
 # set them persistently with `go env -w CC=gcc CXX=g++` so every check sees the same.
 STAGE0_FORWARDED_VARIABLES := CC CXX CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
 STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES),$(if $(filter environment command,$(origin $(variable))),'$(variable)=$($(variable))'))
+# On Windows the link flags carry the LLVM library itself, so they are always passed on.
+ifeq ($(OS),Windows_NT)
+STAGE0_FORWARDED_ENVIRONMENT += $(if $(filter file,$(origin CGO_LDFLAGS)),'CGO_LDFLAGS=$(CGO_LDFLAGS)')
+endif
 
 # Fast packages: everything EXCEPT the heavy elisacore/src package. ~12s cold, instant cached.
 # Includes the fixture suites under ./test/ that are fast (analyzer/lexer-level, no native

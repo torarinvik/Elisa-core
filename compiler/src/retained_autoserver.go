@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -107,7 +106,7 @@ func ensureRetainedServer(socket string, entry string, stderr io.Writer) bool {
 		cmd.Env = append(cmd.Env, "ELISACORE_RETAINED_IDLE="+retainedAutoIdle.String())
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // outlives this invocation and its terminal
+	cmd.SysProcAttr = detachedServerAttributes()
 	if err := cmd.Start(); err != nil {
 		return false
 	}
