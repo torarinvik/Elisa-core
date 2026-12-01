@@ -134,6 +134,15 @@ class Stage0ProvenanceTests(unittest.TestCase):
         self.assertEqual(manifest["schema"], stage0_provenance.SCHEMA)
         self.assertIn(self.dependency, manifest["go_build"]["metadata"])
 
+    def test_receipt_records_the_source_revision_without_comparing_it(self) -> None:
+        receipt = self.build_current()
+        manifest = json.loads(receipt.read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["source_revision"]), {"commit", "matches_sources"})
+        manifest["source_revision"] = {"commit": "another-commit", "matches_sources": True}
+        receipt.write_text(json.dumps(manifest), encoding="utf-8")
+        with patch.object(stage0_provenance.subprocess, "run", side_effect=self.fake_go):
+            stage0_provenance.check(self.root, self.binary)
+
     def digest_current(self) -> str:
         with patch.object(stage0_provenance.subprocess, "run", side_effect=self.fake_go):
             return stage0_provenance.source_digest(self.root)

@@ -33,11 +33,11 @@ ELISA_STAGE0_PROVENANCE_SCRIPT ?= $(CURDIR)/scripts/stage0_provenance.py
 ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py
 PYTHON_BIN ?= python3
 
-# LLVM for cgo: the compiler always builds against the newest LLVM installed
-# (scripts/newest_llvm_config.sh), or LLVM_CONFIG when the caller names one. Unless the
-# caller set CGO_CFLAGS/CGO_LDFLAGS, cgo is pointed at that toolchain, with an rpath so the
-# binary finds libLLVM without LD_LIBRARY_PATH. The #cgo lines in src/backend are only the
-# fallback when no llvm-config is found. Mirrors Elisa-compiler's scripts/platform.sh.
+# LLVM for cgo: the newest LLVM installed (scripts/newest_llvm_config.sh), or LLVM_CONFIG
+# when the caller names one. Unless the caller set CGO_CFLAGS/CGO_LDFLAGS, the direct Go
+# build below is pointed at that toolchain, with an rpath so the binary finds libLLVM
+# without LD_LIBRARY_PATH. The supervised build uses the #cgo lines in src/backend, which
+# list each platform's LLVM locations newest first. Mirrors Elisa-compiler's platform.sh.
 LLVM_CONFIG ?= $(shell "$(CURDIR)/scripts/newest_llvm_config.sh")
 ifneq ($(strip $(LLVM_CONFIG)),)
 # Homebrew's llvm-config reports a versioned Cellar path that an upgrade deletes. Use the
@@ -58,9 +58,10 @@ endif
 
 # The supervised build starts from an empty environment so only declared inputs reach
 # Go. The C compilers and cgo flags are declared inputs (the provenance records them), so
-# they are passed on when the caller or this Makefile set them.
+# a caller's own CC, CXX or cgo flags are passed on. Freshness checks compare them too:
+# set them persistently with `go env -w CC=gcc CXX=g++` so every check sees the same.
 STAGE0_FORWARDED_VARIABLES := CC CXX CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
-STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES),$(if $(filter environment command file override,$(origin $(variable))),'$(variable)=$($(variable))'))
+STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES),$(if $(filter environment command,$(origin $(variable))),'$(variable)=$($(variable))'))
 
 # Fast packages: everything EXCEPT the heavy elisacore/src package. ~12s cold, instant cached.
 # Includes the fixture suites under ./test/ that are fast (analyzer/lexer-level, no native

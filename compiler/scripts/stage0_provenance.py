@@ -440,12 +440,7 @@ def _write_manifest(binary: Path, manifest: dict[str, object]) -> Path:
     temporary_name = ""
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=destination.parent,
-            prefix=destination.name + ".",
-            suffix=".tmp",
-            delete=False,
+            mode="w", encoding="utf-8", dir=destination.parent, prefix=destination.name + ".", suffix=".tmp", delete=False
         ) as stream:
             temporary_name = stream.name
             json.dump(manifest, stream, indent=2, sort_keys=True)
@@ -490,6 +485,17 @@ def _publish_pair(staged_binary: Path, staged_receipt: Path, binary: Path) -> Pa
     return receipt
 
 
+def _source_revision(root: Path) -> dict[str, object]:
+    """The Git commit the sources come from, for people who rebuild this compiler. Not compared."""
+    def git(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, text=True, check=False)
+    commit, changes = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", ".")
+    return {
+        "commit": commit.stdout.strip() if commit.returncode == 0 else "",
+        "matches_sources": commit.returncode == 0 and changes.returncode == 0 and not changes.stdout.strip(),
+    }
+
+
 def build(root: Path, binary: Path) -> Path:
     root = root.resolve()
     binary = binary.expanduser().resolve()
@@ -516,15 +522,7 @@ def build(root: Path, binary: Path) -> Path:
         if smt_stamp:
             stamps.append(f"-X main.smtSourceStamp={smt_stamp}")
         ldflags = ["-ldflags", " ".join(stamps)] if stamps else []
-        command = [
-            "go",
-            "build",
-            "-buildvcs=false",
-            *ldflags,
-            "-o",
-            str(staged_binary),
-            "./src",
-        ]
+        command = ["go", "build", "-buildvcs=false", *ldflags, "-o", str(staged_binary), "./src"]
         # The parity supervisor already guards this invocation and its children.
         # Keep Go in that group so it cannot outlive the outer rebuild deadline.
         if os.environ.get("ELISA_REBUILD_SUPERVISED") != "1":
@@ -547,6 +545,7 @@ def build(root: Path, binary: Path) -> Path:
             raise RuntimeError("Stage0 build returned success without producing a fresh executable")
 
         manifest = build_manifest(root, staged_binary, source_before, environment)
+        manifest["source_revision"] = _source_revision(root)
         staged_receipt = _write_manifest(staged_binary, manifest)
         return _publish_pair(staged_binary, staged_receipt, binary)
 
@@ -562,6 +561,7 @@ def check(root: Path, binary: Path) -> None:
         raise RuntimeError(f"unsupported Stage0 provenance receipt: {sidecar}")
     environment = _validate_go_build_context(root)
     current = build_manifest(root, binary, environment=environment)
+    recorded = {key: value for key, value in recorded.items() if key != "source_revision"}
     if recorded != current:
         changed: list[str] = []
         for field, description in (
