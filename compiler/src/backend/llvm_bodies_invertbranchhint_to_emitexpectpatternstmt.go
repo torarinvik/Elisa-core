@@ -294,7 +294,15 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 	if err != nil {
 		return err
 	}
-	endValue, _, err := s.emitExpr(stmt.End, loopType)
+	inclusiveEnd, inclusive := forLoopInclusiveEnd(stmt)
+	endExpr := stmt.End
+	continueOp := stmt.Op
+	if inclusive {
+		// Compare against the written bound: `hi + 1` wraps when hi is the type's maximum.
+		endExpr = inclusiveEnd
+		continueOp = lexer.TOKEN_RANGE
+	}
+	endValue, _, err := s.emitExpr(endExpr, loopType)
 	if err != nil {
 		return err
 	}
@@ -348,11 +356,11 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 	if err != nil {
 		return err
 	}
-	ascendingCond, err := s.emitForLoopContinueCmp(stmt.Op, loopType, currentValue, endValue, true)
+	ascendingCond, err := s.emitForLoopContinueCmp(continueOp, loopType, currentValue, endValue, true)
 	if err != nil {
 		return err
 	}
-	descendingCond, err := s.emitForLoopContinueCmp(stmt.Op, loopType, currentValue, endValue, false)
+	descendingCond, err := s.emitForLoopContinueCmp(continueOp, loopType, currentValue, endValue, false)
 	if err != nil {
 		return err
 	}
@@ -381,6 +389,9 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 
 	llvmPositionBuilderAtEnd(s.builder, stepBB)
 	if !s.currentBlockTerminated() {
+		if stmt.Step != nil || inclusive {
+			s.emitForLoopLeaveWhenStepPassesEnd(currentValue, endValue, stepValue, ascendingValue, exitBB)
+		}
 		nextAscending := llvmBuildAdd(s.builder, currentValue, stepValue, cStringFree("for.next.asc"))
 		nextDescending := llvmBuildSub(s.builder, currentValue, stepValue, cStringFree("for.next.desc"))
 		nextValue := llvmBuildSelect(s.builder, ascendingValue, nextAscending, nextDescending, cStringFree("for.next"))
@@ -399,6 +410,40 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 	llvmPositionBuilderAtEnd(s.builder, exitBB)
 	return nil
 }
+// forLoopInclusiveEnd returns the written bound of an inclusive `lo ..= hi` loop. The parser
+// lowers that loop to `lo ..< (hi + 1)` and gives the synthesized sum and its literal the
+// position of the `..=` token, which no written `hi + 1` can share.
+func forLoopInclusiveEnd(stmt *ast.ForStmt) (ast.Expr, bool) {
+	if stmt.Op != lexer.TOKEN_RANGE_LT {
+		return nil, false
+	}
+	sum, ok := stmt.End.(*ast.BinaryExpr)
+	if !ok || sum.Op != lexer.TOKEN_PLUS {
+		return nil, false
+	}
+	one, ok := sum.Right.(*ast.IntLit)
+	if !ok || one.Value != "1" || one.Position != sum.Position {
+		return nil, false
+	}
+	return sum.Left, true
+}
+
+// emitForLoopLeaveWhenStepPassesEnd leaves a stepped loop when the distance left to the
+// bound is smaller than the step. Adding the step would then pass the bound, and in a
+// narrow type it can wrap back into the range, so the loop would never end. An inclusive
+// loop takes the same exit after its last value, which may be the type's maximum. The distance
+// and the step magnitude are compared unsigned: both fit the type's unsigned range even
+// when the signed magnitude does not (the magnitude of i8 -128 is 128).
+func (s *functionState) emitForLoopLeaveWhenStepPassesEnd(currentValue, endValue, stepValue, ascendingValue llvmIRValueRef, exitBB llvmIRBlockRef) {
+	leftAscending := llvmBuildSub(s.builder, endValue, currentValue, cStringFree("for.left.asc"))
+	leftDescending := llvmBuildSub(s.builder, currentValue, endValue, cStringFree("for.left.desc"))
+	left := llvmBuildSelect(s.builder, ascendingValue, leftAscending, leftDescending, cStringFree("for.left"))
+	stepFits := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGE), left, stepValue, cStringFree("for.step.fits"))
+	advanceBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("for.advance"))
+	llvmBuildCondBr(s.builder, stepFits, advanceBB, exitBB)
+	llvmPositionBuilderAtEnd(s.builder, advanceBB)
+}
+
 func (s *functionState) forLoopValueType(stmt *ast.ForStmt) semantic.Type {
 	if stmt == nil {
 		return nil
