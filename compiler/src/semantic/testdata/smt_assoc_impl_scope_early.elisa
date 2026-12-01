@@ -1,3 +1,5 @@
+global region source
+
 module Ast:
     struct Pos:
         line: mutable u32

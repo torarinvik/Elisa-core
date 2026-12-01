@@ -47,8 +47,10 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		}
 		switch n.Name {
 		case "cstr":
+			a.rejectUnknownStringRegion(n)
 			return &CStrType{Shape: &WildcardShape{}, SurfaceName: "cstr", Region: n.Region}
 		case "sview":
+			a.rejectUnknownStringRegion(n)
 			return &SViewType{Region: n.Region}
 		case "dstr":
 			// dstr is an owned dynamic string: the u8 specialization of darray
@@ -408,4 +410,13 @@ func exprContainsIdent(expr ast.Expr) bool {
 		}
 	}
 	return false
+}
+
+// rejectUnknownStringRegion diagnoses `sview @r` / `cstr @r` naming no region in scope,
+// as every other region-carrying type already does. An unknown name bypassed the
+// region escape checks for borrowed strings.
+func (a *Analyzer) rejectUnknownStringRegion(n *ast.NamedType) {
+	if n.Region != "" && !a.regionQualifierDefined(n.Region) {
+		a.errorf(n.Pos(), "unknown region qualifier %q", n.Region)
+	}
 }
