@@ -33,22 +33,34 @@ ELISA_STAGE0_PROVENANCE_SCRIPT ?= $(CURDIR)/scripts/stage0_provenance.py
 ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py
 PYTHON_BIN ?= python3
 
-# LLVM for cgo: the #cgo lines in src/backend carry per-OS defaults (Homebrew on macOS,
-# /usr/lib/llvm-* on Linux). When llvm-config is reachable (LLVM_CONFIG, else PATH) and the
-# caller set no CGO_CFLAGS/CGO_LDFLAGS, point cgo at that toolchain instead, with an rpath so
-# the binary finds libLLVM without LD_LIBRARY_PATH. Mirrors Elisa-compiler's scripts/platform.sh.
-LLVM_CONFIG ?= $(shell command -v llvm-config 2>/dev/null || command -v llvm-config-21 2>/dev/null)
+# LLVM for cgo: the compiler always builds against the newest LLVM installed
+# (scripts/newest_llvm_config.sh), or LLVM_CONFIG when the caller names one. Unless the
+# caller set CGO_CFLAGS/CGO_LDFLAGS, cgo is pointed at that toolchain, with an rpath so the
+# binary finds libLLVM without LD_LIBRARY_PATH. The #cgo lines in src/backend are only the
+# fallback when no llvm-config is found. Mirrors Elisa-compiler's scripts/platform.sh.
+LLVM_CONFIG ?= $(shell "$(CURDIR)/scripts/newest_llvm_config.sh")
 ifneq ($(strip $(LLVM_CONFIG)),)
+# Homebrew's llvm-config reports a versioned Cellar path that an upgrade deletes. Use the
+# installation's stable prefix (the directory above llvm-config) when it holds LLVM itself.
+LLVM_PREFIX := $(abspath $(dir $(LLVM_CONFIG))..)
+LLVM_INCLUDE_DIR := $(if $(wildcard $(LLVM_PREFIX)/include/llvm-c),$(LLVM_PREFIX)/include,$(shell $(LLVM_CONFIG) --includedir))
+LLVM_LIBRARY_DIR := $(if $(wildcard $(LLVM_PREFIX)/lib/libLLVM.*),$(LLVM_PREFIX)/lib,$(shell $(LLVM_CONFIG) --libdir))
 ifeq ($(origin CGO_CFLAGS),undefined)
-export CGO_CFLAGS := -O2 -g -I$(shell $(LLVM_CONFIG) --includedir)
+export CGO_CFLAGS := -O2 -g -I$(LLVM_INCLUDE_DIR)
 endif
 ifeq ($(origin CGO_CXXFLAGS),undefined)
-export CGO_CXXFLAGS := -O2 -g -I$(shell $(LLVM_CONFIG) --includedir)
+export CGO_CXXFLAGS := -O2 -g -I$(LLVM_INCLUDE_DIR)
 endif
 ifeq ($(origin CGO_LDFLAGS),undefined)
-export CGO_LDFLAGS := -L$(shell $(LLVM_CONFIG) --libdir) -Wl,-rpath,$(shell $(LLVM_CONFIG) --libdir)
+export CGO_LDFLAGS := -L$(LLVM_LIBRARY_DIR) -Wl,-rpath,$(LLVM_LIBRARY_DIR)
 endif
 endif
+
+# The supervised build starts from an empty environment so only declared inputs reach
+# Go. The C compilers and cgo flags are declared inputs (the provenance records them), so
+# they are passed on when the caller or this Makefile set them.
+STAGE0_FORWARDED_VARIABLES := CC CXX CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
+STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES),$(if $(filter environment command file override,$(origin $(variable))),'$(variable)=$($(variable))'))
 
 # Fast packages: everything EXCEPT the heavy elisacore/src package. ~12s cold, instant cached.
 # Includes the fixture suites under ./test/ that are fast (analyzer/lexer-level, no native
@@ -91,7 +103,7 @@ test-full:
 build:
 	mkdir -p bin
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
 	else \
 		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o bin/elisac ./src && rm -f bin/elisac.provenance.json; \
 	fi
@@ -104,7 +116,7 @@ build:
 install:
 	mkdir -p "$${HOME}/.elisac"
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
 	else \
 		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o "$${HOME}/.elisac/elisac-stage0" ./src && rm -f "$${HOME}/.elisac/elisac-stage0.provenance.json"; \
 	fi

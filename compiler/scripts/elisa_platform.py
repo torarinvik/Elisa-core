@@ -18,10 +18,10 @@ def _llvm_config() -> str:
     env = os.environ.get("LLVM_CONFIG")
     if env:
         return env
-    found = shutil.which("llvm-config")
-    if found:
-        return found
-    return "/opt/homebrew/opt/llvm/bin/llvm-config"
+    # Always the newest LLVM installed on this machine.
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "newest_llvm_config.sh")
+    newest = subprocess.run(["bash", script], capture_output=True, text=True).stdout.strip()
+    return newest or shutil.which("llvm-config") or "/opt/homebrew/opt/llvm/bin/llvm-config"
 
 
 LLVM_CONFIG = _llvm_config()

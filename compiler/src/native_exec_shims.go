@@ -428,20 +428,35 @@ func llvmNativeLinkFlags(existing []string) []string {
 			flags = appendExistingLibraryDirFlag(flags, "/usr/local/opt/llvm/lib", existing)
 		}
 	case "linux":
-		for _, dir := range []string{
-			"/usr/lib/llvm-21/lib",
-			"/usr/lib/llvm-20/lib",
-			"/usr/lib/llvm-19/lib",
-			"/usr/lib/llvm-18/lib",
-			"/usr/lib/llvm-17/lib",
-			"/usr/lib/llvm-16/lib",
-			"/usr/lib/llvm-15/lib",
-		} {
+		for _, dir := range newestFirstLinuxLLVMLibraryDirs() {
 			flags = appendExistingLibraryDirFlag(flags, dir, existing)
 		}
 	}
 	flags = append(flags, "-lLLVM-C", "-lLLVM")
 	return flags
+}
+
+// newestFirstLinuxLLVMLibraryDirs lists Debian/Ubuntu's /usr/lib/llvm-<major>/lib
+// directories, newest LLVM first, so the linker finds the newest installed LLVM.
+func newestFirstLinuxLLVMLibraryDirs() []string {
+	installations, _ := filepath.Glob("/usr/lib/llvm-*")
+	type installation struct {
+		major int
+		dir   string
+	}
+	found := make([]installation, 0, len(installations))
+	for _, dir := range installations {
+		var major int
+		if _, err := fmt.Sscanf(filepath.Base(dir), "llvm-%d", &major); err == nil {
+			found = append(found, installation{major: major, dir: filepath.Join(dir, "lib")})
+		}
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].major > found[j].major })
+	dirs := make([]string, len(found))
+	for i, entry := range found {
+		dirs[i] = entry.dir
+	}
+	return dirs
 }
 
 func appendExistingLibraryDirFlag(flags []string, dir string, existing []string) []string {

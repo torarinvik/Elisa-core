@@ -7,7 +7,7 @@
 #
 #   ELISA_HOST_OS            Darwin | Linux | ...
 #   ELISA_LLVM_BIN_DIR       llvm-config --bindir   (clang, opt, llc, llvm-mc, wasm-ld ...)
-#   LLVM_CONFIG              $LLVM_CONFIG, else llvm-config on PATH, else Homebrew's (Darwin)
+#   LLVM_CONFIG              $LLVM_CONFIG, else the newest installed (newest_llvm_config.sh)
 #   ELISA_LLVM_LIBDIR        llvm-config --libdir
 #   ELISA_LLVM_LIBS          what replaces `-lLLVM`: -lLLVM when libLLVM.{so,dylib} exists,
 #                            else -lLLVM-<major>, else the static archives in one link group
@@ -37,11 +37,9 @@ else
 fi
 
 if [[ -z "${LLVM_CONFIG:-}" ]]; then
-    LLVM_CONFIG="$(command -v llvm-config 2>/dev/null || true)"
-    if [[ -z "$LLVM_CONFIG" && -x /opt/homebrew/opt/llvm/bin/llvm-config ]]; then
-        LLVM_CONFIG=/opt/homebrew/opt/llvm/bin/llvm-config
-    fi
-    [[ -n "$LLVM_CONFIG" ]] || LLVM_CONFIG="$(command -v llvm-config-21 2>/dev/null || echo llvm-config)"
+    # Always the newest LLVM installed on this machine.
+    LLVM_CONFIG="$(bash "$(dirname "${BASH_SOURCE[0]}")/newest_llvm_config.sh")"
+    [[ -n "$LLVM_CONFIG" ]] || LLVM_CONFIG=llvm-config
 fi
 export LLVM_CONFIG
 # Prefer llvm-config's own directory when it is the toolchain bin dir (Homebrew's stable
