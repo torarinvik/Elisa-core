@@ -6,6 +6,6 @@ package memoryfills
 // The elisac_full_debug tag keeps the full debug information from cgo.
 
 /*
-#cgo CXXFLAGS: -gline-tables-only
+#cgo CXXFLAGS: -g1
 */
 import "C"
