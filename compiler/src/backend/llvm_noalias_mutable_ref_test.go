@@ -110,3 +110,27 @@ func TestNoaliasNotStampedOnDarrayRef(t *testing.T) {
 		t.Fatalf("expected NO noalias on a mutable darray ref, got:\n%s", output)
 	}
 }
+
+// A plain `extern` may be native C, which can legitimately alias its pointer
+// arguments, so its declaration carries no noalias while the Elisa caller that
+// lends it a mutable reference still does.
+const noaliasExternDeclarationSrc = `extern fill(target: mutable i32&) -> void
+
+def forward(x: mutable i32&) -> void:
+    fill(x)
+`
+
+func TestNoaliasNotStampedOnExternDeclaration(t *testing.T) {
+	t.Setenv("ELISACORE_MAY_ALIAS", "")
+	result := parseAndAnalyzeBackendTest(t, "na_extern.elisa", noaliasExternDeclarationSrc)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
+	}
+	if !strings.Contains(output, "declare void @fill(ptr)") {
+		t.Fatalf("expected the extern declaration without noalias, got:\n%s", output)
+	}
+	if !defineLineHasNoalias(output) {
+		t.Fatalf("expected noalias on the Elisa caller's mutable-ref param, got:\n%s", output)
+	}
+}

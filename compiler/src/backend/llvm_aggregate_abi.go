@@ -282,9 +282,10 @@ func (g *llvmGenerator) applyMutableRefNoaliasAttrs(fn llvmIRValueRef, fnType *s
 	if fn == nil || fnType == nil || !g.noaliasMutableRefs {
 		return
 	}
-	// At the C-ABI boundary the callee is foreign code that may legitimately alias
-	// its pointer args; never promise restrict across it.
-	if funcTypeIsCABI(fnType) {
+	// At the C-ABI boundary, and at a plain `extern` whose callee may be native C,
+	// the callee is foreign code that may legitimately alias its pointer args; never
+	// promise restrict across it.
+	if funcTypeIsCABI(fnType) || fnType.IsNativeExtern {
 		return
 	}
 	for i, param := range fnType.Params {
