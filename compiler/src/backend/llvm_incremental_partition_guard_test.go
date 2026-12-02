@@ -81,23 +81,31 @@ define i32 @main() {
  "@alias = alias void (), ptr @init\n",
  "module asm \".text\"\n",
  "@address = global ptr blockaddress(@init, %body)\n",
- "" // inline assembly injected into an existing function below
+ "", // inline assembly injected into an existing function below
+ "", // the trap-exit pass's bare trap, which names nothing and so still clones
+ "" // the trap's text with an operand, which is ordinary inline assembly
+ };
+ const char *injected[] = {
+  nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+  " call void asm sideeffect \"\", \"\"()\n",
+  " call void asm sideeffect \"brk #0x1\", \"\"()\n",
+  " call void asm sideeffect \"brk #0x1\", \"r\"(i32 %next)\n"
  };
  for (unsigned i=0; i<sizeof(extras)/sizeof(extras[0]); ++i) {
   llvm::LLVMContext context;
   llvm::SMDiagnostic error;
   auto input = base + extras[i];
-  if (i == 6) input.insert(input.find(" store i32"), R"( call void asm sideeffect "", ""()
-)");
+  if (injected[i]) input.insert(input.find(" store i32"), injected[i]);
+  const bool clones = i == 0 || i == 7;
   auto module = llvm::parseAssemblyString(input, error, context);
   if (!module || llvm::verifyModule(*module)) return 10+i;
   size_t nativeCount = 0;
   long long *nativeOwners = elisacoreNativeFragmentOwners(llvm::wrap(module.get()), 4, &nativeCount);
-  if ((nativeOwners != nullptr) != (i == 0)) return 80+i;
+  if ((nativeOwners != nullptr) != clones) return 80+i;
   std::free(nativeOwners);
   const long long owners[] = {0, 1};
   LLVMModuleRef copy = elisacoreCloneSelectedDefinitions(llvm::wrap(module.get()), owners, 2, 0, "guard-unit");
-  if ((copy != nullptr) != (i == 0)) return 30+i;
+  if ((copy != nullptr) != clones) return 30+i;
   if (copy) {
    if (!LLVMGetNamedFunction(copy, "guard-unit.init") || !LLVMGetNamedGlobal(copy, "guard-unit.count")) return 70;
    if (LLVMGetNamedFunction(copy, "init") || LLVMGetNamedGlobal(copy, "count")) return 71;

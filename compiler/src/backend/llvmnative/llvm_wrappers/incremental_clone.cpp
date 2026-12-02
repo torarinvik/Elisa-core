@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <utility>
+#include "llvm_trap_asm.h"
 
 // Incremental shards use symbol identity rather than body weight. Editing one
 // body must not migrate unrelated definitions across shard boundaries. Ordinary
@@ -90,8 +91,10 @@ extern "C" void elisacorePruneObjectDeclarations(LLVMModuleRef module) {
 
 // Aliases, ifuncs, module asm, address-taken blocks and inline asm carry
 // definition dependencies outside ordinary symbol references; such a module
-// keeps serial emission. The scan walks every instruction, so a caller cloning
-// many partitions of one module runs it once and uses the prechecked entry.
+// keeps serial emission. The trap the trap-exit pass emits names nothing, so
+// it splits like any other call. The scan walks every instruction, so a
+// caller cloning many partitions of one module runs it once and uses the
+// prechecked entry.
 extern "C" int elisacoreSelectiveCloneSupported(LLVMModuleRef module) {
   using namespace llvm;
   Module &source = *unwrap(module);
@@ -102,7 +105,7 @@ extern "C" int elisacoreSelectiveCloneSupported(LLVMModuleRef module) {
       if (block.hasAddressTaken()) return 0;
       for (const Instruction &instruction : block)
         if (const auto *call = dyn_cast<CallBase>(&instruction))
-          if (call->isInlineAsm()) return 0;
+          if (call->isInlineAsm() && !ElisaTrapAsm::isTrap(*call)) return 0;
     }
   return 1;
 }

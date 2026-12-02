@@ -13,6 +13,7 @@
 #include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Module.h>
 #include "llvm_exit_dead_stores.h"
+#include "llvm_trap_asm.h"
 
 namespace ElisaTrapExits {
 using namespace llvm;
@@ -70,7 +71,7 @@ static unsigned connectFunction(Function &Function) {
   });
   if (Traps.empty()) return 0;
   auto *Type = FunctionType::get(Type::getVoidTy(Function.getContext()), false);
-  auto *Brk = InlineAsm::get(Type, "brk #0x1", "", /*hasSideEffects=*/true);
+  auto *Brk = InlineAsm::get(Type, ElisaTrapAsm::Text, "", /*hasSideEffects=*/true);
   for (BasicBlock *Trap : Traps) {
     markTrapEdgeUnlikely(*Trap);
     auto *Intrinsic = cast<IntrinsicInst>(Trap->getTerminator()->getPrevNode());
