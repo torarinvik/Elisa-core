@@ -1077,10 +1077,6 @@ desugars to:
 - block body
 - guaranteed `pool_shutdown(&workers)` on every exit path
 
-`pool_shutdown` joins the workers of a pool that still has work outstanding. It may set an
-idle pool aside instead, and `pool_new` then hands those workers to the next pool of the
-same width, so pool scopes opened one after another do not each spawn threads.
-
 ### Submission
 
 Inside an active pool:
