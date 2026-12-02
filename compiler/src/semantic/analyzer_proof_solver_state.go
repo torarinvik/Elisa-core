@@ -13,6 +13,8 @@ type analyzerProofSolverState struct {
 	smtBinary      string
 	smtSolver      smtSolverHandle
 	smtUnavailable bool
+	// smtUnavailableReason is why Open failed, so a proof failure can say the solver never ran.
+	smtUnavailableReason string
 	// smtSnapshotTainted prevents reuse of semantic results produced after a
 	// solver failure or an Unknown that cannot be safely memoized. It is sticky
 	// across retained updates because unaffected bodies may retain those results.

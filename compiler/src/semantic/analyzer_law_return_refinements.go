@@ -175,7 +175,7 @@ func (a *Analyzer) dischargeEnsureBooleansAtVoidExit(pos lexer.Pos) {
 		if a.mentionsShadowedParam(clause) {
 			if a.enforceStrictProofs {
 				diag := a.buildEnsureFailureDiagnostic(clause, nil, "")
-				a.errorf(pos, "%s", diag.FormatEnsure(a.currentFuncDecl.Name))
+				a.errorf(pos, "%s", diag.FormatEnsure(a.currentFuncDecl.Name)+a.solverNote())
 			}
 			continue
 		}
@@ -216,7 +216,7 @@ func (a *Analyzer) dischargeEnsureBooleansAtVoidExit(pos lexer.Pos) {
 		}
 		if proven, counterexample := a.trySMTProveRequiresReported(clause, nil); !proven {
 			diag := a.buildEnsureFailureDiagnostic(clause, nil, counterexample)
-			a.errorf(pos, "%s", diag.FormatEnsure(a.currentFuncDecl.Name))
+			a.errorf(pos, "%s", diag.FormatEnsure(a.currentFuncDecl.Name)+a.solverNote())
 		}
 	}
 }

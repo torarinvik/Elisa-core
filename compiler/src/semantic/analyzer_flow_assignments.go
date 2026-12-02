@@ -267,7 +267,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 						subst[name] = n.Value
 					}
 					diag := a.buildRequiresFailureDiagnostic(wt.Predicate, subst, "")
-					a.proofLint(n.Pos(), "%s", diag.Format("where refinement on reassignment"))
+					a.proofLint(n.Pos(), "%s", diag.Format("where refinement on reassignment")+a.solverNote())
 				}
 				a.seedRangeFactsFromCondition(wt.Predicate)
 			}

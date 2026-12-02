@@ -108,6 +108,9 @@ func (a *Analyzer) openSMT() smtSolverHandle {
 	})
 	if err != nil || solver == nil {
 		markTransientSMT()
+		if err != nil {
+			a.smtUnavailableReason = err.Error()
+		}
 		a.smtUnavailable = true
 		a.smtSnapshotTainted = true
 		a.smtStats.Enabled = true
@@ -117,6 +120,15 @@ func (a *Analyzer) openSMT() smtSolverHandle {
 	a.smtStats.Enabled = true
 	a.smtStats.SpawnTime += solver.Stats().SpawnMillis
 	return solver
+}
+
+// solverNote is a line to append to an unproven obligation's diagnostic when the solver could not
+// be started, so a missing z3 reads as a missing solver rather than as a goal it failed to prove.
+func (a *Analyzer) solverNote() string {
+	if !a.smtUnavailable || a.smtUnavailableReason == "" {
+		return ""
+	}
+	return fmt.Sprintf("\n  note: the SMT solver could not be started (%s); set ELISA_Z3 to a z3 binary or put z3 on PATH", a.smtUnavailableReason)
 }
 
 // closeSMT shuts down the solver and folds its harness stats into the profile.

@@ -124,7 +124,7 @@ func (a *Analyzer) dischargeLocalWhereRefinement(stmt *ast.VarDeclStmt) {
 			subst[stmt.Name] = stmt.Value
 		}
 		diag := a.buildRequiresFailureDiagnostic(rt.Predicate, subst, "")
-		a.proofLint(stmt.Pos(), "%s", diag.Format("local where refinement"))
+		a.proofLint(stmt.Pos(), "%s", diag.Format("local where refinement")+a.solverNote())
 	}
 	a.seedRangeFactsFromCondition(rt.Predicate)
 	a.collectBoundEqualitiesForCondition(rt.Predicate, true)
@@ -172,7 +172,7 @@ func (a *Analyzer) dischargeWherePredicate(pred ast.Expr, subst map[string]ast.E
 		}
 		a.recordProof(pos, subject, "where", ProofRuntime)
 		diag := a.buildRequiresFailureDiagnostic(pred, subst, counterexample)
-		a.proofLint(pos, "%s", diag.Format(subject))
+		a.proofLint(pos, "%s", diag.Format(subject)+a.solverNote())
 	}
 }
 

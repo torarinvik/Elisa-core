@@ -37,7 +37,7 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 		if a.mentionsShadowedParam(clause) {
 			if a.enforceStrictProofs {
 				diag := a.buildEnsureFailureDiagnostic(clause, subst, "")
-				a.errorf(n.Pos(), "%s", diag.FormatEnsure(a.currentFuncDecl.Name))
+				a.errorf(n.Pos(), "%s", diag.FormatEnsure(a.currentFuncDecl.Name)+a.solverNote())
 			}
 			continue
 		}
@@ -122,7 +122,7 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 			continue
 		}
 		diag := a.buildEnsureFailureDiagnostic(clause, subst, counterexample)
-		a.errorf(n.Pos(), "%s", diag.FormatEnsure(a.currentFuncDecl.Name))
+		a.errorf(n.Pos(), "%s", diag.FormatEnsure(a.currentFuncDecl.Name)+a.solverNote())
 	}
 }
 

@@ -216,7 +216,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 			a.recordProof(call.Pos(), subject, clauseName, ProofRuntime)
 			a.recordRequiresReport(declName, req, call.Pos(), false)
 			diag := a.buildRequiresFailureDiagnosticWithProvenance(req, subst, counterexample)
-			a.proofLint(call.Pos(), "%s", diag.Format(declName))
+			a.proofLint(call.Pos(), "%s", diag.Format(declName)+a.solverNote())
 		}
 	}
 }
