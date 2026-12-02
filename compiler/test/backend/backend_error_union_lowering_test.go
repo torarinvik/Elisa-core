@@ -151,46 +151,6 @@ def recover(e: BackendError) -> i64:
 	}
 }
 
-func TestGenerateLLVMIRRemapsErrorCodesWhenWideningErrorSets(t *testing.T) {
-	src := `error SourceError:
-	NotFound
-	PermissionDenied
-
-error BroadError:
-	PermissionDenied
-	Busy
-	NotFound
-
-extern read_value() -> int error[SourceError]
-
-def bubble() -> int error[BroadError]:
-	return try read_value()
-
-def fail_now() -> int error[BroadError]:
-	raise SourceError.NotFound
-`
-	result := parseAndAnalyze(t, "backend_error_set_widening.elisa", src)
-	output, err := backend.GenerateLLVMIR(result)
-	if err != nil {
-		t.Fatalf("GenerateLLVMIR returned error: %v", err)
-	}
-
-	checks := []string{
-		"%ErrUnion__SourceError__int = type { i32, ptr }",
-		"%ErrUnion__BroadError__int = type { i32, ptr }",
-		"declare i32 @read_value(ptr)",
-		"define i32 @bubble(ptr ",
-		"define i32 @fail_now(ptr ",
-		"errmap_is_SourceError_NotFound",
-		"errmap_is_SourceError_PermissionDenied",
-		"ret i32 3",
-	}
-	for _, check := range checks {
-		if !strings.Contains(output, check) {
-			t.Fatalf("expected output to contain %q, got:\n%s", check, output)
-		}
-	}
-}
 func TestGenerateLLVMIRComposesMultipleErrorFamilies(t *testing.T) {
 	src := `error FileError:
 	NotFound

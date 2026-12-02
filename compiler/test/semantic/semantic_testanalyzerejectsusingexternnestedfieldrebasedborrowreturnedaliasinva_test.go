@@ -316,7 +316,9 @@ def load_with_fallback(path: u8&) -> cstr[file_text]:
 	_, errs := parseAndAnalyze(t, "error_handling_ok.elisa", src)
 	requireNoErrors(t, errs)
 }
-func TestAnalyzeAcceptsErrorSetWideningAndTagRaise(t *testing.T) {
+// A qualified error tag belongs to its family: another family that spells a
+// variant the same way does not absorb it, by propagation or by raise.
+func TestAnalyzeRejectsErrorSetWideningAcrossFamilies(t *testing.T) {
 	src := `error FileError:
 	NotFound
 	PermissionDenied
@@ -337,8 +339,13 @@ def bubble() -> int error[AppError]:
 def fail_now() -> int error[OneTagError.NotFound]:
 	raise FileError.NotFound
 `
-	_, errs := parseAndAnalyze(t, "error_set_widening_ok.elisa", src)
-	requireNoErrors(t, errs)
+	_, errs := parseAndAnalyze(t, "error_set_widening_across_families.elisa", src)
+	all := strings.Join(errs, "\n")
+	for _, wanted := range []string{"cannot propagate FileError from a function returning AppError", `raise cannot propagate tag "FileError.NotFound" into OneTagError`} {
+		if !strings.Contains(all, wanted) {
+			t.Fatalf("expected %q, got:\n%s", wanted, all)
+		}
+	}
 }
 func TestAnalyzeAcceptsWildcardErrorSetShorthand(t *testing.T) {
 	src := `error FileError:
