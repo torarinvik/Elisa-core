@@ -56,12 +56,12 @@ struct Wrapper:
 extern wrap_submeta(src: view[Holder], start: usize, end: usize, total: i32, tag: i32) -> Wrapper
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		view: view[Holder] = items[0:2]
 		wrapped: Wrapper = wrap_submeta(view, 1, 2, 9, 5)
-		out = wrapped.meta.total + wrapped.tag
+		out <- wrapped.meta.total + wrapped.tag
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_extern_nested_field_rebased_scalar_ok.elisa", src)
@@ -116,11 +116,11 @@ func TestAnalyzeAcceptsMoveAsPackedVariantScalarLeavingRegion(t *testing.T) {
 
 def ok(owner: Arena) -> i32:
 	store: Expr.Store[Local] = Expr.Store(owner)
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		node: Expr = new[store] Expr.Hold(value: new[scratch] 1, count: 7)
 		move node in store as Expr.Hold(alias, count)
-		out = count
+		out <- count
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_move_packed_scalar_ok.elisa", src)
@@ -151,10 +151,10 @@ func TestAnalyzeAcceptsIndexedStructScalarLeavingRegion(t *testing.T) {
 	count: i32
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
-		out = items[0].count
+		out <- items[0].count
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_indexed_struct_scalar_ok.elisa", src)
@@ -186,11 +186,11 @@ func TestAnalyzeAcceptsSlicedViewScalarLeavingRegion(t *testing.T) {
 	count: i32
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		window: view[Holder] = items[0:2]
-		out = window[0].count
+		out <- window[0].count
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_sliced_view_scalar_ok.elisa", src)
@@ -229,12 +229,12 @@ struct Window:
 	items: view[Holder]
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		window: Window = Window{items: items[0:2]}
 		which: usize = 1
-		out = window.items[which].count
+		out <- window.items[which].count
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_nested_struct_view_scalar_ok.elisa", src)
@@ -273,12 +273,12 @@ enum Bucket:
 	Keep(items: array[Holder, 2])
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		value: Bucket = Bucket.Keep([Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}])
 		move value as Bucket.Keep(items)
 		which: usize = 1
-		out = items[which].count
+		out <- items[which].count
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_move_enum_indexed_scalar_ok.elisa", src)

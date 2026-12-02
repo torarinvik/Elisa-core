@@ -48,11 +48,11 @@ func TestAnalyzeAcceptsMoveAsEnumScalarLeavingRegion(t *testing.T) {
 	Keep(value: i32&, count: i32)
 
 def ok() -> i32:
-	total: i32 = 0
+	total: mutable i32 = 0
 	region scratch:
 		value: Holder = Holder.Keep(new[scratch] 1, 7)
 		move value as Holder.Keep(alias, count)
-		total = count
+		total <- count
 	return total
 `
 	_, errs := parseAndAnalyze(t, "regions_move_enum_scalar_ok.elisa", src)
@@ -89,10 +89,10 @@ def borrow_count(holder: Holder) -> i32:
 	return holder.count
 
 def ok() -> i32:
-	total: i32 = 0
+	total: mutable i32 = 0
 	region scratch:
 		holder: Holder = Holder{value: new[scratch] 1, count: 7}
-		total = borrow_count(holder)
+		total <- borrow_count(holder)
 	return total
 `
 	_, errs := parseAndAnalyze(t, "regions_helper_returned_scalar_ok.elisa", src)
@@ -134,11 +134,11 @@ def copy_count(holder: Holder) -> Holder:
 	return Holder{value: null, count: holder.count}
 
 def ok() -> i32:
-	total: i32 = 0
+	total: mutable i32 = 0
 	region scratch:
 		holder: Holder = Holder{value: new[scratch] 1, count: 7}
 		copy: Holder = copy_count(holder)
-		total = copy.count
+		total <- copy.count
 	return total
 `
 	_, errs := parseAndAnalyze(t, "regions_fresh_helper_return_ok.elisa", src)
@@ -235,13 +235,13 @@ struct Window:
 extern get_items(window: Window) -> view[Holder]
 
 def ok() -> i32:
-	total: i32 = 0
+	total: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		window: Window = Window{items: items[0:2], id: 9}
 		selected: view[Holder] = get_items(window)
 		which: usize = 1
-		total = selected[which].count
+		total <- selected[which].count
 	return total
 `
 	_, errs := parseAndAnalyze(t, "regions_extern_path_borrowed_view_scalar_ok.elisa", src)
@@ -365,12 +365,12 @@ func TestAnalyzeAcceptsExternRebasedBorrowReturnedSubviewScalarLeavingRegion(t *
 extern sub_items(items: view[Holder], start: usize, end: usize) -> view[Holder]
 
 def ok() -> i32:
-	total: i32 = 0
+	total: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		view: view[Holder] = items[0:2]
 		sub: view[Holder] = sub_items(view, 1, 2)
-		total = sub[0].count
+		total <- sub[0].count
 	return total
 `
 	_, errs := parseAndAnalyze(t, "regions_extern_rebased_subview_scalar_ok.elisa", src)
@@ -417,12 +417,12 @@ struct SlicePair:
 extern slice_pair(src: view[Holder], start: usize, end: usize, total: i32) -> SlicePair
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		view: view[Holder] = items[0:2]
 		pair: SlicePair = slice_pair(view, 1, 2, 9)
-		out = pair.total
+		out <- pair.total
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_extern_field_rebased_scalar_ok.elisa", src)
@@ -489,12 +489,12 @@ struct Wrapper:
 extern wrap_meta(src: view[Holder], total: i32, tag: i32) -> Wrapper
 
 def ok() -> i32:
-	out: i32 = 0
+	out: mutable i32 = 0
 	region scratch:
 		items: array[Holder, 2] = [Holder{value: new[scratch] 1, count: 7}, Holder{value: new[scratch] 2, count: 8}]
 		view: view[Holder] = items[0:2]
 		wrapped: Wrapper = wrap_meta(view, 9, 5)
-		out = wrapped.meta.total + wrapped.tag
+		out <- wrapped.meta.total + wrapped.tag
 	return out
 `
 	_, errs := parseAndAnalyze(t, "regions_extern_nested_field_scalar_ok.elisa", src)

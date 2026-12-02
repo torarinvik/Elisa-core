@@ -203,13 +203,13 @@ func TestGenerateLLVMIRLowersManualRegions(t *testing.T) {
 }
 func TestGenerateLLVMIRLowersRegionCheckpoints(t *testing.T) {
 	src := `def region_value(seed: i32) -> i32:
-	value: i32 = 0
+	value: mutable i32 = 0
 	region scratch(1024):
 		temp: i32& = new[scratch] seed + 1
-		value = temp[0]
+		value <- temp[0]
 	region reused(1024):
 		reused_value: i32& = new[reused] seed + 2
-		value = value + reused_value[0]
+		value <- value + reused_value[0]
 	return value
 `
 	result := parseAndAnalyze(t, "backend_region_checkpoints.elisa", src)
@@ -231,13 +231,13 @@ func TestGenerateLLVMIRLowersRegionCheckpoints(t *testing.T) {
 }
 func TestGenerateLLVMIRLowersNestedRegionCheckpoints(t *testing.T) {
 	src := `def region_value(seed: i32) -> i32:
-	kept: i32 = 0
+	kept: mutable i32 = 0
 	region scratch(1024):
 		stable: i32& = new[scratch] seed + 1
-		kept = stable[0]
+		kept <- stable[0]
 		region inner(1024):
 			temp: i32& = new[inner] seed + 2
-			kept = kept + temp[0]
+			kept <- kept + temp[0]
 	return kept
 `
 	result := parseAndAnalyze(t, "backend_nested_region_checkpoints.elisa", src)
