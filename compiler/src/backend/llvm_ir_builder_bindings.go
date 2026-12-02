@@ -15,6 +15,8 @@ void elisa_coreSetBranchWeights(LLVMValueRef branch, LLVMContextRef ctx, unsigne
 #cgo nocallback LLVMAddIncoming
 #cgo noescape LLVMBuildGEP2
 #cgo nocallback LLVMBuildGEP2
+#cgo noescape LLVMBuildInBoundsGEP2
+#cgo nocallback LLVMBuildInBoundsGEP2
 
 // elisacoreValueIsTriviallyValidPtr reports whether an LLVM value used as a load
 // address is provably a valid (non-null, non-near-null) pointer at compile time, so
@@ -162,6 +164,18 @@ func llvmConstNull(typ llvmIRTypeRef) llvmIRValueRef {
 
 func llvmBuildGEP2(builder llvmIRBuilderRef, typ llvmIRTypeRef, pointer llvmIRValueRef, indices *llvmIRValueRef, count llvmIRUnsigned, name *llvmIRChar) llvmIRValueRef {
 	return C.LLVMBuildGEP2(builder, typ, pointer, indices, count, name)
+}
+
+func llvmBuildInBoundsGEP2(builder llvmIRBuilderRef, typ llvmIRTypeRef, pointer llvmIRValueRef, indices *llvmIRValueRef, count llvmIRUnsigned, name *llvmIRChar) llvmIRValueRef {
+	return C.LLVMBuildInBoundsGEP2(builder, typ, pointer, indices, count, name)
+}
+
+func llvmIsAConstantExpr(value llvmIRValueRef) llvmIRValueRef {
+	return C.LLVMIsAConstantExpr(value)
+}
+
+func llvmGetGEPSourceElementType(gep llvmIRValueRef) llvmIRTypeRef {
+	return C.LLVMGetGEPSourceElementType(gep)
 }
 
 func llvmBuildUDiv(builder llvmIRBuilderRef, left, right llvmIRValueRef, name *llvmIRChar) llvmIRValueRef {
@@ -323,6 +337,10 @@ func llvmGetFirstInstruction(block llvmIRBlockRef) llvmIRValueRef {
 	return C.LLVMGetFirstInstruction(block)
 }
 
+func llvmGetNextBasicBlock(block llvmIRBlockRef) llvmIRBlockRef {
+	return C.LLVMGetNextBasicBlock(block)
+}
+
 func llvmGetLastInstruction(block llvmIRBlockRef) llvmIRValueRef {
 	return C.LLVMGetLastInstruction(block)
 }
@@ -419,7 +437,15 @@ func llvmIsALoadInst(value llvmIRValueRef) llvmIRValueRef {
 	return C.LLVMIsALoadInst(value)
 }
 
+// llvmSetIsInBounds marks a GEP instruction in bounds. The builder folds an address
+// with constant operands into a constant expression, which LLVM keeps once per set of
+// operands and flags; changing its flags in place leaves it filed under the old ones,
+// and removing it from that table when the module is disposed then writes past the
+// table. Such an address keeps its flags here: build it in bounds instead.
 func llvmSetIsInBounds(value llvmIRValueRef, inBounds llvmIRBool) {
+	if C.LLVMIsAGetElementPtrInst(value) == nil {
+		return
+	}
 	C.LLVMSetIsInBounds(value, inBounds)
 }
 

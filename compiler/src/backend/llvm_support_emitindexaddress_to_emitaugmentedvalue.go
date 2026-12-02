@@ -174,11 +174,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 		if err != nil {
 			return nil, nil, err
 		}
-		indices := []llvmIRValueRef{zero, indexValue}
-		ptr := llvmBuildGEP2(s.builder, arrayLLVMType, arrayPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
-		if guaranteed {
-			llvmSetIsInBounds(ptr, 1)
-		}
+		ptr := s.buildIndexAddress(arrayLLVMType, arrayPtr, []llvmIRValueRef{zero, indexValue}, guaranteed)
 		return ptr, t.Elem, nil
 	case *semantic.DArrayType:
 		containerPtr, _, err := s.emitAddressOrTemp(expr.Object)
@@ -243,11 +239,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 			if err != nil {
 				return nil, nil, err
 			}
-			indices := []llvmIRValueRef{zero, indexValue}
-			ptr := llvmBuildGEP2(s.builder, arrayLLVMType, basePtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
-			if guaranteed {
-				llvmSetIsInBounds(ptr, 1)
-			}
+			ptr := s.buildIndexAddress(arrayLLVMType, basePtr, []llvmIRValueRef{zero, indexValue}, guaranteed)
 			return ptr, arrayElem.Elem, nil
 		}
 		if elemType, ok := runtimeIndexedElemType(t.Elem); ok {
@@ -272,16 +264,23 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 		if err != nil {
 			return nil, nil, err
 		}
-		indices := []llvmIRValueRef{indexValue}
-		ptr := llvmBuildGEP2(s.builder, elemLLVMType, basePtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
-		if guaranteed {
-			llvmSetIsInBounds(ptr, 1)
-		}
+		ptr := s.buildIndexAddress(elemLLVMType, basePtr, []llvmIRValueRef{indexValue}, guaranteed)
 		return ptr, t.Elem, nil
 	default:
 		return nil, nil, fmt.Errorf("indexing is not implemented for %s", objType.String())
 	}
 }
+
+// buildIndexAddress builds an element's address, in bounds when the bounds are
+// guaranteed. An address into a global at a constant index folds into a constant
+// expression, whose flags cannot change once it is built (see llvmSetIsInBounds).
+func (s *functionState) buildIndexAddress(typ llvmIRTypeRef, base llvmIRValueRef, indices []llvmIRValueRef, inBounds bool) llvmIRValueRef {
+	if inBounds {
+		return llvmBuildInBoundsGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
+	}
+	return llvmBuildGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
+}
+
 func (s *functionState) emitRuntimeIndexedAddress(containerPtr llvmIRValueRef, containerType semantic.Type, elemType semantic.Type, indexValue llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
 	containerLLVMType, err := s.g.lowerType(containerType)
 	if err != nil {
