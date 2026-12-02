@@ -149,8 +149,9 @@ func (s *functionState) emitPoolStmt(stmt *ast.PoolStmt) error {
 	if err != nil {
 		return err
 	}
-	poolNewType := &semantic.FuncType{Name: "pool_new", Params: []semantic.Type{usizeType}, Return: poolType}
-	poolNew, err := s.g.ensureFunctionDeclared("pool_new", poolNewType)
+	poolNewName := s.poolScopeFunction("pool_scope_open", "pool_new")
+	poolNewType := &semantic.FuncType{Name: poolNewName, Params: []semantic.Type{usizeType}, Return: poolType}
+	poolNew, err := s.g.ensureFunctionDeclared(poolNewName, poolNewType)
 	if err != nil {
 		return err
 	}
@@ -220,4 +221,17 @@ func (s *functionState) emitPoolBodyInCurrentScope(stmt *ast.PoolStmt) error {
 		typ:  groupBinding.typ,
 	})
 	return s.emitBlockInCurrentScope(stmt.Body[1 : len(stmt.Body)-1])
+}
+
+// poolScopeFunction names what a pool or nursery block opens or closes its workers with:
+// the runtime's scope entry point, which hands idle workers on from block to block, or
+// the plain pool function where the runtime in use has no such entry point.
+func (s *functionState) poolScopeFunction(scopeEntry, plain string) string {
+	if _, hasOpen := s.g.lookupGlobal("pool_scope_open"); !hasOpen {
+		return plain
+	}
+	if _, hasClose := s.g.lookupGlobal("pool_scope_close"); !hasClose {
+		return plain
+	}
+	return scopeEntry
 }

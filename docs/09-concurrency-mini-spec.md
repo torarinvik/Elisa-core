@@ -1077,6 +1077,10 @@ desugars to:
 - block body
 - guaranteed `pool_shutdown(&workers)` on every exit path
 
+A `pool` or `nursery` block that leaves its pool idle sets the workers aside, and the next
+block of the same width takes them over, so blocks opened one after another do not each
+spawn threads. A pool made with `pool_new` is not set aside: `pool_shutdown` joins its workers.
+
 ### Submission
 
 Inside an active pool:

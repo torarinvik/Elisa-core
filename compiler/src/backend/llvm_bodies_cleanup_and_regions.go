@@ -112,8 +112,9 @@ func (s *functionState) emitConditionalPoolShutdown(pool scopedCleanupBinding) e
 }
 func (s *functionState) emitPoolShutdown(poolPtr llvmIRValueRef, poolType semantic.Type) error {
 	poolRefType := &semantic.RefType{Elem: poolType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
-	helperType := &semantic.FuncType{Name: "pool_shutdown", Params: []semantic.Type{poolRefType}, Return: s.g.namedType("void")}
-	callee, err := s.g.ensureFunctionDeclared("pool_shutdown", helperType)
+	helperName := s.poolScopeFunction("pool_scope_close", "pool_shutdown")
+	helperType := &semantic.FuncType{Name: helperName, Params: []semantic.Type{poolRefType}, Return: s.g.namedType("void")}
+	callee, err := s.g.ensureFunctionDeclared(helperName, helperType)
 	if err != nil {
 		return err
 	}
