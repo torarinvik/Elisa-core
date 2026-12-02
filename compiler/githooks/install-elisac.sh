@@ -1,8 +1,7 @@
 #!/bin/sh
 # Rebuild + install the Go compiler as ~/.elisac/elisac-stage0 so the canonical
 # binary never lags the source tree. Invoked by the post-commit / post-merge /
-# post-checkout hooks in this directory. Incremental builds are ~1-2s; a cold
-# build is ~10s.
+# post-checkout hooks in this directory.
 #
 # Named by STAGE: the self-hosted compiler installs beside it as elisac-stage1
 # (Elisa-compiler scripts/install_stage1.sh), and the explicit names say which
@@ -79,6 +78,9 @@ INSTALL_BIN="${HOME}/.elisac/elisac-stage0"
 PROVENANCE_SCRIPT="${ELISA_STAGE0_PROVENANCE_SCRIPT:-$COMPILER_DIR/scripts/stage0_provenance.py}"
 PYTHON_TOOL="${PYTHON_BIN:-python3}"
 TIMEOUT_SCRIPT="$COMPILER_DIR/scripts/run_with_timeout.py"
+# A rebuild that recompiles the cgo LLVM backend takes minutes, not seconds; a deadline
+# shorter than that leaves the installed binary behind the commit it was built for.
+BUILD_DEADLINE_SECONDS="${ELISA_STAGE0_HOOK_TIMEOUT:-900}"
 
 # The bundled helper stages a fresh build and atomically publishes a checked
 # binary/receipt pair. Do not fall back to VCS timestamps: default binary bytes
@@ -87,8 +89,8 @@ if [ ! -f "$PROVENANCE_SCRIPT" ] || ! command -v "$PYTHON_TOOL" >/dev/null 2>&1;
     echo "[hook] Stage0 provenance helper/Python unavailable; installed compiler retained" >&2
     exit 0
 fi
-if ! "$PYTHON_TOOL" "$TIMEOUT_SCRIPT" 5 --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 "$PYTHON_TOOL" "$PROVENANCE_SCRIPT" build --root "$COMPILER_DIR" --binary "$INSTALL_BIN" >/tmp/elisac-autoinstall.log 2>&1; then
-    echo "[hook] elisac provenance build FAILED (binary left as-is); see /tmp/elisac-autoinstall.log" >&2
+if ! "$PYTHON_TOOL" "$TIMEOUT_SCRIPT" "$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 "$PYTHON_TOOL" "$PROVENANCE_SCRIPT" build --root "$COMPILER_DIR" --binary "$INSTALL_BIN" >/tmp/elisac-autoinstall.log 2>&1; then
+    echo "[hook] elisac provenance build FAILED; the installed Stage0 is older than this commit. Rerun compiler/githooks/install-elisac.sh; see /tmp/elisac-autoinstall.log" >&2
     exit 0
 fi
 
