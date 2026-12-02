@@ -108,7 +108,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 				storeCapture = true
 				a.checkStoreCapturingSubmitWorker(orderedArgs[i], argType.(*FuncType))
 			}
-			if !storeCapture && !AssignableTo(expectedType, argType) && !assignableThreadingRegionParam(expectedType, argType, regionParams) && !a.assignableArenaRegionParam(ft.Params[i], argType, orderedArgs[i], regionParams) {
+			if !storeCapture && !AssignableTo(expectedType, argType) && !assignableThreadingRegionParam(expectedType, argType, regionParams) && !a.assignableArenaRegionParam(ft.Params[i], argType, orderedArgs[i], regionParams) && !a.acceptsReferencedDispatchReceiver(expr, i, expectedType, argType) {
 				argumentMismatch = true
 				a.errorf(orderedArgs[i].Pos(), "argument %d to %q expects %s, got %s", i+1, diagnosticName, expectedType, argType)
 				if !writableRefAssignableIgnoringMutability(expectedType, argType) || !a.reportRebindableReadOnlyRefNote(orderedArgs[i].Pos(), orderedArgs[i]) {
