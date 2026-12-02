@@ -140,7 +140,7 @@ def ctx_pool_state_new(threads: usize) -> mutable heap ConcurrencyPoolState&:
 # block of the same width takes its workers over and a program that opens such blocks in
 # a loop does not spawn and join threads each time round. The lock cell guards the slots.
 const PARKED_POOL_SLOTS: usize = 4
-global mutable __elisa_parked_pools: uintptr[4] = zeroed
+global mutable __elisa_parked_pools: uintptr[PARKED_POOL_SLOTS] = zeroed
 global mutable __elisa_parked_pools_lock_cell: AtomicCell[i32] = zeroed
 
 @internal
