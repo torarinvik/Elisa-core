@@ -122,7 +122,7 @@ func TestBuildObjectCacheKeysEveryCodegenFlag(t *testing.T) {
 	if s := build(""); !strings.Contains(s, "build-object miss-store") {
 		t.Fatalf("baseline should miss-store:\n%s", s)
 	}
-	for _, flag := range []string{"-ffast-math", "-fstrict-fp", "-fnoalias", "-fbounds-check", "-mcpu=generic", "-flto"} {
+	for _, flag := range []string{"-ffast-math", "-fstrict-fp", "-fmay-alias", "-fbounds-check", "-mcpu=generic", "-flto"} {
 		reset()
 		if s := build(flag); !strings.Contains(s, "build-object miss-store") {
 			t.Fatalf("%s was served the cached object of a build without it:\n%s", flag, s)

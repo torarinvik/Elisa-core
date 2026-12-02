@@ -178,7 +178,7 @@ var buildCacheEnvIgnored = map[string]bool{
 
 // buildCacheEnvKey returns the sorted NAME=VALUE pairs of every ELISA_/ELISACORE_ variable
 // that can influence code generation. Most codegen flags (-ffast-math, -fstrict-fp,
-// -fnoalias, -fbounds-check, -mcpu, ...) reach the backend ONLY through the environment, so
+// -fmay-alias, -fbounds-check, -mcpu, ...) reach the backend ONLY through the environment, so
 // a key built from cliOptions alone served e.g. a non-strict-FP object to a -fstrict-fp
 // build. A deny-list (not an allow-list) keeps any future env-driven flag keyed by default.
 func buildCacheEnvKey() []string {
