@@ -52,7 +52,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_invertbranchhint_to_emitexpectpatternstmt.go": {
-      "sha256": "1c80fc8f72ce0ccabf54fbed0d4f7ffa5b5d0ccd3fedcefbc8166db17c191b63",
+      "sha256": "6bfe459da4f62edb05d7fc9d37aa2c6a7beba9c19b9fd347adb5aae58eda3bbe",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -137,7 +137,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_stmt_dispatch.go": {
-      "sha256": "74481a6f7dbf1d9b4af64b94c9207869f9afdc6eef0505298016682cf19fca52",
+      "sha256": "fd9c7c39fd669f54807fbe20ae384d71ede247118363d42329e802757c6c5d58",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
