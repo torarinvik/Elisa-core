@@ -88,7 +88,7 @@ def arena_dict_new[K, T](a: mutable Arena&, initial_capacity: usize) -> dict[K, 
 
         # The table lives on a stack of its own (collection_stack_acquire in arena.elisa),
         # not in the arena's bump chain, so growing it never strands the old table.
-        table_bytes: usize = arena_checked_mul_usize(capacity, size_of(DictBucket[K, T])) can Abort.Panic
+        table_bytes: usize = arena_checked_mul_usize(capacity, size_of(DictBucket[K, T]))
         table_stack: mutable heap Region& = (collection_stack_acquire(a, null, collections_table_slots(table_bytes)) can Global{Read,Write}, Atomics.Load)
         items: mutable DictBucket[K, T]& = collections_items_from_alloc[DictBucket[K, T]](collection_stack_table(table_stack))
         arena_dict_zero_buckets(items, capacity)
@@ -120,7 +120,7 @@ def arena_dict_reserve[K, T](a: mutable Arena&, m: mutable dict[K, T]&, min_capa
         # Ping-pong: the spare stack (or a pooled/fresh one) takes the new table; the old
         # table's stack becomes the spare. Reused storage still holds the dead table, so
         # the buckets are zeroed here as before.
-        table_bytes: usize = arena_checked_mul_usize(target_capacity, size_of(DictBucket[K, T])) can Abort.Panic
+        table_bytes: usize = arena_checked_mul_usize(target_capacity, size_of(DictBucket[K, T]))
         table_stack: mutable heap Region& = (collection_stack_acquire(owner, live_table, collections_table_slots(table_bytes)) can Global{Read,Write}, Atomics.Load)
         new_items: mutable DictBucket[K, T]& = collections_items_from_alloc[DictBucket[K, T]](collection_stack_table(table_stack))
         arena_dict_zero_buckets(new_items, target_capacity)
@@ -233,7 +233,7 @@ def arena_dict_put[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, valu
                     tombstone_items[growth_probe.index].state <- COLLECTION_BUCKET_OCCUPIED
                     m.count <- m.count + 1.usize()
                     return &tombstone_items[growth_probe.index].value
-            target_capacity: usize = arena_checked_mul_usize(m.capacity, 2) can Abort.Panic
+            target_capacity: usize = arena_checked_mul_usize(m.capacity, 2)
             try (arena_dict_reserve(owner, m, target_capacity) can Global{Read,Write}, Atomics.Load)
 
         assert m.items != null
@@ -374,7 +374,7 @@ def arena_dict_remove__i64(m: mutable dict[cstr[key_shape], i64]&, key: cstr[key
         return arena_dict_remove[cstr[key_shape], i64](m, key)
 
 def arena_dict_clear__i64(m: mutable dict[cstr[key_shape], i64]&):
-    arena_dict_clear[cstr[key_shape], i64](m)
+    arena_dict_clear[cstr[key_shape], i64](m) can Abort.Panic
 
 
 # ------------------------------------------------------------

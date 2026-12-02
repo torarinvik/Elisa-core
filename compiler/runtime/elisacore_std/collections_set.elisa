@@ -52,7 +52,7 @@ def arena_set_new[T](a: mutable Arena&, initial_capacity: usize) -> set[T]:
         return out if capacity == 0
 
         # Same as arena_dict_new: the table is on a collection stack of its own.
-        table_bytes: usize = arena_checked_mul_usize(capacity, size_of(SetBucket[T])) can Abort.Panic
+        table_bytes: usize = arena_checked_mul_usize(capacity, size_of(SetBucket[T]))
         table_stack: mutable heap Region& = (collection_stack_acquire(a, null, collections_table_slots(table_bytes)) can Global{Read,Write}, Atomics.Load)
         items: mutable SetBucket[T]& = collections_items_from_alloc[SetBucket[T]](collection_stack_table(table_stack))
         arena_set_zero_buckets(items, capacity)
@@ -79,7 +79,7 @@ def arena_set_reserve[T](a: mutable Arena&, s: mutable set[T]&, min_capacity: us
         old_capacity: usize = s.capacity
 
         live_table: void&? = collections_void_from_items_opt[SetBucket[T]](old_items_opt) if had_stack else null
-        table_bytes: usize = arena_checked_mul_usize(target_capacity, size_of(SetBucket[T])) can Abort.Panic
+        table_bytes: usize = arena_checked_mul_usize(target_capacity, size_of(SetBucket[T]))
         table_stack: mutable heap Region& = (collection_stack_acquire(owner, live_table, collections_table_slots(table_bytes)) can Global{Read,Write}, Atomics.Load)
         new_items: mutable SetBucket[T]& = collections_items_from_alloc[SetBucket[T]](collection_stack_table(table_stack))
         arena_set_zero_buckets(new_items, target_capacity)
@@ -127,7 +127,7 @@ def arena_set_add[T](a: mutable Arena&, s: mutable set[T]&, key: T) -> bool erro
                     tombstone_items[growth_probe.index].state <- COLLECTION_BUCKET_OCCUPIED
                     s.count <- s.count + 1.usize()
                     return true
-            target_capacity: usize = arena_checked_mul_usize(s.capacity, 2) can Abort.Panic
+            target_capacity: usize = arena_checked_mul_usize(s.capacity, 2)
             try (arena_set_reserve(owner, s, target_capacity) can Global{Read,Write}, Atomics.Load)
 
         assert s.items != null
@@ -204,7 +204,7 @@ def arena_set_clear[T](s: mutable set[T]&):
     s.used <- 0
 
 def clear[T](s: mutable set[T]&):
-    arena_set_clear[T](s)
+    arena_set_clear[T](s) can Abort.Panic
 
 
 # ------------------------------------------------------------

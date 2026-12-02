@@ -198,11 +198,11 @@ def memory_pool_destroy[T](pool: mutable MemoryPool[T]&, ptr: mutable heap T&):
         pool.free_list as & <- node
 
 def memory_pool_reset[T](pool: mutable MemoryPool[T]&):
-    (arena_reset(&pool.arena) can Global{Read,Write}, Atomics{Exchange,Store}, Unsafe{PointerCast,RawExtern,UncheckedIndex})
+    (arena_reset(&pool.arena) can Global{Read,Write}, Atomics{Exchange,Load,Store}, Unsafe{PointerCast,RawExtern,UncheckedIndex})
     pool.free_list <- null
 
 def memory_pool_deinit[T](pool: mutable MemoryPool[T]&):
-    can Global{Read,Write}, Atomics{Exchange,Store}, Memory.Release, Abort.Panic, Unsafe{Alias,PointerCast,RawExtern,UncheckedIndex}:
+    can Global{Read,Write}, Atomics{Exchange,Load,Store}, Memory.Release, Abort.Panic, Unsafe{Alias,PointerCast,RawExtern,UncheckedIndex}:
         arena_free(&pool.arena)
     pool.arena <- zeroed
     pool.free_list <- null

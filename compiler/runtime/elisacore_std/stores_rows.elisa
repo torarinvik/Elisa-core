@@ -64,7 +64,7 @@ def ctx_packed_store_reserve(a: mutable Arena&, needed_rows: usize, state_bits: 
 
         return if needed_rows <= state.handles.capacity
 
-        (packed_store_ensure_metadata_capacity(a, state, needed_rows) can Global{Read,Write})
+        (packed_store_ensure_metadata_capacity(a, state, needed_rows) can Global{Read,Write}, Atomics{Exchange,Load,Store})
 def ctx_packed_store_row_ptr_at(state_bits: mutable void&, index: usize) -> mutable void&:
     can Abort.Panic, Unsafe{PointerCast,UncheckedIndex}:
         handle: uintptr = ctx_packed_store_word_handle_at(state_bits, index)

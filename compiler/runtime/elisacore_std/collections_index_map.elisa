@@ -144,7 +144,7 @@ def update_at[K, T](map: mutable IndexMap[K, T]&, index: usize, value: T) -> boo
 
 def clear[K, T](map: mutable IndexMap[K, T]&):
     map.entries.count <- 0
-    arena_dict_clear[K, usize](map.by_key)
+    arena_dict_clear[K, usize](map.by_key) can Abort.Panic
 
 
 # ------------------------------------------------------------

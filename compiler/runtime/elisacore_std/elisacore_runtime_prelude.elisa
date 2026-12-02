@@ -155,7 +155,7 @@ def alloc_scratch(size: i64) -> mutable heap void&:
 
 def reset_scratch():
 	can Atomics{Exchange,Store}, Unsafe{MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
-		arena_reset(&scratch_arena) can Global{Read,Write}
+		arena_reset(&scratch_arena) can Global{Read,Write}, Atomics{Exchange,Load,Store}
 
 # ------------------------------------------------------------
 # String length cache (pointer-keyed hash table)
@@ -184,7 +184,7 @@ def register_perm_string_len(ptr: u8&?, len: usize):
 						return
 					entry <- entry.next
 
-			new_entry: mutable heap StringLenCacheEntry& = alloc_perm(size_of(StringLenCacheEntry).i64()).cast[heap StringLenCacheEntry&] can Global{Read,Write}, Atomics.Load
+			new_entry: mutable heap StringLenCacheEntry& = alloc_perm(size_of(StringLenCacheEntry).i64()).cast[heap StringLenCacheEntry&]
 			new_entry.next <- string_len_cache[bucket]
 			# ptr is the caller's string pointer cached in a program-long table; callers
 			# pass stable (static/interned) string data, a contract the type system can't

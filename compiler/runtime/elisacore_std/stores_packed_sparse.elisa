@@ -105,7 +105,7 @@ def ctx_packed_store_decode_variant_sparse(index: u32, state_bits: mutable void&
             panic("packed store handle table is empty")
 
         handles: uintptr& = state.handles.items
-        return (handles[index_usize].cast[heap u8&].cast[mutable void&] can Unsafe.PointerCast)
+        return handles[index_usize].cast[heap u8&].cast[mutable void&]
 def ctx_packed_store_read_variant_sparse_tag(state_bits: mutable void&, index: u32) -> u32:
     can Abort.Panic, Unsafe{PointerCast,UncheckedIndex}:
         if state_bits == null:
@@ -141,5 +141,5 @@ def ctx_packed_store_read_variant_sparse_word(index: u32, state_bits: mutable vo
         row: PackedStoreVariantRow = packed_store_variant_row_entry(state, tags[index_usize], slots[index_usize])
         if word_offset >= row.word_count:
             panic("packed store row word offset out of bounds")
-        row_words: uintptr& = (row.pointer.cast[heap u8&].cast[uintptr&] can Unsafe.PointerCast)
+        row_words: uintptr& = row.pointer.cast[heap u8&].cast[uintptr&]
         return row_words[word_offset]

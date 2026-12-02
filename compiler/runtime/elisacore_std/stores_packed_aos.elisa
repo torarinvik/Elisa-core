@@ -80,7 +80,7 @@ def ctx_aos_store_alloc(a: mutable Arena&, state_bits: mutable void&) -> PackedS
                     state.side_chunks.push(new_side_chunk.uintptr())
         offset_in_chunk: usize = (state.count - chunk_index * PACKED_AOS_CHUNK_RECORDS) * state.record_bytes
         chunk_base: uintptr = state.chunks[chunk_index]
-        row: mutable heap u8& = ((chunk_base + offset_in_chunk).cast[mutable heap u8&] can Unsafe.PointerCast)
+        row: mutable heap u8& = (chunk_base + offset_in_chunk).cast[mutable heap u8&]
         index: usize = state.count
         state.count <- index + 1
         return PackedStoreIndexAllocResult{row: row.cast[mutable heap void&], index: index.u32()}
@@ -94,7 +94,7 @@ def ctx_aos_store_record(state_bits: mutable void&, index: usize) -> mutable hea
             return ctx_aos_store_sized_record(state_bits, index)
         offset_in_chunk: usize = (index - chunk_index * PACKED_AOS_CHUNK_RECORDS) * state.record_bytes
         chunk_base: uintptr = state.chunks[chunk_index]
-        return ((chunk_base + offset_in_chunk).cast[mutable heap void&] can Unsafe.PointerCast)
+        return (chunk_base + offset_in_chunk).cast[mutable heap void&]
 
 # A SIZED-mode store (record_bytes == 0, see PackedAoSStore).
 def ctx_aos_store_new_sized(a: mutable Arena&) -> mutable heap void&:
@@ -152,7 +152,7 @@ def ctx_aos_store_record_side_words_at(a: mutable Arena&, words: void&, state_bi
         chunk_index: usize = index_usize / PACKED_AOS_CHUNK_RECORDS
         offset_in_chunk: usize = (index_usize - chunk_index * PACKED_AOS_CHUNK_RECORDS) * state.side_words
         side_base: uintptr = state.side_chunks[chunk_index]
-        dst: mutable uintptr& = side_base.cast[mutable heap u8&].cast[mutable uintptr&] can Unsafe.PointerCast
+        dst: mutable uintptr& = side_base.cast[mutable heap u8&].cast[mutable uintptr&]
         src: uintptr& = words.cast[uintptr&]
         for w in 0..<state.side_words:
             dst[offset_in_chunk + w] <- src[w]
@@ -178,5 +178,5 @@ def ctx_aos_store_read_side_word(state_bits: mutable void&, index: u32, word_off
         chunk_index: usize = index_usize / PACKED_AOS_CHUNK_RECORDS
         offset_in_chunk: usize = (index_usize - chunk_index * PACKED_AOS_CHUNK_RECORDS) * state.side_words
         side_base: uintptr = state.side_chunks[chunk_index]
-        side: uintptr& = side_base.cast[heap u8&].cast[uintptr&] can Unsafe.PointerCast
+        side: uintptr& = side_base.cast[heap u8&].cast[uintptr&]
         return side[offset_in_chunk + word_offset]

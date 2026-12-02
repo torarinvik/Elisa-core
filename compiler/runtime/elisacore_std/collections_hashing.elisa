@@ -5,7 +5,7 @@ def arena_dict_next_capacity(min_capacity: usize) -> usize:
         cap: mutable usize = DICT_INIT_CAP
         trusted Unsafe.AssumeProgress:
             while cap < min_capacity:
-                cap <- arena_checked_mul_usize(cap, 2) can Abort.Panic
+                cap <- arena_checked_mul_usize(cap, 2)
         return cap
 
 # Key hashing for the open-addressing dict. The `ctx_hash_value` builtin (compiler-emitted)

@@ -1,6 +1,6 @@
 def arena_da_append[T](a: mutable Arena&, da: mutable darray[T, shape_in]&, item: T) -> mutable darray[T, shape_out]&:
     can Memory.Allocate, Abort.Panic:
-        needed: usize = arena_checked_add_usize(da.count, 1) can Abort.Panic
+        needed: usize = arena_checked_add_usize(da.count, 1)
         in a:
             _ = da.reserve(needed)
 
@@ -284,8 +284,8 @@ def binary_search[T](da: darray[T], target: T, less: fn(T, T) -> bool) -> bool:
 
 def arena_da_append_many[T](a: mutable Arena&, da: mutable darray[T, shape_in]&, new_items: T&, new_items_count: usize) -> mutable darray[T, shape_out]&:
     can Abort.Panic, Atomics{Exchange,Load,Store}, Memory.Allocate, Unsafe{Alias,PointerCast,RawExtern}:
-        needed: usize = arena_checked_add_usize(da.count, new_items_count) can Abort.Panic
-        copy_bytes: usize = arena_checked_mul_usize(new_items_count, size_of(T)) can Abort.Panic
+        needed: usize = arena_checked_add_usize(da.count, new_items_count)
+        copy_bytes: usize = arena_checked_mul_usize(new_items_count, size_of(T))
 
         if needed > da.capacity:
             new_capacity: mutable usize = da.capacity
@@ -300,8 +300,8 @@ def arena_da_append_many[T](a: mutable Arena&, da: mutable darray[T, shape_in]&,
                         break
                     new_capacity <- doubled_capacity
 
-            old_size: usize = arena_checked_mul_usize(da.capacity, size_of(T)) can Abort.Panic
-            new_size: usize = arena_checked_mul_usize(new_capacity, size_of(T)) can Abort.Panic
+            old_size: usize = arena_checked_mul_usize(da.capacity, size_of(T))
+            new_size: usize = arena_checked_mul_usize(new_capacity, size_of(T))
 
             if da.items == null:
                 da.items as & <- collections_items_from_alloc[T]((arena_alloc(a, new_size) can Global{Read,Write}, Atomics.Load))
