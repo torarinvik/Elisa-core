@@ -1,0 +1,148 @@
+# POSIX calls the compiler and runtime make that Windows' C runtime lacks, written over
+# Win32 and the C runtime's own names. Each keeps the POSIX contract its callers rely on:
+# 0 or -1 results, and no path for a file that does not exist. Call sites alias their
+# native declarations to these under `static if ELISA_TARGET_OS_WINDOWS`; on every other
+# target the module is empty.
+static if ELISA_TARGET_OS_WINDOWS:
+    @link_name("_putenv_s")
+    extern windows_put_environment(name: cstr, value: cstr) -> i32
+    @link_name("getenv")
+    extern windows_get_environment(name: cstr) -> u8&?
+    @link_name("GetFullPathNameA")
+    extern windows_full_path_name(path: cstr, length: u32, buffer: mutable void&?, file_part: void&?) -> u32
+    @link_name("GetFileAttributesA")
+    extern windows_file_attributes(path: cstr) -> u32
+    @link_name("_write")
+    extern windows_write(descriptor: i32, bytes: void&, count: u32) -> i32
+    @link_name("QueryPerformanceCounter")
+    extern windows_performance_counter(counter: mutable i64&) -> i32
+    @link_name("QueryPerformanceFrequency")
+    extern windows_performance_frequency(frequency: mutable i64&) -> i32
+    @link_name("GetSystemTimePreciseAsFileTime")
+    extern windows_system_time(time: mutable u64&) -> void
+    @link_name("GetCurrentProcess")
+    extern windows_current_process() -> void&
+    @link_name("GetProcessTimes")
+    extern windows_process_times(process: void&, created: mutable u64&, exited: mutable u64&, kernel: mutable u64&, user: mutable u64&) -> i32
+    @link_name("OpenProcess")
+    extern windows_open_process(access: u32, inherit: i32, process: u32) -> void&?
+    @link_name("TerminateProcess")
+    extern windows_terminate_process(process: void&, exit_code: u32) -> i32
+    @link_name("CloseHandle")
+    extern windows_close_handle(handle: void&) -> i32
+    @link_name("MoveFileExA")
+    extern windows_move_file(existing: cstr, replacement: cstr, flags: u32) -> i32
+    @link_name("malloc")
+    extern windows_allocate(size: usize) -> mutable heap void&? can[Memory.Allocate]
+    @link_name("memcpy")
+    extern windows_copy(dest: mutable void&, src: void&, n: usize) -> mutable void&
+
+    module WindowsPosix:
+        public:
+            def set_environment(name: cstr, value: cstr, overwrite: i32) -> i32 can[Unsafe.PointerCast]:
+                return -1 if not valid_environment_name(name)
+                if overwrite == 0 and windows_get_environment(name) is existing:
+                    return 0
+                0 if windows_put_environment(name, value) == 0 else -1
+
+            # An empty value removes the variable from the process environment.
+            def unset_environment(name: cstr) -> i32 can[Unsafe.PointerCast]:
+                return -1 if not valid_environment_name(name)
+                0 if windows_put_environment(name, "") == 0 else -1
+
+            # The absolute path of an existing file or directory, with forward slashes so
+            # callers that split on '/' work unchanged. Written into `resolved` when given,
+            # which holds PATH_MAX_BYTES as POSIX's PATH_MAX buffer does, else into newly
+            # allocated memory.
+            def real_path(path: cstr, resolved: void&?) -> u8&? can[Memory.Allocate, Abort.Panic, Unsafe.PointerCast]:
+                # A zero-length buffer asks for the size, terminator included.
+                probe: mutable darray[u8] = [0]
+                needed: u32 = windows_full_path_name(path, 0, (&probe[0]).cast[mutable void&], null)
+                return null if needed == 0
+                absolute: mutable darray[u8] = []
+                absolute <- absolute.resize(needed.usize() + 1)
+                written: u32 = windows_full_path_name(path, needed, (&absolute[0]).cast[mutable void&], null)
+                return null if written == 0 or written >= needed
+                return null if windows_file_attributes((&absolute[0]).cast[cstr]) == INVALID_FILE_ATTRIBUTES
+                for index in 0..<written.usize() |absolute|:
+                    absolute[index] <- 47 if absolute[index] == 92
+                if resolved is caller_buffer:
+                    return null if written.usize() + 1 > PATH_MAX_BYTES
+                    _ = windows_copy(caller_buffer.cast[mutable void&], (&absolute[0]).cast[void&], written.usize() + 1)
+                    return caller_buffer.cast[u8&]
+                copy: mutable heap void&? = windows_allocate(written.usize() + 1)
+                if copy is destination:
+                    _ = windows_copy(destination, (&absolute[0]).cast[void&], written.usize() + 1)
+                    return destination.cast[u8&]
+                null
+
+            # `iovec` entries as 64-bit POSIX lays them out: a base pointer, then a length.
+            def write_vector(descriptor: i32, vector: void&, count: i32) -> i64:
+                trusted [Unsafe.PointerCast, Unsafe.UncheckedIndex]:
+                    entries: u64& = vector.cast[u64&]
+                    return for entry in 0..<count.usize() |total: i64 = 0| -> total:
+                        base: u64 = entries[entry * 2]
+                        length: u64 = entries[entry * 2 + 1]
+                        written: i32 = windows_write(descriptor, base.cast[void&], length.u32())
+                        return (total if total > 0 else -1) if written < 0
+                        total <- total + written.i64()
+
+            # Clock 0 is wall time. CPU time is MinGW's CLOCK_PROCESS_CPUTIME_ID (2) or the
+            # Darwin value (12) that portable callers pass; every other clock is monotonic.
+            # The output is two 64-bit fields, seconds then nanoseconds.
+            def clock_time(clock: i32, output: mutable void&) -> i32:
+                nanoseconds: i64 = monotonic_nanoseconds() if clock != 0 and clock != 2 and clock != 12 else filetime_nanoseconds(clock)
+                return -1 if nanoseconds < 0
+                trusted [Unsafe.PointerCast, Unsafe.UncheckedIndex]:
+                    fields: mutable i64& = output.cast[mutable i64&]
+                    fields[0] <- nanoseconds / 1000000000
+                    fields[1] <- nanoseconds % 1000000000
+                0
+
+            # POSIX rename: an existing destination is replaced, which the C runtime's
+            # rename refuses on Windows.
+            def replace_file(old_path: cstr, new_path: cstr) -> i32:
+                0 if windows_move_file(old_path, new_path, MOVEFILE_REPLACE_EXISTING) != 0 else -1
+
+            # Signal 0 asks whether the process exists; any other signal ends it.
+            def signal_process(process: i32, signal: i32) -> i32:
+                access: u32 = PROCESS_QUERY_LIMITED_INFORMATION if signal == 0 else PROCESS_TERMINATE
+                if windows_open_process(access, 0, process.u32()) is handle:
+                    ended: bool = signal == 0 or windows_terminate_process(handle, 128 + signal.u32()) != 0
+                    _ = windows_close_handle(handle)
+                    return 0 if ended else -1
+                -1
+
+            const PATH_MAX_BYTES: usize = 4096
+
+        private:
+            const INVALID_FILE_ATTRIBUTES: u32 = 4294967295
+            const PROCESS_TERMINATE: u32 = 1
+            const MOVEFILE_REPLACE_EXISTING: u32 = 1
+            const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 4096
+            # 100-nanosecond intervals between 1601-01-01 and 1970-01-01.
+            const UNIX_EPOCH_FILETIME: u64 = 116444736000000000
+
+            def valid_environment_name(name: cstr) -> bool:
+                return false if name.len == 0
+                for index in 0..<name.len:
+                    return false if name[index] == 61
+                true
+
+            def monotonic_nanoseconds() -> i64:
+                counter: mutable i64 = 0
+                frequency: mutable i64 = 0
+                return -1 if windows_performance_counter(&counter) == 0 or windows_performance_frequency(&frequency) == 0 or frequency <= 0
+                (counter / frequency) * 1000000000 + ((counter % frequency) * 1000000000) / frequency
+
+            def filetime_nanoseconds(clock: i32) -> i64:
+                if clock == 0:
+                    now: mutable u64 = 0
+                    windows_system_time(&now)
+                    return ((now - UNIX_EPOCH_FILETIME) * 100).i64()
+                created: mutable u64 = 0
+                exited: mutable u64 = 0
+                kernel: mutable u64 = 0
+                user: mutable u64 = 0
+                return -1 if windows_process_times(windows_current_process(), &created, &exited, &kernel, &user) == 0
+                ((kernel + user) * 100).i64()

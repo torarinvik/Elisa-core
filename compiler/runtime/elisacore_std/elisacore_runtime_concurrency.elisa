@@ -282,6 +282,28 @@ static elif ELISA_TARGET_OS_WINDOWS:
 	@callconv(winapi)
 	extern WakeAllConditionVariable(cond: mutable Win32ConditionVariable&) -> void can[Sync.Notify]
 
+	# The stack size argument is a reservation, as pthread_attr_setstacksize's is.
+	const WIN32_STACK_SIZE_IS_RESERVATION: u32 = 0x10000
+	const WIN32_WAIT_OBJECT_0: u32 = 0
+
+	# The thread entry is the pthread-shaped `void* (void*)`. Win32 calls it as
+	# `DWORD (void*)`: the argument travels in the same register and the result is the
+	# low half of the same register on both 64-bit Windows ABIs, so no trampoline is needed.
+	@callconv(winapi)
+	extern CreateThread(attributes: void&?, stack_bytes: usize, entry: void&, arg: void&?, flags: u32, thread_id: void&?) -> void&? can[Thread.Spawn]
+
+	@callconv(winapi)
+	extern WaitForSingleObject(handle: void&, milliseconds: u32) -> u32 can[Thread.Join]
+
+	@callconv(winapi)
+	extern CloseHandle(handle: void&) -> i32
+
+	@callconv(winapi)
+	extern SwitchToThread() -> i32 can[Thread.Yield]
+
+	@callconv(winapi)
+	extern Sleep(milliseconds: u32) -> void can[Thread.Sleep]
+
 	def mutex_init(out: mutable Mutex&) -> void:
 		can Memory.Allocate:
 			# Fixed-size malloc slot (>= sizeof(CRITICAL_SECTION): 40B); see the POSIX mutex_init note.
@@ -352,15 +374,30 @@ static elif ELISA_TARGET_OS_WINDOWS:
 # ------------------------------------------------------------
 
 static if ELISA_TARGET_OS_WINDOWS:
-	extern ctx_thread_create(thread: mutable uintptr&, entry: void&, arg: void&?) -> i32 can[Thread.Spawn]
+	# A zero stack size takes the image's default reservation.
+	def ctx_thread_create(thread: mutable uintptr&, entry: void&, arg: void&?) -> i32:
+		ctx_thread_create_stack(thread, entry, arg, 0)
 
-	# Windows threads take their stack reservation from the image; the size is not overridden.
 	def ctx_thread_create_stack(thread: mutable uintptr&, entry: void&, arg: void&?, stack_bytes: usize) -> i32:
-		can Thread.Spawn:
-			_ = stack_bytes
-			return ctx_thread_create(thread, entry, arg)
-	extern ctx_thread_join(thread: uintptr) -> i32 can[Thread.Join]
-	extern ctx_thread_detach(thread: uintptr) -> i32 can[Thread.Detach]
+		can Thread.Spawn, Unsafe.PointerCast:
+			if CreateThread(null, stack_bytes, entry, arg, WIN32_STACK_SIZE_IS_RESERVATION, null) is handle:
+				thread <- handle.cast[u8&].cast[uintptr]
+				return 0
+			-1
+
+	# Joining consumes the handle, as pthread_join consumes the thread.
+	def ctx_thread_join(thread: uintptr) -> i32:
+		can Thread.Join, Unsafe.PointerCast:
+			return -1 if thread == 0
+			handle: void& = thread.cast[u8&].cast[void&]
+			return -1 if WaitForSingleObject(handle, WIN32_WAIT_INFINITE) != WIN32_WAIT_OBJECT_0
+			0 if CloseHandle(handle) != 0 else -1
+
+	# The thread keeps running; only the handle to it is released.
+	def ctx_thread_detach(thread: uintptr) -> i32:
+		can Thread.Detach, Unsafe.PointerCast:
+			return -1 if thread == 0
+			0 if CloseHandle(thread.cast[u8&].cast[void&]) != 0 else -1
 extern elisa_native_callback_ptr(name: u8&) -> void&?
 extern elisa_native_callback_call_u32_voidp(name: u8&, arg: void&?, fallback: u32) -> u32
 extern elisa_native_callback_call_i32_voidp(name: u8&, arg: void&?, fallback: i32) -> i32
@@ -379,8 +416,15 @@ extern elisa_c_opaque_free(ptr: heap void&) -> void can[Memory.Release]
 extern elisa_c_opaque_size(type_name: u8&) -> usize
 extern elisa_c_opaque_align(type_name: u8&) -> usize
 static if ELISA_TARGET_OS_WINDOWS:
-	extern thread_yield() -> void can[Thread.Yield]
-	extern thread_sleep_usec(usec: u64) -> void can[Thread.Sleep]
+	def thread_yield() -> void:
+		can Thread.Yield:
+			_ = SwitchToThread()
+
+	# Sleep counts milliseconds: round up so a non-zero wait never becomes a zero-length one.
+	def thread_sleep_usec(usec: u64) -> void:
+		can Thread.Sleep:
+			milliseconds: u64 = (usec + 999) / 1000
+			Sleep(milliseconds.u32() if milliseconds < 0xffffffff else 0xfffffffe)
 
 # ------------------------------------------------------------
 # Typed wrapper helpers
