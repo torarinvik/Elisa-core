@@ -313,6 +313,7 @@ func (a *Analyzer) validateThreadTransferArg(callName string, arg ast.Expr, argT
 				if sym, ok := a.currentScope.Lookup(ident.Name); ok {
 					if dep, ok := a.currentStorageViewDeps[sym]; ok && dep.Valid {
 						*joinPool.JoinedViews = append(*joinPool.JoinedViews, poolJoinedView{Expr: ident, Name: ident.Name})
+						a.noteNurseryBorrow(joinPool, ident.Name, arg.Pos())
 						named = true
 					}
 				}
@@ -331,6 +332,9 @@ func (a *Analyzer) validateThreadTransferArg(callName string, arg ast.Expr, argT
 				}
 				a.currentStorageViewDeps[sym] = dep
 				*joinPool.JoinedViews = append(*joinPool.JoinedViews, poolJoinedView{Expr: arg, Name: name, Sym: sym})
+				if joinPool.Races != nil {
+					a.noteNurseryBackings(joinPool, dep, arg.Pos(), a.nurseryLoops(joinPool.Races))
+				}
 			}
 		}
 	}

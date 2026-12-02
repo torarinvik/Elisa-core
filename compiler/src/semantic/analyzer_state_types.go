@@ -175,6 +175,9 @@ type poolScopeState struct {
 	// at any point until the join, so the pool exit re-checks each one: a growth of the
 	// backing anywhere in the body (even after the submit) is a use-after-free race.
 	JoinedViews *[]poolJoinedView
+	// Races records, for a nursery, what its workers borrow and what its body writes,
+	// so the exit can report a write that runs while a worker still reads.
+	Races *nurseryAccesses
 }
 
 // poolJoinedView is one view handed to a task: a named view local (Sym nil, looked up by

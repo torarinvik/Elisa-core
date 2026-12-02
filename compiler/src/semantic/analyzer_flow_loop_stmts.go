@@ -221,11 +221,16 @@ func (a *Analyzer) analyzePoolStmt(stmt *ast.PoolStmt) {
 	joined := []poolJoinedRegionDependency{}
 	joinedViews := []poolJoinedView{}
 	borrowedAlias := &Symbol{Name: stmt.Name, Kind: SymbolLocal, Type: poolType, Node: stmt, Mutable: true}
-	a.currentPoolScopes = append(append([]poolScopeState(nil), savedPools...), poolScopeState{Name: stmt.Name, Node: stmt, BorrowedPool: borrowedPoolSym, BorrowedPoolKey: borrowedPoolKey, HasBorrowedPoolKey: hasBorrowedPoolKey, BorrowedAlias: borrowedAlias, OuterRegions: outerRegions, Joined: &joined, JoinedViews: &joinedViews})
+	var races *nurseryAccesses
+	if stmt.Nursery {
+		races = a.newNurseryAccesses()
+	}
+	a.currentPoolScopes = append(append([]poolScopeState(nil), savedPools...), poolScopeState{Name: stmt.Name, Node: stmt, BorrowedPool: borrowedPoolSym, BorrowedPoolKey: borrowedPoolKey, HasBorrowedPoolKey: hasBorrowedPoolKey, BorrowedAlias: borrowedAlias, OuterRegions: outerRegions, Joined: &joined, JoinedViews: &joinedViews, Races: races})
 	a.defineLocal(borrowedAlias, stmt.Pos())
 	for _, inner := range stmt.Body {
 		a.analyzeStmt(inner)
 	}
+	a.reportNurseryRaces(races)
 	for _, dep := range joined {
 		if state, ok := a.currentRegions[dep.Region]; !ok || state.Destroyed || state.Generation != dep.Generation {
 			a.errorf(dep.Pos, threadLocalRegionDependencyMessage(dep.CallName, dep.Region.Name))

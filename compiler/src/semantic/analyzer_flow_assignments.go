@@ -158,6 +158,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			// A store through a reference (`w <- 5`) leaves w bound to the same referent: keep its
 			// region and storage-view facts. Recording the scalar as a rebind erased them, so a
 			// later push followed by another use of w went unchecked.
+			a.noteNurseryWrite(n.Target)
 			if !n.WriteThrough {
 				a.invalidateStorageViewsForWholeAssignment(n.Target, targetType, valueType)
 				a.recordRegionRefAssignment(n.Target, n.Value)
@@ -326,6 +327,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			a.reportShapeMismatchNotes(n.Pos(), targetType, valueType)
 		}
 		a.recordAssignmentRefinement(n.Target, targetType, targetType)
+		a.noteNurseryWrite(n.Target)
 		a.recordRegionRefAssignment(n.Target, n.Value)
 		a.recordStorageViewAssignment(n.Target, n.Value)
 		a.recordStorageContainerAliasTarget(n.Target, n.Value, targetType, valueType)

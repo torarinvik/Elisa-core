@@ -101,6 +101,7 @@ func (a *Analyzer) analyzeExpr(expr ast.Expr) (result Type) {
 		return
 	case *ast.MoveExpr:
 		result = a.analyzeMoveExpr(n)
+		a.noteNurseryWrite(n.Operand)
 		return
 	case *ast.CallExpr:
 		// `old(expr)` inside an `ensure` clause: the value of expr at function entry. Types as the
