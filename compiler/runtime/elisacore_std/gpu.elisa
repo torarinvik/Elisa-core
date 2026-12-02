@@ -1,0 +1,138 @@
+"""
+What a kernel can ask of a GPU: where its thread sits in the launch, barriers
+that hold threads until the others catch up, memory shared by the threads of
+a block, and single-precision math. Kernels that include this file compile
+with `-emit ptx` for NVIDIA GPUs and with `-emit hsaco` for AMD GPUs; mark
+each with `@callconv(gpu_kernel)`.
+
+A launch is a grid of blocks, and a block is a group of threads. The
+positions below describe launches laid out along one dimension. On a CPU the
+same code builds too, and describes a launch of a single thread.
+"""
+include "./elisacore_runtime_atomics.elisa"
+
+"""
+Memory shared by the threads of one block. Declare it as a global:
+
+    global mutable scratch: BlockShared[array[f32, 256]]
+
+Each block of a launch gets its own copy, which starts with no defined
+contents and lasts until the block ends.
+"""
+struct BlockShared[T]:
+    value: mutable T
+
+@intrinsic("elisa.gpu.thread_in_block")
+extern gpu_thread_in_block() -> u32
+@intrinsic("elisa.gpu.threads_per_block")
+extern gpu_threads_per_block() -> u32
+@intrinsic("elisa.gpu.block_in_grid")
+extern gpu_block_in_grid() -> u32
+@intrinsic("elisa.gpu.blocks_in_grid")
+extern gpu_blocks_in_grid() -> u32
+@intrinsic("elisa.gpu.block_barrier")
+extern gpu_block_barrier() -> void
+
+@intrinsic("llvm.sqrt.f32")
+extern gpu_square_root(value: f32) -> f32
+@intrinsic("llvm.fabs.f32")
+extern gpu_absolute(value: f32) -> f32
+@intrinsic("elisa.gpu.power_of_two")
+extern gpu_power_of_two(exponent: f32) -> f32
+@intrinsic("elisa.gpu.binary_logarithm")
+extern gpu_binary_logarithm(value: f32) -> f32
+@intrinsic("elisa.gpu.sine")
+extern gpu_sine(radians: f32) -> f32
+@intrinsic("elisa.gpu.cosine")
+extern gpu_cosine(radians: f32) -> f32
+
+module Gpu:
+    public:
+        # This thread's index within its block.
+        def thread_in_block() -> u32:
+            gpu_thread_in_block()
+
+        def threads_per_block() -> u32:
+            gpu_threads_per_block()
+
+        # This thread's block's index within the grid.
+        def block_in_grid() -> u32:
+            gpu_block_in_grid()
+
+        def blocks_in_grid() -> u32:
+            gpu_blocks_in_grid()
+
+        # This thread's index among all threads of the launch.
+        def thread_in_grid() -> u32:
+            block_in_grid() * threads_per_block() + thread_in_block()
+
+        def threads_in_grid() -> u32:
+            blocks_in_grid() * threads_per_block()
+
+        # Holds each thread of a block until all of the block's threads arrive.
+        def block_barrier() -> void:
+            gpu_block_barrier()
+
+        """
+        Holds every thread of the launch until all have arrived. `completed`
+        counts the grid barriers this launch has already passed, and the host
+        zeroes `arrivals` before the launch. One thread per block announces
+        its block and waits for the others, so every block must be running at
+        once: launch with `cuLaunchCooperativeKernel` or
+        `hipModuleLaunchCooperativeKernel`, which refuse a grid too large
+        for that. A launch of one block falls back to the block
+        barrier.
+        """
+        def grid_barrier(arrivals: mutable AtomicCell[i64]&, completed: u32) -> void can[Atomics.Rmw, Atomics.Load]:
+            block_barrier()
+            if blocks_in_grid() > 1:
+                if thread_in_block() == 0:
+                    announce_and_wait(arrivals, (completed.i64() + 1) * blocks_in_grid().i64())
+                block_barrier()
+
+        def square_root(value: f32) -> f32:
+            gpu_square_root(value)
+
+        def absolute(value: f32) -> f32:
+            gpu_absolute(value)
+
+        """
+        The functions below use the GPU's fast instructions, which are
+        accurate to a few units in the last place on NVIDIA GPUs.
+        """
+
+        # e raised to `exponent`.
+        def exponential(exponent: f32) -> f32:
+            gpu_power_of_two(exponent * BINARY_LOGARITHM_OF_E)
+
+        def natural_logarithm(value: f32) -> f32:
+            gpu_binary_logarithm(value) / BINARY_LOGARITHM_OF_E
+
+        def sine(radians: f32) -> f32:
+            gpu_sine(radians)
+
+        def cosine(radians: f32) -> f32:
+            gpu_cosine(radians)
+
+        def hyperbolic_tangent(value: f32) -> f32:
+            magnitude: f32 = small_tangent(absolute(value)) if absolute(value) < SMALL_TANGENT_LIMIT else 1.0 - 2.0 / (exponential(2.0 * absolute(value)) + 1.0)
+            -magnitude if value < 0.0 else magnitude
+
+        # 1 / (1 + e^-value), which runs from zero to one.
+        def logistic(value: f32) -> f32:
+            1.0 / (1.0 + exponential(-value))
+
+    private:
+        const BINARY_LOGARITHM_OF_E: f32 = 1.4426950408889634
+        # Below this the exponential form loses the small result to rounding.
+        const SMALL_TANGENT_LIMIT: f32 = 0.125
+
+        def announce_and_wait(arrivals: mutable AtomicCell[i64]&, wanted: i64) -> void can[Atomics.Rmw, Atomics.Load]:
+            _ = atomic_fetch_add_acqrel(arrivals, 1)
+            while atomic_load_acquire(arrivals) < wanted:
+                pass
+
+        # The series of the hyperbolic tangent around zero, through the seventh power.
+        def small_tangent(value: f32) -> f32:
+            square: f32 = value * value
+            value * (1.0 + square * (-0.3333333333333333 + square * (0.13333333333333333 - square * 0.05396825396825397)))
