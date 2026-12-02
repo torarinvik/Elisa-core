@@ -163,7 +163,7 @@ def main(pool: mutable ThreadPool&) -> i64:
 		t.Fatalf("an unjoined submit must not receive the post-join store-flow exemption, got %d proofs", len(result.TaskGroupSubmits))
 	}
 	got := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(got, "value escapes its `in auto:` scope via store into longer-lived storage through argument 1") {
+	if !strings.Contains(got, "value escapes its inferred region via store into longer-lived storage through argument 1") {
 		t.Fatalf("an unjoined submit through a caller-owned pool must retain the borrow-escape diagnostic, got:\n%s", got)
 	}
 }

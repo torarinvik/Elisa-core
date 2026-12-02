@@ -11,7 +11,7 @@ import (
 // It must be accepted: the function is region-polymorphic, the caller threads its
 // region in via the hidden `__region_auto` param, and the backend adopts the
 // synthesized `__auto_*` region into it (regionPolyAutoAdopts), so the result
-// outlives the call. This was previously rejected as an `in auto:` escape.
+// outlives the call.
 func TestBuildLocalReturnDarrayIsAccepted(t *testing.T) {
 	result := analyzeFunctionAnalysisTestSource(t, "build_local_return_darray.elisa", `def collect(n: usize) -> darray[i64]:
     out: mutable darray[i64] = []
@@ -131,7 +131,7 @@ def store_into(dst: mutable Holder&, other: mutable Holder&) -> void:
     items: darray[i64] = make_items()
     dst.items <- items
 `)
-	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its `in auto:` scope") {
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its inferred region") {
 		t.Fatalf("storing a region-poly result through a ref param must be rejected as an escape, got:\n%s", all)
 	}
 }
@@ -149,7 +149,7 @@ def bad_store(dst: mutable Mgr&, other: mutable Mgr&) -> void:
     users: Users = make_users()
     dst.users <- users
 `)
-	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its `in auto:` scope") {
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its inferred region") {
 		t.Fatalf("storing a region-poly STRUCT result through a ref param must be rejected, got:\n%s", all)
 	}
 }
@@ -184,7 +184,7 @@ func TestRegionPolyResultPushedIntoRefParamContainerRejected(t *testing.T) {
 def fill(dst: mutable darray[darray[i64]]&, other: mutable darray[darray[i64]]&) -> void:
     dst.push(make_item())
 `)
-	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its `in auto:` scope") {
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its inferred region") {
 		t.Fatalf("pushing a region-poly result into a ref-param container must be rejected, got:\n%s", all)
 	}
 }
@@ -197,7 +197,7 @@ func TestRegionPolyResultPutIntoRefParamDictRejected(t *testing.T) {
 def fill(dst: mutable dict[cstr, darray[i64]]&, other: mutable dict[cstr, darray[i64]]&) -> void:
     _ = dst.put("k", make_item())
 `)
-	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its `in auto:` scope") {
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "escapes its inferred region") {
 		t.Fatalf("putting a region-poly result into a ref-param dict must be rejected, got:\n%s", all)
 	}
 }

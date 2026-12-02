@@ -24,7 +24,7 @@ func (s *functionState) resolveColumnScanStore(colExpr *ast.EnumColumnExpr) (*se
 	}
 	store, ok := s.lookupPackedStore(enumType)
 	if !ok {
-		return nil, nil, fmt.Errorf("column scan `%s of .%s` has no active %s store in scope; build the store (e.g. inside `in auto:`) before scanning it", colExpr.Enum, colExpr.Field, colExpr.Enum)
+		return nil, nil, fmt.Errorf("column scan `%s of .%s` has no active %s store in scope; build the store in an enclosing scope before scanning it", colExpr.Enum, colExpr.Field, colExpr.Enum)
 	}
 	ops, ok := s.packedStoreOpsFromBinding(&store)
 	if !ok {

@@ -73,7 +73,7 @@ func TestStaticBranchLocalRegionEscapeRejected(t *testing.T) {
         return []
 `
 	errs := analyzeTreeTestSourceWithSemanticErrors(t, "region_proof_blocker_escape.elisa", source).Errors()
-	if joined := strings.Join(errs, " | "); !strings.Contains(joined, "value escapes its `in auto:` scope via return") {
+	if joined := strings.Join(errs, " | "); !strings.Contains(joined, "value escapes its inferred region via return") {
 		t.Fatalf("function-local auto-region storage must not escape through a static branch, got: %s", joined)
 	}
 }

@@ -1,5 +1,5 @@
-setter_store_through_local_view.neg.elisa	default	:11:22-23: value escapes its `in auto:` scope via store into longer-lived storage through argument 1
-setter_store_through_local_view.neg.elisa	default	:16:12-13: value escapes its `in auto:` scope via store into longer-lived storage through argument 1
+setter_store_through_local_view.neg.elisa	default	:11:22-23: value escapes its inferred region via store into longer-lived storage through argument 1
+setter_store_through_local_view.neg.elisa	default	:16:12-13: value escapes its inferred region via store into longer-lived storage through argument 1
 callarg_mutref_and_view_overlap.neg.elisa	strict	:12:15-16: mutable alias requires can[Unsafe]
 callarg_mutref_and_view_overlap.neg.elisa	strict	:17:15-16: mutable alias requires can[Unsafe]
 callarg_mutref_and_view_overlap.neg.elisa	strict	:21:20-21: mutable alias requires can[Unsafe]
