@@ -38,6 +38,12 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 	}
 	argType := workerType.Params[0]
 	retType := workerType.Return
+	// A worker that returns nothing leaves a zero u8 as its task's result.
+	returnsNothing := workerReturnsNothing(workerType)
+	taskResultType := retType
+	if returnsNothing {
+		taskResultType = s.g.namedType("u8")
+	}
 	pos := expr.Position
 	partitionExperiment := s.g.partSynthNS != "" && os.Getenv("ELISACORE_EXPERIMENT_PARTITION_SUBMIT") != "0" && !s.g.emitDebugInfo && !s.g.emitTrace
 	if partitionExperiment {
@@ -92,7 +98,7 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 
 	// The thunk: one parameter, the capture; its body is the direct call with the stores supplied.
 	thunkName := prefix + "_thunk"
-	thunkType := &semantic.FuncType{Name: thunkName, Params: []semantic.Type{capType}, Return: retType}
+	thunkType := &semantic.FuncType{Name: thunkName, Params: []semantic.Type{capType}, Return: taskResultType}
 	thunkFn, err := s.g.addFunction(thunkName, thunkType)
 	if err != nil {
 		return nil, nil, true, err
@@ -130,19 +136,25 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 		key, value := call, retType
 		s.g.setResultExprType(key, value)
 	}
+	body := []ast.Stmt{&ast.ReturnStmt{Position: pos, Value: call}}
+	if returnsNothing {
+		zero := &ast.IntLit{Position: pos, Value: "0"}
+		s.g.setResultExprType(zero, taskResultType)
+		body = []ast.Stmt{&ast.ExprStmt{Position: pos, Expr: call}, &ast.ReturnStmt{Position: pos, Value: zero}}
+	}
 	thunkDecl := &ast.FuncDecl{
 		Position:   pos,
 		Name:       thunkName,
 		Params:     []ast.ParamDecl{{Position: pos, Name: capParam}},
-		ReturnType: &ast.NamedType{Position: pos, Name: retType.String()},
-		Body:       []ast.Stmt{&ast.ReturnStmt{Position: pos, Value: call}},
+		ReturnType: &ast.NamedType{Position: pos, Name: taskResultType.String()},
+		Body:       body,
 	}
 	if err := s.g.defineFunctionBody(thunkDecl, thunkType, thunkFn); err != nil {
 		return nil, nil, true, err
 	}
 
 	// The submission itself, on the pool_submit1 instance for the capture type.
-	submit, submitType, err := s.ensureRuntimeFunction("pool_submit1", map[string]semantic.Type{"A": capType, "R": retType})
+	submit, submitType, err := s.ensureRuntimeFunction("pool_submit1", map[string]semantic.Type{"A": capType, "R": taskResultType})
 	if err != nil {
 		return nil, nil, true, err
 	}
@@ -185,6 +197,9 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 		capValue = llvmBuildInsertValue(s.builder, capValue, storeValue, llvmIRUnsigned(k+1), cStringFree("submit.capture.store"))
 	}
 	task := s.buildCall(submitLLVMType, submit, []llvmIRValueRef{poolValue, thunkFn, capValue}, "submit.capture")
+	if returnsNothing {
+		return s.taskHandleAs(task, submitType.Return, s.exprType(expr))
+	}
 	return task, submitType.Return, true, nil
 }
 

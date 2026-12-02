@@ -458,6 +458,21 @@ def pool_submit1[A, R, permission P](pool: mutable ThreadPool&, fn: fn(A) -> R c
 				raw.state <- state.cast[void&]
 				return from_raw(move raw)
 
+# `submit` of a worker that returns nothing: its task completes with a zero `u8`.
+def pool_submit1_void[A, permission P](pool: mutable ThreadPool&, fn: fn(A) -> void can[P], arg: A) -> Task[u8, Pending]:
+	can Pool.Submit, Thread.Spawn, Memory.Allocate, Abort.Panic, Atomics.Store:
+		from_raw: fn(Task[void&?, Pending]) -> Task[u8, Pending] = ctx_task_from_raw[u8, Pending]
+		state: heap ConcurrencyWorkStart1& = ctx_concurrency_work1_new_void(fn, arg) can P
+		can Sync{Lock,Notify,Unlock}:
+			trusted Unsafe.PointerCast:
+				raw: Task[void&?, Pending] = pool_submit_raw(
+					pool,
+					ctx_concurrency_work1_void_entry[A].cast[void&],
+					state.cast[void&]
+				)
+				raw.state <- state.cast[void&]
+				return from_raw(move raw)
+
 include "./elisacore_concurrency_await.elisa"
 def task_group_add[R](group: mutable TaskGroup&, task: Task[R, Pending]):
 	can Abort.Panic:

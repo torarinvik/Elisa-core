@@ -68,6 +68,9 @@ func (s *functionState) emitCallExprUnwrapped(expr *ast.CallExpr) (llvmIRValueRe
 	if value, actualType, handled, err := s.emitProtocolTransitionCall(expr); handled {
 		return value, actualType, err
 	}
+	if value, actualType, handled, err := s.emitVoidWorkerSubmitCall(expr); handled {
+		return value, actualType, err
+	}
 	if value, actualType, handled, err := s.emitStoreCapturingSubmitCall(expr); handled {
 		return value, actualType, err
 	}

@@ -1108,6 +1108,11 @@ t: Task[i64, Pending] = pool_submit1(&pool, work, arg)
 ```
 
 Inside a nursery, only unqualified `submit work(arg)` is collected into the nursery's task group.
+
+A worker that returns nothing is submitted for its effect, in a nursery, a task group or
+a pool block. It runs through `pool_submit1_void`, whose task keeps a zero `u8` as its
+result, so the join and release machinery treat it as any other task. Such a task is not
+bound or awaited: it has no result to keep.
 An explicit `submit[pool] work(arg)` returns a `Task` that remains the caller's responsibility to
 await or move into a `TaskGroup`; it does not join automatically at the nursery boundary. In
 `nursery on(pool):`, use unqualified `submit` to reuse the named pool and keep the automatic join.

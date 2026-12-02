@@ -507,6 +507,34 @@ def ctx_concurrency_work1_entry[A, R, permission P](state_bits: mutable void&) -
 			(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
 			return state.cast[void&]
 
+# A worker that returns nothing keeps a zero `u8` as its task's result, so the task
+# joins, awaits and releases as any other task does.
+def ctx_concurrency_work1_new_void[A, permission P](fn: fn(A) -> void can[P], arg: A) -> mutable heap ConcurrencyWorkStart1&:
+	can Memory.Allocate, Abort.Panic:
+		arg_box: heap ConcurrencyBox[A]& = ctx_concurrency_box_new(arg)
+		result_storage: mutable heap void& = ctx_concurrency_alloc(size_of(ConcurrencyBox[u8]))
+		raw: heap void& = ctx_concurrency_alloc(size_of(ConcurrencyWorkStart1))
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyWorkStart1& = raw.cast[heap ConcurrencyWorkStart1&]
+			state.fn_bits <- fn.cast[uintptr]
+			state.arg_bits <- arg_box.cast[void&]
+			state.result_bits <- result_storage.cast[void&]
+			state.completed.value <- 0
+			state.refs.value <- 2
+			return state
+
+def ctx_concurrency_work1_void_entry[A, permission P](state_bits: mutable void&) -> void&:
+	can P, Memory.Release, Atomics.Load, Atomics.Store, Atomics.CompareExchange:
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyWorkStart1& = state_bits.cast[mutable heap ConcurrencyWorkStart1&]
+			fn: fn(A) -> void can[P] = state.fn_bits.cast[fn(A) -> void can[P]]
+			arg_box: heap ConcurrencyBox[A]& = state.arg_bits.cast[heap ConcurrencyBox[A]&]
+			fn(arg_box.value)
+			ctx_concurrency_result_write[u8](state.result_bits, 0.u8()) can Unsafe.Alias
+			store(&state.completed, 1, MemoryOrder.Release) can Atomics.Store, Unsafe.Alias
+			(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
+			return state.cast[void&]
+
 def ctx_concurrency_work1_take_result[R](state_bits: void&?) -> R:
 	can Memory.Release, Abort.Panic, Atomics.Load, Atomics.CompareExchange:
 		panic("concurrency work returned no state") if state_bits == null
