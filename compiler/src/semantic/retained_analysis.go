@@ -484,9 +484,11 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	// snapshot lives only through body replay; summary rounds still read live
 	// FuncTypes and dynamic bodyEdited/summaryReanalyzed masks on every scan.
 	permissionInventory := newRetainedPermissionInventory(r.decls)
+	rowUser := ""
 	r.perms.withInitialRowsUsingInventory(a, r.decls, permissionInventory, func() {
 		a.analyzeDecls(changed)
-		returnBorrowSummaryConverged = r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
+		rowUser = r.perms.unchangedUserOfChangedRow(a, r.decls, changed)
+		returnBorrowSummaryConverged = rowUser == "" && r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
 	})
 	if !returnBorrowSummaryConverged {
 		// The live analyzer has already had the edited bodies and some SCC members
@@ -494,6 +496,9 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 		a.retainedProofsScoped = false
 		a.closeSMT()
 		r.a = nil
+		if rowUser != "" {
+			return fail("%s read an edited function's changed effect row; retry with a full analysis", rowUser)
+		}
 		return fail("retained return-borrow summary cycle did not converge; retry with a full analysis")
 	}
 	a.retainedProofsScoped = false
