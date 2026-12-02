@@ -78,7 +78,8 @@ struct ParMapArg[T, U]:
 def par_map_worker[T, U](a: ParMapArg[T, U]) -> i64:
 	n: usize = a.src.len()
 	for i in 0..<n:
-		a.dst.set_unchecked(i, a.transform(a.src.get_unchecked(i)))
+		trusted Unsafe.UncheckedIndex:
+			a.dst.set_unchecked(i, a.transform(a.src.get_unchecked(i)))
 	return 0
 
 # The read-only twin: a map only READS its source, so an immutable `darray[T]&`
@@ -91,7 +92,8 @@ struct ParMapViewArg[T, U]:
 def par_map_view_worker[T, U](a: ParMapViewArg[T, U]) -> i64:
 	n: usize = a.src.len()
 	for i in 0..<n:
-		a.dst.set_unchecked(i, a.transform(a.src.get_unchecked(i)))
+		trusted Unsafe.UncheckedIndex:
+			a.dst.set_unchecked(i, a.transform(a.src.get_unchecked(i)))
 	return 0
 def par_map[T, U](src: ReadView[T], dst: Slice[U], transform: fn(T) -> U, w: usize = 0.usize()) -> void:
 	can Parallel:
@@ -145,8 +147,10 @@ def reduce_worker[T](a: ReduceArg[T]) -> i64:
 	acc: mutable T = a.identity
 	n: usize = a.band.len()
 	for i in 0..<n:
-		acc <- a.op(acc, a.band.get_unchecked(i))
-	a.partials.set_unchecked(a.id, acc)
+		trusted Unsafe.UncheckedIndex:
+			acc <- a.op(acc, a.band.get_unchecked(i))
+	trusted Unsafe.UncheckedIndex:
+		a.partials.set_unchecked(a.id, acc)
 	return 0
 
 # Parallel reduction: `reduce(s, identity, op)` folds `s` to a single T. Each worker reduces its
@@ -182,8 +186,10 @@ def map_reduce_worker[T, U](a: MapReduceArg[T, U]) -> i64:
 	acc: mutable U = a.identity
 	n: usize = a.band.len()
 	for i in 0..<n:
-		acc <- a.op(acc, a.transform(a.band.get_unchecked(i)))
-	a.partials.set_unchecked(a.id, acc)
+		trusted Unsafe.UncheckedIndex:
+			acc <- a.op(acc, a.transform(a.band.get_unchecked(i)))
+	trusted Unsafe.UncheckedIndex:
+		a.partials.set_unchecked(a.id, acc)
 	return 0
 
 # Fused parallel transform-then-reduce: `map_reduce(s, identity, transform, op)` folds `s` to a

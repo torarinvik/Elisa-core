@@ -28,8 +28,9 @@ def jacobi_sweep(n: i64, w: usize, xn: mutable darray[f64]&, x: ReadView[f64], x
 					i: i64 = gi % stride
 					j: i64 = gi / stride
 					if i >= 1 and i <= n and j >= 1 and j <= n:
-						s: f64 = x.get_unchecked((gi - 1).usize()) + x.get_unchecked((gi + 1).usize()) + x.get_unchecked((gi - stride).usize()) + x.get_unchecked((gi + stride).usize())
-						band.set_unchecked(k, (x0.get_unchecked(gi.usize()) + a * s) / c)
+						trusted Unsafe.UncheckedIndex:
+							s: f64 = x.get_unchecked((gi - 1).usize()) + x.get_unchecked((gi + 1).usize()) + x.get_unchecked((gi - stride).usize()) + x.get_unchecked((gi + stride).usize())
+							band.set_unchecked(k, (x0.get_unchecked(gi.usize()) + a * s) / c)
 
 # Serial reference Jacobi sweep (same math, sequential) -- the oracle the parallel result must match.
 def jacobi_sweep_serial(n: i64, xn: mutable darray[f64]&, x: mutable darray[f64]&, x0: mutable darray[f64]&, a: f64, c: f64) -> void:

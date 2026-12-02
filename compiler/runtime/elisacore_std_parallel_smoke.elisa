@@ -2,7 +2,8 @@ include "./elisacore_std/elisacore_runtime.elisa"
 
 def add_one(b: Slice[f64]) -> i64:
 	for i in 0..<b.len():
-		b.set_unchecked(i, b.get_unchecked(i) + 1.0)
+		trusted Unsafe.UncheckedIndex:
+			b.set_unchecked(i, b.get_unchecked(i) + 1.0)
 	return 0
 
 # each(): parallel map over disjoint bands. reduce(): contention-free parallel fold.

@@ -85,13 +85,14 @@ def set[T](s: Slice[T], i: usize, v: T) -> void:
 			p[i] <- v
 
 # Unchecked variants for hot loops where the index is provably in range (e.g. a
-# `for i in 0..<s.len()`): no per-access bounds branch.
-def get_unchecked[T](s: Slice[T], i: usize) -> T:
+# `for i in 0..<s.len()`): no per-access bounds branch. Skipping the check is the
+# caller's promise, so a caller grants Unsafe.UncheckedIndex.
+def get_unchecked[T](s: Slice[T], i: usize) -> T can[Unsafe.UncheckedIndex]:
 	trusted Unsafe.PointerCast:
 		p: T& = s.base.cast[T&]
 		return p[i]
 
-def set_unchecked[T](s: Slice[T], i: usize, v: T) -> void:
+def set_unchecked[T](s: Slice[T], i: usize, v: T) -> void can[Unsafe.UncheckedIndex]:
 	trusted Unsafe.PointerCast:
 		p: mutable T& = s.base.cast[mutable T&]
 		p[i] <- v
@@ -156,7 +157,7 @@ def get[T](v: ReadView[T], i: usize) -> T:
 			return p[i]
 
 # Unchecked read for hot inner loops where the index is provably in range.
-def get_unchecked[T](v: ReadView[T], i: usize) -> T:
+def get_unchecked[T](v: ReadView[T], i: usize) -> T can[Unsafe.UncheckedIndex]:
 	trusted Unsafe.PointerCast:
 		p: T& = v.base.cast[T&]
 		return p[i]
