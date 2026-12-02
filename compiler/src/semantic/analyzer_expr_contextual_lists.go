@@ -500,7 +500,7 @@ func (a *Analyzer) widenLiteralElements(elems []ast.Expr, elemType Type, itemTyp
 		return invalidType
 	}
 	for _, elem := range elems {
-		if !isStaticStringLiteralRefType(a.exprTypes[elem]) {
+		if !isStaticStringLiteralRefType(a.exprType(elem)) {
 			continue
 		}
 		if _, isLiteral := stripOptimizationParens(elem).(*ast.StringLit); !isLiteral {
