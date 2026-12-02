@@ -118,10 +118,12 @@ func (a *Analyzer) analyzeBinaryExpr(expr *ast.BinaryExpr) Type {
 			runtimeStringKindOf(compareRight) == runtimeStringRaw {
 			// Suppress when both operands fold to compile-time constants
 			// (e.g. `target.arch == "x86_64"`): const-eval compares by content,
-			// so only a genuine *runtime* address compare is a footgun.
+			// so only a genuine *runtime* address compare is a footgun. A
+			// postcondition such as `ensure result.data == view.data` states where
+			// the result points, so there the address is the intended meaning.
 			_, lConst := a.evalConstExpr(expr.Left)
 			_, rConst := a.evalConstExpr(expr.Right)
-			if !(lConst && rConst) && !a.inCompileTimeQueryPredicate {
+			if !(lConst && rConst) && !a.inCompileTimeQueryPredicate && !a.inEnsureContext {
 				a.warnf(expr.Pos(), "%s on two raw u8& C-string pointers compares addresses, not contents; use streq() or compare via cstr/sview/dstr for content equality", lexer.TokenName(expr.Op))
 			}
 		}
