@@ -129,19 +129,100 @@ def ctx_pool_state_new(threads: usize) -> mutable heap ConcurrencyPoolState&:
 				i <- i + 1.usize()
 		return state
 
+# Idle pools that pool_shutdown set aside instead of joining, so the next pool_new of
+# the same width takes its workers over and a program that opens pool scopes in a loop
+# does not spawn and join threads each time round. The lock cell guards the slots.
+const PARKED_POOL_SLOTS: usize = 4
+global mutable __elisa_parked_pools: uintptr[PARKED_POOL_SLOTS] = zeroed
+global mutable __elisa_parked_pools_lock_cell: AtomicCell[i32] = zeroed
+
+@internal
+def ctx_parked_pools_lock():
+	trusted Unsafe.MutableGlobal:
+		can Global{Read,Write}:
+			can Atomics.Exchange:
+				while atomic_exchange_acqrel(&__elisa_parked_pools_lock_cell, 1) != 0:
+					pass
+
+@internal
+def ctx_parked_pools_unlock():
+	trusted Unsafe.MutableGlobal:
+		can Global{Read,Write}:
+			can Atomics.Store:
+				atomic_store_release(&__elisa_parked_pools_lock_cell, 0)
+
+# Takes a parked pool of `workers` workers out of the slots, or returns 0 when none is parked.
+@internal
+def ctx_parked_pool_take(workers: usize) -> uintptr:
+	taken: mutable uintptr = 0.uintptr()
+	ctx_parked_pools_lock() can Global{Read,Write}, Atomics.Exchange
+	trusted Unsafe.MutableGlobal:
+		can Global{Read,Write}:
+			slot: mutable usize = 0.usize()
+			while slot < PARKED_POOL_SLOTS and taken == 0.uintptr():
+				parked: uintptr = __elisa_parked_pools[slot]
+				if parked != 0.uintptr():
+					state: heap ConcurrencyPoolState& = parked.cast[heap ConcurrencyPoolState&] can Unsafe.PointerCast
+					if state.worker_count == workers:
+						taken <- parked
+						__elisa_parked_pools[slot] <- 0.uintptr()
+				slot <- slot + 1.usize()
+	ctx_parked_pools_unlock() can Global{Read,Write}, Atomics.Store
+	return taken
+
+# Sets an idle pool aside in a free slot. False when every slot is taken.
+@internal
+def ctx_parked_pool_put(state_bits: uintptr) -> bool:
+	parked: mutable bool = false
+	ctx_parked_pools_lock() can Global{Read,Write}, Atomics.Exchange
+	trusted Unsafe.MutableGlobal:
+		can Global{Read,Write}:
+			slot: mutable usize = 0.usize()
+			while slot < PARKED_POOL_SLOTS and not parked:
+				if __elisa_parked_pools[slot] == 0.uintptr():
+					__elisa_parked_pools[slot] <- state_bits
+					parked <- true
+				slot <- slot + 1.usize()
+	ctx_parked_pools_unlock() can Global{Read,Write}, Atomics.Store
+	return parked
+
+# Whether the pool has no queued task and no completion record still waited on, so
+# its workers are all parked on the work condition and another owner can take them over.
+@internal
+def ctx_pool_state_idle(state: mutable heap ConcurrencyPoolState&) -> bool:
+	can Abort.Panic:
+		mu: void& = ctx_sync_handle(state.mutex)
+		can Sync.Lock:
+			ctx_pool_lock(mu)
+		idle: bool = state.qhead == null and state.outstanding_records == 0.usize()
+		can Sync.Unlock:
+			ctx_pool_unlock(mu)
+		return idle
+
 def pool_new(threads: usize) -> ThreadPool:
 	can Pool.Create, Memory.Allocate, Memory.Release, Thread.Spawn, Abort.Panic:
-		state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(threads)
+		workers: usize = 1.usize() if threads < 1.usize() else threads
 		out: ThreadPool = zeroed
+		parked: uintptr = ctx_parked_pool_take(workers) can Global{Read,Write}, Atomics.Exchange, Atomics.Store
+		if parked != 0.uintptr():
+			out.handle <- parked.cast[void&] can Unsafe.PointerCast
+			return move out
+		state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(workers)
 		out.handle <- state.cast[void&]
 		return move out
 
-# Signal shutdown, wake + join all workers, then dispose the sync primitives and the
-# state. After this the pool handle is null and must not be reused.
+# Sets an idle pool aside for reuse, or else signals shutdown, wakes and joins all workers,
+# then disposes the sync primitives and the state. After this the pool handle is null and
+# must not be reused.
 def pool_shutdown(pool: mutable ThreadPool&):
 	can Pool.Shutdown, Thread.Join, Memory.Release, Abort.Panic:
 		return if pool.handle == null
 		state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
+		# An idle pool is set aside for the next pool_new of its width, workers and all.
+		if ctx_pool_state_idle(state) can Sync{Lock,Unlock}:
+			if ctx_parked_pool_put(state.cast[uintptr]) can Global{Read,Write}, Atomics.Exchange, Atomics.Store:
+				pool.handle <- null
+				return
 		mu: void& = ctx_sync_handle(state.mutex)
 		wc: void& = ctx_sync_handle(state.work_cond)
 		can Sync.Lock:
