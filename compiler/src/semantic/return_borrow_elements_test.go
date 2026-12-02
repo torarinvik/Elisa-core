@@ -49,7 +49,7 @@ def main() -> i64:
 `
 	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "elements_local_view.elisa", src, AnalyzeOptions{})
 	got := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(got, "call may store a reference to function-local storage") {
+	if !strings.Contains(got, ":11:") || !rejectsLocalStore(got) {
 		t.Fatalf("local view contents must remain rejected: %s", got)
 	}
 }

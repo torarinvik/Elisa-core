@@ -40,9 +40,6 @@ type pendingLocalBorrowStore struct {
 	message       string
 	scope         *Scope
 	valueBindings map[*Symbol]ast.Expr
-	// regionDependent: the region escape machinery also checked the value; report only when it
-	// did not report at the same position.
-	regionDependent bool
 	// summaryGated: a return check. It reports only when the whole-function summary also carries
 	// a local borrow: the environment narrows the summary to this return path, never widens it.
 	summaryGated bool
@@ -229,7 +226,7 @@ func (a *Analyzer) evaluateReturnBorrowDeferFrame(fn *ast.FuncDecl, frame *retur
 	savedEnv := a.returnBorrowDeclEnv
 	envReady := false
 	for index, check := range frame.pending {
-		if check.regionDependent && a.errorReportedAt(check.value.Pos()) {
+		if a.localBorrowCheckCovered(check) {
 			continue
 		}
 		if check.summaryGated && !summaryLocal[index] {
@@ -261,8 +258,8 @@ func (a *Analyzer) evaluateReturnBorrowDeferFrame(fn *ast.FuncDecl, frame *retur
 
 // deferLocalBorrowStoreCheck queues a store check for the end of the current function. It reports
 // false when no frame for the current function is open; the caller then checks immediately.
-func (a *Analyzer) deferLocalBorrowStoreCheck(value ast.Expr, message string, regionDependent bool) bool {
-	return a.deferLocalBorrowCheck(pendingLocalBorrowStore{value: value, message: message, regionDependent: regionDependent})
+func (a *Analyzer) deferLocalBorrowStoreCheck(value ast.Expr, message string) bool {
+	return a.deferLocalBorrowCheck(pendingLocalBorrowStore{value: value, message: message})
 }
 
 func (a *Analyzer) deferLocalBorrowCheck(check pendingLocalBorrowStore) bool {

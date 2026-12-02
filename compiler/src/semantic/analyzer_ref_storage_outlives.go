@@ -104,7 +104,7 @@ func (a *Analyzer) checkReturnBorrowEscapesLocal(value ast.Expr, valueType Type)
 	}
 	// Each return is checked against the per-binding store environment once the whole body has
 	// been analyzed, so a clean `return H{r: z}` is not blamed for a different path's escape.
-	if a.deferLocalBorrowCheck(pendingLocalBorrowStore{value: value, message: "returning an aggregate or helper result that contains a reference into function-local storage", summaryGated: true, regionDependent: true}) {
+	if a.deferLocalBorrowCheck(pendingLocalBorrowStore{value: value, message: "returning an aggregate or helper result that contains a reference into function-local storage", summaryGated: true}) {
 		return
 	}
 	flow := a.returnBorrowFlowForExpr(value, nil, map[*ast.FuncDecl]bool{}, map[*Symbol]bool{})
@@ -215,7 +215,7 @@ func (a *Analyzer) checkAggregateBorrowEscapesLocal(value ast.Expr, message stri
 	}
 	// What a local holds is the union of every store into it, including stores later in the body
 	// (a loop's next iteration): check once the whole body has been analyzed.
-	if a.deferLocalBorrowStoreCheck(value, message, regionDependent) {
+	if a.deferLocalBorrowStoreCheck(value, message) {
 		return
 	}
 	if regionDependent {

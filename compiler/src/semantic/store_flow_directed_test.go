@@ -8,6 +8,14 @@ import (
 // Adversarial cases for the one-way (directed) store-flow rules: each rule narrows what a summary
 // claims, and each of these stores a frame-local borrow through exactly the shape a rule narrows.
 
+// rejectsLocalStore reports a diagnostic that rejects storing this frame's storage: as a borrow
+// of function-local storage, or as a value of the frame's inferred region outliving it, which the
+// region check reports instead when both see the same store.
+func rejectsLocalStore(diagnostic string) bool {
+	return strings.Contains(diagnostic, "function-local storage") ||
+		strings.Contains(diagnostic, `region "<inferred>"`) && strings.Contains(diagnostic, "freed first, leaving a dangling reference")
+}
+
 // A module-qualified call (`Keep.keep`, as the resolver spells calls inside a module) binds its
 // arguments to the callee's parameters one to one; its summary must still report the store.
 func TestStoreFlowQualifiedCallStillStores(t *testing.T) {
@@ -60,7 +68,7 @@ def main() -> i32:
 `
 	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "store_flow_sharing_binder.elisa", src)
 	for _, e := range result.Errors() {
-		if strings.Contains(e, ":18:") && strings.Contains(e, "function-local storage") {
+		if strings.Contains(e, ":18:") && rejectsLocalStore(e) {
 			return
 		}
 	}
@@ -125,7 +133,7 @@ def main() -> i32:
 `
 	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "store_flow_scoped_binder.elisa", src)
 	for _, e := range result.Errors() {
-		if strings.Contains(e, ":18:") && strings.Contains(e, "function-local storage") {
+		if strings.Contains(e, ":18:") && rejectsLocalStore(e) {
 			return
 		}
 	}

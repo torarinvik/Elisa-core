@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/astscan"
 	"elisacore/src/lexer"
 	"fmt"
 	"os"
@@ -73,13 +74,31 @@ func collectReturnBorrowNodeNames(v reflect.Value, out map[string]bool) {
 	walk(v)
 }
 
-func (a *Analyzer) errorReportedAt(pos lexer.Pos) bool {
+// errorReportedWithin reports an error already reported at node or at any node under it.
+func (a *Analyzer) errorReportedWithin(node ast.Node) bool {
+	positions := map[lexer.Pos]bool{}
+	astscan.WalkPointers(node, func(visited any) {
+		if positioned, ok := visited.(ast.Node); ok && positioned != nil {
+			positions[positioned.Pos()] = true
+		}
+	}, map[uintptr]bool{})
 	for key := range a.reportedDiagnostics {
-		if key.Pos == pos && key.Severity == DiagnosticSeverityError {
+		if key.Severity == DiagnosticSeverityError && positions[key.Pos] {
 			return true
 		}
 	}
 	return false
+}
+
+// localBorrowCheckCovered reports a pending store check whose store an earlier error already
+// rejects: an error at the stored value or inside it, or, for a call, at the argument the call
+// would store through. A second report would only repeat that rejection in other words.
+func (a *Analyzer) localBorrowCheckCovered(check pendingLocalBorrowStore) bool {
+	if check.call == nil {
+		return a.errorReportedWithin(check.value)
+	}
+	args := returnBorrowCallArgs(check.call)
+	return check.callArg >= 0 && check.callArg < len(args) && a.errorReportedWithin(args[check.callArg])
 }
 
 // queueCallArgumentStoreChecks: a call whose `mutable T&` parameter receives storage that outlives
