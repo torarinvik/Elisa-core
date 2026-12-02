@@ -2,25 +2,27 @@
 def ctx_task_group_release_all(group: mutable TaskGroup&):
 	can Memory.Release, Atomics.Load, Atomics.CompareExchange:
 		return if group.cleanup == null
-		current: mutable heap PoolTaskRecord&? = group.cleanup.cast[heap PoolTaskRecord&?]
-		group.cleanup <- null
-		trusted Unsafe.AssumeProgress:
-			while current != null:
-				next: mutable heap PoolTaskRecord&? = current.group_next
-				ctx_concurrency_work1_release(current.group_state_bits) can Unsafe.Alias
-				free(current.cast[heap void&])
-				current <- next
+		trusted Unsafe.PointerCast:
+			current: mutable heap PoolTaskRecord&? = group.cleanup.cast[heap PoolTaskRecord&?]
+			group.cleanup <- null
+			trusted Unsafe.AssumeProgress:
+				while current != null:
+					next: mutable heap PoolTaskRecord&? = current.group_next
+					ctx_concurrency_work1_release(current.group_state_bits) can Unsafe.Alias
+					free(current.cast[heap void&])
+					current <- next
 
 def spawn1[A, R, permission P](fn: fn(A) -> R can[P], arg: A) -> Thread[R, Joinable]:
 	can Thread.Spawn, Memory.Allocate, Abort.Panic, Atomics.Store:
 		from_raw: fn(Thread[void&?, Joinable]) -> Thread[R, Joinable] = ctx_thread_from_raw[R, Joinable]
 		state: heap ConcurrencyWorkStart1& = ctx_concurrency_work1_new(fn, arg) can P
-		raw: Thread[void&?, Joinable] = spawn_raw(
-			ctx_concurrency_work1_entry[A, R].cast[void&],
-			state.cast[void&]
-		)
-		raw.state <- state.cast[void&]
-		return from_raw(move raw)
+		trusted Unsafe.PointerCast:
+			raw: Thread[void&?, Joinable] = spawn_raw(
+				ctx_concurrency_work1_entry[A, R].cast[void&],
+				state.cast[void&]
+			)
+			raw.state <- state.cast[void&]
+			return from_raw(move raw)
 
 # An ownership-preserving, nonblocking completion query. Consuming the handle
 # avoids aliasing its linear state; the result returns that same handle for a
@@ -29,9 +31,10 @@ def poll_ready[R](thread: Thread[R, Joinable]) -> ThreadReadiness[R]:
 	can Atomics.Load:
 		is_complete: mutable bool = false
 		if thread.handle != 0 and thread.state != null:
-			state: heap ConcurrencyWorkStart1& = thread.state.cast[heap ConcurrencyWorkStart1&]
-			completed: i64 = load(&state.completed, MemoryOrder.Acquire)
-			is_complete <- completed == 1
+			trusted Unsafe.PointerCast:
+				state: heap ConcurrencyWorkStart1& = thread.state.cast[heap ConcurrencyWorkStart1&]
+				completed: i64 = load(&state.completed, MemoryOrder.Acquire)
+				is_complete <- completed == 1
 		return ThreadReadiness[R]{thread: move thread, complete: is_complete}
 
 def join[R](thread: Thread[R, Joinable]) -> R:
@@ -40,15 +43,17 @@ def join[R](thread: Thread[R, Joinable]) -> R:
 		state_bits: void&? = thread.state
 		raw: Thread[void&?, Joinable] = ctx_thread_to_raw(move thread)
 		_ = join_raw(move raw)
-		result: R = take_result(state_bits) can Unsafe.PointerCast
-		return result
+		trusted Unsafe{Alias,PointerCast}:
+			result: R = take_result(state_bits)
+			return result
 
 def detach[R](thread: Thread[R, Joinable]):
 	can Thread.Detach, Memory.Release, Abort.Panic, Atomics.Load, Atomics.CompareExchange:
 		state_bits: mutable void&? = thread.state
 		raw: Thread[void&?, Joinable] = ctx_thread_to_raw(move thread)
 		detach_raw(move raw)
-		ctx_concurrency_work1_release(state_bits)
+		trusted Unsafe.Alias:
+			ctx_concurrency_work1_release(state_bits)
 
 # spawn_daemon: a blessed detached, process-lifetime thread for a true daemon —
 # a fire-and-forget worker that outlives every lexical scope and is never joined.
@@ -86,5 +91,6 @@ def task[A, R, permission P](fn: fn(A) -> R can[P], arg: A) -> Thread[R, Joinabl
 
 def future_get[R](handle: Thread[R, Joinable]) -> R:
 	can Thread.Join, Memory.Release, Abort.Panic, Atomics.Load, Atomics.CompareExchange:
-		return join(move handle)
+		trusted Unsafe{Alias,PointerCast}:
+			return join(move handle)
 

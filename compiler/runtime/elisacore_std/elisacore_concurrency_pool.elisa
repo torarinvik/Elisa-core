@@ -8,23 +8,28 @@ def ctx_sync_handle(p: void&?) -> void&:
 # so callers can see where locking and waiting occur.
 def ctx_pool_lock(m: void&):
 	can Sync.Lock:
-		_ = ctx_platform_mutex_lock(m)
+		trusted Unsafe.PointerCast:
+			_ = ctx_platform_mutex_lock(m)
 
 def ctx_pool_unlock(m: void&):
 	can Sync.Unlock:
-		_ = ctx_platform_mutex_unlock(m)
+		trusted Unsafe.PointerCast:
+			_ = ctx_platform_mutex_unlock(m)
 
 def ctx_pool_wait(c: void&, m: void&):
 	can Sync.Wait:
-		_ = ctx_platform_cond_wait(c, m)
+		trusted Unsafe.PointerCast:
+			_ = ctx_platform_cond_wait(c, m)
 
 def ctx_pool_signal(c: void&):
 	can Sync.Notify:
-		_ = ctx_platform_cond_signal(c)
+		trusted Unsafe.PointerCast:
+			_ = ctx_platform_cond_signal(c)
 
 def ctx_pool_broadcast(c: void&):
 	can Sync.Notify:
-		_ = ctx_platform_cond_broadcast(c)
+		trusted Unsafe.PointerCast:
+			_ = ctx_platform_cond_broadcast(c)
 
 # The worker loop. Runs on a spawned OS thread; `arg` is the ConcurrencyPoolState. It
 # dequeues tasks FIFO under the pool mutex, runs each entry(arg) OUTSIDE the lock (so
@@ -77,10 +82,11 @@ def ctx_pool_worker_main(arg: void&?) -> void&?:
 def ctx_pool_push_worker(state: mutable heap ConcurrencyPoolState&, whandle: uintptr):
 	can Memory.Allocate, Abort.Panic:
 		nraw: heap void& = ctx_concurrency_alloc(size_of(ConcurrencyRawTaskNode))
-		node: mutable heap ConcurrencyRawTaskNode& = nraw.cast[heap ConcurrencyRawTaskNode&]
-		node.handle <- whandle
-		node.next <- null if state.workers == null else state.workers.cast[heap ConcurrencyRawTaskNode&]
-		state.workers <- node.cast[void&]
+		trusted Unsafe.PointerCast:
+			node: mutable heap ConcurrencyRawTaskNode& = nraw.cast[heap ConcurrencyRawTaskNode&]
+			node.handle <- whandle
+			node.next <- null if state.workers == null else state.workers.cast[heap ConcurrencyRawTaskNode&]
+			state.workers <- node.cast[void&]
 
 # Only this allocator-owned, exact-size conversion hides PointerCast. Callers
 # cannot supply an arbitrary raw carrier; ctx_concurrency_alloc rejects null.
@@ -93,7 +99,7 @@ def ctx_pool_state_allocate() -> mutable heap ConcurrencyPoolState&:
 # pool_new and the lazily-created default pool.
 def ctx_pool_state_new(threads: usize) -> mutable heap ConcurrencyPoolState&:
 	can Memory.Allocate, Memory.Release, Thread.Spawn, Abort.Panic:
-		state: mutable heap ConcurrencyPoolState& = ctx_pool_state_allocate() can Memory.Allocate, Abort.Panic
+		state: mutable heap ConcurrencyPoolState& = ctx_pool_state_allocate()
 		nworkers: mutable usize = threads
 		nworkers <- 1.usize() if nworkers < 1.usize()
 		state.worker_count <- nworkers
@@ -123,10 +129,11 @@ def ctx_pool_state_new(threads: usize) -> mutable heap ConcurrencyPoolState&:
 		trusted Unsafe.AssumeProgress:
 			while i < nworkers:
 				whandle: mutable uintptr = 0
-				status: int = ctx_thread_create_stack(&whandle, ctx_pool_worker_main.cast[void&], state.cast[void&?], 67108864.usize())
-				panic("pool worker create failed") if status != 0
-				ctx_pool_push_worker(state, whandle)
-				i <- i + 1.usize()
+				trusted Unsafe.PointerCast:
+					status: int = ctx_thread_create_stack(&whandle, ctx_pool_worker_main.cast[void&], state.cast[void&?], 67108864.usize())
+					panic("pool worker create failed") if status != 0
+					ctx_pool_push_worker(state, whandle)
+					i <- i + 1.usize()
 		return state
 
 # Idle pools that a `pool` or `nursery` block set aside instead of joining, so the next
@@ -203,7 +210,8 @@ def pool_new(threads: usize) -> ThreadPool:
 	can Pool.Create, Memory.Allocate, Memory.Release, Thread.Spawn, Abort.Panic:
 		state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(threads)
 		out: ThreadPool = zeroed
-		out.handle <- state.cast[void&]
+		trusted Unsafe.PointerCast:
+			out.handle <- state.cast[void&]
 		return move out
 
 # What a `pool` or `nursery` block opens its workers with: a set-aside pool of the
@@ -212,14 +220,15 @@ def pool_new(threads: usize) -> ThreadPool:
 def pool_scope_open(threads: usize) -> ThreadPool:
 	can Pool.Create, Memory.Allocate, Memory.Release, Thread.Spawn, Abort.Panic:
 		workers: usize = 1.usize() if threads < 1.usize() else threads
-		parked: uintptr = ctx_parked_pool_take(workers) can Global{Read,Write}, Atomics.Exchange, Atomics.Store
-		out: ThreadPool = zeroed
-		if parked != 0.uintptr():
-			out.handle <- parked.cast[void&] can Unsafe.PointerCast
-		else:
-			state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(workers)
-			out.handle <- state.cast[void&]
-		return move out
+		trusted Unsafe.PointerCast:
+			parked: uintptr = ctx_parked_pool_take(workers) can Global{Read,Write}, Atomics.Exchange, Atomics.Store
+			out: ThreadPool = zeroed
+			if parked != 0.uintptr():
+				out.handle <- parked.cast[void&]
+			else:
+				state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(workers)
+				out.handle <- state.cast[void&]
+			return move out
 
 # What a `pool` or `nursery` block leaves its workers with: an idle pool is set aside
 # for the next block of its width, workers and all, and any other pool is shut down.
@@ -227,46 +236,49 @@ def pool_scope_open(threads: usize) -> ThreadPool:
 def pool_scope_close(pool: mutable ThreadPool&):
 	can Pool.Shutdown, Thread.Join, Memory.Release, Abort.Panic:
 		return if pool.handle == null
-		state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
-		if ctx_pool_state_idle(state) can Sync{Lock,Unlock}:
-			if ctx_parked_pool_put(state.cast[uintptr]) can Global{Read,Write}, Atomics.Exchange, Atomics.Store:
-				pool.handle <- null
-				return
-		pool_shutdown(pool) can Unsafe.Alias
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
+			if ctx_pool_state_idle(state) can Sync{Lock,Unlock}:
+				if ctx_parked_pool_put(state.cast[uintptr]) can Global{Read,Write}, Atomics.Exchange, Atomics.Store:
+					pool.handle <- null
+					return
+			can Sync{Lock,Notify,Unlock}:
+				pool_shutdown(pool) can Unsafe.Alias
 
 # Signal shutdown, wake + join all workers, then dispose the sync primitives and the
 # state. After this the pool handle is null and must not be reused.
 def pool_shutdown(pool: mutable ThreadPool&):
 	can Pool.Shutdown, Thread.Join, Memory.Release, Abort.Panic:
 		return if pool.handle == null
-		state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
-		mu: void& = ctx_sync_handle(state.mutex)
-		wc: void& = ctx_sync_handle(state.work_cond)
-		can Sync.Lock:
-			ctx_pool_lock(mu)
-		state.shutdown <- 1
-		can Sync.Notify:
-			ctx_pool_broadcast(wc)
-		can Sync.Unlock:
-			ctx_pool_unlock(mu)
-		# join every worker, freeing its handle node
-		current: mutable heap ConcurrencyRawTaskNode&? = state.workers.cast[heap ConcurrencyRawTaskNode&?]
-		state.workers <- null
-		trusted Unsafe.AssumeProgress:
-			while current != null:
-				next: mutable heap ConcurrencyRawTaskNode&? = current.next
-				ctx_concurrency_join_handle(current.handle)
-				free(current.cast[heap void&])
-				current <- next
-		dispose_state: mutable bool = false
-		can Sync.Lock:
-			ctx_pool_lock(mu)
-		state.owner_closed <- 1
-		dispose_state <- state.outstanding_records == 0.usize()
-		can Sync.Unlock:
-			ctx_pool_unlock(mu)
-		ctx_pool_state_destroy(state) can Unsafe.Alias if dispose_state
-		pool.handle <- null
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
+			mu: void& = ctx_sync_handle(state.mutex)
+			wc: void& = ctx_sync_handle(state.work_cond)
+			can Sync.Lock:
+				ctx_pool_lock(mu)
+			state.shutdown <- 1
+			can Sync.Notify:
+				ctx_pool_broadcast(wc)
+			can Sync.Unlock:
+				ctx_pool_unlock(mu)
+			# join every worker, freeing its handle node
+			current: mutable heap ConcurrencyRawTaskNode&? = state.workers.cast[heap ConcurrencyRawTaskNode&?]
+			state.workers <- null
+			trusted Unsafe.AssumeProgress:
+				while current != null:
+					next: mutable heap ConcurrencyRawTaskNode&? = current.next
+					ctx_concurrency_join_handle(current.handle)
+					free(current.cast[heap void&])
+					current <- next
+			dispose_state: mutable bool = false
+			can Sync.Lock:
+				ctx_pool_lock(mu)
+			state.owner_closed <- 1
+			dispose_state <- state.outstanding_records == 0.usize()
+			can Sync.Unlock:
+				ctx_pool_unlock(mu)
+			ctx_pool_state_destroy(state) can Unsafe.Alias if dispose_state
+			pool.handle <- null
 
 # The implicit pool for `parallel for` / each / reduce when there is no explicit
 # `pool workers(w):` scope. Lazily creates ONE persistent perf_cores()-wide pool the
@@ -282,7 +294,8 @@ def default_pool() -> ThreadPool:
 			if __elisa_default_pool_state == null:
 				workers: usize = perf_cores().usize()
 				state: mutable heap ConcurrencyPoolState& = ctx_pool_state_new(workers)
-				__elisa_default_pool_state <- state.cast[void&]
+				trusted Unsafe.PointerCast:
+					__elisa_default_pool_state <- state.cast[void&]
 			out: ThreadPool = zeroed
 			out.handle <- __elisa_default_pool_state
 			return move out
@@ -293,43 +306,44 @@ def pool_submit_raw(pool: mutable ThreadPool&, entry: void&, arg: void&?) -> Tas
 	can Pool.Submit, Memory.Allocate, Abort.Panic:
 		panic("pool_submit on uninitialized pool") if pool.handle == null
 		panic("pool_submit with null arg") if arg == null
-		state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
-		raw: heap void& = ctx_concurrency_alloc(size_of(PoolTaskRecord))
-		rec: mutable heap PoolTaskRecord& = raw.cast[heap PoolTaskRecord&]
-		rec.next <- null
-		rec.group_next <- null
-		rec.pool <- state.cast[void&]
-		# entry/arg are caller-provided pointers stored into a heap task record the
-		# pool runs asynchronously; their pointee lifetime is the caller's contract,
-		# which the type system cannot verify here. The trusted runtime owns it.
-		trusted Unsafe.StaleRef:
-			rec.entry <- entry
-			rec.arg <- arg
-			rec.group_state_bits <- null
-		rec.done <- 0
-		mu: void& = ctx_sync_handle(state.mutex)
-		wc: void& = ctx_sync_handle(state.work_cond)
-		can Sync.Lock:
-			ctx_pool_lock(mu)
-		if state.shutdown != 0:
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyPoolState& = pool.handle.cast[mutable heap ConcurrencyPoolState&]
+			raw: heap void& = ctx_concurrency_alloc(size_of(PoolTaskRecord))
+			rec: mutable heap PoolTaskRecord& = raw.cast[heap PoolTaskRecord&]
+			rec.next <- null
+			rec.group_next <- null
+			rec.pool <- state.cast[void&]
+			# entry/arg are caller-provided pointers stored into a heap task record the
+			# pool runs asynchronously; their pointee lifetime is the caller's contract,
+			# which the type system cannot verify here. The trusted runtime owns it.
+			trusted Unsafe.StaleRef:
+				rec.entry <- entry
+				rec.arg <- arg
+				rec.group_state_bits <- null
+			rec.done <- 0
+			mu: void& = ctx_sync_handle(state.mutex)
+			wc: void& = ctx_sync_handle(state.work_cond)
+			can Sync.Lock:
+				ctx_pool_lock(mu)
+			if state.shutdown != 0:
+				can Sync.Unlock:
+					ctx_pool_unlock(mu)
+				panic("pool_submit on shut down pool")
+			state.outstanding_records <- state.outstanding_records + 1.usize()
+			tail_node: mutable heap PoolTaskRecord&? = state.qtail
+			if tail_node != null:
+				tail_node.next <- rec
+				state.qtail <- rec
+			else:
+				state.qhead <- rec
+				state.qtail <- rec
+			can Sync.Notify:
+				ctx_pool_signal(wc)
 			can Sync.Unlock:
 				ctx_pool_unlock(mu)
-			panic("pool_submit on shut down pool")
-		state.outstanding_records <- state.outstanding_records + 1.usize()
-		tail_node: mutable heap PoolTaskRecord&? = state.qtail
-		if tail_node != null:
-			tail_node.next <- rec
-			state.qtail <- rec
-		else:
-			state.qhead <- rec
-			state.qtail <- rec
-		can Sync.Notify:
-			ctx_pool_signal(wc)
-		can Sync.Unlock:
-			ctx_pool_unlock(mu)
-		out: Task[void&?, Pending] = zeroed
-		out.handle <- rec.cast[uintptr]
-		return move out
+			out: Task[void&?, Pending] = zeroed
+			out.handle <- rec.cast[uintptr]
+			return move out
 
 # Block until a completion record is done, leaving it alive so a TaskGroup can follow
 # its separate group link after the wait.
@@ -338,21 +352,22 @@ def ctx_pool_wait_record_done(handle: uintptr):
 	can Memory.Release, Abort.Panic:
 		return if handle == 0
 		rec: mutable heap PoolTaskRecord& = handle.cast[mutable heap PoolTaskRecord&] can Unsafe.PointerCast
-		state: mutable heap ConcurrencyPoolState& = rec.pool.cast[mutable heap ConcurrencyPoolState&]
-		mu: void& = ctx_sync_handle(state.mutex)
-		dc: void& = ctx_sync_handle(state.done_cond)
-		can Sync.Lock:
-			ctx_pool_lock(mu)
-		dispose_state: mutable bool = false
-		trusted Unsafe.AssumeProgress:
-			while rec.done == 0:
-				can Sync.Wait:
-					ctx_pool_wait(dc, mu)
-		state.outstanding_records <- state.outstanding_records - 1.usize()
-		dispose_state <- state.owner_closed != 0 and state.outstanding_records == 0.usize()
-		can Sync.Unlock:
-			ctx_pool_unlock(mu)
-		ctx_pool_state_destroy(state) can Unsafe.Alias if dispose_state
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyPoolState& = rec.pool.cast[mutable heap ConcurrencyPoolState&]
+			mu: void& = ctx_sync_handle(state.mutex)
+			dc: void& = ctx_sync_handle(state.done_cond)
+			can Sync.Lock:
+				ctx_pool_lock(mu)
+			dispose_state: mutable bool = false
+			trusted Unsafe.AssumeProgress:
+				while rec.done == 0:
+					can Sync.Wait:
+						ctx_pool_wait(dc, mu)
+			state.outstanding_records <- state.outstanding_records - 1.usize()
+			dispose_state <- state.owner_closed != 0 and state.outstanding_records == 0.usize()
+			can Sync.Unlock:
+				ctx_pool_unlock(mu)
+			ctx_pool_state_destroy(state) can Unsafe.Alias if dispose_state
 
 # Standalone awaits consume their record immediately. TaskGroups use the retaining
 # helper above and free records only after every task in the batch has joined.
@@ -360,9 +375,12 @@ def ctx_pool_wait_record_done(handle: uintptr):
 def ctx_pool_wait_record(handle: uintptr):
 	can Memory.Release, Abort.Panic:
 		return if handle == 0
-		ctx_pool_wait_record_done(handle)
+		can Sync{Lock,Unlock,Wait}:
+			trusted Unsafe{Alias,PointerCast}:
+				ctx_pool_wait_record_done(handle)
 		rec: mutable heap PoolTaskRecord& = handle.cast[mutable heap PoolTaskRecord&] can Unsafe.PointerCast
-		free(rec.cast[heap void&])
+		trusted Unsafe.PointerCast:
+			free(rec.cast[heap void&])
 
 # The pool owner and every outstanding completion record share this state. Workers
 # are joined by pool_shutdown before owner_closed is set; the final record waiter
@@ -372,14 +390,18 @@ def ctx_pool_state_destroy(state: mutable heap ConcurrencyPoolState&):
 	can Memory.Release:
 		mutex_handle: mutable Mutex = zeroed
 		mutex_handle.handle <- state.mutex
-		mutex_destroy(&mutex_handle)
+		trusted Unsafe.Alias:
+			mutex_destroy(&mutex_handle)
 		wc_handle: mutable CondVar = zeroed
 		wc_handle.handle <- state.work_cond
-		condvar_destroy(&wc_handle)
+		trusted Unsafe.Alias:
+			condvar_destroy(&wc_handle)
 		dc_handle: mutable CondVar = zeroed
 		dc_handle.handle <- state.done_cond
-		condvar_destroy(&dc_handle)
-		free(state.cast[heap void&])
+		trusted Unsafe.Alias:
+			condvar_destroy(&dc_handle)
+		trusted Unsafe.PointerCast:
+			free(state.cast[heap void&])
 
 def pool_await_raw(task: Task[void&?, Pending]) -> void&?:
 	can Pool.Await, Memory.Release, Abort.Panic:
@@ -387,7 +409,8 @@ def pool_await_raw(task: Task[void&?, Pending]) -> void&?:
 		state_bits: void&? = task.state
 		_ = move task
 		can Sync{Lock,Wait,Unlock}:
-			ctx_pool_wait_record(handle)
+			trusted Unsafe.PointerCast:
+				ctx_pool_wait_record(handle)
 		return state_bits
 
 @internal
@@ -402,34 +425,38 @@ def task_group_add_raw(group: mutable TaskGroup&, task: Task[void&?, Pending], s
 		_ = move task
 		panic("task_group_add on invalid task") if handle == 0
 		node: mutable heap PoolTaskRecord& = handle.cast[mutable heap PoolTaskRecord&] can Unsafe.PointerCast
-		node.group_next <- null if group.handle == null else group.handle.cast[heap PoolTaskRecord&]
+		trusted Unsafe.PointerCast:
+			node.group_next <- null if group.handle == null else group.handle.cast[heap PoolTaskRecord&]
 		# Keep task result state in the same intrusive record as its wait handle. The group
 		# owns it until every task in this batch has joined; its lifetime remains the caller's contract.
 		trusted Unsafe.StaleRef:
 			node.group_state_bits <- state_bits
-		group.handle <- node.cast[void&]
+		trusted Unsafe.PointerCast:
+			group.handle <- node.cast[void&]
 
 @internal
 def task_group_wait_all_raw(group: mutable TaskGroup&):
 	can Pool.WaitAll, Memory.Release, Abort.Panic:
-		current: mutable heap PoolTaskRecord&? = group.handle.cast[heap PoolTaskRecord&?]
-		last_waited: mutable heap PoolTaskRecord&? = null
-		trusted Unsafe.AssumeProgress:
-			while current != null:
-				next: mutable heap PoolTaskRecord&? = current.group_next
-				handle: uintptr = current.cast[uintptr]
-				can Sync{Lock,Wait,Unlock}:
-					ctx_pool_wait_record_done(handle)
-				last_waited <- current
-				current <- next
-		# Retain completed records until every wait in the batch has finished, so their result
-		# states are released only after all workers have stopped using their arguments.
-		if group.handle != null:
-			trusted Unsafe.StaleRef:
-				if last_waited is last_node:
-					last_node.group_next <- group.cleanup.cast[heap PoolTaskRecord&] if group.cleanup != null
-				group.cleanup <- group.handle
-		group.handle <- null
+		trusted Unsafe.PointerCast:
+			current: mutable heap PoolTaskRecord&? = group.handle.cast[heap PoolTaskRecord&?]
+			last_waited: mutable heap PoolTaskRecord&? = null
+			trusted Unsafe.AssumeProgress:
+				while current != null:
+					next: mutable heap PoolTaskRecord&? = current.group_next
+					handle: uintptr = current.cast[uintptr]
+					can Sync{Lock,Wait,Unlock}:
+						trusted Unsafe{Alias,PointerCast}:
+							ctx_pool_wait_record_done(handle)
+					last_waited <- current
+					current <- next
+			# Retain completed records until every wait in the batch has finished, so their result
+			# states are released only after all workers have stopped using their arguments.
+			if group.handle != null:
+				trusted Unsafe.StaleRef:
+					if last_waited is last_node:
+						last_node.group_next <- group.cleanup.cast[heap PoolTaskRecord&] if group.cleanup != null
+					group.cleanup <- group.handle
+			group.handle <- null
 
 def ctx_concurrency_ref_release(slot: mutable AtomicSlot[i64]&) -> i64:
 	trusted Unsafe.AssumeProgress:
@@ -444,47 +471,51 @@ def ctx_concurrency_work1_release(state_bits: mutable void&?):
 	can Memory.Release, Atomics.Load, Atomics.CompareExchange:
 		return if state_bits == null
 		live_bits: mutable void& = state_bits
-		state: mutable heap ConcurrencyWorkStart1& = live_bits.cast[mutable heap ConcurrencyWorkStart1&]
-		remaining: i64 = ctx_concurrency_ref_release(&state.refs) can Unsafe.Alias
-		if remaining == 0:
-			free(state.arg_bits.cast[heap void&])
-			free(state.result_bits.cast[heap void&])
-			free(state.cast[heap void&])
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyWorkStart1& = live_bits.cast[mutable heap ConcurrencyWorkStart1&]
+			remaining: i64 = ctx_concurrency_ref_release(&state.refs) can Unsafe.Alias
+			if remaining == 0:
+				free(state.arg_bits.cast[heap void&])
+				free(state.result_bits.cast[heap void&])
+				free(state.cast[heap void&])
 
 def ctx_concurrency_work1_new[A, R, permission P](fn: fn(A) -> R can[P], arg: A) -> mutable heap ConcurrencyWorkStart1&:
 	can Memory.Allocate, Abort.Panic:
 		arg_box: heap ConcurrencyBox[A]& = ctx_concurrency_box_new(arg)
 		result_storage: mutable heap void& = ctx_concurrency_alloc(size_of(ConcurrencyBox[R]))
 		raw: heap void& = ctx_concurrency_alloc(size_of(ConcurrencyWorkStart1))
-		state: mutable heap ConcurrencyWorkStart1& = raw.cast[heap ConcurrencyWorkStart1&]
-		state.fn_bits <- fn.cast[uintptr]
-		state.arg_bits <- arg_box.cast[void&]
-		state.result_bits <- result_storage.cast[void&]
-		state.completed.value <- 0
-		state.refs.value <- 2
-		return state
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyWorkStart1& = raw.cast[heap ConcurrencyWorkStart1&]
+			state.fn_bits <- fn.cast[uintptr]
+			state.arg_bits <- arg_box.cast[void&]
+			state.result_bits <- result_storage.cast[void&]
+			state.completed.value <- 0
+			state.refs.value <- 2
+			return state
 
 def ctx_concurrency_work1_entry[A, R, permission P](state_bits: mutable void&) -> void&:
 	can P, Memory.Release, Atomics.Load, Atomics.Store, Atomics.CompareExchange:
-		state: mutable heap ConcurrencyWorkStart1& = state_bits.cast[mutable heap ConcurrencyWorkStart1&]
-		fn: fn(A) -> R can[P] = state.fn_bits.cast[fn(A) -> R can[P]]
-		arg_box: heap ConcurrencyBox[A]& = state.arg_bits.cast[heap ConcurrencyBox[A]&]
-		result: R = fn(arg_box.value)
-		ctx_concurrency_result_write[R](state.result_bits, result) can Unsafe.Alias
-		# Release-publish only after the result write. An Acquire load that sees 1
-		# observes the initialized result storage; `ready` never consumes it.
-		store(&state.completed, 1, MemoryOrder.Release) can Atomics.Store, Unsafe.Alias
-		(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
-		return state.cast[void&]
+		trusted Unsafe.PointerCast:
+			state: mutable heap ConcurrencyWorkStart1& = state_bits.cast[mutable heap ConcurrencyWorkStart1&]
+			fn: fn(A) -> R can[P] = state.fn_bits.cast[fn(A) -> R can[P]]
+			arg_box: heap ConcurrencyBox[A]& = state.arg_bits.cast[heap ConcurrencyBox[A]&]
+			result: R = fn(arg_box.value)
+			ctx_concurrency_result_write[R](state.result_bits, result) can Unsafe.Alias
+			# Release-publish only after the result write. An Acquire load that sees 1
+			# observes the initialized result storage; `ready` never consumes it.
+			store(&state.completed, 1, MemoryOrder.Release) can Atomics.Store, Unsafe.Alias
+			(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
+			return state.cast[void&]
 
 def ctx_concurrency_work1_take_result[R](state_bits: void&?) -> R:
 	can Memory.Release, Abort.Panic, Atomics.Load, Atomics.CompareExchange:
 		panic("concurrency work returned no state") if state_bits == null
 		live_bits: void& = state_bits
-		state: heap ConcurrencyWorkStart1& = live_bits.cast[heap ConcurrencyWorkStart1&]
-		result: R = ctx_concurrency_result_read[R](state.result_bits)
-		(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
-		return result
+		trusted Unsafe.PointerCast:
+			state: heap ConcurrencyWorkStart1& = live_bits.cast[heap ConcurrencyWorkStart1&]
+			result: R = ctx_concurrency_result_read[R](state.result_bits)
+			(ctx_concurrency_work1_release(state.cast[mutable void&]) can Unsafe{PointerCast,Alias})
+			return result
 
 def ctx_thread_from_raw[R, S](raw: Thread[void&?, S]) -> Thread[R, S]:
 	move raw as {handle, state}

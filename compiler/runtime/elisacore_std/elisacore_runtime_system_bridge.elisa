@@ -77,7 +77,7 @@ def elisacore_bridge_userservice_get_user_color_status(user_id: int) -> int:
 
 def elisacore_bridge_userservice_get_user_color_value(user_id: int) -> u32:
     can Global.Read:
-        slot: int = elisacore_bridge_resolve_user_slot(user_id) can Global.Read
+        slot: int = elisacore_bridge_resolve_user_slot(user_id)
         return 0.u32() if slot < 0
         return elisacore_bridge_user_colors[slot.usize()]
 

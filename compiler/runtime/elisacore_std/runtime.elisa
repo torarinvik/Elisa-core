@@ -11,10 +11,14 @@
 # (int_to_string_into compares `arena == &perm_arena`), so the exclusivity check is waived.
 def int_to_string(value: i64) -> cstr:
     trusted Unsafe.Alias:
-        return int_to_string_into(&perm_arena, value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
+        can Atomics{Exchange,Load,Store}:
+            trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+                return int_to_string_into(&perm_arena, value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def int_to_string_scratch(value: i64) -> cstr:
-    return int_to_string_into(&scratch_arena, value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+            return int_to_string_into(&scratch_arena, value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def bool_to_string(value: int) -> cstr:
     return bool_to_string_into(&perm_arena, value) can Global.Read
@@ -25,10 +29,14 @@ def bool_to_string_scratch(value: int) -> cstr:
 # The same deliberate perm_arena alias as int_to_string (char_to_string_into ignores ARENA).
 def char_to_string(value: i64) -> cstr:
     trusted Unsafe.Alias:
-        return char_to_string_into(&perm_arena, value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+        can Atomics{Exchange,Load,Store}:
+            trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+                return char_to_string_into(&perm_arena, value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def char_to_string_scratch(value: i64) -> cstr:
-    return char_to_string_into(&scratch_arena, value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+            return char_to_string_into(&scratch_arena, value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def uint_to_string_scratch(value: u64) -> cstr can[Global.Read, Atomics.Load]:
     can Memory.Allocate, Console.Format, Abort.Panic, Atomics.Load:
@@ -36,10 +44,12 @@ def uint_to_string_scratch(value: u64) -> cstr can[Global.Read, Atomics.Load]:
         panic("uint_to_string_scratch: snprintf failed") if len < 0
         string_len: usize = len.usize()
         allocation_bytes: usize = runtime_checked_add_usize(string_len, 1)
-        out: mutable heap u8& = alloc_scratch(runtime_checked_usize_to_i64(allocation_bytes)).cast[heap u8&] can Global{Read,Write}, Atomics.Load
-        snprintf(out.cast[mutable u8&?], allocation_bytes, "%llu", value)
-        trusted Unsafe.PointerCast:
-            return out.cast[cstr]
+        can Atomics{Exchange,Load,Store}:
+            trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern}:
+                out: mutable heap u8& = alloc_scratch(runtime_checked_usize_to_i64(allocation_bytes)).cast[heap u8&] can Global{Read,Write}, Atomics.Load
+                snprintf(out.cast[mutable u8&?], allocation_bytes, "%llu", value)
+                trusted Unsafe.PointerCast:
+                    return out.cast[cstr]
 
 def float_to_string_scratch(value: f64) -> cstr can[Global.Read, Atomics.Load]:
     can Memory.Allocate, Console.Format, Abort.Panic, Atomics.Load:
@@ -47,10 +57,12 @@ def float_to_string_scratch(value: f64) -> cstr can[Global.Read, Atomics.Load]:
         panic("float_to_string_scratch: snprintf failed") if len < 0
         string_len: usize = len.usize()
         allocation_bytes: usize = runtime_checked_add_usize(string_len, 1)
-        out: mutable heap u8& = alloc_scratch(runtime_checked_usize_to_i64(allocation_bytes)).cast[heap u8&] can Global{Read,Write}, Atomics.Load
-        snprintf(out.cast[mutable u8&?], allocation_bytes, "%g", value)
-        trusted Unsafe.PointerCast:
-            return out.cast[cstr]
+        can Atomics{Exchange,Load,Store}:
+            trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern}:
+                out: mutable heap u8& = alloc_scratch(runtime_checked_usize_to_i64(allocation_bytes)).cast[heap u8&] can Global{Read,Write}, Atomics.Load
+                snprintf(out.cast[mutable u8&?], allocation_bytes, "%g", value)
+                trusted Unsafe.PointerCast:
+                    return out.cast[cstr]
 
 # ------------------------------------------------------------
 # Basic string predicates
@@ -62,29 +74,37 @@ def __cast__(value: static u8&) -> u8&:
 
 def string_len(value: cstr?) -> i64:
     source: cstr = value if value != null else ""
-    return runtime_strlen(source).i64()
+    trusted Unsafe.RawExtern:
+        return runtime_strlen(source).i64()
 
 def streq(lhs: cstr?, rhs: cstr?) -> int:
     left: cstr = lhs if lhs != null else ""
     right: cstr = rhs if rhs != null else ""
 
-    return 1 if left.cast[uintptr] == right.cast[uintptr] or strcmp(left, right) == 0 else 0
+    trusted Unsafe.PointerCast:
+        return 1 if left.cast[uintptr] == right.cast[uintptr] or strcmp(left, right) == 0 else 0
 
 # ============================================================
 # Stage 1 runtime forwarding wrappers
 # ============================================================
 
 def rt_concat2(lhs: cstr[shape_left], rhs: cstr[shape_right]) -> cstr[shape_result]:
-    return concat2(lhs, rhs) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
+            return concat2(lhs, rhs) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_concat2_scratch(lhs: cstr[shape_left], rhs: cstr[shape_right]) -> cstr[shape_result]:
-    return concat2_scratch(lhs, rhs) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
+            return concat2_scratch(lhs, rhs) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_int_to_string(value: i64) -> cstr[shape_out]:
-    return int_to_string(value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        return int_to_string(value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_int_to_string_scratch(value: i64) -> cstr[shape_out]:
-    return int_to_string_scratch(value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        return int_to_string_scratch(value) can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_bool_to_string(value: int) -> cstr[shape_out]:
     return bool_to_string(value) can Global.Read
@@ -93,10 +113,12 @@ def rt_bool_to_string_scratch(value: int) -> cstr[shape_out]:
     return bool_to_string_scratch(value) can Global.Read
 
 def rt_char_to_string(value: i64) -> cstr[shape_out]:
-    return char_to_string(value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        return char_to_string(value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_char_to_string_scratch(value: i64) -> cstr[shape_out]:
-    return char_to_string_scratch(value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        return char_to_string_scratch(value) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def ctx_strlen(value: cstr[shape_in]) -> i64:
     return string_len(value)
@@ -105,16 +127,21 @@ def ctx_streq(lhs: cstr[shape_left], rhs: cstr[shape_right]) -> int:
     return streq(lhs, rhs)
 
 def ctx_string_slice_eq(value: cstr[shape_in], start: i64, end: i64, other: cstr[shape_other]) -> int:
-    return string_slice_eq(value, start, end, other)
+    trusted Unsafe{PointerArithmetic,PointerCast,RawExtern}:
+        return string_slice_eq(value, start, end, other)
 
 def ctx_string_slices_eq(lhs: cstr[shape_left], lhs_start: i64, lhs_end: i64, rhs: cstr[shape_right], rhs_start: i64, rhs_end: i64) -> int:
-    return string_slices_eq(lhs, lhs_start, lhs_end, rhs, rhs_start, rhs_end)
+    trusted Unsafe{PointerArithmetic,PointerCast,RawExtern}:
+        return string_slices_eq(lhs, lhs_start, lhs_end, rhs, rhs_start, rhs_end)
 
 def ctx_string_index(value: cstr[shape_in], index: i64) -> i64:
-    return string_index(value, index)
+    trusted Unsafe{PointerArithmetic,RawExtern,UncheckedIndex}:
+        return string_index(value, index)
 
 def ctx_string_slice(value: cstr[shape_in], start: i64, end: i64) -> cstr[shape_out]:
-    return string_slice(value, start, end) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
+            return string_slice(value, start, end) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def ctx_string_view(value: cstr[shape_in], start: i64, end: i64) -> sview:
     return sview(value, start, end)
@@ -123,32 +150,41 @@ def ctx_string_view_len(view: sview) -> i64:
     return string_view_len(view)
 
 def ctx_string_view_slice(view: sview, start: i64, end: i64) -> sview:
-    return string_view_slice(view, start, end)
+    trusted Unsafe{PointerArithmetic,RawExtern}:
+        return string_view_slice(view, start, end)
 
 def ctx_string_view_prefix(view: sview, end: i64) -> sview:
-    return string_view_prefix(view, end)
+    trusted Unsafe{PointerArithmetic,RawExtern}:
+        return string_view_prefix(view, end)
 
 def ctx_string_view_suffix(view: sview, start: i64) -> sview:
-    return string_view_suffix(view, start)
+    trusted Unsafe{PointerArithmetic,RawExtern}:
+        return string_view_suffix(view, start)
 
 def ctx_string_view_index(view: sview, index: i64) -> i64:
     return string_view_index(view, index)
 
 def ctx_string_view_eq(view: sview, other: cstr[shape_other]) -> int:
-    return string_view_eq(view, other)
+    trusted Unsafe{PointerCast,RawExtern}:
+        return string_view_eq(view, other)
 
 def ctx_string_views_eq(lhs: sview, rhs: sview) -> int:
     return 0 if lhs.len < 0 or rhs.len < 0
     if likely lhs.len != rhs.len:
         return 0
-    return 1 if lhs.len == 0 or lhs.data.cast[uintptr] == rhs.data.cast[uintptr]
-    return 1 if memcmp(lhs.data.cast[void&], rhs.data.cast[void&], lhs.len.usize()) == 0 else 0
+    trusted Unsafe.PointerCast:
+        return 1 if lhs.len == 0 or lhs.data.cast[uintptr] == rhs.data.cast[uintptr]
+        return 1 if memcmp(lhs.data.cast[void&], rhs.data.cast[void&], lhs.len.usize()) == 0 else 0
 
 def ctx_string_from_view(view: sview) -> cstr[shape_out]:
-    return string_view_copy(view) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{Alias,MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+            return string_view_copy(view) can Memory.Allocate, Abort.Panic, Global{Read,Write}, Atomics.Load
 
 def rt_reset_scratch():
-    reset_scratch() can Global{Read,Write}
+    can Atomics{Exchange,Load,Store}:
+        trusted Unsafe{MutableGlobal,PointerCast,RawExtern,UncheckedIndex}:
+            reset_scratch() can Global{Read,Write}
 
 def rt_puts(value: cstr?) -> int:
     safe_value: cstr = value if value != null else ""
@@ -313,13 +349,15 @@ impl Str for f32:
                 return float_to_string_scratch(self.f64()) can Global{Read,Write}, Atomics.Load
 
 def printr(value: cstr) -> void can[Console.Write]:
-    length: usize = runtime_strlen(value)
-    return if length == 0
-    _ = runtime_write(FileDescriptor.Output, value.cast[void&], length) can Console.Write
+    trusted Unsafe{PointerCast,RawExtern}:
+        length: usize = runtime_strlen(value)
+        return if length == 0
+        _ = runtime_write(FileDescriptor.Output, value.cast[void&], length) can Console.Write
 
 def print(value: cstr) -> void can[Console.Write]:
     printr(value) can Console.Write
-    _ = runtime_write(FileDescriptor.Output, "\n".cast[void&], 1.usize()) can Console.Write
+    trusted Unsafe.PointerCast:
+        _ = runtime_write(FileDescriptor.Output, "\n".cast[void&], 1.usize()) can Console.Write
 
 def printr[T: Str](value: T) -> void can[Memory.Allocate, Console{Format,Write}, Abort.Panic, Atomics{Load,Exchange,Store}]:
     converted: cstr = value.cstr() can Memory.Allocate, Console.Format, Abort.Panic, Global{Read,Write}, Atomics{Load,Exchange,Store}
@@ -332,11 +370,13 @@ def print[T: Str](value: T) -> void can[Memory.Allocate, Console{Format,Write}, 
 def printr(value: dstr) -> void can[Console.Write]:
     return if value.count == 0 or value.items == null
     items: u8& = value.items
-    _ = runtime_write(FileDescriptor.Output, items.cast[void&], value.count) can Console.Write
+    trusted Unsafe.PointerCast:
+        _ = runtime_write(FileDescriptor.Output, items.cast[void&], value.count) can Console.Write
 
 def print(value: dstr) -> void can[Console.Write]:
     printr(value) can Console.Write
-    _ = runtime_write(FileDescriptor.Output, "\n".cast[void&], 1.usize()) can Console.Write
+    trusted Unsafe.PointerCast:
+        _ = runtime_write(FileDescriptor.Output, "\n".cast[void&], 1.usize()) can Console.Write
 
 # ------------------------------------------------------------
 # Fatal error handler (weak linkage)

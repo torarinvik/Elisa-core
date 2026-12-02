@@ -7,14 +7,15 @@ include "./elisacore_runtime_atomics.elisa"
 
 # ------------------------------------------------------------
 # Effect-family aliases: bundle the common concurrency permissions so callers
-# write `can Parallel:` instead of a nine-effect list. Fine-grained effects stay
+# write `can Parallel:` instead of a long effect list. Pooled and Parallel include
+# the locking and waiting a pool does to join its tasks. Fine-grained effects stay
 # available; these are convenience supersets that expand at each use site.
 # ------------------------------------------------------------
 
 alias Atomic = Atomics.Load, Atomics.Store, Atomics.Exchange, Atomics.CompareExchange, Atomics.Rmw, Atomics.Fence
 alias Threads = Thread.Spawn, Thread.Join, Thread.Detach, Thread.Yield, Memory.Allocate, Memory.Release, Abort.Panic, Atomics.Load, Atomics.Store, Atomics.CompareExchange
-alias Pooled = Pool.Create, Pool.Submit, Pool.Await, Pool.WaitAll, Pool.Shutdown, Thread.Spawn, Thread.Join, Memory.Allocate, Memory.Release, Abort.Panic, Atomics.Load, Atomics.Store, Atomics.CompareExchange
-alias Parallel = Thread.Spawn, Thread.Join, Thread.Detach, Thread.Yield, Pool.Create, Pool.Submit, Pool.Await, Pool.WaitAll, Pool.Shutdown, Memory.Allocate, Memory.Release, Abort.Panic, Atomics.Load, Atomics.Store, Atomics.Exchange, Atomics.CompareExchange, Atomics.Rmw, Atomics.Fence
+alias Pooled = Pool.Create, Pool.Submit, Pool.Await, Pool.WaitAll, Pool.Shutdown, Thread.Spawn, Thread.Join, Memory.Allocate, Memory.Release, Abort.Panic, Atomics.Load, Atomics.Store, Atomics.CompareExchange, Sync.Lock, Sync.Unlock, Sync.Wait, Sync.Notify
+alias Parallel = Thread.Spawn, Thread.Join, Thread.Detach, Thread.Yield, Pool.Create, Pool.Submit, Pool.Await, Pool.WaitAll, Pool.Shutdown, Memory.Allocate, Memory.Release, Abort.Panic, Atomics.Load, Atomics.Store, Atomics.Exchange, Atomics.CompareExchange, Atomics.Rmw, Atomics.Fence, Sync.Lock, Sync.Unlock, Sync.Wait, Sync.Notify
 
 # ------------------------------------------------------------
 # Core runtime carriers
@@ -137,20 +138,22 @@ static if ELISA_TARGET_OS_POSIX:
 			if raw == null:
 				out.handle <- null
 				return
-			status: int = pthread_mutex_init(raw.cast[mutable PthreadMutexT&], null)
-			if status != 0:
-				free(raw.cast[heap void&])
-				out.handle <- null
-				return
-			out.handle <- raw.cast[void&]
+			trusted Unsafe.PointerCast:
+				status: int = pthread_mutex_init(raw.cast[mutable PthreadMutexT&], null)
+				if status != 0:
+					free(raw.cast[heap void&])
+					out.handle <- null
+					return
+				out.handle <- raw.cast[void&]
 
 	def mutex_destroy(mu: mutable Mutex&) -> void:
 		can Memory.Release:
 			return if mu.handle == null
 			raw: mutable heap void& = mu.handle.cast[mutable heap void&]
-			_ = pthread_mutex_destroy(raw.cast[mutable PthreadMutexT&]) can Unsafe.Alias
-			free(raw.cast[heap void&])
-			mu.handle <- null
+			trusted Unsafe.PointerCast:
+				_ = pthread_mutex_destroy(raw.cast[mutable PthreadMutexT&]) can Unsafe.Alias
+				free(raw.cast[heap void&])
+				mu.handle <- null
 
 	def condvar_init(out: mutable CondVar&) -> void:
 		can Memory.Allocate, Memory.Release:
@@ -159,20 +162,22 @@ static if ELISA_TARGET_OS_POSIX:
 			if raw == null:
 				out.handle <- null
 				return
-			status: int = pthread_cond_init(raw.cast[mutable PthreadCondT&], null)
-			if status != 0:
-				free(raw.cast[heap void&])
-				out.handle <- null
-				return
-			out.handle <- raw.cast[void&]
+			trusted Unsafe.PointerCast:
+				status: int = pthread_cond_init(raw.cast[mutable PthreadCondT&], null)
+				if status != 0:
+					free(raw.cast[heap void&])
+					out.handle <- null
+					return
+				out.handle <- raw.cast[void&]
 
 	def condvar_destroy(cv: mutable CondVar&) -> void:
 		can Memory.Release:
 			return if cv.handle == null
 			raw: mutable heap void& = cv.handle.cast[mutable heap void&]
-			_ = pthread_cond_destroy(raw.cast[mutable PthreadCondT&]) can Unsafe.Alias
-			free(raw.cast[heap void&])
-			cv.handle <- null
+			trusted Unsafe.PointerCast:
+				_ = pthread_cond_destroy(raw.cast[mutable PthreadCondT&]) can Unsafe.Alias
+				free(raw.cast[heap void&])
+				cv.handle <- null
 
 	def ctx_platform_mutex_lock(handle: void&) -> int:
 		can Sync.Lock, Unsafe.PointerCast:
@@ -211,7 +216,7 @@ static if ELISA_TARGET_OS_POSIX:
 			# Fixed-size malloc slot (>= sizeof(pthread_attr_t): 64B macOS, 56B Linux); see mutex_init.
 			raw: mutable heap void&? = malloc(256.usize())
 			return pthread_create(thread, null, entry, arg) if raw == null
-			attr: mutable heap void& = raw.cast[mutable heap void&]
+			attr: mutable heap void& = raw
 			if pthread_attr_init(attr) != 0:
 				free(attr.cast[heap void&])
 				return pthread_create(thread, null, entry, arg)
@@ -227,7 +232,8 @@ static if ELISA_TARGET_OS_POSIX:
 	def ctx_thread_join(thread: uintptr) -> i32:
 		can Thread.Join:
 			ret: mutable void&? = null
-			return pthread_join(thread, (&ret).cast[mutable void&?])
+			trusted Unsafe.PointerCast:
+				return pthread_join(thread, (&ret).cast[mutable void&?])
 
 	def ctx_thread_detach(thread: uintptr) -> i32:
 		can Thread.Detach:
@@ -443,26 +449,29 @@ def pool_submit1[A, R, permission P](pool: mutable ThreadPool&, fn: fn(A) -> R c
 		from_raw: fn(Task[void&?, Pending]) -> Task[R, Pending] = ctx_task_from_raw[R, Pending]
 		state: heap ConcurrencyWorkStart1& = ctx_concurrency_work1_new(fn, arg) can P
 		can Sync{Lock,Notify,Unlock}:
-			raw: Task[void&?, Pending] = pool_submit_raw(
-				pool,
-				ctx_concurrency_work1_entry[A, R].cast[void&],
-				state.cast[void&]
-			)
-			raw.state <- state.cast[void&]
-			return from_raw(move raw)
+			trusted Unsafe.PointerCast:
+				raw: Task[void&?, Pending] = pool_submit_raw(
+					pool,
+					ctx_concurrency_work1_entry[A, R].cast[void&],
+					state.cast[void&]
+				)
+				raw.state <- state.cast[void&]
+				return from_raw(move raw)
 
 include "./elisacore_concurrency_await.elisa"
 def task_group_add[R](group: mutable TaskGroup&, task: Task[R, Pending]):
 	can Abort.Panic:
 		state_bits: void&? = task.state
 		raw: Task[void&?, Pending] = ctx_task_to_raw(move task)
-		task_group_add_raw(group, move raw, state_bits)
+		trusted Unsafe.PointerCast:
+			task_group_add_raw(group, move raw, state_bits)
 
 def task_group_wait_all(group: mutable TaskGroup&):
 	can Pool.WaitAll, Thread.Join, Memory.Release, Abort.Panic, Atomics.Load, Atomics.CompareExchange:
 		can Sync{Lock,Wait,Unlock}:
 			task_group_wait_all_raw(group)
-		ctx_task_group_release_all(group)
+		trusted Unsafe.Alias:
+			ctx_task_group_release_all(group)
 
 # ------------------------------------------------------------
 # perf_cores: the default nursery worker count — number of performance cores.
@@ -480,11 +489,13 @@ static if ELISA_TARGET_OS_MACOS:
 		val: mutable i32 = 0
 		sz: mutable usize = 4
 		key_p: u8& = "hw.perflevel0.physicalcpu"
-		return val.i64() if sysctlbyname(key_p, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0
+		trusted Unsafe.PointerCast:
+			return val.i64() if sysctlbyname(key_p, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0
 		sz <- 4
 		val <- 0
 		key_l: u8& = "hw.logicalcpu"
-		return val.i64() if sysctlbyname(key_l, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0
+		trusted Unsafe.PointerCast:
+			return val.i64() if sysctlbyname(key_l, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0
 		return 1
 
 static elif ELISA_TARGET_OS_LINUX:
@@ -537,7 +548,8 @@ struct Barrier:
 def barrier_make(backing: mutable darray[i64]&, total: i64) -> Barrier:
 	backing[0.usize()] <- 0
 	backing[1.usize()] <- 0
-	return Barrier { state: (&backing[0.usize()]).cast[uintptr], total: total }
+	trusted Unsafe.PointerCast:
+		return Barrier { state: (&backing[0.usize()]).cast[uintptr], total: total }
 
 # Block until all `total` workers have arrived, then release them together. No
 # per-thread state: the current generation is read before arrival and waited on.

@@ -143,9 +143,10 @@ def elisa_trace_record(name: cstr, line: u32) -> void:
             # function, so identity == same function) -- cheap, and avoids a string compare on
             # the hot path. cstr `==` would do a ctx_streq.
             previous_name: cstr = elisa_trace_cstr_or_empty(elisa_trace_ring[last].name)
-            if elisa_trace_ring[last].has_value == 0 and elisa_trace_ring[last].line == line and previous_name.cast[uintptr] == name.cast[uintptr]:
-                elisa_trace_ring[last].repeat <- elisa_trace_ring[last].repeat + 1
-                return
+            trusted Unsafe.PointerCast:
+                if elisa_trace_ring[last].has_value == 0 and elisa_trace_ring[last].line == line and previous_name.cast[uintptr] == name.cast[uintptr]:
+                    elisa_trace_ring[last].repeat <- elisa_trace_ring[last].repeat + 1
+                    return
         idx: usize = (elisa_trace_pos % ELISA_TRACE_CAP.u64()).usize()
         elisa_trace_ring[idx].name <- name
         elisa_trace_ring[idx].line <- line
@@ -211,7 +212,8 @@ def elisa_trace_fault_handler(sig: i32, info: uintptr, uctx: uintptr) -> void ca
         si_addr <- slot
     fbuf: mutable u8[96] = zeroed
     fw: int = snprintf(fbuf[0], 96, "*** elisa fault: signal %lld at address 0x%llx ***\n", sig.i64(), si_addr.u64()) can Console.Format
-    write(2, (&fbuf[0]).cast[void&], fw.usize()) can Console if fw > 0
+    trusted Unsafe.PointerCast:
+        write(2, (&fbuf[0]).cast[void&], fw.usize()) can Console if fw > 0
     elisa_trace_dump() can Console, Global.Read
     _ = signal(sig, null)
     static if ELISA_TARGET_OS_WINDOWS:
@@ -225,9 +227,11 @@ def elisa_trace_install_one(sig: int) -> void:
         _ = sig
     static else:
         act: mutable ElisaSigaction = zeroed
-        act.handler <- elisa_trace_fault_handler.cast[void&?].uintptr()
+        trusted Unsafe.PointerCast:
+            act.handler <- elisa_trace_fault_handler.cast[void&?].uintptr()
         act.flags <- ELISA_SA_SIGINFO
-        _ = sigaction(sig, (&act).cast[void&], null)
+        trusted Unsafe.PointerCast:
+            _ = sigaction(sig, (&act).cast[void&], null)
 
 # Install the fault handler for SIGSEGV/SIGABRT/SIGILL/SIGFPE. Callable directly (e.g. a
 # program -- or the emulator's own handler -- can opt in explicitly).
@@ -252,7 +256,8 @@ def elisa_trace_dump() -> void:
     n <- ELISA_TRACE_CAP.u64() if n > ELISA_TRACE_CAP.u64()
     hdr: mutable u8[160] = zeroed
     hw: int = snprintf(hdr[0], 160, "--- elisa trace: most recent %llu entries (%llu step(s)) ---\n", n, elisa_trace_total) can Console.Format, Global.Read
-    write(2, (&hdr[0]).cast[void&], hw.usize()) can Console if hw > 0
+    trusted Unsafe.PointerCast:
+        write(2, (&hdr[0]).cast[void&], hw.usize()) can Console if hw > 0
     i: mutable u64 = 0
     while i < n:
         idx: usize = ((elisa_trace_pos - 1 - i) % ELISA_TRACE_CAP.u64()).usize() can Global.Read
@@ -276,7 +281,8 @@ def elisa_trace_dump() -> void:
         if w > 0:
             wn: mutable usize = w.usize()
             wn <- 256 if wn > 256
-            _ = write(2, (&buf[0]).cast[void&], wn) can Console
+            trusted Unsafe.PointerCast:
+                _ = write(2, (&buf[0]).cast[void&], wn) can Console
         i <- i + 1
 
 def debug_referee_set_enabled(enabled: bool) can[Debug.Referee]:

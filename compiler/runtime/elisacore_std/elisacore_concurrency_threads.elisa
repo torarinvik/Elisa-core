@@ -7,9 +7,10 @@ def ctx_concurrency_alloc(size: usize) -> mutable heap void&:
 
 def ctx_concurrency_box_new[T](value: T) -> mutable heap ConcurrencyBox[T]&:
 	raw: heap void& = ctx_concurrency_alloc(size_of(ConcurrencyBox[T])) can Memory.Allocate, Abort.Panic
-	box: mutable heap ConcurrencyBox[T]& = raw.cast[heap ConcurrencyBox[T]&]
-	box.value <- value
-	return box
+	trusted Unsafe.PointerCast:
+		box: mutable heap ConcurrencyBox[T]& = raw.cast[heap ConcurrencyBox[T]&]
+		box.value <- value
+		return box
 
 # Reserve result storage before spawning without fabricating an R value. The
 # worker writes exactly once, then join/pool_await synchronizes before reading.
@@ -26,39 +27,45 @@ def ctx_concurrency_result_read[R](storage: void&) -> R:
 def mutex() -> Mutex:
 	can Memory.Allocate, Memory.Release:
 		out: Mutex = zeroed
-		mutex_init((&out).cast[mutable Mutex&])
+		trusted Unsafe.PointerCast:
+			mutex_init((&out).cast[mutable Mutex&])
 		return move out
 
 def mutex_dispose(mu: mutable Mutex&):
 	can Memory.Release:
-		mutex_destroy(mu)
+		trusted Unsafe.Alias:
+			mutex_destroy(mu)
 
 def mutex_lock(mu: mutable Mutex&) -> MutexGuard[Held]:
 	can Sync.Lock, Abort.Panic:
 		panic("mutex_lock on uninitialized mutex") if mu.handle == null
-		status: int = ctx_platform_mutex_lock(mu.handle.cast[void&])
-		panic("mutex lock failed") if status != 0
-		guard: MutexGuard[Held] = zeroed
-		guard.handle <- mu.handle
-		return move guard
+		trusted Unsafe.PointerCast:
+			status: int = ctx_platform_mutex_lock(mu.handle.cast[void&])
+			panic("mutex lock failed") if status != 0
+			guard: MutexGuard[Held] = zeroed
+			guard.handle <- mu.handle
+			return move guard
 
 def mutex_unlock(g: MutexGuard[Held]):
 	can Sync.Unlock, Abort.Panic:
 		handle: void&? = g.handle
 		_ = move g
 		panic("mutex_unlock on empty guard") if handle == null
-		status: int = ctx_platform_mutex_unlock(handle)
-		panic("mutex unlock failed") if status != 0
+		trusted Unsafe.PointerCast:
+			status: int = ctx_platform_mutex_unlock(handle)
+			panic("mutex unlock failed") if status != 0
 
 def condvar() -> CondVar:
 	can Memory.Allocate, Memory.Release:
 		out: CondVar = zeroed
-		condvar_init((&out).cast[mutable CondVar&])
+		trusted Unsafe.PointerCast:
+			condvar_init((&out).cast[mutable CondVar&])
 		return move out
 
 def condvar_dispose(cv: mutable CondVar&):
 	can Memory.Release:
-		condvar_destroy(cv)
+		trusted Unsafe.Alias:
+			condvar_destroy(cv)
 
 def cond_wait(cv: mutable CondVar&, g: MutexGuard[Held]) -> MutexGuard[Held]:
 	can Sync.Wait, Abort.Panic:
@@ -66,21 +73,24 @@ def cond_wait(cv: mutable CondVar&, g: MutexGuard[Held]) -> MutexGuard[Held]:
 		mutex_handle: void&? = g.handle
 		panic("cond_wait on uninitialized condvar") if cond_handle == null
 		panic("cond_wait with empty mutex guard") if mutex_handle == null
-		status: int = ctx_platform_cond_wait(cond_handle, mutex_handle)
-		panic("cond wait failed") if status != 0
-		return move g
+		trusted Unsafe.PointerCast:
+			status: int = ctx_platform_cond_wait(cond_handle, mutex_handle)
+			panic("cond wait failed") if status != 0
+			return move g
 
 def notify_one(cv: mutable CondVar&):
 	can Sync.Notify, Abort.Panic:
 		panic("notify_one on uninitialized condvar") if cv.handle == null
-		status: int = ctx_platform_cond_signal(cv.handle.cast[void&])
-		panic("cond signal failed") if status != 0
+		trusted Unsafe.PointerCast:
+			status: int = ctx_platform_cond_signal(cv.handle.cast[void&])
+			panic("cond signal failed") if status != 0
 
 def notify_all(cv: mutable CondVar&):
 	can Sync.Notify, Abort.Panic:
 		panic("notify_all on uninitialized condvar") if cv.handle == null
-		status: int = ctx_platform_cond_broadcast(cv.handle.cast[void&])
-		panic("cond broadcast failed") if status != 0
+		trusted Unsafe.PointerCast:
+			status: int = ctx_platform_cond_broadcast(cv.handle.cast[void&])
+			panic("cond broadcast failed") if status != 0
 
 # ------------------------------------------------------------
 # Predicate wait wrappers
