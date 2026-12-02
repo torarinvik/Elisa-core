@@ -221,6 +221,17 @@ func (r *Result) ActiveStaticStmtBranch(stmt *ast.StaticIfStmt) []ast.Stmt {
 	return r.analyzer.activeStmtBranch(stmt)
 }
 
+// ActiveStaticDeclBranch returns the target-selected branch of a declaration-level
+// `static if` inside `namespace`.  Consumers that inspect the analyzed AST (for example
+// the unsafe audit) must see the declarations of the live branch and of no other.
+func (r *Result) ActiveStaticDeclBranch(decl *ast.StaticIfDecl, namespace string) []ast.Decl {
+	if r == nil || decl == nil || r.analyzer == nil {
+		return nil
+	}
+	defer r.lockAnalyzer()()
+	return r.analyzer.activeDeclBranchInNamespace(decl, namespace)
+}
+
 type SafeCallInfo struct {
 	ResolvedFuncName string
 	ResolvedFuncType *FuncType

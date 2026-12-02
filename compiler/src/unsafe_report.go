@@ -391,6 +391,13 @@ func collectTrustedUnsafeUsesFromDecl(result *semantic.Result, decl ast.Decl, na
 		for _, child := range n.Decls {
 			collectTrustedUnsafeUsesFromDecl(result, child, next, out)
 		}
+	case *ast.StaticIfDecl:
+		// A `static if` declares functions without introducing a namespace, and the std
+		// keeps its platform primitives there.  Only the branch the analyzer took is part
+		// of the program, so only its trusted blocks belong in the audit.
+		for _, child := range result.ActiveStaticDeclBranch(n, namespace) {
+			collectTrustedUnsafeUsesFromDecl(result, child, namespace, out)
+		}
 	case *ast.ImplDecl:
 		for _, member := range n.Members {
 			if fn, ok := member.(*ast.FuncDecl); ok {

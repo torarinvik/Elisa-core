@@ -163,6 +163,44 @@ def wrapped(value: uintptr) -> void:
 	}
 }
 
+func TestUnsafeReportIncludesTrustedUsesOfTheLiveStaticBranchOnly(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	fixturePath := filepath.Join(dir, "unsafe_static_branch.elisa")
+	src := `
+const LIVE: bool = true
+
+static if LIVE:
+    def chosen(value: uintptr) -> void:
+        trusted Unsafe.PointerCast:
+            pass
+static else:
+    def skipped(value: uintptr) -> void:
+        trusted Unsafe.RawExtern:
+            pass
+`
+	if err := os.WriteFile(fixturePath, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if exitCode := runCLI([]string{"-emit", "unsafe", fixturePath}, &stdout, &stderr); exitCode != 0 {
+		t.Fatalf("runCLI returned %d\nstderr:\n%s", exitCode, stderr.String())
+	}
+	for _, want := range []string{
+		"trusted-total: 1",
+		"chosen: Unsafe.PointerCast",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("expected unsafe report to contain %q, got:\n%s", want, stdout.String())
+		}
+	}
+	if strings.Contains(stdout.String(), "skipped") {
+		t.Fatalf("unsafe report lists a function of the branch that was not taken:\n%s", stdout.String())
+	}
+}
+
 func TestUnsafeSummaryIncludesEASMExportsAndRequires(t *testing.T) {
 	t.Parallel()
 	report := generateUnsafeReport(&semantic.Result{
