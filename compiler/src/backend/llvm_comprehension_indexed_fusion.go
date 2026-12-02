@@ -82,11 +82,11 @@ func (s *functionState) indexedStoreComprehensionBlock(expr *ast.ListComprehensi
 	}
 
 	resultDecl := &ast.VarDeclStmt{Position: pos, Name: resultName, Mutable: true, Value: resultInit}
-	resizeCall := &ast.CallExpr{
+	resizeCall := s.filledResizeCall(&ast.CallExpr{
 		Position: pos,
 		Func:     &ast.FieldExpr{Position: pos, Object: resultIdent, Field: "resize"},
 		Args:     []ast.Expr{srcCount()},
-	}
+	})
 
 	sourceIndex := markSynthesizedIndexProof(&ast.IndexExpr{Position: pos, Object: srcIdent, Index: idxIdent})
 	resultIndex := markSynthesizedIndexProof(&ast.IndexExpr{Position: pos, Object: resultIdent, Index: idxIdent})
@@ -223,11 +223,11 @@ func (s *functionState) fusedExtendComprehensionBlock(dstExpr, arg ast.Expr, dst
 
 	nDecl := &ast.VarDeclStmt{Position: pos, Name: nName, Value: reg(&ast.FieldExpr{Position: pos, Object: srcIdent, Field: countField}, countType)}
 	baseDecl := &ast.VarDeclStmt{Position: pos, Name: baseName, Value: reg(&ast.FieldExpr{Position: pos, Object: dstIdent, Field: "count"}, usizeType)}
-	resizeCall := &ast.CallExpr{
+	resizeCall := s.filledResizeCall(&ast.CallExpr{
 		Position: pos,
 		Func:     &ast.FieldExpr{Position: pos, Object: dstIdent, Field: "resize"},
 		Args:     []ast.Expr{reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: baseIdent, Right: nIdent}, usizeType)},
-	}
+	})
 
 	// A `_` (discard) element binder can't be declared as a usable local; substitute a synthetic
 	// name (the value never references `_`, so this is safe).

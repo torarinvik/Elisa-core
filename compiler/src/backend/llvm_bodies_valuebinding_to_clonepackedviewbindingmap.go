@@ -46,6 +46,8 @@ type codegenScope struct {
 	packedViewPtrs           map[string]packedVariantViewBinding
 }
 type functionState struct {
+	// The resize calls comprehension lowerings made, whose loops write every element the resize adds.
+	filledResizeCalls map[*ast.CallExpr]bool
 	// Consecutive-index check merging (llvm_index_check_merge.go): accesses whose bounds check a
 	// dominating merged guard has discharged, and the nesting depth of merged emission.
 	mergedIndexGuarded map[*ast.IndexExpr]bool

@@ -28,12 +28,10 @@ def kernel() -> usize:
 	}
 }
 
-// Complement: a POD (scalar) element darray keeps the fast path — no zero-fill — because
-// its uninitialized bytes are a benign garbage scalar and the resize is always paired with
-// an index-fill loop that writes every slot. Zero-filling here would be a pure perf
-// regression on the hot comprehension-vectorization path.
-func TestGenerateLLVMIRResizeSkipsZeroFillForPODElements(t *testing.T) {
-	result := parseAndAnalyzeBackendTest(t, "backend_resize_no_zero_fill_pod.elisa", `
+// A resize the program writes zeroes the elements it adds whatever their type, so a
+// shrink followed by a grow never brings dropped numbers back.
+func TestGenerateLLVMIRResizeZeroFillsScalarElementTail(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "backend_resize_zero_fill_scalar.elisa", `
 def kernel() -> usize:
 	xs: mutable darray[i64] = []
 	_ = xs.resize(8.usize())
@@ -43,8 +41,28 @@ def kernel() -> usize:
 	if err != nil {
 		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
 	}
+	if !strings.Contains(output, "darray.resize.zerofill") {
+		t.Fatalf("expected resize of a scalar-element darray to zero-fill the grown tail, got:\n%s", output)
+	}
+}
+
+// A comprehension's own resize of scalar elements skips the fill: its loop writes
+// every element it adds before anything reads one.
+func TestGenerateLLVMIRComprehensionResizeSkipsZeroFillForScalarElements(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "backend_comprehension_resize_no_zero_fill.elisa", `
+def kernel(count: usize) -> usize:
+	xs: darray[i64] = [index.i64() for index in 0..<count]
+	return xs.count
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
+	}
+	if !strings.Contains(output, "darray.resize") {
+		t.Fatalf("expected the comprehension to lower through resize, got:\n%s", output)
+	}
 	if strings.Contains(output, "darray.resize.zerofill") {
-		t.Fatalf("expected POD-element resize to skip the zero-fill fast path, got:\n%s", output)
+		t.Fatalf("expected the comprehension's resize to skip the zero-fill, got:\n%s", output)
 	}
 }
 

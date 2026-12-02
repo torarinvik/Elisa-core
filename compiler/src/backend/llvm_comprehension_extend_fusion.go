@@ -65,11 +65,11 @@ func (s *functionState) fusedDictExtendComprehensionBlock(dstExpr, arg ast.Expr,
 
 	nDecl := &ast.VarDeclStmt{Position: pos, Name: nName, Value: reg(&ast.FieldExpr{Position: pos, Object: srcIdent, Field: "count"}, usizeType)}
 	baseDecl := &ast.VarDeclStmt{Position: pos, Name: baseName, Value: reg(&ast.FieldExpr{Position: pos, Object: dstIdent, Field: "count"}, usizeType)}
-	resizeCall := &ast.CallExpr{
+	resizeCall := s.filledResizeCall(&ast.CallExpr{
 		Position: pos,
 		Func:     &ast.FieldExpr{Position: pos, Object: dstIdent, Field: "resize"},
 		Args:     []ast.Expr{reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: baseIdent, Right: nIdent}, usizeType)},
-	}
+	})
 	idxDecl := &ast.VarDeclStmt{Position: pos, Name: idxName, Mutable: true, Value: reg(&ast.IntLit{Position: pos, Value: "0"}, usizeType)}
 
 	storeTarget := reg(&ast.IndexExpr{Position: pos, Object: dstIdent, Index: reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: baseIdent, Right: idxIdent}, usizeType)}, dstDarray.Elem)
@@ -307,11 +307,11 @@ func (s *functionState) fusedRangeExtendComprehensionBlock(dstExpr, arg ast.Expr
 		Cond:     reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_GT, Left: end, Right: start}, boolType),
 		Alt:      reg(&ast.IntLit{Position: pos, Value: "0"}, rangeType),
 	}, rangeType)
-	resizeCall := &ast.CallExpr{
+	resizeCall := s.filledResizeCall(&ast.CallExpr{
 		Position: pos,
 		Func:     &ast.FieldExpr{Position: pos, Object: dstIdent, Field: "resize"},
 		Args:     []ast.Expr{reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: baseIdent, Right: count}, usizeType)},
-	}
+	})
 
 	offset := reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_MINUS, Left: reg(&ast.Ident{Position: pos, Name: loopName}, rangeType), Right: start}, rangeType)
 	storeIndex := reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: baseIdent, Right: offset}, usizeType)

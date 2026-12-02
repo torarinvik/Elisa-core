@@ -98,15 +98,12 @@ func (s *functionState) emitBuiltinDArrayResizeCall(expr *ast.CallExpr) (llvmIRV
 	if err != nil {
 		return nil, nil, true, err
 	}
-	// The bump allocator does not zero, so growing count past the old length would
-	// otherwise expose recycled (non-zero) heap bytes as live elements. For element
-	// types whose uninitialized bytes are unsafe to observe as a valid value
-	// (references, handles, nested dynamic containers, enum payloads) this is a
-	// no-Unsafe-needed use of uninitialized memory — a wild pointer/handle (deep
-	// audit #9). Zero-fill the newly-live tail so any read-before-write sees a
-	// null/empty value (trap-on-deref) rather than stale garbage. Plain POD element
-	// types keep the fast path (no fill); their fill-by-index loop initializes them.
-	if darrayElemNeedsZeroInit(darrayType.Elem, map[semantic.Type]bool{}) {
+	// The allocator does not zero, so the elements a resize adds would otherwise
+	// hold whatever the memory held before, and a shrink followed by a grow would
+	// bring dropped elements back. Every added element starts as its zero value.
+	// A comprehension's own resize skips the fill where each added element is
+	// written before anything reads it and stale bytes could not pass for a pointer.
+	if !s.filledResizeCalls[expr] || darrayElemNeedsZeroInit(darrayType.Elem, map[semantic.Type]bool{}) {
 		if err := s.emitDArrayResizeZeroFillTail(darrayPtr, darrayType, countPtr, neededValue); err != nil {
 			return nil, nil, true, err
 		}
@@ -115,11 +112,20 @@ func (s *functionState) emitBuiltinDArrayResizeCall(expr *ast.CallExpr) (llvmIRV
 	return darrayPtr, resultType, true, nil
 }
 
+// filledResizeCall records that `call` is a resize a comprehension lowering made,
+// whose loop writes every element the resize adds, and returns the call.
+func (s *functionState) filledResizeCall(call *ast.CallExpr) *ast.CallExpr {
+	if s.filledResizeCalls == nil {
+		s.filledResizeCalls = map[*ast.CallExpr]bool{}
+	}
+	s.filledResizeCalls[call] = true
+	return call
+}
+
 // darrayElemNeedsZeroInit reports whether an uninitialized value of t is unsafe to
-// observe — i.e. it contains a reference, handle, or dynamic-container header whose
-// stale bytes would be interpreted as a valid pointer. Pure numeric/bool aggregates
-// return false (their uninitialized bytes are a benign garbage scalar, and resize is
-// always paired with an index-fill that writes them).
+// observe, because it contains a reference, handle, or dynamic-container header whose
+// stale bytes would be interpreted as a valid pointer. Pure numeric and bool aggregates
+// return false.
 func darrayElemNeedsZeroInit(t semantic.Type, seen map[semantic.Type]bool) bool {
 	if t == nil {
 		return false

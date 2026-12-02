@@ -191,11 +191,11 @@ func (s *functionState) indexedStoreRangeComprehensionBlock(expr *ast.ListCompre
 	}, rangeType)
 
 	resultDecl := &ast.VarDeclStmt{Position: pos, Name: resultName, Mutable: true, Value: resultInit}
-	resizeCall := &ast.CallExpr{
+	resizeCall := s.filledResizeCall(&ast.CallExpr{
 		Position: pos,
 		Func:     &ast.FieldExpr{Position: pos, Object: resultIdent, Field: "resize"},
 		Args:     []ast.Expr{count},
-	}
+	})
 
 	storeIndex := reg(&ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_MINUS, Left: reg(&ast.Ident{Position: pos, Name: loopName}, rangeType), Right: start}, rangeType)
 	resultIndex := &ast.IndexExpr{Position: pos, Object: resultIdent, Index: storeIndex}
