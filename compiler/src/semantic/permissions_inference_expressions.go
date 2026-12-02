@@ -118,9 +118,9 @@ func (c *permissionEffectCollector) collectExprWithValueContext(expr ast.Expr, w
 		c.collectExprWithValueContext(n.Operand, wholeValue)
 		src := c.analyzer.exprType(n.Operand)
 		dst := c.analyzer.exprType(n)
-		if c.analyzer.enforceUnsafePermissions && n.Origin != ast.CastExprOriginIndirectCall && c.analyzer.castRequiresUnsafeGuestHostPointerCast(n, dst) {
+		if c.analyzer.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && c.analyzer.castRequiresUnsafeGuestHostPointerCast(n, dst) {
 			c.addRefs(unsafeGuestHostPointerCastRefs(n.Position))
-		} else if c.analyzer.enforceUnsafePermissions && n.Origin != ast.CastExprOriginIndirectCall && (castRequiresUnsafePointerCast(src, dst) || c.analyzer.unsafeLifetimeWidenCasts[n]) {
+		} else if c.analyzer.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && (castRequiresUnsafePointerCast(src, dst) || c.analyzer.unsafeLifetimeWidenCasts[n]) {
 			c.addRefs(unsafePointerCastRefs(n.Position))
 		}
 		if c.analyzer.enforceUnsafePermissions && c.analyzer.unsafeBufferReinterpretCasts[n] {

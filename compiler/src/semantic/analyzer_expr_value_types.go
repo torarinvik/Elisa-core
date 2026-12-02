@@ -177,9 +177,9 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 				a.errorf(n.Pos(), "cannot take a mutable reference to a const (it lives in read-only storage); use a read-only reference instead")
 			}
 		}
-		if a.enforceUnsafePermissions && n.Origin != ast.CastExprOriginIndirectCall && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
+		if a.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
 			a.recordFunctionPermissionRefs(unsafeGuestHostPointerCastRefs(n.Position))
-		} else if a.enforceUnsafePermissions && n.Origin != ast.CastExprOriginIndirectCall && castRequiresUnsafePointerCast(src, dst) {
+		} else if a.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(src, dst) {
 			a.recordFunctionPermissionRefs(unsafePointerCastRefs(n.Position))
 		}
 		if srcRef, ok := src.(*RefType); ok {

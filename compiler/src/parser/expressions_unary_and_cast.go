@@ -299,6 +299,7 @@ func (p *Parser) parseUnary() ast.Expr {
 			poolPos := call.Func.Pos()
 			poolArg = &ast.CastExpr{
 				Position: poolPos,
+				Origin:   ast.CastExprOriginConcurrencyScope,
 				Operand:  &ast.AddrOfExpr{Position: poolPos, Operand: &ast.Ident{Position: poolPos, Name: activePool}},
 				Target: &ast.RefType{
 					Position: poolPos,

@@ -270,7 +270,18 @@ const (
 	// The cast itself does NOT require Unsafe.PointerCast; the call requires
 	// Unsafe.IndirectCall instead (the single capability gating the operation).
 	CastExprOriginIndirectCall
+	// CastExprOriginConcurrencyScope marks the casts the `nursery` and `submit`
+	// lowering builds to pass its own pool and task group, `(&scope).cast[T&]`.
+	// The operand is the scope's local of exactly that type, so the cast neither
+	// forges provenance nor needs Unsafe.PointerCast.
+	CastExprOriginConcurrencyScope
 )
+
+// NeedsNoUnsafeGrant reports a cast the compiler synthesized for a construct that
+// carries its own capability check, so the cast itself requires no Unsafe grant.
+func (origin CastExprOrigin) NeedsNoUnsafeGrant() bool {
+	return origin == CastExprOriginIndirectCall || origin == CastExprOriginConcurrencyScope
+}
 
 type CastExpr struct {
 	Position lexer.Pos

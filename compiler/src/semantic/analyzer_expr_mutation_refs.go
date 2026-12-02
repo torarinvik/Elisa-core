@@ -373,7 +373,7 @@ func (a *Analyzer) legacyRefInitIsWritable(value ast.Expr) bool {
 	case *ast.TernaryExpr:
 		return a.legacyRefInitIsWritable(v.Value) && a.legacyRefInitIsWritable(v.Alt)
 	case *ast.CastExpr:
-		if v.Origin != ast.CastExprOriginIndirectCall && castRequiresUnsafePointerCast(a.exprType(v.Operand), a.exprType(v)) {
+		if !v.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(a.exprType(v.Operand), a.exprType(v)) {
 			return true
 		}
 	case *ast.AddrOfExpr:

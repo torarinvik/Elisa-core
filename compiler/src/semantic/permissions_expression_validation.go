@@ -110,17 +110,17 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 		a.validatePermissionExprWithValueContext(n.Operand, granted, wholeValue)
 		src := a.exprType(n.Operand)
 		dst := a.exprType(n)
-		if n.Origin != ast.CastExprOriginIndirectCall && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
+		if !n.Origin.NeedsNoUnsafeGrant() && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
 			// Address-space crossing: checked regardless of general unsafe
 			// enforcement. warnOnMissingLocalGrant hard-errors a missing
 			// Unsafe.GuestHostPointerCast, so a guest address can never be
 			// silently dereferenced as a host pointer.
 			a.warnOnMissingLocalGrant(n.Pos(), "guest-host pointer cast", unsafeGuestHostPointerCastRefs(n.Position), granted)
-		} else if kind := a.castForgesOrUpgradesReference(n, src, dst); n.Origin != ast.CastExprOriginIndirectCall && kind != "" {
+		} else if kind := a.castForgesOrUpgradesReference(n, src, dst); !n.Origin.NeedsNoUnsafeGrant() && kind != "" {
 			// Inventing provenance or write capability is never a default-mode warning: it
 			// hard-errors without an Unsafe.PointerCast grant in every mode.
 			a.errorOnMissingLocalGrant(n.Pos(), referenceAuthorityCastLabel(kind), unsafePointerCastRefs(n.Position), granted)
-		} else if n.Origin != ast.CastExprOriginIndirectCall && castRequiresUnsafePointerCast(src, dst) {
+		} else if !n.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(src, dst) {
 			// Memory-safety opt-out: hard-errors under enforcement, warns in permissive
 			// mode (warnOnMissingLocalGrant picks the severity). Surfaced in BOTH modes so
 			// an ungranted unsafe cast is never silent — "make unsafe loud" (docs/26).

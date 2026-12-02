@@ -459,6 +459,7 @@ func (p *Parser) parseNurseryStmt() *ast.PoolStmt {
 func nurseryGroupRef(pos lexer.Pos, grpName string) ast.Expr {
 	return &ast.CastExpr{
 		Position: pos,
+		Origin:   ast.CastExprOriginConcurrencyScope,
 		Operand:  &ast.AddrOfExpr{Position: pos, Operand: &ast.Ident{Position: pos, Name: grpName}},
 		Target: &ast.RefType{
 			Position: pos,
