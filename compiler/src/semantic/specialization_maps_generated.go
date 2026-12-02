@@ -29,6 +29,7 @@ var specializationOpaqueMapFields = [...]string{
 	"capabilityAliases",
 	"castHooksByName",
 	"checkedSliceExprs",
+	"cloneMethodCallees",
 	"compilerBuiltinHelperCalls",
 	"comprehensionElementStates",
 	"conditionalCallPoststateOriginals",
