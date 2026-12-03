@@ -213,3 +213,27 @@ def ordinary(file: File[Closed]) -> File[Closed]:
     transition[Open](move file)
 `)
 }
+
+// A read-only borrow keeps a protocol value's state: only a transition changes it, and a
+// transition takes the value owned and moved. Two borrows, a borrow passed on from a
+// borrowed parameter, and borrows in a loop all leave the file Open for close.
+func TestProtocolGraphReadOnlyBorrowKeepsState(t *testing.T) {
+	analyzeTreeTestSource(t, "protocol_read_borrow.elisa", protocolGraphPrelude+`def peek(file: File[Open]&) -> i64:
+    file.handle
+
+def peek_twice(file: File[Open]&) -> i64:
+    peek(file) + peek(file)
+
+def peek_each(file: File[Open]&, count: i64) -> i64:
+    for index in 0..<count |total: i64 = 0| -> total:
+        total <- total + peek(file)
+
+def close(file: File[Open]) -> File[Closed]:
+    transition[Closed](move file)
+
+def run(file: File[Open]) -> File[Closed]:
+    _ = peek(&file) + peek(&file)
+    _ = peek_twice(&file) + peek_each(&file, 3)
+    close(move file)
+`)
+}
