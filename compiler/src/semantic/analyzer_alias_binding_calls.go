@@ -121,10 +121,7 @@ func (a *Analyzer) recordCallAlignedAliasArgs(call *ast.CallExpr, args []ast.Exp
 	if call == nil {
 		return
 	}
-	if a.callAlignedAliasArgs == nil {
-		a.callAlignedAliasArgs = map[*ast.CallExpr][]ast.Expr{}
-	}
-	a.callAlignedAliasArgs[call] = args
+	a.setCallAlignedAliasArgs(call, args)
 }
 
 // valueIsAliasBorrow reports whether binding a reference to `value` borrows tracked storage —
@@ -160,7 +157,7 @@ func (a *Analyzer) callReturnAliasedRoots(call *ast.CallExpr) []string {
 	if len(indices) == 0 {
 		return nil
 	}
-	aligned, ok := a.callAlignedAliasArgs[call]
+	aligned, ok := a.lookupCallAlignedAliasArgs(call)
 	if !ok {
 		return nil
 	}

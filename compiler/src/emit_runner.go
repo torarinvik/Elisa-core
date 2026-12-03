@@ -246,6 +246,10 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 	}
 
 	program.proofReportRequested = options.explainProofs
+	if options.emit == emitObject && activeRetained == nil && buildCacheEnabled() {
+		// The partition cache keys on these digests when code generation starts.
+		defer prewarmNativeCacheIdentities()()
+	}
 	_, result, ok := analyzeLoadedProgramWithOptions(program, stderr, semanticOptionsForCLI(options))
 	if !ok {
 		return 1

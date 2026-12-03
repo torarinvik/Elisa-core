@@ -1128,3 +1128,27 @@ differed from the successful baseline; the runtime variant failed at
 `ctx_task_to_raw` because it read fields without moving the linear task. That
 failure is source-input-specific and is excluded from the comparison above.
 The full latest self-host checkout gate and O3 edit matrix remain open.
+
+
+## Aligned call arguments read through the construction overlay
+
+The analyzer keeps, for every call it has analyzed, the argument expressions
+aligned one to one with the callee's parameters (`callAlignedAliasArgs`). A
+private construction used to start from a copy of that whole-program table.
+
+It now starts with an empty table of its own and reads the canonical table
+through the construction overlay (`analyzerNoStorageOverlay.alignedAliasArgs`),
+the same local-then-base lookup the helper-call table uses:
+
+- `copyDecl` gives each call the specialization owns a private row whose
+  arguments are the private copies of the canonical ones;
+- analysis records the calls it visits in the private table, which shadows the
+  base for that call;
+- a call outside the specialization keeps its canonical row, read from the base;
+- nothing removes a row, so no lookup needs a mask for an inherited one.
+
+The canonical table is never written through the overlay. Ordinary body workers
+keep their full copy. Reads and writes go through `lookupCallAlignedAliasArgs`
+and `setCallAlignedAliasArgs`; `TestNoStorageOverlayClosedAccessPolicy` rejects
+any other access to the field, and
+`TestCallAlignedAliasArgsOverlayAndCopyDeclRekey` covers the four cases above.

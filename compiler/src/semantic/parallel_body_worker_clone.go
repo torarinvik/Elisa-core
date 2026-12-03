@@ -143,6 +143,17 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 			}
 			continue
 		}
+		if ownedFunctionAnalyses && name == "callAlignedAliasArgs" {
+			// copyDecl rekeys the rows of owned calls, and analysis records the
+			// private calls it visits. Foreign calls keep their canonical rows in
+			// the overlay base instead of every call in the program being copied.
+			if field.IsNil() {
+				settable(cloned.FieldByIndex(schema.Index)).Set(reflect.Zero(field.Type()))
+			} else {
+				settable(cloned.FieldByIndex(schema.Index)).Set(reflect.MakeMap(field.Type()))
+			}
+			continue
+		}
 		if ownedFunctionAnalyses && name == "returnElementStmtUnknown" {
 			// copyDecl rekeys only owned return rows. Inherit the remaining
 			// whole-program facts through the overlay base instead of copying all.
@@ -364,6 +375,7 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 			sharesBase:       a.storeScanSharesCache,
 			paramWrites:      a.storeScanParamWriteCache,
 			helperCalls:      a.compilerBuiltinHelperCalls,
+			alignedAliasArgs: a.callAlignedAliasArgs,
 			returnUnknown:    a.returnElementStmtUnknown,
 			containerRegions: a.containerRegionMemo,
 			storeModes:       a.storeScanCache,

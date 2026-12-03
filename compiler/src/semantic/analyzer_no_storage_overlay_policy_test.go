@@ -16,7 +16,7 @@ func TestNoStorageOverlayClosedAccessPolicy(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	dir := filepath.Dir(filename)
 	allowed := map[string]map[string]bool{
-		"analyzer_no_storage_overlay.go": {"lookupStoreScanViewOnly": true, "setStoreScanViewOnly": true, "lookupStoreScanNoStorage": true, "setStoreScanNoStorage": true, "lookupStoreScanShares": true, "setStoreScanShares": true, "lookupStoreScanParamWriteCache": true, "setStoreScanParamWriteCache": true, "lookupCompilerBuiltinHelperCall": true, "setCompilerBuiltinHelperCall": true, "lookupReturnElementStmtUnknown": true, "setReturnElementStmtUnknown": true, "clearReturnElementStmtUnknown": true},
+		"analyzer_no_storage_overlay.go": {"lookupStoreScanViewOnly": true, "setStoreScanViewOnly": true, "lookupStoreScanNoStorage": true, "setStoreScanNoStorage": true, "lookupStoreScanShares": true, "setStoreScanShares": true, "lookupStoreScanParamWriteCache": true, "setStoreScanParamWriteCache": true, "lookupCompilerBuiltinHelperCall": true, "setCompilerBuiltinHelperCall": true, "lookupReturnElementStmtUnknown": true, "setReturnElementStmtUnknown": true, "clearReturnElementStmtUnknown": true, "lookupCallAlignedAliasArgs": true, "setCallAlignedAliasArgs": true},
 		// marshalState validates that no construction overlay is active before
 		// temporarily removing derived caches from the canonical checkpoint.
 		"analysis_build.go": {"marshalState": true},
@@ -53,12 +53,12 @@ func TestNoStorageOverlayClosedAccessPolicy(t *testing.T) {
 				continue
 			}
 			goast.Inspect(fn.Body, func(n goast.Node) bool {
-				if selector, ok := n.(*goast.SelectorExpr); ok && (selector.Sel.Name == "storeScanNoStorageCache" || selector.Sel.Name == "storeScanViewOnlyCache" || selector.Sel.Name == "storeScanSharesCache" || selector.Sel.Name == "storeScanParamWriteCache" || selector.Sel.Name == "compilerBuiltinHelperCalls" || selector.Sel.Name == "returnElementStmtUnknown") && !allowed[entry.Name()][fn.Name.Name] {
+				if selector, ok := n.(*goast.SelectorExpr); ok && (selector.Sel.Name == "storeScanNoStorageCache" || selector.Sel.Name == "storeScanViewOnlyCache" || selector.Sel.Name == "storeScanSharesCache" || selector.Sel.Name == "storeScanParamWriteCache" || selector.Sel.Name == "compilerBuiltinHelperCalls" || selector.Sel.Name == "returnElementStmtUnknown" || selector.Sel.Name == "callAlignedAliasArgs") && !allowed[entry.Name()][fn.Name.Name] {
 					t.Errorf("raw analyzer cache access bypasses overlay at %s", set.Position(n.Pos()))
 				}
 				if literal, ok := n.(*goast.BasicLit); ok && literal.Kind == token.STRING {
 					value, _ := strconv.Unquote(literal.Value)
-					if (value == "storeScanNoStorageCache" || value == "storeScanViewOnlyCache" || value == "storeScanSharesCache" || value == "storeScanParamWriteCache" || value == "compilerBuiltinHelperCalls" || value == "returnElementStmtUnknown") && !allowed[entry.Name()][fn.Name.Name] {
+					if (value == "storeScanNoStorageCache" || value == "storeScanViewOnlyCache" || value == "storeScanSharesCache" || value == "storeScanParamWriteCache" || value == "compilerBuiltinHelperCalls" || value == "returnElementStmtUnknown" || value == "callAlignedAliasArgs") && !allowed[entry.Name()][fn.Name.Name] {
 						t.Errorf("named analyzer cache reflection needs review at %s", set.Position(n.Pos()))
 					}
 				}
@@ -87,6 +87,9 @@ func TestNoStorageOverlayClosedAccessPolicy(t *testing.T) {
 	}
 	if !strings.Contains(string(policy), "ownedFunctionAnalyses && name == \"returnElementStmtUnknown\"") {
 		t.Fatal("specialization-only return-element map clone boundary lost")
+	}
+	if !strings.Contains(string(policy), "ownedFunctionAnalyses && name == \"callAlignedAliasArgs\"") {
+		t.Fatal("specialization-only aligned-argument map clone boundary lost")
 	}
 	if !strings.Contains(string(policy), "ownedFunctionAnalyses && name == \"storeScanParamWriteCache\"") {
 		t.Fatal("specialization-only parameter-write map clone boundary lost")

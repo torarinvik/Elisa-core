@@ -556,8 +556,12 @@ separate-compilation/interface model for Stage 2 is designed and reviewed.
 
 Native cache compiler identity pins an executable descriptor before `main`.
 Linux opens `/proc/self/exe`; other supported Unix systems open the executable
-path during package initialization. Hashing is deferred to the first native
-cache lookup and memoized, with descriptor metadata checked on every lookup.
+path during package initialization. Each digest is computed once, at the first
+native cache lookup, and memoized, with descriptor metadata checked on every
+lookup. An object build does not wait for that first lookup: it starts hashing
+the compiler image and the loaded LLVM library on their own goroutines beside
+source loading and analysis, and a lookup that arrives while a digest is still
+being computed waits for that same computation.
 Device/inode/change-time metadata detects in-place writes even when size and
 mtime are restored. A changed pinned artifact disables reuse conservatively;
 unlinking an old image during installation can also cause this fallback.

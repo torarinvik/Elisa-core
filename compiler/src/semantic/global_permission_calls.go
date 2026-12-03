@@ -89,7 +89,7 @@ func (a *Analyzer) mutableGlobalCallWriteRefs(call *ast.CallExpr) []ast.Permissi
 	}
 	if ft, ok := a.exprType(call.Func).(*FuncType); ok {
 		args := call.Args
-		if aligned, ok := a.callAlignedAliasArgs[call]; ok {
+		if aligned, ok := a.lookupCallAlignedAliasArgs(call); ok {
 			args = aligned
 		}
 		for i, arg := range args {

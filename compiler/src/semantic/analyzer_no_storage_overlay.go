@@ -14,6 +14,7 @@ type analyzerNoStorageOverlay struct {
 	sharesBase       map[Type]bool
 	paramWrites      map[storeScanParamKey]bool
 	helperCalls      map[*ast.CallExpr]string
+	alignedAliasArgs map[*ast.CallExpr][]ast.Expr
 	returnUnknown    map[*ast.ReturnStmt]bool
 	containerRegions map[Type]string
 	storeModes       map[storeScanKey]storeMode
@@ -175,6 +176,30 @@ func (a *Analyzer) setCompilerBuiltinHelperCall(call *ast.CallExpr, name string)
 	a.compilerBuiltinHelperCalls[call] = name
 }
 
+// A call's aligned arguments are recorded once, when the call is analyzed, and
+// never removed. A specialization reads the canonical rows of foreign calls
+// through the base and records its own calls privately.
+func (a *Analyzer) lookupCallAlignedAliasArgs(call *ast.CallExpr) ([]ast.Expr, bool) {
+	if a == nil || call == nil {
+		return nil, false
+	}
+	if aligned, present := a.callAlignedAliasArgs[call]; present {
+		return aligned, true
+	}
+	if a.noStorageOverlay != nil {
+		aligned, present := a.noStorageOverlay.alignedAliasArgs[call]
+		return aligned, present
+	}
+	return nil, false
+}
+
+func (a *Analyzer) setCallAlignedAliasArgs(call *ast.CallExpr, args []ast.Expr) {
+	if a.callAlignedAliasArgs == nil {
+		a.callAlignedAliasArgs = make(map[*ast.CallExpr][]ast.Expr)
+	}
+	a.callAlignedAliasArgs[call] = args
+}
+
 func (a *Analyzer) lookupReturnElementStmtUnknown(ret *ast.ReturnStmt) (bool, bool) {
 	if a == nil || ret == nil {
 		return false, false
@@ -219,7 +244,7 @@ func cloneAnalyzerNoStorageOverlay(source *analyzerNoStorageOverlay) *analyzerNo
 	if source == nil {
 		return nil
 	}
-	return &analyzerNoStorageOverlay{base: source.base, viewOnlyBase: source.viewOnlyBase, sharesBase: source.sharesBase, paramWrites: source.paramWrites, helperCalls: source.helperCalls, returnUnknown: source.returnUnknown, containerRegions: source.containerRegions, storeModes: source.storeModes}
+	return &analyzerNoStorageOverlay{base: source.base, viewOnlyBase: source.viewOnlyBase, sharesBase: source.sharesBase, paramWrites: source.paramWrites, helperCalls: source.helperCalls, alignedAliasArgs: source.alignedAliasArgs, returnUnknown: source.returnUnknown, containerRegions: source.containerRegions, storeModes: source.storeModes}
 }
 func (a *Analyzer) rejectNoStorageOverlayOperation(operation string) error {
 	err := fmt.Errorf("specialization no-storage overlay cannot enter %s", operation)

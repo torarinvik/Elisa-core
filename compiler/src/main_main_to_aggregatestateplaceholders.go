@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"elisacore/src/ast"
 	"elisacore/src/backend"
@@ -256,12 +257,7 @@ func analyzeProgramWithParser(filename string, src []byte, stderr io.Writer, opt
 	frontendTimingLog("analyze", analyzeStart)
 	frontendSMTTimingLog(stderr, result)
 	if warns := result.Notices(); len(warns) > 0 {
-		for _, w := range warns {
-			if shouldSuppressDeprecatedWarningsForTests(w) {
-				continue
-			}
-			fmt.Fprintf(stderr, "%s\n", w)
-		}
+		writeNoticeLines(stderr, warns)
 	}
 	if errs := result.Errors(); len(errs) > 0 {
 		for _, e := range errs {
@@ -303,6 +299,21 @@ func emitSemanticWarningsIfNoErrorsWithSession(file *ast.File, stderr io.Writer,
 		}
 	}
 }
+
+// writeNoticeLines writes one notice per line through a buffer, so a program
+// with tens of thousands of notices costs a few writes instead of one each.
+func writeNoticeLines(stderr io.Writer, notices []string) {
+	buffered := bufio.NewWriterSize(stderr, 64<<10)
+	for _, notice := range notices {
+		if shouldSuppressDeprecatedWarningsForTests(notice) {
+			continue
+		}
+		buffered.WriteString(notice)
+		buffered.WriteByte('\n')
+	}
+	buffered.Flush()
+}
+
 func suppressDeprecatedWarningsForTests() bool {
 	return os.Getenv("ELISACORE_SUPPRESS_DEPRECATED_WARNINGS") == "1"
 }
