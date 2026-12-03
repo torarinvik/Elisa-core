@@ -62,6 +62,12 @@ func UnknownPermissionMessage(name string) string {
 	return fmt.Sprintf("unknown permission %q", name)
 }
 
+// ExportViewReturnMessage refuses a view as an export's result: C has no type for one, and a
+// view's memory would have to outlive the call with nothing to say who frees it.
+func ExportViewReturnMessage(name string) string {
+	return fmt.Sprintf("export func %q cannot return a view: C has no view type; fill a mutable view parameter the caller passes instead", name)
+}
+
 func UndefinedExportTargetMessage(name string) string {
 	return fmt.Sprintf("export target %q is undefined", name)
 }

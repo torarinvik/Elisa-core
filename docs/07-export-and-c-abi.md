@@ -194,6 +194,47 @@ signature is passed in memory by C and in registers here.
 - `export type T as T` and `export global G as G` register nothing new; the
   existing declaration gains its public C name.
 
+### Views at the boundary are a pointer and a length
+
+A `view[T]` or `mutable view[T]` parameter of an export is two C parameters
+in its place: a pointer to the first element, then the number of elements as a
+`size_t`. `T` must itself be C-ABI-compatible.
+
+```elisa
+def total(values: view[f32]) -> f32:
+    for value in values |sum: f32 = 0.0| -> sum:
+        sum <- sum + value
+
+def scale(values: mutable view[f32], factor: f32) -> void:
+    for index in 0..<values.len:
+        values[index] <- values[index] * factor
+
+export fn sum_values(values: view[f32]) -> f32 = total
+export fn scale_values(values: mutable view[f32], factor: f32) -> void = scale
+```
+
+```c
+#include <stddef.h>
+#include <stdint.h>
+
+float sum_values(const float *arg0, size_t arg0_len);
+void scale_values(float *arg0, size_t arg0_len, float arg1);
+```
+
+The pointer and the length are two separate parameters, never one struct, so
+they take registers and stack slots exactly as a C pointer and a `size_t` do:
+past the last integer register, the length or the whole view goes on the
+stack the way C puts it there. A read-only view is a `const` pointer. The
+caller keeps the memory: the view only borrows it for the call.
+
+A view cannot be an export's result. C has no view type, and the memory a
+returned view points at would have to outlive the call with nothing to say
+who frees it. The compiler refuses one:
+
+```text
+export func "first_value" cannot return a view: C has no view type; fill a mutable view parameter the caller passes instead
+```
+
 The `foo_impl` / `export fn foo(...) = foo_impl` spelling keeps working and
 remains the way to give an export a name that differs from its implementation.
 
@@ -275,17 +316,20 @@ These should **not** be exported directly in the first version:
 
 - `darray[...]`
 - `cstr[...]`
-- `view[...]`
 - `sview[...]`
 - shape-typed logical container wrappers in general
 
 Reason:
 
 These are language-level logical/container abstractions, not simple C ABI contracts.
+A `view[...]` parameter is the one exception: it crosses as a pointer and a
+`size_t` length, as described under "Views at the boundary are a pointer and a
+length". A view is still refused as a result, inside an exported struct and in a
+function-pointer type.
 
 The same guideline applies to the internal CamelCase runtime carriers such as `DynArray`, `DynArrayView`, and `StringView`: they are implementation details, not the preferred public ABI contract.
 
-If code needs to cross the ABI boundary with container-like data, it should do so through explicit C-facing bridge types such as:
+If code needs to cross the ABI boundary with other container-like data, or to keep a buffer inside a struct, it should do so through explicit C-facing bridge types such as:
 
 ```elisa
 struct BytesView:
@@ -366,7 +410,8 @@ The generated header should include:
 - typedefs for exported concrete struct types
 - prototypes for exported functions
 - declarations for exported globals
-- standard integer includes when needed (for example `<stdint.h>`)
+- standard integer includes when needed (for example `<stdint.h>`, and
+  `<stddef.h>` for the `size_t` length of a view parameter)
 
 ## Ownership and lifetime honesty
 

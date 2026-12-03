@@ -37,3 +37,25 @@ def implementation(left: i64, right: i64) -> i64:
 export fn public_api(first: i64, second: i64) -> i64 = implementation
 `)
 }
+
+// A view parameter crosses as `T *data, size_t len`, but a view cannot be an export's result:
+// C has no type for one.
+func TestAnalyzeExportViews(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "export_view_parameter.elisa", `
+def total(values: view[f32]) -> f32:
+    for value in values |sum: f32 = 0.0| -> sum:
+        sum <- sum + value
+
+export fn sum_values(values: view[f32]) -> f32 = total
+`)
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "export_view_return.elisa", `
+def front(values: view[f32]) -> view[f32]:
+    values[0:1]
+
+export fn first_value(values: view[f32]) -> view[f32] = front
+`)
+	all := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(all, ExportViewReturnMessage("first_value")) {
+		t.Fatalf("expected the view return refusal, got:\n%s", all)
+	}
+}

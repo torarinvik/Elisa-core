@@ -337,6 +337,32 @@ func (g *llvmGenerator) cAbiClassifyAggregateRet(llvmType llvm.TypeRef) (cAbiRet
 	}
 }
 
+// cAbiClassifyExportArg is cAbiClassifyArg for an export's parameter, where a view crosses
+// as two C parameters, `T *data, size_t len`: each of the view's two fields is passed on its
+// own, never the pair as one aggregate, so a view is placed in registers and on the stack
+// exactly as C places a pointer and a size_t.
+func (g *llvmGenerator) cAbiClassifyExportArg(t semantic.Type) (cAbiArgPlan, error) {
+	if _, ok := t.(*semantic.ViewType); !ok {
+		return g.cAbiClassifyArg(t)
+	}
+	llvmType, err := g.lowerType(t)
+	if err != nil {
+		return cAbiArgPlan{}, err
+	}
+	if err := g.ensureTargetMachine(); err != nil {
+		return cAbiArgPlan{}, err
+	}
+	if llvm.GetTypeKind(llvmType) != llvm.StructTypeKind || llvm.CountStructElementTypes(llvmType) != 2 {
+		return cAbiArgPlan{}, fmt.Errorf("C ABI: a view does not lower to a pointer and a length")
+	}
+	plan := cAbiArgPlan{direct: true, aggregate: true, llvmType: llvmType}
+	for field := 0; field < 2; field++ {
+		plan.parts = append(plan.parts, llvm.StructGetTypeAtIndex(llvmType, llvm.Unsigned(field)))
+		plan.partOffsets = append(plan.partOffsets, uint64(llvm.OffsetOfElement(g.targetData, llvmType, llvm.Unsigned(field))))
+	}
+	return plan, nil
+}
+
 // exportFuncABI is the whole ABI signature of an exported function: the LLVM function
 // type C sees, and the per-parameter / return plans the wrapper implements.
 type exportFuncABI struct {
@@ -360,7 +386,7 @@ func (g *llvmGenerator) exportFuncABI(sig *semantic.FuncType) (exportFuncABI, er
 		params = append(params, llvm.PointerTypeInContext(g.context, 0))
 	}
 	for _, p := range sig.Params {
-		plan, err := g.cAbiClassifyArg(p)
+		plan, err := g.cAbiClassifyExportArg(p)
 		if err != nil {
 			return abi, err
 		}
