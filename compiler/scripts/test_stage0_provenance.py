@@ -125,6 +125,50 @@ class Stage0ProvenanceTests(unittest.TestCase):
                     stage0_provenance.build(self.root, self.binary)
             self.assertEqual(observed, [expected])
 
+    def test_link_flags_omit_dwarf_and_use_lld_on_linux_when_the_compilers_find_it(self) -> None:
+        with patch.object(stage0_provenance, "_c_compilers_find_lld", return_value=True):
+            self.assertEqual(stage0_provenance.link_flags({"GOOS": "linux"}),
+                             ["-w", "-compressdwarf=false", "-extldflags=-fuse-ld=lld"])
+            self.assertEqual(stage0_provenance.link_flags({"GOOS": "darwin"}), ["-w"])
+            self.assertEqual(stage0_provenance.link_flags({"GOOS": "windows"}), [])
+        with patch.object(stage0_provenance, "_c_compilers_find_lld", return_value=False):
+            self.assertEqual(stage0_provenance.link_flags({"GOOS": "linux"}), ["-w", "-compressdwarf=false"])
+
+    def test_lld_is_found_beside_the_c_compiler_or_on_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            toolchain, elsewhere = Path(temporary) / "llvm" / "bin", Path(temporary) / "bin"
+            toolchain.mkdir(parents=True)
+            elsewhere.mkdir()
+            for tool in (toolchain / "clang", toolchain / "clang++"):
+                tool.write_text("#!/bin/sh\n")
+                tool.chmod(0o755)
+            compilers = {"CC": str(toolchain / "clang"), "CXX": str(toolchain / "clang++")}
+            with patch.dict(os.environ, {"PATH": str(elsewhere)}):
+                self.assertFalse(stage0_provenance._c_compilers_find_lld(compilers))
+                (toolchain / "ld.lld").write_text("#!/bin/sh\n")
+                (toolchain / "ld.lld").chmod(0o755)
+                self.assertTrue(stage0_provenance._c_compilers_find_lld(compilers))
+
+    def test_unchanged_inputs_are_read_once_and_changes_during_the_build_are_still_seen(self) -> None:
+        # Pretend every input was last modified long before the build, so its status may vouch for it.
+        sources = sys.modules["stage0_sources"]
+        with patch.object(sources, "RECENT_CHANGE_NANOSECONDS", -10**18), \
+                patch.object(sources, "_digest_file", wraps=sources._digest_file) as digest:
+            self.build_current()
+        self.assertEqual(digest.call_count, 2)  # src/main.go and go.mod, before Go runs
+        # Back-date the source so a write during the build changes its status within any timestamp tick.
+        os.utime(self.root / "src" / "main.go", (1_000_000_000, 1_000_000_000))
+
+        def same_size_change_during_build(args, **kwargs):
+            if "build" in args and "./src" in args:
+                (self.root / "src" / "main.go").write_text("package mainX", encoding="utf-8")
+            return self.fake_go(args, **kwargs)
+
+        with patch.object(sources, "RECENT_CHANGE_NANOSECONDS", -10**18), \
+                patch.object(stage0_provenance.subprocess, "run", side_effect=same_size_change_during_build):
+            with self.assertRaisesRegex(RuntimeError, "changed while"):
+                stage0_provenance.build(self.root, self.binary)
+
     def test_build_and_check_accept_unchanged_inputs_and_keep_dependency_metadata(self) -> None:
         receipt = self.build_current()
         with patch.object(stage0_provenance.subprocess, "run", side_effect=self.fake_go):

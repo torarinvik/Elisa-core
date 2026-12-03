@@ -31,6 +31,8 @@ On macOS with Homebrew, install LLVM with `brew install llvm` and put its tools 
 export PATH="$(brew --prefix llvm)/bin:$PATH"
 ```
 
+On Linux, also install lld for your LLVM version (for example `apt install lld-23`). The build links the compiler with lld when Clang finds it, which keeps rebuilds within the five-second limit below; the GNU linker is much slower on this link.
+
 For Linux and Windows toolchain setup, see the [CI workflow](.github/workflows/ci.yml). CI runs compiler tests on Linux and macOS and checks object generation on Windows.
 
 From the repository root:
