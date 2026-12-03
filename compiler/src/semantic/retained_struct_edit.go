@@ -282,7 +282,7 @@ func retainedScalarField(t Type) bool {
 		return true
 	case *BuiltinType:
 		switch t.Name {
-		case "bool", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "isize", "f32", "f64", "char":
+		case "bool", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "isize", "f16", "f32", "f64", "char":
 			return true
 		}
 	}

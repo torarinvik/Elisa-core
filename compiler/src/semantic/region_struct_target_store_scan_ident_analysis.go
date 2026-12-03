@@ -310,7 +310,7 @@ func storeScanTypeExprScalarDArrayElem(t ast.TypeExpr) (string, bool) {
 				}
 			}
 			switch elemName {
-			case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64", "bool":
+			case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool":
 				return elemName, true
 			}
 			return "", false
@@ -364,7 +364,7 @@ func storeScanTypeExprIsNonByteDArray(t ast.TypeExpr) bool {
 				}
 			}
 			switch elemName {
-			case "sview", "cstr", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f32", "f64", "bool":
+			case "sview", "cstr", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool":
 				return true
 			}
 			return false
@@ -410,7 +410,7 @@ func typeHoldsNoBytes(t Type, seen map[Type]bool) bool {
 		switch tt.Name {
 		case "u8", "i8":
 			return true // a scalar byte by value is not storage a view can point into
-		case "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f32", "f64", "bool", "char":
+		case "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool", "char":
 			return true
 		}
 		return false

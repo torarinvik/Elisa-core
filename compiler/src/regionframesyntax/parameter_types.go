@@ -21,7 +21,7 @@ func LocalMayOwnContainer(v *ast.VarDeclStmt, unwrap func(ast.Expr) ast.Expr) bo
 		switch t.Name {
 		case "dstr":
 			return true
-		case "bool", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64", "char", "sview", "cstr", "uintptr", "void":
+		case "bool", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "char", "sview", "cstr", "uintptr", "void":
 			return false
 		}
 		return true

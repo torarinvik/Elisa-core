@@ -54,7 +54,7 @@ func formatPostfixShorthandCastTarget(typ ast.TypeExpr) (string, bool) {
 			"i8", "i16", "i32", "i64", "isize",
 			"s8", "s16", "s32", "s64",
 			"u8", "u16", "u32", "u64", "usize", "uintptr",
-			"f32", "f64":
+			"f16", "f32", "f64":
 			return n.Name, true
 		}
 		if n.Name != "" {

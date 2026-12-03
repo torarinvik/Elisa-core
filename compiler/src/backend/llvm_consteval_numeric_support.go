@@ -208,7 +208,7 @@ func integerBitWidth(t semantic.Type, wordBits int) int {
 		return 1
 	case "i8", "u8":
 		return 8
-	case "i16", "u16":
+	case "i16", "u16", "f16":
 		return 16
 	case "i32", "u32":
 		return 32

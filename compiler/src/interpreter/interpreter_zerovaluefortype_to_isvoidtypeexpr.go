@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/halffloat"
 	"elisacore/src/semantic"
 	"fmt"
 	"strconv"
@@ -17,7 +18,7 @@ func (i *Interpreter) zeroValueForType(typ ast.TypeExpr) (Value, error) {
 			return VoidValue(), nil
 		case "bool":
 			return BoolValue(false), nil
-		case "f32", "f64":
+		case "f16", "f32", "f64":
 			return FloatValue(0), nil
 		case "Arena":
 			return StructInstanceValue("Arena", []string{"begin", "end", "end_index", "strategy"}, map[string]Value{
@@ -217,6 +218,12 @@ func (i *Interpreter) castValue(value Value, target ast.TypeExpr) (Value, error)
 			default:
 				return VoidValue(), fmt.Errorf("cannot cast %s to %s", value.String(), n.Name)
 			}
+		case "f16":
+			converted, err := i.castValue(value, &ast.NamedType{Position: n.Position, Name: "f64"})
+			if err != nil {
+				return VoidValue(), fmt.Errorf("cannot cast %s to %s", value.String(), n.Name)
+			}
+			return FloatValue(halffloat.Round(converted.floatVal)), nil
 		case "f32", "f64":
 			switch value.kind {
 			case valueFloat:

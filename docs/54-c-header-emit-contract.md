@@ -56,6 +56,7 @@ Current builtin mapping includes:
 - `u32` -> `uint32_t`
 - `i64` -> `int64_t`
 - `u64` -> `uint64_t`
+- `f16` -> `_Float16`
 - `f32` -> `float`
 - `f64` -> `double`
 - `int` and `isize` -> `intptr_t`

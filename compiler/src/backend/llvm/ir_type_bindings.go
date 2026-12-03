@@ -429,6 +429,11 @@ func DoubleTypeInContext(context ContextRef) TypeRef {
 	return C.LLVMDoubleTypeInContext(context)
 }
 
+// HalfTypeInContext is LLVM's IEEE 754 binary16 type, the type of an Elisa `f16`.
+func HalfTypeInContext(context ContextRef) TypeRef {
+	return C.LLVMHalfTypeInContext(context)
+}
+
 func FloatTypeInContext(context ContextRef) TypeRef {
 	return C.LLVMFloatTypeInContext(context)
 }

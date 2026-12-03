@@ -172,7 +172,7 @@ Supported FFI features:
 - C functions, globals, and opaque external types via `extern`
 - symbol remapping with `@link_name(name)`
 - explicit calling convention annotations with `@callconv(...)`, including `winapi`/`stdcall` paths for Windows APIs
-- C variadic declarations using `...`; variadic tail arguments use C default argument promotions before LLVM lowering, so `bool`, `u8`, `i8`, `u16`, and `i16` are passed as C `int`, and `f32` is passed as C `double`
+- C variadic declarations using `...`; variadic tail arguments use C default argument promotions before LLVM lowering, so `bool`, `u8`, `i8`, `u16`, and `i16` are passed as C `int`, and `f16` and `f32` are passed as C `double`
 - project and target `foreign` source lists for compiling and linking C support files into `build`, `run`, `test`, and `bench` targets
 - project and target `link-flags` plus CLI `-link`, `-L`, and `-l` flags for external libraries
 - C ABI layout verification with `-emit c-bind-check`

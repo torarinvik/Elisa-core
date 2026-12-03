@@ -516,7 +516,7 @@ func storeScanTypeExprIsPlainScalar(t ast.TypeExpr) bool {
 
 var storeScanPlainScalarNames = map[string]bool{
 	"bool": true, "char": true, "int": true, "i8": true, "i16": true, "i32": true, "i64": true, "isize": true,
-	"u8": true, "u16": true, "u32": true, "u64": true, "usize": true, "f32": true, "f64": true,
+	"u8": true, "u16": true, "u32": true, "u64": true, "usize": true, "f16": true, "f32": true, "f64": true,
 }
 
 func storeScanPlainScalarType(t Type) bool {
@@ -525,7 +525,7 @@ func storeScanPlainScalarType(t Type) bool {
 	}
 	if b, ok := t.(*BuiltinType); ok && b != nil {
 		switch b.Name {
-		case "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "f32", "f64":
+		case "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "f16", "f32", "f64":
 			return true
 		}
 		return false

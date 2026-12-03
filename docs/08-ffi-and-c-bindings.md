@@ -161,7 +161,7 @@ argument promotions expected by `va_arg`:
 
 - `bool` is passed as C `int`
 - `i8`, `u8`, `i16`, and `u16` are passed as C `int`
-- `f32` is passed as C `double`
+- `f16` and `f32` are passed as C `double`
 - `i32`, `u32`, `i64`, `u64`, `f64`, pointer/reference values, and opaque
   handles keep their natural ABI representation
 

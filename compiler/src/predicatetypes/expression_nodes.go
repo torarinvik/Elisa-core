@@ -99,7 +99,9 @@ func integralName(name string) bool {
 		return false
 	}
 }
-func numericName(name string) bool { return integralName(name) || name == "f32" || name == "f64" }
+func numericName(name string) bool {
+	return integralName(name) || name == "f16" || name == "f32" || name == "f64"
+}
 func unsuffixedInteger(expr ast.Expr) bool {
 	switch n := expr.(type) {
 	case *ast.IntLit:

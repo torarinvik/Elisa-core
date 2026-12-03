@@ -103,7 +103,7 @@ func restoreScalarType(t *scalarTypeValue) (Type, error) {
 			break
 		}
 		switch t.Name {
-		case "void", "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f32", "f64", "Local", "Frozen", "Joinable", "Pending", "Held":
+		case "void", "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f16", "f32", "f64", "Local", "Frozen", "Joinable", "Pending", "Held":
 			return &BuiltinType{Name: t.Name}, nil
 		}
 	case "bitint":

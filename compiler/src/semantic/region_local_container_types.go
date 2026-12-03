@@ -51,7 +51,7 @@ func typeComponentsViewOnly(t Type) bool {
 		switch c := component.(type) {
 		case *BuiltinType:
 			switch c.Name {
-			case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64", "bool", "char":
+			case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool", "char":
 			default:
 				return false
 			}
@@ -104,7 +104,7 @@ func isNonByteScalarContainerType(t Type) bool {
 		switch c := component.(type) {
 		case *BuiltinType:
 			switch c.Name {
-			case "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f32", "f64", "bool":
+			case "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool":
 			default:
 				return false
 			}
@@ -211,7 +211,7 @@ func headerOnlyDarrayElemTypeName(t Type) (string, bool) {
 		return "sview", true
 	case *BuiltinType:
 		switch e.Name {
-		case "bool", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f32", "f64", "char":
+		case "bool", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "char":
 			return e.Name, true
 		}
 	}

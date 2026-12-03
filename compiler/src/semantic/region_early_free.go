@@ -136,7 +136,7 @@ func earlyFreeScalarDeclType(t ast.TypeExpr) bool {
 		return false
 	}
 	switch named.Name {
-	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "f32", "f64", "bool", "char":
+	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "f16", "f32", "f64", "bool", "char":
 		return true
 	}
 	return false

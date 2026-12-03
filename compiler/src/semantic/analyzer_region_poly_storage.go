@@ -50,7 +50,7 @@ func headerOnlyDarrayElemName(t ast.TypeExpr) (string, bool) {
 		return "", false
 	}
 	switch name {
-	case "sview", "bool", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f32", "f64", "char":
+	case "sview", "bool", "u16", "u32", "u64", "usize", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "char":
 		return name, true
 	}
 	return "", false
@@ -78,7 +78,7 @@ func typeMayReachDarrayStorageRec(t Type, elem string, seen map[Type]bool) bool 
 		return false
 	case *BuiltinType:
 		switch tt.Name {
-		case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64", "bool", "char", "void":
+		case "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f16", "f32", "f64", "bool", "char", "void":
 			return false
 		}
 		return true

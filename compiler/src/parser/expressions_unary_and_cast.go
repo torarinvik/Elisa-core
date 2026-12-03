@@ -21,7 +21,7 @@ var isBuiltinBareTypeName = map[string]bool{
 	"void": true, "bool": true, "char": true, "int": true,
 	"i8": true, "i16": true, "i32": true, "i64": true, "isize": true,
 	"u8": true, "u16": true, "u32": true, "u64": true, "usize": true, "uintptr": true,
-	"f32": true, "f64": true, "cstr": true, "dstr": true,
+	"f16": true, "f32": true, "f64": true, "cstr": true, "dstr": true,
 }
 
 // peekIsBareBindingTarget reports whether the upcoming `is`-target is a bare,

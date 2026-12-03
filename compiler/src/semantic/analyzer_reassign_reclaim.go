@@ -78,7 +78,7 @@ func scalarOnlyType(t Type, seen map[Type]bool) bool {
 	switch tt := StripAggregateStateType(t).(type) {
 	case *BuiltinType:
 		switch tt.Name {
-		case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f32", "f64", "bool", "char", "void", "int", "uint", "byte", "rune":
+		case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f16", "f32", "f64", "bool", "char", "void", "int", "uint", "byte", "rune":
 			return true
 		}
 		return false
