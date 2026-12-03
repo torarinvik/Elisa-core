@@ -37,3 +37,20 @@ def main() -> i64:
 		}
 	}
 }
+
+// A keyword naming a loop-header accumulator or capture is reported as one, not read as a
+// bitwise `|` that leaves "expected newline, got IDENT" behind.
+func TestReservedWordAsLoopHeaderName(t *testing.T) {
+	for _, header := range []string{"|zeroed: i32 = 1| -> total", "|zeroed = 1| -> total", "|total = 0, zeroed| -> total"} {
+		src := `def count_pairs(n: i32) -> i32:
+    total: mutable i32 = 0
+    for pair in 0..<n ` + header + `:
+        total <- total + pair
+`
+		_, errs := parseSourceFile(t, src)
+		want := "`zeroed` is a reserved keyword and cannot be used as a name"
+		if len(errs) != 1 || !strings.Contains(errs[0], want) {
+			t.Fatalf("%s: want exactly %q, got %v", header, want, errs)
+		}
+	}
+}

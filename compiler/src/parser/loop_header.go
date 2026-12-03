@@ -45,10 +45,31 @@ func loopBreakTarget(hdr *loopHeader) string {
 //     or `->` (docs/119 §6). A bitwise `a | b | c` never satisfies this: its second
 //     top-level pipe is followed by another operand, not the loop's `:`/`->`.
 func (p *Parser) loopHeaderDeclsAt(i int) bool {
-	if p.hasToken(i+2) && p.tokenAt(i).Kind == lexer.TOKEN_PIPE && p.tokenAt(i+1).Kind == lexer.TOKEN_IDENT && p.tokenAt(i+2).Kind == lexer.TOKEN_ASSIGN {
+	if p.hasToken(i+2) && p.tokenAt(i).Kind == lexer.TOKEN_PIPE && p.loopHeaderNameAt(i+1) && p.tokenAt(i+2).Kind == lexer.TOKEN_ASSIGN {
 		return true
 	}
 	return p.captureHeaderAt(i)
+}
+
+// loopHeaderNameAt reports whether tokens[i] can open a header item: an identifier, or a
+// keyword spelled like one (`|zeroed: i32 = 1|`) followed by what follows a header name, so
+// that parseLoopHeader can say the keyword cannot name a value instead of the header being
+// read as a bitwise `|`.
+func (p *Parser) loopHeaderNameAt(i int) bool {
+	if !p.hasToken(i) {
+		return false
+	}
+	if p.tokenAt(i).Kind == lexer.TOKEN_IDENT {
+		return true
+	}
+	if !isReservedWordToken(p.tokenAt(i)) || !p.hasToken(i+1) {
+		return false
+	}
+	switch p.tokenAt(i + 1).Kind {
+	case lexer.TOKEN_ASSIGN, lexer.TOKEN_COLON, lexer.TOKEN_COMMA, lexer.TOKEN_PIPE:
+		return true
+	}
+	return false
 }
 
 // captureHeaderAt reports whether tokens[i:] is a `| item, … |` header terminated by a
@@ -56,7 +77,7 @@ func (p *Parser) loopHeaderDeclsAt(i int) bool {
 // top-level `|` (outside ()[]{}) closes the header, so an init with a bitwise `|` must
 // be parenthesized (same rule as decl headers).
 func (p *Parser) captureHeaderAt(i int) bool {
-	if !p.hasToken(i+1) || p.tokenAt(i).Kind != lexer.TOKEN_PIPE || p.tokenAt(i+1).Kind != lexer.TOKEN_IDENT {
+	if !p.hasToken(i+1) || p.tokenAt(i).Kind != lexer.TOKEN_PIPE || !p.loopHeaderNameAt(i+1) {
 		return false
 	}
 	depth := 0
@@ -128,6 +149,10 @@ func (p *Parser) parseLoopHeader() *loopHeader {
 	declared := map[string]bool{}
 	captured := map[string]bool{}
 	for {
+		if p.loopHeaderNameAt(p.pos) && p.cur().Kind != lexer.TOKEN_IDENT {
+			p.reportReservedWordAsName(p.cur())
+			p.rewriteTokenKind(p.pos, lexer.TOKEN_IDENT)
+		}
 		nameTok := p.expect(lexer.TOKEN_IDENT)
 		// Optional `: T` type annotation on an accumulator (`|n: u32 = 0|`) — for when
 		// the accumulator's type can't be inferred from its initializer alone.
