@@ -78,7 +78,12 @@ STAGE0_FORWARDED_ENVIRONMENT += $(if $(filter file,$(origin CGO_LDFLAGS)),'CGO_L
 endif
 STAGE0_CLEAN_ENVIRONMENT = env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT)
 # The deadline is decided in the environment the build runs in: Go's cache keys cover it.
-STAGE0_SUPERVISED_DEADLINE = $(STAGE0_CLEAN_ENVIRONMENT) "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --root .
+# The supervised build decides itself, while it lists its inputs, whether its cache is cold
+# (scripts/rebuild_deadline.py). Its guard gives it the rebuild limit from the start, and the
+# cold-build limit once the build asks for it before compiling. The limits are rebuild_deadline.py's.
+STAGE0_REBUILD_SECONDS := 5
+STAGE0_COLD_BUILD_SECONDS := 3600
+STAGE0_SUPERVISED_GUARD = "$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" $(STAGE0_REBUILD_SECONDS) --extended-seconds $(STAGE0_COLD_BUILD_SECONDS) --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=1
 STAGE0_DIRECT_DEADLINE = "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --root . -- $(GO_TAGS)
 
 # Fast packages: everything EXCEPT the heavy elisacore/src package. ~12s cold, instant cached.
@@ -122,8 +127,7 @@ test-full:
 build:
 	mkdir -p bin
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" && \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
+		$(STAGE0_SUPERVISED_GUARD) "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
 	else \
 		deadline="$$($(STAGE0_DIRECT_DEADLINE))" && \
 		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o bin/elisac ./src && rm -f bin/elisac.provenance.json; \
@@ -137,8 +141,7 @@ build:
 install:
 	mkdir -p "$${HOME}/.elisac"
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" && \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
+		$(STAGE0_SUPERVISED_GUARD) "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
 	else \
 		deadline="$$($(STAGE0_DIRECT_DEADLINE))" && \
 		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o "$${HOME}/.elisac/elisac-stage0" ./src && rm -f "$${HOME}/.elisac/elisac-stage0.provenance.json"; \

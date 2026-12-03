@@ -54,6 +54,15 @@ class Stage0ProvenanceTests(unittest.TestCase):
             "aarch64": "arm64",
             "arm64": "arm64",
         }.get(platform.machine().lower(), platform.machine().lower())
+        # Builds here find a warm cache unless a test says otherwise.
+        cache_state = patch.object(stage0_provenance.rebuild_deadline, "cold_reason", return_value=None)
+        self.cold_reason = cache_state.start()
+        self.addCleanup(cache_state.stop)
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for variable in ("ELISA_REBUILD_SUPERVISED", "ELISA_REBUILD_EXTENDABLE"):
+            os.environ.pop(variable, None)
 
     def fake_go(self, args, **kwargs):
         if args[1] == "env":
@@ -124,6 +133,52 @@ class Stage0ProvenanceTests(unittest.TestCase):
                 with patch.object(stage0_provenance.subprocess, "run", side_effect=capture):
                     stage0_provenance.build(self.root, self.binary)
             self.assertEqual(observed, [expected])
+
+    def build_commands(self) -> list[list[str]]:
+        """Builds once and returns the Go build command lines it ran."""
+        commands = []
+
+        def capture(args, **kwargs):
+            if "build" in args and "./src" in args:
+                commands.append(list(args))
+            return self.fake_go(args, **kwargs)
+
+        with patch.object(stage0_provenance.subprocess, "run", side_effect=capture):
+            stage0_provenance.build(self.root, self.binary)
+        return commands
+
+    def test_an_unsupervised_build_bounds_go_by_the_deadline_of_its_cache_state(self) -> None:
+        self.assertEqual(self.build_commands()[0][2:4], [str(stage0_provenance.rebuild_deadline.REBUILD_SECONDS), "--grace-seconds"])
+        self.cold_reason.return_value = "this tree has not been built here yet"
+        with redirect_stderr(io.StringIO()) as notice:
+            command = self.build_commands()[0]
+        self.assertEqual(command[2], str(stage0_provenance.rebuild_deadline.COLD_BUILD_SECONDS))
+        self.assertIn("cold-cache Stage0 build (this tree has not been built here yet)", notice.getvalue())
+
+    def test_a_cold_build_asks_its_extending_guard_for_the_longer_limit_before_go_runs(self) -> None:
+        os.environ.update(ELISA_REBUILD_SUPERVISED="1", ELISA_REBUILD_EXTENDABLE="1")
+        events = []
+        self.cold_reason.return_value = "Go would recompile 3 packages outside this module, runtime among them"
+
+        def record_build(args, **kwargs):
+            if "build" in args and "./src" in args:
+                events.append("go build")
+            return self.fake_go(args, **kwargs)
+
+        with patch.object(stage0_provenance.os, "kill", side_effect=lambda *request: events.append(request)), \
+                patch.object(stage0_provenance.subprocess, "run", side_effect=record_build), \
+                redirect_stderr(io.StringIO()):
+            stage0_provenance.build(self.root, self.binary)
+        self.assertEqual(events, [(os.getppid(), stage0_provenance.signal.SIGUSR1), "go build"])
+        self.cold_reason.return_value = None
+        with patch.object(stage0_provenance.os, "kill") as kill:
+            self.assertEqual(self.build_commands()[0][:2], ["go", "build"])
+        kill.assert_not_called()
+
+    def test_a_guard_with_a_fixed_limit_leaves_the_cache_unexamined(self) -> None:
+        os.environ["ELISA_REBUILD_SUPERVISED"] = "1"
+        self.assertEqual(self.build_commands()[0][:2], ["go", "build"])
+        self.cold_reason.assert_not_called()
 
     def test_link_flags_omit_dwarf_and_use_lld_on_linux_when_the_compilers_find_it(self) -> None:
         with patch.object(stage0_provenance, "_c_compilers_find_lld", return_value=True):

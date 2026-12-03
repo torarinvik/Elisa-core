@@ -9,6 +9,9 @@ outside this module: after a Go upgrade, a new C compiler, or a cleared or trimm
 
 Prints the deadline in seconds, and says on standard error why a build counts as cold. Run it
 in the environment the build runs in, since Go's cache keys cover the cgo flags and compilers.
+The default `make build` and `make install` do not run this script first: their build calls
+`cold_reason` itself while it lists its inputs, and asks its guard for the one-hour limit
+before Go compiles anything.
 """
 from __future__ import annotations
 
@@ -47,6 +50,10 @@ def cold_reason(root: Path, go_flags: list[str]) -> str | None:
     return f"Go would recompile {len(stale)} packages outside this module, {stale[0]} among them" if stale else None
 
 
+def cold_build_notice(reason: str) -> str:
+    return f"cold-cache Stage0 build ({reason}): the one-hour guard applies instead of the five-second limit"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", required=True, type=Path, help="Elisa-core compiler module root")
@@ -58,8 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"rebuild_deadline.py: {error}", file=sys.stderr)
         return 2
     if reason:
-        print(f"cold-cache Stage0 build ({reason}): the one-hour guard applies instead of the five-second limit",
-              file=sys.stderr)
+        print(cold_build_notice(reason), file=sys.stderr)
     print(COLD_BUILD_SECONDS if reason else REBUILD_SECONDS)
     return 0
 

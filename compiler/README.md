@@ -27,6 +27,6 @@ Run these commands from `compiler/`.
 | `make test-full` | Run all tests, including the slower native integration tests |
 | `make help` | List supported Make targets |
 
-Build and install targets give a rebuild after edits five seconds of wall-clock time, and a cold-cache build a one-hour guard; `scripts/rebuild_deadline.py` tells them apart. The compiler binary keeps Go's symbol table but no DWARF debug information, and on Linux it is linked with lld whenever the C compiler finds `ld.lld`. To use a specific Z3 executable, set `ELISA_Z3` at runtime. See the [incremental build design](../docs/117-incremental-build-system.md) for compiler cache details.
+Build and install targets give a rebuild after edits five seconds of wall-clock time, and a cold-cache build a one-hour guard; `scripts/rebuild_deadline.py` tells them apart, and the default targets ask it from inside the guarded build while the build lists its inputs. The compiler binary keeps Go's symbol table but no DWARF debug information, and on Linux it is linked with lld whenever the C compiler finds `ld.lld`. To use a specific Z3 executable, set `ELISA_Z3` at runtime. See the [incremental build design](../docs/117-incremental-build-system.md) for compiler cache details.
 
 The [contributor instructions](../AGENTS.md) cover source-file size and rebuild timing.

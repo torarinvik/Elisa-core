@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -17,10 +18,11 @@ import tempfile
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import rebuild_deadline  # noqa: E402  (the import path is set just above)
 # Tests and the self-hosted checkout read the source names below from this module as well.
-from stage0_sources import (  # noqa: E402  (the import path is set just above)
+from stage0_sources import (  # noqa: E402
     ANALYSIS_MAIN_FILES, GO_ENV_CONTEXT_KEYS, GO_LIST_FILE_FIELDS, INPUT_FILES, FileDigest, SourceFile,
-    _digest_sources, _source_candidates, _validate_go_build_context,
+    _check_caller_context, _digest_sources, _source_candidates, _validate_go_build_context,
     analysis_source_digest, combined_digest, digest_files, list_build_inputs, smt_source_digest, source_digest,
 )
 
@@ -215,14 +217,41 @@ def link_flags(environment: dict[str, str]) -> list[str]:
     return ["-w", "-compressdwarf=false", *(["-extldflags=-fuse-ld=lld"] if _c_compilers_find_lld(environment) else [])]
 
 
-def _run_go_build(root: Path, ldflags: list[str], output: Path) -> None:
+def _is_supervised() -> bool:
+    """Whether a guard already bounds this process and its children (ELISA_REBUILD_SUPERVISED=1)."""
+    return os.environ.get("ELISA_REBUILD_SUPERVISED") == "1"
+
+
+def _guard_extends_on_request() -> bool:
+    """Whether the supervising guard is this process's parent and extends its limit to the
+    cold-build guard when sent SIGUSR1 (ELISA_REBUILD_EXTENDABLE=1)."""
+    return _is_supervised() and os.environ.get("ELISA_REBUILD_EXTENDABLE") == "1"
+
+
+def _cold_reason(root: Path) -> str | None:
+    try:
+        return rebuild_deadline.cold_reason(root, [])
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"cannot tell whether the Go build cache is cold: {error}") from error
+
+
+def _deadline_for(reason: str | None) -> int:
+    """The build's limit in seconds. A cold-cache build says so, and asks a guard that extends on
+    request for the one-hour limit before Go compiles anything."""
+    if reason is None:
+        return rebuild_deadline.REBUILD_SECONDS
+    print(rebuild_deadline.cold_build_notice(reason), file=sys.stderr)
+    if _guard_extends_on_request():
+        os.kill(os.getppid(), signal.SIGUSR1)
+    return rebuild_deadline.COLD_BUILD_SECONDS
+
+
+def _run_go_build(root: Path, ldflags: list[str], output: Path, deadline: int | None) -> None:
     command = ["go", "build", "-buildvcs=false", *(["-ldflags", " ".join(ldflags)] if ldflags else []), "-o", str(output), "./src"]
     # A supervisor already guards this invocation and its children; Go stays in that group so it
     # cannot outlive the outer deadline. Unsupervised, Go gets the deadline of rebuild_deadline.py.
-    if os.environ.get("ELISA_REBUILD_SUPERVISED") != "1":
-        deadline = subprocess.run([sys.executable, str(Path(__file__).with_name("rebuild_deadline.py")), "--root",
-                                   str(root)], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
-        command[:0] = [sys.executable, str(Path(__file__).with_name("run_with_timeout.py")), deadline or "5",
+    if not _is_supervised():
+        command[:0] = [sys.executable, str(Path(__file__).with_name("run_with_timeout.py")), str(deadline),
                        "--grace-seconds", "0", "--"]
     # The Go compiler spends substantial time collecting its large semantic
     # package. Give that subprocess more headroom without changing the
@@ -264,11 +293,18 @@ def build(root: Path, binary: Path) -> Path:
     if not root.is_dir():
         raise RuntimeError(f"Stage0 compiler root does not exist: {root}")
     binary.parent.mkdir(parents=True, exist_ok=True)
+    # The caller's Go settings are rejected before any Go command runs, the cache query included.
+    _check_caller_context(root)
     closures: dict[str, set[Path]] = {"semantic": set(), "smt": set()}
-    environment, source_files = list_build_inputs(root, closures)
-    # The stamps and receipt describe the same pre-build contents. The final
-    # receipt check reads the sources again after Go exits.
-    digests_before = digest_files(source_files)
+    # A build that applies its own deadline asks whether its cache is cold while it lists and reads
+    # its inputs. Neither compiles anything, so the answer describes the cache Go is about to use.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cache_state = pool.submit(_cold_reason, root) if not _is_supervised() or _guard_extends_on_request() else None
+        environment, source_files = list_build_inputs(root, closures)
+        # The stamps and receipt describe the same pre-build contents. The final
+        # receipt check reads the sources again after Go exits.
+        digests_before = digest_files(source_files)
+        deadline = _deadline_for(cache_state.result()) if cache_state is not None else None
     source_before = combined_digest(source_files, digests_before)
     contents = {path: file_digest.content for path, file_digest in digests_before.items()}
 
@@ -281,7 +317,7 @@ def build(root: Path, binary: Path) -> Path:
             ldflags.append(f"-X main.analysisSourceStamp={analysis_stamp}")
         if smt_stamp:
             ldflags.append(f"-X main.smtSourceStamp={smt_stamp}")
-        _run_go_build(root, ldflags, staged_binary)
+        _run_go_build(root, ldflags, staged_binary, deadline)
         staged_receipt = _write_manifest(
             staged_binary, _fresh_receipt(root, staged_binary, environment, digests_before, source_before)
         )

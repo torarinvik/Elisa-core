@@ -87,22 +87,61 @@ class RunWithTimeoutTests(unittest.TestCase):
         )
         self.assertEqual(missing.returncode, 127, missing.stderr)
 
+    def guard(self, seconds: str, extended: str, program: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(RUNNER), seconds, "--extended-seconds", extended, "--grace-seconds", "0", "--",
+             sys.executable, "-c", program],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+
+    def test_a_command_that_asks_for_the_extended_limit_gets_it(self) -> None:
+        asks = "import os,signal,time; os.kill(os.getppid(), signal.SIGUSR1); time.sleep(0.8)"
+        result = self.guard("0.3", "5", asks)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_without_a_request_the_first_limit_applies(self) -> None:
+        result = self.guard("0.3", "5", "import time; time.sleep(3)")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("timeout: exceeded 0.3s", result.stderr)
+
+    def test_the_extended_limit_counts_from_the_start_and_still_ends_the_command(self) -> None:
+        asks = "import os,signal,time; os.kill(os.getppid(), signal.SIGUSR1); time.sleep(3)"
+        started = time.monotonic()
+        result = self.guard("0.3", "0.8", asks)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("timeout: exceeded 0.8s", result.stderr)
+        self.assertLess(time.monotonic() - started, 2.5)
+
     def test_every_stage0_build_entry_point_takes_the_deadline_of_its_cache_state(self) -> None:
         provenance = (ROOT / "scripts" / "stage0_provenance.py").read_text(encoding="utf-8")
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         hook = (ROOT / "githooks" / "install-elisac.sh").read_text(encoding="utf-8")
-        self.assertIn('with_name("rebuild_deadline.py")', provenance)
-        self.assertIn('with_name("run_with_timeout.py")), deadline or "5",', provenance)
+        # A build that applies its own deadline decides it with rebuild_deadline.py, and a cold one
+        # asks its guard for the longer limit.
+        self.assertIn("rebuild_deadline.cold_reason(root, [])", provenance)
+        self.assertIn('with_name("run_with_timeout.py")), str(deadline),', provenance)
+        self.assertIn("os.kill(os.getppid(), signal.SIGUSR1)", provenance)
         self.assertEqual(makefile.count('"$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build'), 2)
         self.assertIn("ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py", makefile)
         self.assertIn("ELISA_STAGE0_DEADLINE_SCRIPT ?= $(CURDIR)/scripts/rebuild_deadline.py", makefile)
-        self.assertEqual(makefile.count('deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" &&'), 2)
+        self.assertIn(
+            'STAGE0_SUPERVISED_GUARD = "$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" $(STAGE0_REBUILD_SECONDS) '
+            "--extended-seconds $(STAGE0_COLD_BUILD_SECONDS) --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) "
+            "ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=1",
+            makefile,
+        )
+        self.assertEqual(makefile.count('$(STAGE0_SUPERVISED_GUARD) "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build'), 2)
         self.assertEqual(makefile.count('deadline="$$($(STAGE0_DIRECT_DEADLINE))" &&'), 2)
-        self.assertEqual(makefile.count('"$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT)'), 2)
         self.assertEqual(makefile.count('"$$deadline" --grace-seconds 0 -- go build'), 2)
         self.assertNotIn("_SCRIPT)\" 5 --grace-seconds", makefile)
+        # The Makefile's limits are the deadline script's.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import rebuild_deadline
+        self.assertIn(f"STAGE0_REBUILD_SECONDS := {rebuild_deadline.REBUILD_SECONDS}\n", makefile)
+        self.assertIn(f"STAGE0_COLD_BUILD_SECONDS := {rebuild_deadline.COLD_BUILD_SECONDS}\n", makefile)
         # The install hook keeps its own longer deadline, so an LLVM backend rebuild can finish.
         self.assertIn('"$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1', hook)
+        self.assertNotIn("ELISA_REBUILD_EXTENDABLE", hook)
 
 
 class RebuildDeadlineTests(unittest.TestCase):

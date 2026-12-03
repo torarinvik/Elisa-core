@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from typing import Sequence
 
 
@@ -32,6 +33,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=DEFAULT_GRACE_SECONDS,
         help="How long to wait after SIGTERM before SIGKILL (default: 2)",
+    )
+    parser.add_argument(
+        "--extended-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Allow this many seconds from the start instead, once the command sends SIGUSR1 "
+            "to this process (a build that finds its caches cold asks for this)"
+        ),
     )
     return parser
 
@@ -96,6 +106,34 @@ def interrupt(signum: int, _frame: object) -> None:
     raise InterruptedBySignal(signum)
 
 
+class ExtensionRequest:
+    """Whether the command has asked for the extended limit with SIGUSR1."""
+
+    def __init__(self) -> None:
+        self.received = False
+
+    def receive(self, _signum: int, _frame: object) -> None:
+        self.received = True
+
+
+def wait_within_limit(
+    process: subprocess.Popen[object], started: float, seconds: float, extended_seconds: float | None,
+    extension: ExtensionRequest,
+) -> int:
+    """The command's return code. Raises TimeoutExpired, with the limit that ran out, when the
+    command outlives `seconds`, or `extended_seconds` once the command has asked for them."""
+    limit = seconds
+    while True:
+        try:
+            return process.wait(timeout=max(started + limit - time.monotonic(), 0))
+        except subprocess.TimeoutExpired as expired:
+            if extension.received and extended_seconds is not None and extended_seconds > limit:
+                limit = extended_seconds
+                continue
+            expired.timeout = limit
+            raise
+
+
 def main() -> int:
     seconds, args, command = parse_cli(sys.argv)
     parser = build_parser()
@@ -104,7 +142,14 @@ def main() -> int:
         parser.error("seconds must be greater than 0")
     if args.grace_seconds < 0:
         parser.error("--grace-seconds must be non-negative")
+    if args.extended_seconds is not None and args.extended_seconds <= 0:
+        parser.error("--extended-seconds must be greater than 0")
 
+    # The handler is in place before the command starts, so an early request cannot end this process.
+    extension = ExtensionRequest()
+    if args.extended_seconds is not None:
+        signal.signal(signal.SIGUSR1, extension.receive)
+    started = time.monotonic()
     try:
         process = subprocess.Popen(command, cwd=args.cwd, start_new_session=True)
     except FileNotFoundError:
@@ -115,11 +160,11 @@ def main() -> int:
         signal.signal(signum, interrupt)
 
     try:
-        return_code = process.wait(timeout=seconds)
-    except subprocess.TimeoutExpired:
+        return_code = wait_within_limit(process, started, seconds, args.extended_seconds, extension)
+    except subprocess.TimeoutExpired as expired:
         print(
             (
-                f"timeout: exceeded {seconds:g}s; terminating process group "
+                f"timeout: exceeded {expired.timeout:g}s; terminating process group "
                 f"for pid {process.pid}"
             ),
             file=sys.stderr,
