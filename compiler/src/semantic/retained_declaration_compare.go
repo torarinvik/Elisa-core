@@ -49,10 +49,17 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 	marks := map[string][][2]int{} // per file: (old line, delta from that line on)
 	oldSpans := retainedSpans(oldDecls, r.src)
 	newSpans := retainedSpans(newDecls, src)
+	// A struct's fields or a function's body may come from an included file, past the
+	// directive that ends its span; only a full analysis rereads that text.
+	oldTails := retainedIncludedTails(oldDecls, r.src)
+	newTails := retainedIncludedTails(newDecls, src)
 	for k, pair := range pairs {
 		i, j := pair[0], pair[1]
 		od, nd := oldDecls[i], newDecls[j]
 		op, np := od.Pos(), nd.Pos()
+		if oldTails[i] != newTails[j] {
+			return retainedComparison{}, fmt.Errorf("text included inside the declaration at %s changed", retainedLineKey(op))
+		}
 		if op.File != np.File || op.Col != np.Col {
 			return retainedComparison{}, fmt.Errorf("declaration %d moved", i)
 		}

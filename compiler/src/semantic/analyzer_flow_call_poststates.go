@@ -185,12 +185,28 @@ func (a *Analyzer) recordNamedStateCallArgMutation(call *ast.CallExpr, arg ast.E
 		return
 	}
 	current := a.currentTrackedValueType(root)
+	if !refType.Mutable && a.protocolStateAtPath(current, steps) {
+		return
+	}
 	updatedType, ok := a.widenNamedStatesDeepAtPath(current, steps)
 	if !ok || updatedType == nil {
 		return
 	}
 	a.noteConservativeCallWidening(root, steps, conservativeCallWideningSource(call, arg, paramIndex), call.Pos(), "ref call without matching ensures", current.String(), updatedType.String())
 	a.bindTrackedValueType(root, updatedType)
+}
+
+// protocolStateAtPath reports whether the value at steps inside current is a value of a
+// protocol state family. Only a transition establishes such a value's state, and a
+// transition takes the value owned and moved, so a call that borrows it read-only leaves
+// its state as it was.
+func (a *Analyzer) protocolStateAtPath(current Type, steps []borrowReturnAnnotationStep) bool {
+	projected, ok := a.projectTrackedValueTypeAtPath(current, steps)
+	if !ok || projected == nil {
+		return false
+	}
+	base, ok := trackedNamedStateStructBase(projected)
+	return ok && base != nil && base.ProtocolStates
 }
 
 func funcPoststatesForParam(poststates []FuncPoststate, paramIndex int) []FuncPoststate {
