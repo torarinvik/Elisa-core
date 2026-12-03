@@ -33,20 +33,21 @@ STALE_OUTSIDE_MODULE = (
 )
 
 
-def stale_outside_module(root: Path, go_flags: list[str]) -> list[str]:
-    """The packages outside this module that building ./src would compile."""
-    command = ["go", "list", *go_flags, "-deps", "-f", STALE_OUTSIDE_MODULE, "./src"]
+def stale_outside_module(root: Path, go_flags: list[str], packages: list[str] | None = None) -> list[str]:
+    """The packages outside this module that building `packages` (./src) would compile."""
+    command = ["go", "list", *go_flags, "-deps", "-f", STALE_OUTSIDE_MODULE, *(packages or ["./src"])]
     listed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=QUERY_SECONDS, check=False)
     if listed.returncode != 0:
         raise RuntimeError(f"go list failed: {listed.stderr.strip() or listed.returncode}")
     return [line for line in listed.stdout.splitlines() if line]
 
 
-def cold_reason(root: Path, go_flags: list[str]) -> str | None:
-    """Why a build of this tree starts from a cold cache, or None for a rebuild after edits."""
+def cold_reason(root: Path, go_flags: list[str], packages: list[str] | None = None) -> str | None:
+    """Why a build of `packages` (./src) in this tree starts from a cold cache, or None for a
+    rebuild after edits."""
     if not (root / "bin" / "elisac").is_file():
         return "this tree has not been built here yet"
-    stale = stale_outside_module(root, go_flags)
+    stale = stale_outside_module(root, go_flags, packages)
     return f"Go would recompile {len(stale)} packages outside this module, {stale[0]} among them" if stale else None
 
 

@@ -118,7 +118,7 @@ class RunWithTimeoutTests(unittest.TestCase):
         hook = (ROOT / "githooks" / "install-elisac.sh").read_text(encoding="utf-8")
         # A build that applies its own deadline decides it with rebuild_deadline.py, and a cold one
         # asks its guard for the longer limit.
-        self.assertIn("rebuild_deadline.cold_reason(root, [])", provenance)
+        self.assertIn("rebuild_deadline.cold_reason(root, [], packages=build_packages(root))", provenance)
         self.assertIn('with_name("run_with_timeout.py")), str(deadline),', provenance)
         self.assertIn("os.kill(os.getppid(), signal.SIGUSR1)", provenance)
         self.assertEqual(makefile.count('"$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build'), 2)

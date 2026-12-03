@@ -2,7 +2,8 @@
 """The Go inputs of a Stage0 build, and digests of their contents.
 
 A Stage0 receipt binds the compiler to every file Go compiles it from: the module's own
-sources, the standard-library sources under GOROOT, and the sources of dependency modules.
+sources, the standard-library sources under GOROOT, and the sources of dependency modules,
+together with the sources of the compile-reuse program the build runs as Go's -toolexec.
 `go list` names those files; this module checks the Go build context, lists the files and
 digests them.
 
@@ -26,6 +27,9 @@ from typing import NamedTuple
 
 
 INPUT_FILES = ("go.mod", "go.sum")
+# The -toolexec program of the build (compiler/cmd/compilereuse). It decides when an earlier
+# compile's archive is reused, so its sources are build inputs like the compiler's own.
+COMPILE_REUSE_PACKAGE = "./cmd/compilereuse"
 GO_ENV_CONTEXT_KEYS = (
     "GOVERSION", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH", "CGO_ENABLED", "GOEXPERIMENT",
     "GOAMD64", "GOARM", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64",
@@ -61,7 +65,7 @@ class FileDigest(NamedTuple):
 def _go_environment(root: Path) -> dict[str, str]:
     try:
         result = subprocess.run(
-            ["go", "env", "-json", "GOFLAGS", "GOWORK", "GOROOT", *GO_ENV_CONTEXT_KEYS],
+            ["go", "env", "-json", "GOFLAGS", "GOWORK", "GOROOT", "GOCACHE", *GO_ENV_CONTEXT_KEYS],
             cwd=root,
             check=False,
             capture_output=True,
@@ -138,13 +142,23 @@ def _validate_go_build_context(root: Path) -> dict[str, str]:
     return _check_go_environment(_go_environment(root))
 
 
+def compile_reuse_available(root: Path) -> bool:
+    """Whether the tree has the compile-reuse program, whose sources are then build inputs."""
+    return (root / COMPILE_REUSE_PACKAGE).is_dir()
+
+
+def build_packages(root: Path) -> list[str]:
+    """The packages a Stage0 build compiles: the compiler, and the compile-reuse program."""
+    return ["./src", *([COMPILE_REUSE_PACKAGE] if compile_reuse_available(root) else [])]
+
+
 def _go_list_packages(root: Path, *, with_dependencies: bool) -> list[dict[str, object]]:
     # The full JSON also asks Go for build-cache staleness, which can hash
     # much of the dependency graph before we read its sources ourselves.
     fields = ("Dir", "ImportPath", "Module", "Error", "DepsErrors", "Incomplete", *GO_LIST_FILE_FIELDS)
     if with_dependencies:
         fields += ("Deps",)
-    command = ["go", "list", "-deps", "-json=" + ",".join(fields), "./src"]
+    command = ["go", "list", "-deps", "-json=" + ",".join(fields), *build_packages(root)]
     try:
         result = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:

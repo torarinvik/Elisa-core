@@ -71,6 +71,11 @@ endif
 # a caller's own CC, CXX or cgo flags are passed on. Freshness checks compare them too:
 # set them persistently with `go env -w CC=gcc CXX=g++` so every check sees the same.
 STAGE0_FORWARDED_VARIABLES := CC CXX CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
+# The build runs Go's compiles through cmd/compilereuse (internal/compilereuse explains when it
+# reuses an archive). These switches change no output: ELISA_COMPILE_REUSE=0 builds without
+# it, VERIFY=1 compiles anyway and fails on a difference, and LOG names a file that records
+# each decision.
+STAGE0_FORWARDED_VARIABLES += ELISA_COMPILE_REUSE ELISA_COMPILE_REUSE_VERIFY ELISA_COMPILE_REUSE_LOG
 STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES),$(if $(filter environment command,$(origin $(variable))),'$(variable)=$($(variable))'))
 # On Windows the link flags carry the LLVM library itself, so they are always passed on.
 ifeq ($(OS),Windows_NT)
@@ -93,7 +98,7 @@ STAGE0_DIRECT_DEADLINE = "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --roo
 # included now that its region-cleanup ownership regression is fixed.
 FAST_PKGS := ./src/semantic/ ./src/smt/ ./src/backend/ ./src/parser/ ./src/lexer/ \
              ./src/interpreter/ ./src/easm/ ./src/frontendir/ ./src/unparse/ \
-             ./test/backend/ ./test/semantic/ ./test/lexer/
+             ./test/backend/ ./test/semantic/ ./test/lexer/ ./internal/compilereuse/
 
 # test: fast inner-loop suite. The default. Does NOT run the slow ./src native-runtime tests.
 .PHONY: test

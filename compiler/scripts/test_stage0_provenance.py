@@ -18,7 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stage0_provenance
 
 
-class Stage0ProvenanceTests(unittest.TestCase):
+class Stage0ProvenanceFixture(unittest.TestCase):
+    """A fake compiler tree, binary, and Go command for building Stage0 against."""
+
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -90,7 +92,7 @@ class Stage0ProvenanceTests(unittest.TestCase):
             return stage0_provenance.subprocess.CompletedProcess(
                 args, 0, stdout="\n".join(json.dumps(package) for package in packages), stderr=""
             )
-        if "build" in args and "./src" in args:
+        if "build" in args and ("./src" in args or stage0_provenance.COMPILE_REUSE_PACKAGE in args):
             output = Path(args[args.index("-o") + 1])
             output.write_bytes(b"fresh fake executable")
             output.chmod(0o755)
@@ -117,6 +119,21 @@ class Stage0ProvenanceTests(unittest.TestCase):
         with patch.object(stage0_provenance.subprocess, "run", side_effect=self.fake_go):
             return stage0_provenance.build(self.root, self.binary)
 
+    def build_commands(self) -> list[list[str]]:
+        """Builds once and returns the Go build command lines it ran."""
+        commands = []
+
+        def capture(args, **kwargs):
+            if "build" in args and "./src" in args:
+                commands.append(list(args))
+            return self.fake_go(args, **kwargs)
+
+        with patch.object(stage0_provenance.subprocess, "run", side_effect=capture):
+            stage0_provenance.build(self.root, self.binary)
+        return commands
+
+
+class Stage0ProvenanceTests(Stage0ProvenanceFixture):
     def test_build_gc_setting_defaults_and_preserves_override(self) -> None:
         for configured, expected in ((None, "500"), ("75", "75")):
             observed = []
@@ -133,19 +150,6 @@ class Stage0ProvenanceTests(unittest.TestCase):
                 with patch.object(stage0_provenance.subprocess, "run", side_effect=capture):
                     stage0_provenance.build(self.root, self.binary)
             self.assertEqual(observed, [expected])
-
-    def build_commands(self) -> list[list[str]]:
-        """Builds once and returns the Go build command lines it ran."""
-        commands = []
-
-        def capture(args, **kwargs):
-            if "build" in args and "./src" in args:
-                commands.append(list(args))
-            return self.fake_go(args, **kwargs)
-
-        with patch.object(stage0_provenance.subprocess, "run", side_effect=capture):
-            stage0_provenance.build(self.root, self.binary)
-        return commands
 
     def test_an_unsupervised_build_bounds_go_by_the_deadline_of_its_cache_state(self) -> None:
         self.assertEqual(self.build_commands()[0][2:4], [str(stage0_provenance.rebuild_deadline.REBUILD_SECONDS), "--grace-seconds"])

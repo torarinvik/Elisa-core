@@ -21,13 +21,30 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import rebuild_deadline  # noqa: E402  (the import path is set just above)
 # Tests and the self-hosted checkout read the source names below from this module as well.
 from stage0_sources import (  # noqa: E402
-    ANALYSIS_MAIN_FILES, GO_ENV_CONTEXT_KEYS, GO_LIST_FILE_FIELDS, INPUT_FILES, FileDigest, SourceFile,
-    _check_caller_context, _digest_sources, _source_candidates, _validate_go_build_context,
-    analysis_source_digest, combined_digest, digest_files, list_build_inputs, smt_source_digest, source_digest,
+    ANALYSIS_MAIN_FILES, COMPILE_REUSE_PACKAGE, GO_ENV_CONTEXT_KEYS, GO_LIST_FILE_FIELDS, INPUT_FILES, FileDigest,
+    SourceFile, _check_caller_context, _digest_sources, _source_candidates, _validate_go_build_context,
+    analysis_source_digest, build_packages, combined_digest, compile_reuse_available, digest_files,
+    list_build_inputs, smt_source_digest, source_digest,
 )
 
 
-SCHEMA = "elisa-stage0-provenance-v4"
+SCHEMA = "elisa-stage0-provenance-v5"
+# What a receipt says about how Go decided to recompile a package. A tree with
+# compiler/cmd/compilereuse is built with that program as Go's -toolexec: a package's earlier
+# archive is reused when the export data of every package it imports is unchanged, rather than
+# Go's whole-archive key deciding. The archive is byte for byte what the compiler would write.
+# ELISA_COMPILE_REUSE=0 builds such a tree without the program, and its receipt says none.
+COMPILE_REUSE = "export-data keyed (cmd/compilereuse)"
+NO_COMPILE_REUSE = "none"
+
+
+def compile_reuse_enabled(root: Path) -> bool:
+    """Whether a build of the tree compiles through the compile-reuse program."""
+    return compile_reuse_available(root) and os.environ.get("ELISA_COMPILE_REUSE") != "0"
+
+
+def compile_reuse_of(root: Path) -> str:
+    return COMPILE_REUSE if compile_reuse_enabled(root) else NO_COMPILE_REUSE
 
 
 def go_build_metadata(binary: Path) -> dict[str, object]:
@@ -85,6 +102,7 @@ def sha256_file(path: Path) -> str:
 
 def _receipt(
     binary_sha256: str, source_sha256: str, environment: dict[str, str], go_build: dict[str, object],
+    compile_reuse: str,
 ) -> dict[str, object]:
     return {
         "schema": SCHEMA,
@@ -92,6 +110,7 @@ def _receipt(
         "source_sha256": source_sha256,
         "build_context": {key: environment.get(key, "") for key in GO_ENV_CONTEXT_KEYS},
         "go_build": go_build,
+        "compile_output_reuse": compile_reuse,
     }
 
 
@@ -116,7 +135,7 @@ def build_manifest(
     current_source_sha256 = source_digest(root, environment)
     if source_sha256 is not None and current_source_sha256 != source_sha256:
         raise RuntimeError("Stage0 source inputs changed while the compiler was being built")
-    return _receipt(binary_sha256, current_source_sha256, environment, go_build)
+    return _receipt(binary_sha256, current_source_sha256, environment, go_build, compile_reuse_of(root))
 
 
 def _write_manifest(binary: Path, manifest: dict[str, object]) -> Path:
@@ -230,7 +249,7 @@ def _guard_extends_on_request() -> bool:
 
 def _cold_reason(root: Path) -> str | None:
     try:
-        return rebuild_deadline.cold_reason(root, [])
+        return rebuild_deadline.cold_reason(root, [], packages=build_packages(root))
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f"cannot tell whether the Go build cache is cold: {error}") from error
 
@@ -246,18 +265,66 @@ def _deadline_for(reason: str | None) -> int:
     return rebuild_deadline.COLD_BUILD_SECONDS
 
 
-def _run_go_build(root: Path, ldflags: list[str], output: Path, deadline: int | None) -> None:
-    command = ["go", "build", "-buildvcs=false", *(["-ldflags", " ".join(ldflags)] if ldflags else []), "-o", str(output), "./src"]
-    # A supervisor already guards this invocation and its children; Go stays in that group so it
-    # cannot outlive the outer deadline. Unsupervised, Go gets the deadline of rebuild_deadline.py.
-    if not _is_supervised():
-        command[:0] = [sys.executable, str(Path(__file__).with_name("run_with_timeout.py")), str(deadline),
-                       "--grace-seconds", "0", "--"]
+def _bounded(command: list[str], deadline: int | None) -> list[str]:
+    """`command`, bounded by `deadline` unless a supervisor already guards this process. A
+    supervised Go stays in the supervisor's group, so it cannot outlive the outer deadline."""
+    if _is_supervised():
+        return command
+    return [sys.executable, str(Path(__file__).with_name("run_with_timeout.py")), str(deadline),
+            "--grace-seconds", "0", "--", *command]
+
+
+def compile_reuse_tool(root: Path) -> Path:
+    """Where a build of `root` keeps its compile-reuse program."""
+    return root / "bin" / "compilereuse"
+
+
+def compile_reuse_directory(environment: dict[str, str]) -> Path:
+    """The cache of reusable archives, beside Go's build cache and outside the repository."""
+    go_cache = environment.get("GOCACHE", "")
+    if not go_cache or not os.path.isabs(go_cache):
+        raise RuntimeError(f"Stage0 compile reuse needs an absolute GOCACHE, not {go_cache!r}")
+    return Path(go_cache).parent / "elisa-compile-reuse"
+
+
+def _build_compile_reuse_tool(root: Path, deadline: int | None) -> Path:
+    """Builds the compile-reuse program; Go skips the link when the program is up to date."""
+    tool = compile_reuse_tool(root)
+    command = _bounded(["go", "build", "-buildvcs=false", "-o", str(tool), COMPILE_REUSE_PACKAGE], deadline)
+    try:
+        result = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True)
+    except OSError as error:
+        raise RuntimeError(f"cannot build the Stage0 compile-reuse program: {error}") from error
+    if result.returncode != 0:
+        raise RuntimeError(f"Stage0 compile-reuse program build failed: {result.stderr.strip() or result.stdout.strip()}")
+    return tool
+
+
+def _toolexec_flag(tool: Path) -> str:
+    """The -toolexec flag that runs `tool`. Go splits the flag's value into words and honours
+    quotes, so the path is quoted to keep spaces in it."""
+    path = str(tool)
+    quote = "'" if "'" not in path else '"'
+    if quote in path:
+        raise RuntimeError(f"cannot quote the compile-reuse program path for -toolexec: {path}")
+    return f"-toolexec={quote}{path}{quote}"
+
+
+def _run_go_build(
+    root: Path, ldflags: list[str], output: Path, deadline: int | None, reuse: tuple[Path, Path] | None,
+) -> None:
+    """Builds the compiler; `reuse` names the compile-reuse program and its cache directory."""
+    command = _bounded([
+        "go", "build", "-buildvcs=false", *(["-ldflags", " ".join(ldflags)] if ldflags else []),
+        *([_toolexec_flag(reuse[0])] if reuse else []), "-o", str(output), "./src",
+    ], deadline)
     # The Go compiler spends substantial time collecting its large semantic
     # package. Give that subprocess more headroom without changing the
     # resulting executable or overriding an explicit user/memory setting.
     build_environment = os.environ.copy()
     build_environment.setdefault("GOGC", "500")
+    if reuse:
+        build_environment["ELISA_COMPILE_REUSE_DIR"] = str(reuse[1])
     try:
         result = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, env=build_environment)
     except OSError as error:
@@ -284,7 +351,8 @@ def _fresh_receipt(
         source_after = combined_digest(current_files, digest_files(current_files, digests_before))
     if source_after != source_before:
         raise RuntimeError("Stage0 source inputs changed while the compiler was being built")
-    return {**_receipt(binary_sha256.result(), source_after, environment, go_build), "source_revision": revision.result()}
+    receipt = _receipt(binary_sha256.result(), source_after, environment, go_build, compile_reuse_of(root))
+    return {**receipt, "source_revision": revision.result()}
 
 
 def build(root: Path, binary: Path) -> Path:
@@ -296,15 +364,22 @@ def build(root: Path, binary: Path) -> Path:
     # The caller's Go settings are rejected before any Go command runs, the cache query included.
     _check_caller_context(root)
     closures: dict[str, set[Path]] = {"semantic": set(), "smt": set()}
+    uses_compile_reuse = compile_reuse_enabled(root)
     # A build that applies its own deadline asks whether its cache is cold while it lists and reads
     # its inputs. Neither compiles anything, so the answer describes the cache Go is about to use.
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    # Under a supervisor the compile-reuse program builds meanwhile; on its own, the build bounds
+    # that program's build by its deadline, which it knows only after the cache answers.
+    with ThreadPoolExecutor(max_workers=2) as pool:
         cache_state = pool.submit(_cold_reason, root) if not _is_supervised() or _guard_extends_on_request() else None
+        reuse_tool = pool.submit(_build_compile_reuse_tool, root, None) if uses_compile_reuse and _is_supervised() else None
         environment, source_files = list_build_inputs(root, closures)
         # The stamps and receipt describe the same pre-build contents. The final
         # receipt check reads the sources again after Go exits.
         digests_before = digest_files(source_files)
         deadline = _deadline_for(cache_state.result()) if cache_state is not None else None
+        if uses_compile_reuse and reuse_tool is None:
+            reuse_tool = pool.submit(_build_compile_reuse_tool, root, deadline)
+        reuse = (reuse_tool.result(), compile_reuse_directory(environment)) if reuse_tool is not None else None
     source_before = combined_digest(source_files, digests_before)
     contents = {path: file_digest.content for path, file_digest in digests_before.items()}
 
@@ -317,7 +392,7 @@ def build(root: Path, binary: Path) -> Path:
             ldflags.append(f"-X main.analysisSourceStamp={analysis_stamp}")
         if smt_stamp:
             ldflags.append(f"-X main.smtSourceStamp={smt_stamp}")
-        _run_go_build(root, ldflags, staged_binary, deadline)
+        _run_go_build(root, ldflags, staged_binary, deadline, reuse)
         staged_receipt = _write_manifest(
             staged_binary, _fresh_receipt(root, staged_binary, environment, digests_before, source_before)
         )
@@ -335,6 +410,9 @@ def check(root: Path, binary: Path) -> None:
         raise RuntimeError(f"unsupported Stage0 provenance receipt: {sidecar}")
     environment = _validate_go_build_context(root)
     current = build_manifest(root, binary, environment=environment)
+    # A tree with the compile-reuse program builds the same bytes with the program turned off.
+    if compile_reuse_available(root) and recorded.get("compile_output_reuse") in (COMPILE_REUSE, NO_COMPILE_REUSE):
+        current["compile_output_reuse"] = recorded["compile_output_reuse"]
     recorded = {key: value for key, value in recorded.items() if key != "source_revision"}
     if recorded != current:
         changed: list[str] = []
@@ -343,6 +421,7 @@ def check(root: Path, binary: Path) -> None:
             ("source_sha256", "Go-selected compiler inputs or module metadata"),
             ("build_context", "Go compiler build context"),
             ("go_build", "embedded Go build or dependency metadata"),
+            ("compile_output_reuse", "compile-reuse setting"),
         ):
             if recorded.get(field) != current[field]:
                 changed.append(description)
