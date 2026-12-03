@@ -250,7 +250,7 @@ func (a *Analyzer) zeroedInvalidRepresentationCountAtDepth(t Type, depth int) in
 func builtinZeroRepresentationIsValid(name string) bool {
 	switch name {
 	case "bool", "char", "int", "i8", "i16", "i32", "i64", "isize",
-		"u8", "u16", "u32", "u64", "usize", "uintptr", "f32", "f64":
+		"u8", "u16", "u32", "u64", "usize", "uintptr", "f16", "f32", "f64":
 		return true
 	default:
 		return false

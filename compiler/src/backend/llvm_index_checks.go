@@ -46,7 +46,7 @@ type indexMergeGroup struct {
 var numericConversionMethods = map[string]bool{
 	"u8": true, "u16": true, "u32": true, "u64": true, "usize": true,
 	"i8": true, "i16": true, "i32": true, "i64": true, "isize": true,
-	"f32": true, "f64": true, "int": true,
+	"f16": true, "f32": true, "f64": true, "int": true,
 }
 
 // indexMergePureExpr reports whether evaluating expr twice is indistinguishable from evaluating it

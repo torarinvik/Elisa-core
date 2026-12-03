@@ -121,7 +121,7 @@ type semantic_Type = Type
 
 func isScalarBuiltinName(name string) bool {
 	switch name {
-	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "int", "uint", "usize", "isize", "uintptr", "bool", "char":
+	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f16", "f32", "f64", "int", "uint", "usize", "isize", "uintptr", "bool", "char":
 		return true
 	}
 	return false

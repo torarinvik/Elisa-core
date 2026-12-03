@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/halffloat"
 	"elisacore/src/lexer"
 	"elisacore/src/literals"
 	"fmt"
@@ -170,6 +171,9 @@ func CastConstValue(value ConstValue, dst Type) (ConstValue, bool) {
 		}
 		if builtin, ok := dst.(*BuiltinType); ok && builtin.Name == "f32" {
 			return ConstValue{Kind: ConstFloat, Float: float64(float32(floatValue))}, true
+		}
+		if builtin, ok := dst.(*BuiltinType); ok && builtin.Name == "f16" {
+			return ConstValue{Kind: ConstFloat, Float: halffloat.Round(floatValue)}, true
 		}
 		return ConstValue{Kind: ConstFloat, Float: floatValue}, true
 	}

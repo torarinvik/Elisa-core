@@ -6,7 +6,7 @@ import (
 )
 
 func (a *Analyzer) registerBuiltins() {
-	for _, name := range []string{"void", "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f32", "f64", "Local", "Frozen", "Joinable", "Pending", "Held"} {
+	for _, name := range []string{"void", "bool", "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f16", "f32", "f64", "Local", "Frozen", "Joinable", "Pending", "Held"} {
 		a.namedTypes[name] = &BuiltinType{Name: name}
 	}
 	for width := 1; width <= 64; width++ {

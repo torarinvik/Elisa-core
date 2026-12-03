@@ -349,7 +349,7 @@ func (product *retainedPlainDefaultProduct) admissionDecline() string {
 
 func plainDefaultBuiltinName(name string) bool {
 	switch name {
-	case "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f32", "f64":
+	case "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "f16", "f32", "f64":
 		return true
 	}
 	return false

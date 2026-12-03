@@ -225,7 +225,7 @@ func hostABIBuiltinLayout(name string) (hostABILayout, bool) {
 		return hostABILayout{Size: 1, Align: 1}, true
 	case "i8", "u8":
 		return hostABILayout{Size: 1, Align: 1}, true
-	case "i16", "u16":
+	case "i16", "u16", "f16":
 		return hostABILayout{Size: 2, Align: 2}, true
 	case "i32", "u32", "f32":
 		return hostABILayout{Size: 4, Align: 4}, true

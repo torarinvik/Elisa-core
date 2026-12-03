@@ -101,5 +101,5 @@ var adoptedEscapeElementMethods = map[string]bool{
 // parameter of one is never an escape root.
 var adoptedEscapeScalarTypes = map[string]bool{
 	"i8": true, "i16": true, "i32": true, "i64": true, "u8": true, "u16": true, "u32": true,
-	"u64": true, "usize": true, "isize": true, "f32": true, "f64": true, "bool": true, "char": true,
+	"u64": true, "usize": true, "isize": true, "f16": true, "f32": true, "f64": true, "bool": true, "char": true,
 }

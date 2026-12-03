@@ -504,6 +504,8 @@ func cBuiltinTypeName(name string) (string, error) {
 		return "int64_t", nil
 	case "u64":
 		return "uint64_t", nil
+	case "f16":
+		return "_Float16", nil
 	case "f32":
 		return "float", nil
 	case "f64":

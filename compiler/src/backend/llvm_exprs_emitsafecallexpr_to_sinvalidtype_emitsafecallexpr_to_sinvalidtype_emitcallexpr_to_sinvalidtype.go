@@ -275,7 +275,8 @@ func (s *functionState) promoteCVariadicArg(value llvm.ValueRef, actual semantic
 		}
 		return llvm.BuildZExt(s.builder, value, i32LLVM, cStringFree("vararg.bool")), i32Type, nil
 	}
-	if builtin, ok := numericCastType(actual).(*semantic.BuiltinType); ok && builtin != nil && builtin.Name == "f32" {
+	// C's variadic calls take a double where an f32 or f16 is passed, as printf's %f reads one.
+	if builtin, ok := numericCastType(actual).(*semantic.BuiltinType); ok && builtin != nil && (builtin.Name == "f32" || builtin.Name == "f16") {
 		f64Type := s.g.namedType("f64")
 		promoted, err := s.coerceValue(value, actual, f64Type)
 		return promoted, f64Type, err

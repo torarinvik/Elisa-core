@@ -181,7 +181,7 @@ func IsNumericType(t Type) bool {
 		return false
 	}
 	switch b.Name {
-	case "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f32", "f64":
+	case "char", "int", "i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize", "uintptr", "f16", "f32", "f64":
 		return true
 	default:
 		return false
@@ -210,7 +210,7 @@ func IsFloatType(t Type) bool {
 		return false
 	}
 	switch b.Name {
-	case "f32", "f64":
+	case "f16", "f32", "f64":
 		return true
 	default:
 		return false

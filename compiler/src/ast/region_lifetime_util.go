@@ -361,7 +361,7 @@ func containerStoreMethod(name string) bool {
 func scalarTypeName(name string) bool {
 	switch name {
 	case "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "usize", "isize", "uintptr",
-		"int", "uint", "f32", "f64", "bool", "char":
+		"int", "uint", "f16", "f32", "f64", "bool", "char":
 		return true
 	}
 	return false

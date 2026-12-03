@@ -94,6 +94,12 @@ func CommonNumericType(a, b Type) Type {
 		if tb, ok := b.(*BuiltinType); ok && tb.Name == "f32" {
 			return b
 		}
+		if ta, ok := a.(*BuiltinType); ok && ta.Name == "f16" {
+			return a
+		}
+		if tb, ok := b.(*BuiltinType); ok && tb.Name == "f16" {
+			return b
+		}
 	}
 	if ta, ok := a.(*BuiltinType); ok && ta.Name == "char" {
 		return b

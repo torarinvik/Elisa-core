@@ -106,7 +106,7 @@ func (c *storeFlowCtx) flow(src, dst []string) {
 
 var storeFlowScalarTypeNames = map[string]bool{
 	"bool": true, "u8": true, "u16": true, "u32": true, "u64": true, "i8": true, "i16": true,
-	"i32": true, "i64": true, "usize": true, "isize": true, "f32": true, "f64": true, "char": true,
+	"i32": true, "i64": true, "usize": true, "isize": true, "f16": true, "f32": true, "f64": true, "char": true,
 }
 
 func storeFlowScalarTypeExpr(t ast.TypeExpr) bool {

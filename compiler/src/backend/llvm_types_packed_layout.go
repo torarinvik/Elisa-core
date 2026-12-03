@@ -313,6 +313,8 @@ func (g *llvmGenerator) lowerBuiltin(name string) (llvm.TypeRef, error) {
 		return llvm.Int32TypeInContext(g.context), nil
 	case "i64", "u64":
 		return llvm.Int64TypeInContext(g.context), nil
+	case "f16":
+		return llvm.HalfTypeInContext(g.context), nil
 	case "f32":
 		return llvm.FloatTypeInContext(g.context), nil
 	case "f64":
