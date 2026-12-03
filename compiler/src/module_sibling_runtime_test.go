@@ -37,3 +37,48 @@ def main() -> int can[Console.Write, Memory.Allocate, Console.Format, Abort.Pani
 		t.Fatalf("expected RAN 7 (the sibling ran, not the generic), got %s %q", status, out)
 	}
 }
+
+// A module path resolves innermost module first: inside `module Outer`, `Inner::deep()`
+// calls `Outer::Inner::deep` even though a top-level `Inner::deep` exists too, and so
+// does `Middle::Inner::deep()` from a module nested beside `Middle`. Identifier analysis
+// used to look the whole path up as written and call the top-level function.
+func TestModulePathCallResolvesInnermostModuleFirst(t *testing.T) {
+	t.Parallel()
+	status, out := s4CompileRun(t, `module Inner:
+    public:
+        def deep() -> int:
+            return 10
+
+module Middle:
+    public:
+        module Inner:
+            public:
+                def deep() -> int:
+                    return 20
+
+module Outer:
+    public:
+        module Inner:
+            public:
+                def deep() -> int:
+                    return 3
+        module Middle:
+            public:
+                module Inner:
+                    public:
+                        def deep() -> int:
+                            return 4
+        module Worker:
+            public:
+                def probe() -> int:
+                    return Middle::Inner::deep()
+        def probe() -> int:
+            return Inner::deep() * 10 + Worker::probe()
+
+def main() -> int can[Console.Write, Memory.Allocate, Console.Format, Abort.Panic, Global.Read, Global.Write]:
+    print(Outer::probe()) can Console.Write, Memory.Allocate, Console.Format, Abort.Panic, Global.Read, Global.Write
+    return 0`)
+	if status != "RAN" || out != "34" {
+		t.Fatalf("expected RAN 34 (Outer's own modules called), got %s %q", status, out)
+	}
+}

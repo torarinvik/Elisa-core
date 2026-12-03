@@ -22,6 +22,8 @@ def symbol_index(symbol_id: SymbolId) -> usize:
 
 Use module-local aliases for short names. The full names remain inspectable as `Pascal::Semantic::SymbolId` and `Pascal::Semantic::ScopeId`, while code inside the module can use the concise forms. `::` is the only module-path separator, in every position: a type annotation, a generic bound, an `impl` or protocol parent, a `using` or `from ... import` source, and a match or destructure pattern. `.` reaches a value member or an enum variant, never a module, so `Pascal.Semantic::SymbolId` or `x: Pascal::Semantic.SymbolId` is an error (`"Pascal::Semantic" is a namespace; write Pascal::Semantic::SymbolId`). Internally the compiler keys symbols on the dotted form (`Pascal.Semantic.SymbolId`); that spelling never appears in source.
 
+A module path resolves innermost module first, the same way for every kind of item: consts, globals, functions, types and enums. Inside `module Outer`, `Inner::f` means `Outer::Inner::f` where that exists. Otherwise the same path is read from each module around `Outer`, outward, and last from the top of the file. A module's own nested module therefore hides a top-level module of the same name, the way a local variable hides a global.
+
 ```elisa
 module SML:
     extern Name
