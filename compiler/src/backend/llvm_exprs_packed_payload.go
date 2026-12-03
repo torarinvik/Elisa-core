@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -14,14 +15,14 @@ import (
 // nested field like `MatchArm.body: darray[Stmt]` keeps pointing at the builder's freed region
 // (the self-host next_token use-after-free). sview/view/handle fields are borrows and are skipped.
 // `base` points at the freshly-copied element array (count elements) in the store arena.
-func (s *functionState) emitDeepAdoptElementContainers(base, count llvmIRValueRef, elemType semantic.Type, arenaValue llvmIRValueRef, allocLLVMType llvmIRTypeRef, allocCallee llvmIRValueRef) error {
+func (s *functionState) emitDeepAdoptElementContainers(base, count llvm.ValueRef, elemType semantic.Type, arenaValue llvm.ValueRef, allocLLVMType llvm.TypeRef, allocCallee llvm.ValueRef) error {
 	st, ok := elemType.(*semantic.StructType)
 	if !ok || st == nil || st.Decl == nil {
 		return nil
 	}
 	type ownedField struct {
 		index    int
-		darrayLL llvmIRTypeRef
+		darrayLL llvm.TypeRef
 		elemSize uint64
 		nested   semantic.Type
 	}
@@ -57,50 +58,50 @@ func (s *functionState) emitDeepAdoptElementContainers(base, count llvmIRValueRe
 	if err != nil {
 		return err
 	}
-	ptrLL := llvmPointerTypeInContext(s.g.context, 0)
-	iPtr := llvmBuildAlloca(s.builder, usizeLL, cStringFree("adopt.deep.i"))
-	llvmBuildStore(s.builder, llvmConstInt(usizeLL, 0, 0), iPtr)
-	headerBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.header"))
-	bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.body"))
-	exitBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.exit"))
-	llvmBuildBr(s.builder, headerBB)
-	llvmPositionBuilderAtEnd(s.builder, headerBB)
-	iVal := llvmBuildLoad2(s.builder, usizeLL, iPtr, cStringFree("adopt.deep.i.load"))
-	cond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), iVal, count, cStringFree("adopt.deep.cond"))
-	llvmBuildCondBr(s.builder, cond, bodyBB, exitBB)
-	llvmPositionBuilderAtEnd(s.builder, bodyBB)
-	elemIndices := []llvmIRValueRef{iVal}
-	elemPtr := llvmBuildGEP2(s.builder, elemLLVMType, base, llvmValueSlicePtr(elemIndices), llvmIRUnsigned(len(elemIndices)), cStringFree("adopt.deep.elem"))
+	ptrLL := llvm.PointerTypeInContext(s.g.context, 0)
+	iPtr := llvm.BuildAlloca(s.builder, usizeLL, cStringFree("adopt.deep.i"))
+	llvm.BuildStore(s.builder, llvm.ConstInt(usizeLL, 0, 0), iPtr)
+	headerBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.header"))
+	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.body"))
+	exitBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("adopt.deep.exit"))
+	llvm.BuildBr(s.builder, headerBB)
+	llvm.PositionBuilderAtEnd(s.builder, headerBB)
+	iVal := llvm.BuildLoad2(s.builder, usizeLL, iPtr, cStringFree("adopt.deep.i.load"))
+	cond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), iVal, count, cStringFree("adopt.deep.cond"))
+	llvm.BuildCondBr(s.builder, cond, bodyBB, exitBB)
+	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
+	elemIndices := []llvm.ValueRef{iVal}
+	elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, base, llvmValueSlicePtr(elemIndices), llvm.Unsigned(len(elemIndices)), cStringFree("adopt.deep.elem"))
 	for _, of := range owned {
-		fieldPtr := llvmBuildStructGEP2(s.builder, elemLLVMType, elemPtr, llvmIRUnsigned(of.index), cStringFree("adopt.deep.field"))
-		dataPtr := llvmBuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 0, cStringFree("adopt.deep.fdata.ptr"))
-		countPtr := llvmBuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 1, cStringFree("adopt.deep.fcount.ptr"))
-		capPtr := llvmBuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 2, cStringFree("adopt.deep.fcap.ptr"))
-		fdata := llvmBuildLoad2(s.builder, ptrLL, dataPtr, cStringFree("adopt.deep.fdata"))
-		fcount := llvmBuildLoad2(s.builder, usizeLL, countPtr, cStringFree("adopt.deep.fcount"))
+		fieldPtr := llvm.BuildStructGEP2(s.builder, elemLLVMType, elemPtr, llvm.Unsigned(of.index), cStringFree("adopt.deep.field"))
+		dataPtr := llvm.BuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 0, cStringFree("adopt.deep.fdata.ptr"))
+		countPtr := llvm.BuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 1, cStringFree("adopt.deep.fcount.ptr"))
+		capPtr := llvm.BuildStructGEP2(s.builder, of.darrayLL, fieldPtr, 2, cStringFree("adopt.deep.fcap.ptr"))
+		fdata := llvm.BuildLoad2(s.builder, ptrLL, dataPtr, cStringFree("adopt.deep.fdata"))
+		fcount := llvm.BuildLoad2(s.builder, usizeLL, countPtr, cStringFree("adopt.deep.fcount"))
 		fbytes, err := s.emitCheckedElemByteCount(fcount, of.elemSize, "adopt.deep.field")
 		if err != nil {
 			return err
 		}
-		fnew := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{arenaValue, fbytes}, "adopt.deep.falloc")
+		fnew := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaValue, fbytes}, "adopt.deep.falloc")
 		if err := s.emitPackedEnumTailMemcpy(fnew, fdata, fbytes); err != nil {
 			return err
 		}
-		llvmBuildStore(s.builder, fnew, dataPtr)
-		llvmBuildStore(s.builder, fcount, capPtr)
+		llvm.BuildStore(s.builder, fnew, dataPtr)
+		llvm.BuildStore(s.builder, fcount, capPtr)
 		// Recurse: a field whose elements are themselves structs with owned containers.
 		if err := s.emitDeepAdoptElementContainers(fnew, fcount, of.nested, arenaValue, allocLLVMType, allocCallee); err != nil {
 			return err
 		}
 	}
-	iNext := llvmBuildAdd(s.builder, iVal, llvmConstInt(usizeLL, 1, 0), cStringFree("adopt.deep.i.next"))
-	llvmBuildStore(s.builder, iNext, iPtr)
-	llvmBuildBr(s.builder, headerBB)
-	llvmPositionBuilderAtEnd(s.builder, exitBB)
+	iNext := llvm.BuildAdd(s.builder, iVal, llvm.ConstInt(usizeLL, 1, 0), cStringFree("adopt.deep.i.next"))
+	llvm.BuildStore(s.builder, iNext, iPtr)
+	llvm.BuildBr(s.builder, headerBB)
+	llvm.PositionBuilderAtEnd(s.builder, exitBB)
 	return nil
 }
 
-func (s *functionState) emitPackedEnumTailPayloadValue(plan *packedEnumTailPayloadPlan, tailDataPtr llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedEnumTailPayloadValue(plan *packedEnumTailPayloadPlan, tailDataPtr llvm.ValueRef) (llvm.ValueRef, error) {
 	if plan == nil || plan.viewType == nil {
 		return nil, fmt.Errorf("missing packed enum tail payload plan")
 	}
@@ -123,22 +124,22 @@ func (s *functionState) emitPackedEnumTailPayloadValue(plan *packedEnumTailPaylo
 			if err != nil {
 				return nil, err
 			}
-			indexValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(i), 0)
-			indices := []llvmIRValueRef{indexValue}
-			elemPtr := llvmBuildGEP2(s.builder, elemLLVMType, tailDataPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("packed.tail.elem.ptr"))
-			llvmBuildStore(s.builder, elemValue, elemPtr)
+			indexValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(i), 0)
+			indices := []llvm.ValueRef{indexValue}
+			elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, tailDataPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("packed.tail.elem.ptr"))
+			llvm.BuildStore(s.builder, elemValue, elemPtr)
 		}
 	} else {
 		if err := s.emitPackedEnumTailMemcpy(tailDataPtr, plan.sourceData, plan.byteCount); err != nil {
 			return nil, err
 		}
 	}
-	viewValue := llvmGetUndef(viewLLVMType)
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, tailDataPtr, 0, cStringFree("packed.tail.view.data"))
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, plan.lenValue, 1, cStringFree("packed.tail.view.len"))
+	viewValue := llvm.GetUndef(viewLLVMType)
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, tailDataPtr, 0, cStringFree("packed.tail.view.data"))
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, plan.lenValue, 1, cStringFree("packed.tail.view.len"))
 	return viewValue, nil
 }
-func (s *functionState) emitPackedEnumTailMemcpy(dstData llvmIRValueRef, srcData llvmIRValueRef, byteCount llvmIRValueRef) error {
+func (s *functionState) emitPackedEnumTailMemcpy(dstData llvm.ValueRef, srcData llvm.ValueRef, byteCount llvm.ValueRef) error {
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	usizeType := s.g.namedType("usize")
@@ -153,12 +154,12 @@ func (s *functionState) emitPackedEnumTailMemcpy(dstData llvmIRValueRef, srcData
 	if err != nil {
 		return err
 	}
-	memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvmIRValueRef{dstData, srcData, byteCount}, "packed.tail.memcpy")
-	s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(1), "noalias")
-	s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(2), "noalias")
+	memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvm.ValueRef{dstData, srcData, byteCount}, "packed.tail.memcpy")
+	s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(1), "noalias")
+	s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(2), "noalias")
 	return nil
 }
-func (s *functionState) emitPackedEnumStorageAlloc(storeValue llvmIRValueRef, enumType *semantic.EnumType, tailPlan *packedEnumTailPayloadPlan, fixedTagValue llvmIRValueRef) (llvmIRValueRef, llvmIRValueRef, llvmIRValueRef, error) {
+func (s *functionState) emitPackedEnumStorageAlloc(storeValue llvm.ValueRef, enumType *semantic.EnumType, tailPlan *packedEnumTailPayloadPlan, fixedTagValue llvm.ValueRef) (llvm.ValueRef, llvm.ValueRef, llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, nil, nil, fmt.Errorf("missing packed enum storage metadata")
 	}
@@ -173,7 +174,7 @@ func (s *functionState) emitPackedEnumStorageAlloc(storeValue llvmIRValueRef, en
 	}
 	totalSizeValue := rowSizeValue
 	if tailPlan != nil {
-		totalSizeValue = llvmBuildAdd(s.builder, rowSizeValue, tailPlan.byteCount, cStringFree("packed.alloc.bytes"))
+		totalSizeValue = llvm.BuildAdd(s.builder, rowSizeValue, tailPlan.byteCount, cStringFree("packed.alloc.bytes"))
 	}
 	return ops.allocateStorage(enumType, totalSizeValue, tailPlan != nil, fixedTagValue, "packed.alloc.store")
 }

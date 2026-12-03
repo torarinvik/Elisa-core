@@ -4,13 +4,14 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
 type packedStoreOps struct {
 	s          *functionState
-	storeValue llvmIRValueRef
+	storeValue llvm.ValueRef
 	storeType  *semantic.PackedEnumStoreType
 }
 
@@ -75,20 +76,20 @@ func (ops *packedStoreOps) cachedRuntimeHelperType(name string, build func() *se
 	ops.s.g.runtimeHelperTypes[name] = helperType
 	return helperType
 }
-func (ops *packedStoreOps) stateValue(name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) stateValue(name string) (llvm.ValueRef, error) {
 	return ops.s.emitPackedStoreStateValueNamed(ops.storeValue, ops.storeType, name)
 }
-func (ops *packedStoreOps) arenaValue(name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) arenaValue(name string) (llvm.ValueRef, error) {
 	return ops.s.emitPackedStoreArenaValueNamed(ops.storeValue, ops.storeType, name)
 }
-func (ops *packedStoreOps) rowBytesValue(name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) rowBytesValue(name string) (llvm.ValueRef, error) {
 	return ops.s.emitPackedStoreRowBytesValueNamed(ops.storeValue, ops.storeType, name)
 }
-func (ops *packedStoreOps) currentBlock() llvmIRBlockRef {
+func (ops *packedStoreOps) currentBlock() llvm.BlockRef {
 	if ops == nil || ops.s == nil || ops.s.builder == nil {
 		return nil
 	}
-	return llvmGetInsertBlock(ops.s.builder)
+	return llvm.GetInsertBlock(ops.s.builder)
 }
 func (ops *packedStoreOps) canCacheDenseHandleReads(enumType *semantic.EnumType) bool {
 	if ops == nil || ops.s == nil || ops.s.g == nil || enumType == nil || !enumType.Packed {
@@ -114,24 +115,24 @@ func (ops *packedStoreOps) canCacheDirectReadValues(enumType *semantic.EnumType)
 	}
 	return ops.currentBlock() != nil
 }
-func (ops *packedStoreOps) canonicalizeDenseHandleKey(handleValue llvmIRValueRef) llvmIRValueRef {
+func (ops *packedStoreOps) canonicalizeDenseHandleKey(handleValue llvm.ValueRef) llvm.ValueRef {
 	if handleValue == nil {
 		return nil
 	}
-	if llvmIsALoadInst(handleValue) != nil {
-		if sourcePtr := llvmGetOperand(handleValue, 0); sourcePtr != nil {
+	if llvm.IsALoadInst(handleValue) != nil {
+		if sourcePtr := llvm.GetOperand(handleValue, 0); sourcePtr != nil {
 			return sourcePtr
 		}
 	}
 	return handleValue
 }
-func (ops *packedStoreOps) denseReadCacheIdentity(origin packedReadOriginKey, handleValue llvmIRValueRef) (packedReadOriginKey, llvmIRValueRef) {
+func (ops *packedStoreOps) denseReadCacheIdentity(origin packedReadOriginKey, handleValue llvm.ValueRef) (packedReadOriginKey, llvm.ValueRef) {
 	if origin.root != nil {
 		return origin, nil
 	}
 	return packedReadOriginKey{}, ops.canonicalizeDenseHandleKey(handleValue)
 }
-func (ops *packedStoreOps) directReadCacheIdentity(enumType *semantic.EnumType, origin packedReadOriginKey, handleValue llvmIRValueRef) (packedReadOriginKey, llvmIRValueRef) {
+func (ops *packedStoreOps) directReadCacheIdentity(enumType *semantic.EnumType, origin packedReadOriginKey, handleValue llvm.ValueRef) (packedReadOriginKey, llvm.ValueRef) {
 	if ops == nil {
 		return packedReadOriginKey{}, handleValue
 	}
@@ -150,7 +151,7 @@ func (ops *packedStoreOps) directReadCacheIdentity(enumType *semantic.EnumType, 
 // SSA each time — so leaving it in the key makes two syntactically identical frozen reads miss the
 // cache and emit duplicate read-helper calls. Dropping it once the origin is known restores the
 // single cached read. Without an origin the volatile SSA is kept (the only available identity).
-func (ops *packedStoreOps) cacheKeyStoreSSA(originKey packedReadOriginKey, storeSSA llvmIRValueRef) llvmIRValueRef {
+func (ops *packedStoreOps) cacheKeyStoreSSA(originKey packedReadOriginKey, storeSSA llvm.ValueRef) llvm.ValueRef {
 	if originKey.root != nil {
 		return nil
 	}
@@ -161,7 +162,7 @@ func (ops *packedStoreOps) cacheKeyStoreSSA(originKey packedReadOriginKey, store
 // current block through straightLineBlockParent so reads separated only by straight-line trap-guard
 // splits (the wd.ok arms of index bounds checks) share one cache entry, while reads across genuine
 // divergent control flow keep distinct blocks. See functionState.straightLineBlockParent.
-func (ops *packedStoreOps) cacheKeyBlock() llvmIRBlockRef {
+func (ops *packedStoreOps) cacheKeyBlock() llvm.BlockRef {
 	if ops == nil || ops.s == nil {
 		return nil
 	}
@@ -170,12 +171,12 @@ func (ops *packedStoreOps) cacheKeyBlock() llvmIRBlockRef {
 
 // recordStraightLineBlock notes that child is reachable only as a straight-line continuation of
 // parent (parent dominates child), so read-cache keys on child canonicalize back to parent.
-func (s *functionState) recordStraightLineBlock(child, parent llvmIRBlockRef) {
+func (s *functionState) recordStraightLineBlock(child, parent llvm.BlockRef) {
 	if s == nil || child == nil || parent == nil || child == parent {
 		return
 	}
 	if s.straightLineBlockParent == nil {
-		s.straightLineBlockParent = map[llvmIRBlockRef]llvmIRBlockRef{}
+		s.straightLineBlockParent = map[llvm.BlockRef]llvm.BlockRef{}
 	}
 	s.straightLineBlockParent[child] = parent
 }
@@ -183,7 +184,7 @@ func (s *functionState) recordStraightLineBlock(child, parent llvmIRBlockRef) {
 // canonicalCacheBlock walks straightLineBlockParent to the straight-line root of block. Two blocks
 // share a root only when one is reachable from the other purely through trap-guard continuations, so
 // a value live in the root dominates both — sound to share a cached read across them.
-func (s *functionState) canonicalCacheBlock(block llvmIRBlockRef) llvmIRBlockRef {
+func (s *functionState) canonicalCacheBlock(block llvm.BlockRef) llvm.BlockRef {
 	if s == nil {
 		return block
 	}
@@ -196,12 +197,12 @@ func (s *functionState) canonicalCacheBlock(block llvmIRBlockRef) llvmIRBlockRef
 	}
 	return block
 }
-func (ops *packedStoreOps) constantUint64(value llvmIRValueRef) (uint64, bool) {
+func (ops *packedStoreOps) constantUint64(value llvm.ValueRef) (uint64, bool) {
 	if value == nil {
 		return 0, false
 	}
-	var raw llvmIRUnsignedLongLong
-	if llvmTryConstIntGetZExtValue(value, &raw) == 0 {
+	var raw llvm.UnsignedLongLong
+	if llvm.TryConstIntGetZExtValue(value, &raw) == 0 {
 		return 0, false
 	}
 	return uint64(raw), true
@@ -228,7 +229,7 @@ func (ops *packedStoreOps) canUseOptimizedIndexSOADirectPrefixRead(enumType *sem
 func (ops *packedStoreOps) canUseOptimizedIndexSOADirectMetadataRead(enumType *semantic.EnumType) bool {
 	return ops.canUseOptimizedIndexSOADirectPrefixRead(enumType)
 }
-func (ops *packedStoreOps) loadPackedStoreDArrayElementDirect(stateValue llvmIRValueRef, fieldOffsetBytes uint64, elemType semantic.Type, indexValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadPackedStoreDArrayElementDirect(stateValue llvm.ValueRef, fieldOffsetBytes uint64, elemType semantic.Type, indexValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	if ops == nil || ops.s == nil || ops.s.g == nil {
 		return nil, fmt.Errorf("missing packed store lowering state")
 	}
@@ -254,16 +255,16 @@ func (ops *packedStoreOps) loadPackedStoreDArrayElementDirect(stateValue llvmIRV
 	if err != nil {
 		return nil, err
 	}
-	elemPtr := llvmBuildGEP2(ops.s.builder, elemLLVMType, itemsDataPtr, llvmValueSlicePtr([]llvmIRValueRef{coercedIndex}), 1, cStringFree(name+".elem.ptr"))
-	return llvmBuildLoad2(ops.s.builder, elemLLVMType, elemPtr, cStringFree(name+".elem")), nil
+	elemPtr := llvm.BuildGEP2(ops.s.builder, elemLLVMType, itemsDataPtr, llvmValueSlicePtr([]llvm.ValueRef{coercedIndex}), 1, cStringFree(name+".elem.ptr"))
+	return llvm.BuildLoad2(ops.s.builder, elemLLVMType, elemPtr, cStringFree(name+".elem")), nil
 }
-func (ops *packedStoreOps) loadPackedStoreDArrayItemsDirect(stateValue llvmIRValueRef, fieldOffsetBytes uint64, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadPackedStoreDArrayItemsDirect(stateValue llvm.ValueRef, fieldOffsetBytes uint64, name string) (llvm.ValueRef, error) {
 	if ops == nil || ops.s == nil || ops.s.g == nil {
 		return nil, fmt.Errorf("missing packed store lowering state")
 	}
 	if ops.canCacheDenseHandleReads(ops.storeType.Enum) {
 		if ops.s.packedDenseDArrayItemsReads == nil {
-			ops.s.packedDenseDArrayItemsReads = map[packedDenseDArrayItemsReadCacheKey]llvmIRValueRef{}
+			ops.s.packedDenseDArrayItemsReads = map[packedDenseDArrayItemsReadCacheKey]llvm.ValueRef{}
 		}
 		key := packedDenseDArrayItemsReadCacheKey{block: ops.currentBlock(), storeType: ops.storeType, state: stateValue, fieldOffsetBytes: fieldOffsetBytes}
 		if cached, ok := ops.s.packedDenseDArrayItemsReads[key]; ok && cached != nil {
@@ -278,29 +279,29 @@ func (ops *packedStoreOps) loadPackedStoreDArrayItemsDirect(stateValue llvmIRVal
 	}
 	return ops.loadPackedStoreDArrayItemsDirectUncached(stateValue, fieldOffsetBytes, name)
 }
-func (ops *packedStoreOps) loadPackedStoreDArrayItemsDirectUncached(stateValue llvmIRValueRef, fieldOffsetBytes uint64, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadPackedStoreDArrayItemsDirectUncached(stateValue llvm.ValueRef, fieldOffsetBytes uint64, name string) (llvm.ValueRef, error) {
 	itemsPtrPtr, err := ops.s.emitByteOffsetPtr(stateValue, fieldOffsetBytes, name+".ptr")
 	if err != nil {
 		return nil, err
 	}
-	opaquePtrType := llvmPointerTypeInContext(ops.s.g.context, 0)
-	return llvmBuildLoad2(ops.s.builder, opaquePtrType, itemsPtrPtr, cStringFree(name)), nil
+	opaquePtrType := llvm.PointerTypeInContext(ops.s.g.context, 0)
+	return llvm.BuildLoad2(ops.s.builder, opaquePtrType, itemsPtrPtr, cStringFree(name)), nil
 }
-func (ops *packedStoreOps) loadIndexSOAHandleDirect(stateValue llvmIRValueRef, indexValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadIndexSOAHandleDirect(stateValue llvm.ValueRef, indexValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	fieldOffset, err := ops.packedStoreStateFieldOffset("handles")
 	if err != nil {
 		return nil, err
 	}
 	return ops.loadPackedStoreDArrayElementDirect(stateValue, fieldOffset, ops.s.g.namedType("uintptr"), indexValue, name)
 }
-func (ops *packedStoreOps) loadIndexSOATagDirect(stateValue llvmIRValueRef, indexValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadIndexSOATagDirect(stateValue llvm.ValueRef, indexValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	fieldOffset, err := ops.packedStoreStateFieldOffset("tags")
 	if err != nil {
 		return nil, err
 	}
 	return ops.loadPackedStoreDArrayElementDirect(stateValue, fieldOffset, ops.s.g.namedType("u32"), indexValue, name)
 }
-func (ops *packedStoreOps) loadIndexSOAPrefixWordDirect(stateValue llvmIRValueRef, indexValue llvmIRValueRef, wordOffset uint64, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) loadIndexSOAPrefixWordDirect(stateValue llvm.ValueRef, indexValue llvm.ValueRef, wordOffset uint64, name string) (llvm.ValueRef, error) {
 	if ops == nil || ops.s == nil || ops.s.g == nil {
 		return nil, fmt.Errorf("missing packed store lowering state")
 	}
@@ -323,17 +324,17 @@ func (ops *packedStoreOps) loadIndexSOAPrefixWordDirect(stateValue llvmIRValueRe
 	if err != nil {
 		return nil, err
 	}
-	opaquePtrType := llvmPointerTypeInContext(ops.s.g.context, 0)
-	columnOffsetValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(wordOffset), 0)
-	columnSlotPtr := llvmBuildGEP2(ops.s.builder, uintptrLLVMType, columnsDataPtr, llvmValueSlicePtr([]llvmIRValueRef{columnOffsetValue}), 1, cStringFree(name+".prefix.column.slot.ptr"))
-	columnBaseValue := llvmBuildLoad2(ops.s.builder, uintptrLLVMType, columnSlotPtr, cStringFree(name+".prefix.column.base"))
-	columnDataPtr := llvmBuildIntToPtr(ops.s.builder, columnBaseValue, opaquePtrType, cStringFree(name+".prefix.column.ptr"))
+	opaquePtrType := llvm.PointerTypeInContext(ops.s.g.context, 0)
+	columnOffsetValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(wordOffset), 0)
+	columnSlotPtr := llvm.BuildGEP2(ops.s.builder, uintptrLLVMType, columnsDataPtr, llvmValueSlicePtr([]llvm.ValueRef{columnOffsetValue}), 1, cStringFree(name+".prefix.column.slot.ptr"))
+	columnBaseValue := llvm.BuildLoad2(ops.s.builder, uintptrLLVMType, columnSlotPtr, cStringFree(name+".prefix.column.base"))
+	columnDataPtr := llvm.BuildIntToPtr(ops.s.builder, columnBaseValue, opaquePtrType, cStringFree(name+".prefix.column.ptr"))
 	columnIndex, err := ops.s.coerceValue(indexValue, u32Type, usizeType)
 	if err != nil {
 		return nil, err
 	}
-	columnWordPtr := llvmBuildGEP2(ops.s.builder, uintptrLLVMType, columnDataPtr, llvmValueSlicePtr([]llvmIRValueRef{columnIndex}), 1, cStringFree(name+".prefix.word.ptr"))
-	return llvmBuildLoad2(ops.s.builder, uintptrLLVMType, columnWordPtr, cStringFree(name+".prefix.word")), nil
+	columnWordPtr := llvm.BuildGEP2(ops.s.builder, uintptrLLVMType, columnDataPtr, llvmValueSlicePtr([]llvm.ValueRef{columnIndex}), 1, cStringFree(name+".prefix.word.ptr"))
+	return llvm.BuildLoad2(ops.s.builder, uintptrLLVMType, columnWordPtr, cStringFree(name+".prefix.word")), nil
 }
 
 func (ops *packedStoreOps) packedStoreStateFieldOffset(fieldName string) (uint64, error) {
@@ -347,7 +348,7 @@ func (ops *packedStoreOps) packedStoreStateFieldOffset(fieldName string) (uint64
 	return ops.s.g.abiFieldOffset(stateType, fieldName)
 }
 
-func (ops *packedStoreOps) storeCount(name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) storeCount(name string) (llvm.ValueRef, error) {
 	stateValue, err := ops.stateValue(name + ".state")
 	if err != nil {
 		return nil, err
@@ -364,9 +365,9 @@ func (ops *packedStoreOps) storeCount(name string) (llvmIRValueRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{stateValue}, name), nil
+	return ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{stateValue}, name), nil
 }
-func (ops *packedStoreOps) encodeDenseIndex(rowPtr llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) encodeDenseIndex(rowPtr llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	arenaValue, err := ops.arenaValue(name + ".arena")
 	if err != nil {
 		return nil, err
@@ -387,9 +388,9 @@ func (ops *packedStoreOps) encodeDenseIndex(rowPtr llvmIRValueRef, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaValue, rowPtr, stateValue}, name), nil
+	return ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaValue, rowPtr, stateValue}, name), nil
 }
-func (ops *packedStoreOps) decodeDenseIndex(indexValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) decodeDenseIndex(indexValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	arenaValue, err := ops.arenaValue(name + ".arena")
 	if err != nil {
 		return nil, err
@@ -410,9 +411,9 @@ func (ops *packedStoreOps) decodeDenseIndex(indexValue llvmIRValueRef, name stri
 	if err != nil {
 		return nil, err
 	}
-	return ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaValue, indexValue, stateValue}, name), nil
+	return ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaValue, indexValue, stateValue}, name), nil
 }
-func (ops *packedStoreOps) encodeHandle(rowPtr llvmIRValueRef, enumType *semantic.EnumType, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) encodeHandle(rowPtr llvm.ValueRef, enumType *semantic.EnumType, name string) (llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum handle metadata")
 	}
@@ -438,7 +439,7 @@ func (ops *packedStoreOps) encodeHandle(rowPtr llvmIRValueRef, enumType *semanti
 		if err != nil {
 			return nil, err
 		}
-		encoded := ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaValue, rowPtr, stateValue}, name)
+		encoded := ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaValue, rowPtr, stateValue}, name)
 		return ops.s.coerceValue(encoded, u32Type, enumType)
 	case packedEnumABIVariantSparse:
 		stateValue, err := ops.stateValue(name + ".state")
@@ -455,13 +456,13 @@ func (ops *packedStoreOps) encodeHandle(rowPtr llvmIRValueRef, enumType *semanti
 		if err != nil {
 			return nil, err
 		}
-		encoded := ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{rowPtr, stateValue}, name)
+		encoded := ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{rowPtr, stateValue}, name)
 		return ops.s.coerceValue(encoded, u32Type, enumType)
 	default:
 		return nil, fmt.Errorf("unsupported packed enum ABI mode %d", ops.s.g.packedModeForEnum(enumType))
 	}
 }
-func (ops *packedStoreOps) decodeHandle(handleValue llvmIRValueRef, enumType *semantic.EnumType, name string) (llvmIRValueRef, error) {
+func (ops *packedStoreOps) decodeHandle(handleValue llvm.ValueRef, enumType *semantic.EnumType, name string) (llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum handle metadata")
 	}
@@ -491,7 +492,7 @@ func (ops *packedStoreOps) decodeHandle(handleValue llvmIRValueRef, enumType *se
 		if err != nil {
 			return nil, err
 		}
-		return ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaValue, coercedHandle, stateValue}, name), nil
+		return ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaValue, coercedHandle, stateValue}, name), nil
 	case packedEnumABIVariantSparse:
 		stateValue, err := ops.stateValue(name + ".state")
 		if err != nil {
@@ -511,7 +512,7 @@ func (ops *packedStoreOps) decodeHandle(handleValue llvmIRValueRef, enumType *se
 		if err != nil {
 			return nil, err
 		}
-		return ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{coercedHandle, stateValue}, name), nil
+		return ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{coercedHandle, stateValue}, name), nil
 	case packedEnumABIAoS:
 		// docs/76 Slice 2: decode a handle to its record address = ctx_aos_store_record(state, index).
 		return ops.aosRecordPtr(handleValue, enumType, name)
@@ -519,7 +520,7 @@ func (ops *packedStoreOps) decodeHandle(handleValue llvmIRValueRef, enumType *se
 		return nil, fmt.Errorf("unsupported packed enum ABI mode %d", ops.s.g.packedModeForEnum(enumType))
 	}
 }
-func (ops *packedStoreOps) storeValueAt(indexValue llvmIRValueRef, name string) (llvmIRValueRef, semantic.Type, error) {
+func (ops *packedStoreOps) storeValueAt(indexValue llvm.ValueRef, name string) (llvm.ValueRef, semantic.Type, error) {
 	stateValue, err := ops.stateValue(name + ".state")
 	if err != nil {
 		return nil, nil, err
@@ -539,7 +540,7 @@ func (ops *packedStoreOps) storeValueAt(indexValue llvmIRValueRef, name string) 
 		if err != nil {
 			return nil, nil, err
 		}
-		value := ops.s.buildCall(llvmFnType, callee, []llvmIRValueRef{stateValue, indexValue}, name)
+		value := ops.s.buildCall(llvmFnType, callee, []llvm.ValueRef{stateValue, indexValue}, name)
 		coerced, err := ops.s.coerceValue(value, u32Type, ops.storeType.Enum)
 		if err != nil {
 			return nil, nil, err

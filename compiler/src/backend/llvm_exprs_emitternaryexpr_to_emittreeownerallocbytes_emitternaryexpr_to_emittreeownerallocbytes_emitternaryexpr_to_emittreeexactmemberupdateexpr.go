@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	resultType := s.exprType(expr)
 	parentScope := s.scope
 	condScope, hasConditionBindings, err := s.createConditionBindingScope(expr.Cond)
@@ -18,16 +19,16 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvmIRValueRef, 
 	if hasConditionBindings {
 		s.scope = condScope
 	}
-	parentBlock := llvmGetInsertBlock(s.builder)
-	thenBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.then"))
-	elseBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.else"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.end"))
+	parentBlock := llvm.GetInsertBlock(s.builder)
+	thenBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.then"))
+	elseBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.else"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("ternary.end"))
 	if err := s.emitConditionBranchWithBindings(expr.Cond, thenBB, elseBB, ast.BranchHintNone); err != nil {
 		s.scope = parentScope
 		return nil, nil, err
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, thenBB)
+	llvm.PositionBuilderAtEnd(s.builder, thenBB)
 	if hasConditionBindings {
 		s.scope = condScope
 	}
@@ -38,26 +39,26 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvmIRValueRef, 
 	}
 	// An arm that already terminated (`raise`, or a diverging `else: return -1` branch —
 	// docs/119 §4.1) never reaches the merge, so it contributes no phi incoming.
-	thenEnd := llvmGetInsertBlock(s.builder)
-	thenReaches := llvmGetBasicBlockTerminator(thenEnd) == nil
+	thenEnd := llvm.GetInsertBlock(s.builder)
+	thenReaches := llvm.GetBasicBlockTerminator(thenEnd) == nil
 	if thenReaches {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, elseBB)
+	llvm.PositionBuilderAtEnd(s.builder, elseBB)
 	s.scope = parentScope
 	rightValue, _, err := s.emitExpr(expr.Alt, resultType)
 	if err != nil {
 		s.scope = parentScope
 		return nil, nil, err
 	}
-	elseEnd := llvmGetInsertBlock(s.builder)
-	elseReaches := llvmGetBasicBlockTerminator(elseEnd) == nil
+	elseEnd := llvm.GetInsertBlock(s.builder)
+	elseReaches := llvm.GetBasicBlockTerminator(elseEnd) == nil
 	if elseReaches {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	s.scope = parentScope
 	// Both arms void (`f(x) if cond else g(x)`): the arms were emitted for their effects
 	// and there is no value to merge. A phi of void is not a legal instruction, so build
@@ -68,16 +69,16 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvmIRValueRef, 
 		return nil, resultType, nil
 	}
 	if !thenReaches && !elseReaches {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	phiType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, phiType, cStringFree("termp"))
-	values := []llvmIRValueRef{}
-	blocks := []llvmIRBlockRef{}
+	phi := llvm.BuildPhi(s.builder, phiType, cStringFree("termp"))
+	values := []llvm.ValueRef{}
+	blocks := []llvm.BlockRef{}
 	if thenReaches {
 		values = append(values, leftValue)
 		blocks = append(blocks, thenEnd)
@@ -86,11 +87,11 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvmIRValueRef, 
 		values = append(values, rightValue)
 		blocks = append(blocks, elseEnd)
 	}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	_ = parentBlock
 	return phi, resultType, nil
 }
-func (s *functionState) emitAddrOfExpr(expr *ast.AddrOfExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitAddrOfExpr(expr *ast.AddrOfExpr) (llvm.ValueRef, semantic.Type, error) {
 	if slot, refType, ok := s.referenceBindingSlot(expr); ok {
 		return slot, &semantic.RefType{Elem: refType, State: semantic.RefStateNonNull}, nil
 	}
@@ -100,7 +101,7 @@ func (s *functionState) emitAddrOfExpr(expr *ast.AddrOfExpr) (llvmIRValueRef, se
 // emitPlaceAddrOfExpr lowers `&place` as the address of the place itself, reading
 // a reference binding as the place it refers to (as `r.field` does). A cast of
 // `&x` means exactly this; see emitCastExpr.
-func (s *functionState) emitPlaceAddrOfExpr(expr *ast.AddrOfExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitPlaceAddrOfExpr(expr *ast.AddrOfExpr) (llvm.ValueRef, semantic.Type, error) {
 	ptr, operandType, err := s.emitAddress(expr.Operand)
 	if err != nil {
 		return nil, nil, err
@@ -124,7 +125,7 @@ func (s *functionState) emitPlaceAddrOfExpr(expr *ast.AddrOfExpr) (llvmIRValueRe
 // casts too, and have no recorded type besides -- only the ANALYZER's type is
 // consulted here, since the fallback typing in functionState.exprType would
 // call any `&r` a `T&&`.
-func (s *functionState) referenceBindingSlot(expr *ast.AddrOfExpr) (llvmIRValueRef, semantic.Type, bool) {
+func (s *functionState) referenceBindingSlot(expr *ast.AddrOfExpr) (llvm.ValueRef, semantic.Type, bool) {
 	if expr == nil {
 		return nil, nil, false
 	}
@@ -163,7 +164,7 @@ func (s *functionState) referenceBindingSlot(expr *ast.AddrOfExpr) (llvmIRValueR
 	}
 	return binding.ptr, binding.typ, true
 }
-func (s *functionState) emitSpecializeExpr(expr *ast.SpecializeExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSpecializeExpr(expr *ast.SpecializeExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Operand == nil {
 		return nil, nil, fmt.Errorf("missing specialization operand")
 	}
@@ -226,7 +227,7 @@ func (s *functionState) emitSpecializeExpr(expr *ast.SpecializeExpr) (llvmIRValu
 	value, err := s.g.ensureFunctionDeclared(lookupName, specialized)
 	return value, specialized, err
 }
-func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvm.ValueRef, semantic.Type, error) {
 	if s != nil && s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnInitCallsMap() {
 		if call, ok := s.g.semanticReadView().LookupInitCalls(expr); ok && call != nil {
 			return s.emitExpr(call, s.exprType(expr))
@@ -253,7 +254,7 @@ func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvmIRValueR
 	if sizeBytes, sizeErr := s.g.abiSizeOfType(structType); sizeErr == nil && sizeBytes >= largeStructLiteralMemoryThresholdBytes {
 		return s.emitStructLitExprInMemory(expr, structType, llvmType, fields)
 	}
-	value := llvmGetUndef(llvmType)
+	value := llvm.GetUndef(llvmType)
 	for i, spread := range expr.Spreads {
 		if i > 0 {
 			return nil, nil, fmt.Errorf("struct literal lowering supports at most one non-pack struct spread")
@@ -283,7 +284,7 @@ func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvmIRValueR
 		if err != nil {
 			return nil, nil, err
 		}
-		value = llvmBuildInsertValue(s.builder, value, fieldValue, llvmIRUnsigned(i), cStringFree("ins"))
+		value = llvm.BuildInsertValue(s.builder, value, fieldValue, llvm.Unsigned(i), cStringFree("ins"))
 	}
 	if err := s.emitStructInvariantChecks(value, structType); err != nil {
 		return nil, nil, err
@@ -308,7 +309,7 @@ const largeStructLiteralMemoryThresholdBytes = largeAggregateCopyMemcpyThreshold
 // left untouched are PADDING -- which the value form leaves as `undef` anyway
 // and which nothing reads: struct equality is field-wise, and `memcmp` is used
 // only for byte views.
-func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, structType semantic.Type, llvmType llvmIRTypeRef, fields []structLiteralField) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, structType semantic.Type, llvmType llvm.TypeRef, fields []structLiteralField) (llvm.ValueRef, semantic.Type, error) {
 	alloca, err := s.createTempStorage("structlit", structType)
 	if err != nil {
 		return nil, nil, err
@@ -346,7 +347,7 @@ func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, struc
 		if err != nil {
 			return nil, nil, err
 		}
-		fieldPtr := llvmBuildStructGEP2(s.builder, llvmType, alloca, llvmIRUnsigned(i), cStringFree("structlit.field.ptr"))
+		fieldPtr := llvm.BuildStructGEP2(s.builder, llvmType, alloca, llvm.Unsigned(i), cStringFree("structlit.field.ptr"))
 		if err := s.storeValue(fieldPtr, fieldValue, fields[i].Type, "structlit.field"); err != nil {
 			return nil, nil, err
 		}
@@ -356,7 +357,7 @@ func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, struc
 			return nil, nil, err
 		}
 	}
-	return llvmBuildLoad2(s.builder, llvmType, alloca, cStringFree("structlit.val")), structType, nil
+	return llvm.BuildLoad2(s.builder, llvmType, alloca, cStringFree("structlit.val")), structType, nil
 }
 
 // backendStructTypeOf unwraps a struct type, or a reference to one, to its *StructType (else nil).
@@ -376,7 +377,7 @@ func backendStructTypeOf(t semantic.Type) *semantic.StructType {
 // materializing it to an addressable temp, binding `self` to it, and checking each invariant. Used
 // right after construction and after a field store. `zeroed` construction bypasses this (it never
 // reaches emitStructLitExpr), which is the intended low-level escape.
-func (s *functionState) emitStructInvariantChecks(value llvmIRValueRef, structType semantic.Type) error {
+func (s *functionState) emitStructInvariantChecks(value llvm.ValueRef, structType semantic.Type) error {
 	st, ok := structType.(*semantic.StructType)
 	if !ok || st.Decl == nil || len(st.Decl.Invariants) == 0 {
 		return nil
@@ -388,14 +389,14 @@ func (s *functionState) emitStructInvariantChecks(value llvmIRValueRef, structTy
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, value, alloca)
+	llvm.BuildStore(s.builder, value, alloca)
 	return s.emitStructInvariantChecksAt(alloca, st)
 }
 
 // emitStructInvariantChecksAt checks each invariant with `self` bound to an existing struct address
 // (used after a field store, where the struct is already addressable). Assumes debug-gating already
 // decided by the caller for the value form; re-checks it here so the address form is safe too.
-func (s *functionState) emitStructInvariantChecksAt(structPtr llvmIRValueRef, st *semantic.StructType) error {
+func (s *functionState) emitStructInvariantChecksAt(structPtr llvm.ValueRef, st *semantic.StructType) error {
 	if st == nil || st.Decl == nil || len(st.Decl.Invariants) == 0 {
 		return nil
 	}
@@ -415,7 +416,7 @@ func (s *functionState) emitStructInvariantChecksAt(structPtr llvmIRValueRef, st
 	}
 	return nil
 }
-func (s *functionState) emitRecordUpdateExpr(expr *ast.RecordUpdateExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRecordUpdateExpr(expr *ast.RecordUpdateExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Base == nil {
 		return nil, nil, fmt.Errorf("invalid record update")
 	}
@@ -437,7 +438,7 @@ func (s *functionState) emitRecordUpdateExpr(expr *ast.RecordUpdateExpr) (llvmIR
 		if err != nil {
 			return nil, nil, err
 		}
-		value = llvmBuildInsertValue(s.builder, value, fieldValue, llvmIRUnsigned(field.Index), cStringFree("record.update"))
+		value = llvm.BuildInsertValue(s.builder, value, fieldValue, llvm.Unsigned(field.Index), cStringFree("record.update"))
 	}
 	target := s.exprType(expr)
 	if target == nil {
@@ -448,7 +449,7 @@ func (s *functionState) emitRecordUpdateExpr(expr *ast.RecordUpdateExpr) (llvmIR
 func (s *functionState) rewriteDefaultExactMemberType(_ ast.Expr) (semantic.Type, bool) {
 	return nil, false
 }
-func (s *functionState) emitTreeExactMemberUpdateExpr(_ *ast.RecordUpdateExpr, memberType semantic.Type, _ *treeAllocOwnerBinding) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitTreeExactMemberUpdateExpr(_ *ast.RecordUpdateExpr, memberType semantic.Type, _ *treeAllocOwnerBinding) (llvm.ValueRef, semantic.Type, error) {
 	return nil, nil, fmt.Errorf("tree exact member update is no longer supported for %s", memberType.String())
 }
 

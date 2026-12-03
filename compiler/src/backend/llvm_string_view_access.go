@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -12,7 +13,7 @@ import (
 // bounded StringView `{data, len}` value: data = the darray's items pointer,
 // len = count. Read-only; no allocation. Replaces the unsafe
 // `out[0].ref[static u8&]` idiom with a length-carrying view.
-func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -37,8 +38,8 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvmIRVa
 	if err != nil {
 		return nil, nil, true, err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	dataValue := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.sview.data"))
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	dataValue := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.sview.data"))
 	countPtr, usizeType, err := s.emitBuiltinDArrayCountPtr(darrayPtr, darrayType)
 	if err != nil {
 		return nil, nil, true, err
@@ -47,32 +48,32 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvmIRVa
 	if err != nil {
 		return nil, nil, true, err
 	}
-	countValue := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.sview.count"))
+	countValue := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.sview.count"))
 	// An empty darray may have a nil items pointer, but StringView.data is a
 	// non-null reference even when len is zero. Give empty views a process-lived
 	// NUL byte rather than allowing a null pointer into the StringView carrier.
-	empty := llvmBuildICmp(
+	empty := llvm.BuildICmp(
 		s.builder,
-		llvmIRIntPredicate(llvmIntEQ),
+		llvm.IntPredicate(llvm.IntEQ),
 		countValue,
-		llvmConstInt(usizeLLVMType, 0, 0),
+		llvm.ConstInt(usizeLLVMType, 0, 0),
 		cStringFree("darray.sview.empty"),
 	)
-	emptyBacking := llvmBuildGlobalStringPtr(s.builder, cStringFree(""), cStringFree("darray.sview.empty.backing"))
-	dataValue = llvmBuildSelect(s.builder, empty, emptyBacking, dataValue, cStringFree("darray.sview.data.valid"))
+	emptyBacking := llvm.BuildGlobalStringPtr(s.builder, cStringFree(""), cStringFree("darray.sview.empty.backing"))
+	dataValue = llvm.BuildSelect(s.builder, empty, emptyBacking, dataValue, cStringFree("darray.sview.data.valid"))
 	sviewLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, true, err
 	}
 	// StringView is { ptr data, i64 len }; coerce count to the len field type.
-	lenFieldType := llvmStructGetTypeAtIndex(sviewLLVMType, 1)
+	lenFieldType := llvm.StructGetTypeAtIndex(sviewLLVMType, 1)
 	lenValue := countValue
 	if lenFieldType != usizeLLVMType {
-		lenValue = llvmBuildIntCast2(s.builder, countValue, lenFieldType, 0, cStringFree("darray.sview.len"))
+		lenValue = llvm.BuildIntCast2(s.builder, countValue, lenFieldType, 0, cStringFree("darray.sview.len"))
 	}
-	view := llvmGetUndef(sviewLLVMType)
-	view = llvmBuildInsertValue(s.builder, view, dataValue, 0, cStringFree("darray.sview.insert.data"))
-	view = llvmBuildInsertValue(s.builder, view, lenValue, 1, cStringFree("darray.sview.insert.len"))
+	view := llvm.GetUndef(sviewLLVMType)
+	view = llvm.BuildInsertValue(s.builder, view, dataValue, 0, cStringFree("darray.sview.insert.data"))
+	view = llvm.BuildInsertValue(s.builder, view, lenValue, 1, cStringFree("darray.sview.insert.len"))
 	return view, resultType, true, nil
 }
 
@@ -82,7 +83,7 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvmIRVa
 // at items[count] WITHOUT changing count (std::string::c_str() semantics), then
 // returns the items pointer. The capacity bump sources the darray's region arena
 // (regionArenaOwner, ambient fallback) — exactly like a push.
-func (s *functionState) emitBuiltinDArrayCstrCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArrayCstrCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -122,8 +123,8 @@ func (s *functionState) emitBuiltinDArrayCstrCall(expr *ast.CallExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, true, err
 	}
-	currentCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.cstr.count"))
-	neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvmConstInt(usizeLLVMType, 1, 0), "darray.cstr.needed")
+	currentCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.cstr.count"))
+	neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvm.ConstInt(usizeLLVMType, 1, 0), "darray.cstr.needed")
 	if err != nil {
 		return nil, nil, true, err
 	}
@@ -134,14 +135,14 @@ func (s *functionState) emitBuiltinDArrayCstrCall(expr *ast.CallExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, true, err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	itemsValue := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.cstr.items"))
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	itemsValue := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.cstr.items"))
 	elemLLVMType, err := s.g.lowerType(darrayType.Elem)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	slotPtr := llvmBuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvmIRValueRef{currentCount}), 1, cStringFree("darray.cstr.nul.slot"))
-	llvmBuildStore(s.builder, llvmConstInt(elemLLVMType, 0, 0), slotPtr)
+	slotPtr := llvm.BuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvm.ValueRef{currentCount}), 1, cStringFree("darray.cstr.nul.slot"))
+	llvm.BuildStore(s.builder, llvm.ConstInt(elemLLVMType, 0, 0), slotPtr)
 	// A cstr lowers to an opaque pointer; the items pointer (start of bytes) is
 	// the C-string, now NUL-terminated at [count].
 	return itemsValue, resultType, true, nil
@@ -151,33 +152,33 @@ func (s *functionState) emitBuiltinDArrayCstrCall(expr *ast.CallExpr) (llvmIRVal
 // the byte load behind the bounds branch so an empty view or an index at the
 // end never touches the backing pointer. LLVM can remove the check in loops
 // whose index is already bounded by the view length.
-func (s *functionState) emitInlineStringViewIndex(view, index llvmIRValueRef, resultType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitInlineStringViewIndex(view, index llvm.ValueRef, resultType semantic.Type) (llvm.ValueRef, error) {
 	resultLLVM, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, err
 	}
 	ctx := s.g.context
-	length := llvmBuildExtractValue(s.builder, view, 1, cStringFree("sview.index.len"))
-	validLength := llvmBuildICmp(s.builder, llvmIntSGE, length, llvmConstNull(llvmTypeOf(length)), cStringFree("sview.index.valid.len"))
+	length := llvm.BuildExtractValue(s.builder, view, 1, cStringFree("sview.index.len"))
+	validLength := llvm.BuildICmp(s.builder, llvm.IntSGE, length, llvm.ConstNull(llvm.TypeOf(length)), cStringFree("sview.index.valid.len"))
 	// With a nonnegative length, an unsigned comparison also rejects negative indexes.
-	validIndex := llvmBuildICmp(s.builder, llvmIntULT, index, length, cStringFree("sview.index.in.range"))
-	valid := llvmBuildAnd(s.builder, validLength, validIndex, cStringFree("sview.index.valid"))
-	origin := llvmGetInsertBlock(s.builder)
-	read := llvmAppendBasicBlockInContext(ctx, s.fnValue, cStringFree("sview.index.read"))
-	join := llvmAppendBasicBlockInContext(ctx, s.fnValue, cStringFree("sview.index.join"))
-	llvmBuildCondBr(s.builder, valid, read, join)
-	llvmPositionBuilderAtEnd(s.builder, read)
-	data := llvmBuildExtractValue(s.builder, view, 0, cStringFree("sview.index.data"))
-	byteType := llvmInt8TypeInContext(ctx)
-	indices := []llvmIRValueRef{index}
-	address := llvmBuildGEP2(s.builder, byteType, data, llvmValueSlicePtr(indices), 1, cStringFree("sview.index.ptr"))
-	byteValue := llvmBuildLoad2(s.builder, byteType, address, cStringFree("sview.index.byte"))
-	value := llvmBuildZExt(s.builder, byteValue, resultLLVM, cStringFree("sview.index.wide"))
-	llvmBuildBr(s.builder, join)
-	llvmPositionBuilderAtEnd(s.builder, join)
-	result := llvmBuildPhi(s.builder, resultLLVM, cStringFree("sview.index"))
-	values := []llvmIRValueRef{llvmConstNull(resultLLVM), value}
-	blocks := []llvmIRBlockRef{origin, read}
-	llvmAddIncoming(result, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), 2)
+	validIndex := llvm.BuildICmp(s.builder, llvm.IntULT, index, length, cStringFree("sview.index.in.range"))
+	valid := llvm.BuildAnd(s.builder, validLength, validIndex, cStringFree("sview.index.valid"))
+	origin := llvm.GetInsertBlock(s.builder)
+	read := llvm.AppendBasicBlockInContext(ctx, s.fnValue, cStringFree("sview.index.read"))
+	join := llvm.AppendBasicBlockInContext(ctx, s.fnValue, cStringFree("sview.index.join"))
+	llvm.BuildCondBr(s.builder, valid, read, join)
+	llvm.PositionBuilderAtEnd(s.builder, read)
+	data := llvm.BuildExtractValue(s.builder, view, 0, cStringFree("sview.index.data"))
+	byteType := llvm.Int8TypeInContext(ctx)
+	indices := []llvm.ValueRef{index}
+	address := llvm.BuildGEP2(s.builder, byteType, data, llvmValueSlicePtr(indices), 1, cStringFree("sview.index.ptr"))
+	byteValue := llvm.BuildLoad2(s.builder, byteType, address, cStringFree("sview.index.byte"))
+	value := llvm.BuildZExt(s.builder, byteValue, resultLLVM, cStringFree("sview.index.wide"))
+	llvm.BuildBr(s.builder, join)
+	llvm.PositionBuilderAtEnd(s.builder, join)
+	result := llvm.BuildPhi(s.builder, resultLLVM, cStringFree("sview.index"))
+	values := []llvm.ValueRef{llvm.ConstNull(resultLLVM), value}
+	blocks := []llvm.BlockRef{origin, read}
+	llvm.AddIncoming(result, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), 2)
 	return result, nil
 }

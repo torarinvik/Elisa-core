@@ -3,12 +3,13 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func (g *llvmGenerator) lowerPackedEnumType(enumType *semantic.EnumType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerPackedEnumType(enumType *semantic.EnumType) (llvm.TypeRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum type")
 	}
@@ -30,7 +31,7 @@ func (g *llvmGenerator) lowerPackedEnumType(enumType *semantic.EnumType) (llvmIR
 		return nil, fmt.Errorf("unsupported packed enum ABI mode %d", g.packedModeForEnum(enumType))
 	}
 }
-func (g *llvmGenerator) lowerPackedEnumStoreType(storeType *semantic.PackedEnumStoreType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerPackedEnumStoreType(storeType *semantic.PackedEnumStoreType) (llvm.TypeRef, error) {
 	if storeType == nil {
 		return nil, fmt.Errorf("missing packed enum store type")
 	}
@@ -42,7 +43,7 @@ func (g *llvmGenerator) lowerPackedEnumStoreType(storeType *semantic.PackedEnumS
 	}
 }
 
-func (g *llvmGenerator) ensurePackedEnumStorageType(enumType *semantic.EnumType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensurePackedEnumStorageType(enumType *semantic.EnumType) (llvm.TypeRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum storage type")
 	}
@@ -56,7 +57,7 @@ func (g *llvmGenerator) ensurePackedEnumStorageType(enumType *semantic.EnumType)
 		return nil, fmt.Errorf("unsupported packed enum ABI mode %d", g.packedModeForEnum(enumType))
 	}
 }
-func (g *llvmGenerator) ensurePackedVariantViewCarrierType(viewType *semantic.PackedVariantViewType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensurePackedVariantViewCarrierType(viewType *semantic.PackedVariantViewType) (llvm.TypeRef, error) {
 	if viewType == nil || viewType.Enum == nil || viewType.Variant == nil {
 		return nil, fmt.Errorf("missing packedview carrier metadata")
 	}
@@ -72,7 +73,7 @@ func (g *llvmGenerator) ensurePackedVariantViewCarrierType(viewType *semantic.Pa
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{handleType}
+	fields := []llvm.TypeRef{handleType}
 	// docs/77: a sealed hierarchy shares ONE store per root, so the carrier embeds the
 	// ROOT's store type (the store value flowing in IS the root store).
 	if root := viewType.Enum.Root(); root.StoreType != nil {
@@ -82,7 +83,7 @@ func (g *llvmGenerator) ensurePackedVariantViewCarrierType(viewType *semantic.Pa
 		}
 		fields = append(fields, storeType)
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
@@ -266,7 +267,7 @@ func (g *llvmGenerator) packedEnumCommonFieldLayout(enumType *semantic.EnumType,
 	}
 	return nil, fmt.Errorf("packed enum %s has no common field %s", enumType.Name, fieldName)
 }
-func (g *llvmGenerator) ensurePackedEnumStoreCarrierType(storeType *semantic.PackedEnumStoreType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensurePackedEnumStoreCarrierType(storeType *semantic.PackedEnumStoreType) (llvm.TypeRef, error) {
 	if storeType == nil {
 		return nil, fmt.Errorf("missing packed enum store type")
 	}
@@ -282,8 +283,8 @@ func (g *llvmGenerator) ensurePackedEnumStoreCarrierType(storeType *semantic.Pac
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{llvmPointerTypeInContext(g.context, 0), usizeType, llvmPointerTypeInContext(g.context, 0)}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	fields := []llvm.TypeRef{llvm.PointerTypeInContext(g.context, 0), usizeType, llvm.PointerTypeInContext(g.context, 0)}
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
@@ -296,31 +297,31 @@ func packedEnumStoreCarrierName(storeType *semantic.PackedEnumStoreType) string 
 	}
 	return sanitizeIdentifier(storeType.Name)
 }
-func (g *llvmGenerator) lowerBuiltin(name string) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerBuiltin(name string) (llvm.TypeRef, error) {
 	switch name {
 	case "void":
-		return llvmVoidTypeInContext(g.context), nil
+		return llvm.VoidTypeInContext(g.context), nil
 	case "bool":
-		return llvmInt1TypeInContext(g.context), nil
+		return llvm.Int1TypeInContext(g.context), nil
 	case "char":
-		return llvmInt64TypeInContext(g.context), nil
+		return llvm.Int64TypeInContext(g.context), nil
 	case "i8", "u8":
-		return llvmInt8TypeInContext(g.context), nil
+		return llvm.Int8TypeInContext(g.context), nil
 	case "i16", "u16":
-		return llvmInt16TypeInContext(g.context), nil
+		return llvm.Int16TypeInContext(g.context), nil
 	case "i32", "u32":
-		return llvmInt32TypeInContext(g.context), nil
+		return llvm.Int32TypeInContext(g.context), nil
 	case "i64", "u64":
-		return llvmInt64TypeInContext(g.context), nil
+		return llvm.Int64TypeInContext(g.context), nil
 	case "f32":
-		return llvmFloatTypeInContext(g.context), nil
+		return llvm.FloatTypeInContext(g.context), nil
 	case "f64":
-		return llvmDoubleTypeInContext(g.context), nil
+		return llvm.DoubleTypeInContext(g.context), nil
 	case "int", "isize", "usize", "uintptr":
 		if g.wordBits == 32 {
-			return llvmInt32TypeInContext(g.context), nil
+			return llvm.Int32TypeInContext(g.context), nil
 		}
-		return llvmInt64TypeInContext(g.context), nil
+		return llvm.Int64TypeInContext(g.context), nil
 	default:
 		return nil, fmt.Errorf("unsupported builtin type %q", name)
 	}
@@ -333,17 +334,17 @@ func (g *llvmGenerator) lookupStructType(name string) (*semantic.StructType, boo
 	st, ok := t.(*semantic.StructType)
 	return st, ok
 }
-func (g *llvmGenerator) ensureNamedStructType(name string) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureNamedStructType(name string) (llvm.TypeRef, error) {
 	if ty, ok := g.structTypes[name]; ok {
 		return ty, nil
 	}
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	ty := llvmStructCreateNamed(g.context, nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	ty := llvm.StructCreateNamed(g.context, nameC)
 	g.structTypes[name] = ty
 	return ty, nil
 }
-func (g *llvmGenerator) ensureStructBody(name string, st *semantic.StructType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureStructBody(name string, st *semantic.StructType) (llvm.TypeRef, error) {
 	ty, err := g.ensureNamedStructType(name)
 	if err != nil {
 		return nil, err
@@ -351,7 +352,7 @@ func (g *llvmGenerator) ensureStructBody(name string, st *semantic.StructType) (
 	if g.structBodies[name] || st == nil || st.Decl == nil {
 		return ty, nil
 	}
-	fields := make([]llvmIRTypeRef, 0, len(st.Decl.Fields))
+	fields := make([]llvm.TypeRef, 0, len(st.Decl.Fields))
 	for _, fieldDecl := range st.Decl.Fields {
 		field, ok := st.Fields[fieldDecl.Name]
 		if !ok {
@@ -368,12 +369,12 @@ func (g *llvmGenerator) ensureStructBody(name string, st *semantic.StructType) (
 		}
 		fields = append(fields, fieldType)
 	}
-	packed := llvmIRBool(0)
+	packed := llvm.Bool(0)
 	if st.PackedLayout {
 		g.hasPackedRecords = true
-		packed = llvmIRBool(1)
+		packed = llvm.Bool(1)
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), packed)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), packed)
 	g.structBodies[name] = true
 	return ty, nil
 }
@@ -384,6 +385,6 @@ func (g *llvmGenerator) ensureStructBody(name string, st *semantic.StructType) (
 // it does not change the language's contracts for escaped scalar references.
 func (g *llvmGenerator) alignPackedRecordAccesses() {
 	if g.hasPackedRecords {
-		llvmAlignPackedRecordAccesses(g.module)
+		llvm.AlignPackedRecordAccesses(g.module)
 	}
 }

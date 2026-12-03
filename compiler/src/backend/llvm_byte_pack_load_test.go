@@ -5,6 +5,8 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const bytePackLoadIR = `target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
@@ -58,7 +60,7 @@ func TestFoldLittleEndianBytePacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if got := foldLittleEndianBytePacks(g.module); got != 1 {
+	if got := llvm.FoldLittleEndianBytePacks(g.module); got != 1 {
 		t.Fatalf("folded %d byte packs, want 1", got)
 	}
 	if err := g.verify(); err != nil {
@@ -90,7 +92,7 @@ func TestFoldLittleEndianBytePacksDeclinesUnsafeShapes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if got := foldLittleEndianBytePacks(g.module); got != 0 {
+			if got := llvm.FoldLittleEndianBytePacks(g.module); got != 0 {
 				t.Fatalf("folded unsafe byte pack %d times, want 0", got)
 			}
 			if err := g.verify(); err != nil {

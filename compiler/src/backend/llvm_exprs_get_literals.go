@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 //     whose absence path runs the recovery (or, with no else, returns None).
 //   - `get opt` / `get opt else ...`: unwrap an optional / nullable reference,
 //     with the recovery (or None-propagation) on the absent path.
-func (s *functionState) emitGetExpr(expr *ast.GetExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitGetExpr(expr *ast.GetExpr) (llvm.ValueRef, semantic.Type, error) {
 	resultType := s.exprType(expr)
 	if idx, ok := expr.Value.(*ast.IndexExpr); ok && idx.Fallback != nil {
 		return s.emitExpr(expr.Value, resultType)
@@ -40,7 +41,7 @@ func (s *functionState) emitGetExpr(expr *ast.GetExpr) (llvmIRValueRef, semantic
 	return s.emitGetUnwrapExpr(expr.Value, recovery, resultType)
 }
 
-func (s *functionState) emitGetDictIndexExpr(idx *ast.IndexExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitGetDictIndexExpr(idx *ast.IndexExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	valueType := s.exprType(idx.AsBuiltinDictGet)
 	if valueType == nil {
 		dictType, _, ok := builtinDictReceiverType(s.exprType(idx.Object))
@@ -67,9 +68,9 @@ func (s *functionState) emitGetDictIndexExpr(idx *ast.IndexExpr, recovery *ast.R
 	if err != nil {
 		return nil, nil, err
 	}
-	nullValue := llvmConstNull(llvmRefType)
-	okCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), value, nullValue, cStringFree("get.dict.nonnull"))
-	return s.emitGetBranch(okCond, func() (llvmIRValueRef, error) {
+	nullValue := llvm.ConstNull(llvmRefType)
+	okCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), value, nullValue, cStringFree("get.dict.nonnull"))
+	return s.emitGetBranch(okCond, func() (llvm.ValueRef, error) {
 		loaded, err := s.loadValue(value, refType.Elem, "get.dict.value")
 		if err != nil {
 			return nil, err
@@ -85,7 +86,7 @@ func (s *functionState) emitGetDictIndexExpr(idx *ast.IndexExpr, recovery *ast.R
 // within the source (0 <= start <= end <= len) it produces the bounded view;
 // otherwise it runs the recovery clause. The bounds are usize (unsigned), so the
 // non-negativity of start is free.
-func (s *functionState) emitGetCheckedSliceExpr(slice *ast.SliceExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitGetCheckedSliceExpr(slice *ast.SliceExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	usizeType := s.g.namedType("usize")
 	startValue, _, err := s.emitExpr(slice.Start, usizeType)
 	if err != nil {
@@ -99,10 +100,10 @@ func (s *functionState) emitGetCheckedSliceExpr(slice *ast.SliceExpr, recovery *
 	if err != nil {
 		return nil, nil, err
 	}
-	startLEEnd := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULE), startValue, endValue, cStringFree("get.slice.start_le_end"))
-	endLELen := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULE), endValue, lenValue, cStringFree("get.slice.end_le_len"))
-	okCond := llvmBuildAnd(s.builder, startLEEnd, endLELen, cStringFree("get.slice.in_range"))
-	return s.emitGetBranch(okCond, func() (llvmIRValueRef, error) {
+	startLEEnd := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), startValue, endValue, cStringFree("get.slice.start_le_end"))
+	endLELen := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), endValue, lenValue, cStringFree("get.slice.end_le_len"))
+	okCond := llvm.BuildAnd(s.builder, startLEEnd, endLELen, cStringFree("get.slice.in_range"))
+	return s.emitGetBranch(okCond, func() (llvm.ValueRef, error) {
 		view, _, err := s.emitSliceExpr(slice)
 		return view, err
 	}, recovery, resultType)
@@ -111,7 +112,7 @@ func (s *functionState) emitGetCheckedSliceExpr(slice *ast.SliceExpr, recovery *
 // emitSliceSourceLength computes the element count of a slice's source for the
 // bounds check: a constant for fixed-size arrays, the runtime count field for
 // dynamic containers (darray / view / darray-view).
-func (s *functionState) emitSliceSourceLength(slice *ast.SliceExpr) (llvmIRValueRef, error) {
+func (s *functionState) emitSliceSourceLength(slice *ast.SliceExpr) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	usizeLLVM, err := s.g.lowerType(usizeType)
 	if err != nil {
@@ -123,7 +124,7 @@ func (s *functionState) emitSliceSourceLength(slice *ast.SliceExpr) (llvmIRValue
 		base = ref.Elem
 	}
 	if arr, ok := base.(*semantic.ArrayType); ok && arr != nil && arr.HasConstSize {
-		return llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(arr.ConstSize), 0), nil
+		return llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(arr.ConstSize), 0), nil
 	}
 	switch base.(type) {
 	case *semantic.DArrayType, *semantic.ViewType:
@@ -139,7 +140,7 @@ func (s *functionState) emitSliceSourceLength(slice *ast.SliceExpr) (llvmIRValue
 
 // emitGetCheckedIndexExpr emits a bounds-checked container access: in-range
 // produces the element, out-of-range runs the recovery clause.
-func (s *functionState) emitGetCheckedIndexExpr(idx *ast.IndexExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitGetCheckedIndexExpr(idx *ast.IndexExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	usizeType := s.g.namedType("usize")
 	indexValue, _, err := s.emitExpr(idx.Index, usizeType)
 	if err != nil {
@@ -149,8 +150,8 @@ func (s *functionState) emitGetCheckedIndexExpr(idx *ast.IndexExpr, recovery *as
 	if err != nil {
 		return nil, nil, err
 	}
-	okCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, countValue, cStringFree("get.index.in.range"))
-	return s.emitGetBranch(okCond, func() (llvmIRValueRef, error) {
+	okCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, countValue, cStringFree("get.index.in.range"))
+	return s.emitGetBranch(okCond, func() (llvm.ValueRef, error) {
 		value, actualType, err := loadValue()
 		if err != nil {
 			return nil, err
@@ -164,21 +165,21 @@ func (s *functionState) emitGetCheckedIndexExpr(idx *ast.IndexExpr, recovery *as
 
 // emitGetUnwrapExpr unwraps an optional / nullable reference, running the
 // recovery clause on the absent path.
-func (s *functionState) emitGetUnwrapExpr(valueExpr ast.Expr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitGetUnwrapExpr(valueExpr ast.Expr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	valueType := s.exprType(valueExpr)
 	value, _, err := s.emitExpr(valueExpr, valueType)
 	if err != nil {
 		return nil, nil, err
 	}
-	var okCond, okValue llvmIRValueRef
+	var okCond, okValue llvm.ValueRef
 	switch t := valueType.(type) {
 	case *semantic.RefType:
 		llvmRefType, err := s.g.lowerType(valueType)
 		if err != nil {
 			return nil, nil, err
 		}
-		nullValue := llvmConstNull(llvmRefType)
-		okCond = llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), value, nullValue, cStringFree("get.nonnull"))
+		nullValue := llvm.ConstNull(llvmRefType)
+		okCond = llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), value, nullValue, cStringFree("get.nonnull"))
 		okValue = value
 	case *semantic.OptionalType:
 		okCond, err = s.extractOptionalPresent(value, t)
@@ -194,53 +195,53 @@ func (s *functionState) emitGetUnwrapExpr(valueExpr ast.Expr, recovery *ast.Reco
 	default:
 		return nil, nil, fmt.Errorf("get requires an optional value or nullable ref")
 	}
-	return s.emitGetBranch(okCond, func() (llvmIRValueRef, error) { return okValue, nil }, recovery, resultType)
+	return s.emitGetBranch(okCond, func() (llvm.ValueRef, error) { return okValue, nil }, recovery, resultType)
 }
 
 // emitGetBranch is the shared branch/merge skeleton for `get`: when okCond holds
 // it takes okValue (computed lazily so the in-range index load only happens on
 // the taken path); otherwise it runs the recovery clause, which may fall through
 // (value/void) or terminate (return/raise).
-func (s *functionState) emitGetBranch(okCond llvmIRValueRef, okValue func() (llvmIRValueRef, error), recovery *ast.RecoveryClause, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.ok"))
-	fallbackBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.fallback"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.merge"))
-	llvmBuildCondBr(s.builder, okCond, okBB, fallbackBB)
+func (s *functionState) emitGetBranch(okCond llvm.ValueRef, okValue func() (llvm.ValueRef, error), recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.ok"))
+	fallbackBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.fallback"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("get.merge"))
+	llvm.BuildCondBr(s.builder, okCond, okBB, fallbackBB)
 
-	incomingValues := make([]llvmIRValueRef, 0, 2)
-	incomingBlocks := make([]llvmIRBlockRef, 0, 2)
+	incomingValues := make([]llvm.ValueRef, 0, 2)
+	incomingBlocks := make([]llvm.BlockRef, 0, 2)
 
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	okVal, err := okValue()
 	if err != nil {
 		return nil, nil, err
 	}
 	if !s.currentBlockTerminated() {
-		okEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		okEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		if !isVoidType(resultType) {
 			incomingValues = append(incomingValues, okVal)
 		}
 		incomingBlocks = append(incomingBlocks, okEnd)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, fallbackBB)
+	llvm.PositionBuilderAtEnd(s.builder, fallbackBB)
 	fallbackValue, reachable, err := s.emitRecoveryClause(recovery, resultType, nil, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	if reachable && !s.currentBlockTerminated() {
-		fallbackEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		fallbackEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		if !isVoidType(resultType) {
 			incomingValues = append(incomingValues, fallbackValue)
 		}
 		incomingBlocks = append(incomingBlocks, fallbackEnd)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if len(incomingBlocks) == 0 {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	if isVoidType(resultType) {
@@ -253,12 +254,12 @@ func (s *functionState) emitGetBranch(okCond llvmIRValueRef, okValue func() (llv
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, phiType, cStringFree("getphi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	phi := llvm.BuildPhi(s.builder, phiType, cStringFree("getphi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }
 
-func (s *functionState) emitIntLiteral(expr *ast.IntLit) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIntLiteral(expr *ast.IntLit) (llvm.ValueRef, semantic.Type, error) {
 	t := s.exprType(expr)
 	if t == nil {
 		t = s.g.namedType("int")
@@ -271,9 +272,9 @@ func (s *functionState) emitIntLiteral(expr *ast.IntLit) (llvmIRValueRef, semant
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to parse integer literal %q: %w", expr.Value, err)
 	}
-	return llvmConstInt(llvmType, llvmIRUnsignedLongLong(parsed), 0), t, nil
+	return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(parsed), 0), t, nil
 }
-func (s *functionState) emitFloatLiteral(expr *ast.FloatLit) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitFloatLiteral(expr *ast.FloatLit) (llvm.ValueRef, semantic.Type, error) {
 	t := s.exprType(expr)
 	if t == nil {
 		t = s.g.namedType("f64")
@@ -286,9 +287,9 @@ func (s *functionState) emitFloatLiteral(expr *ast.FloatLit) (llvmIRValueRef, se
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to parse float literal %q: %w", expr.Value, err)
 	}
-	return llvmConstReal(llvmType, llvmIRDouble(parsed)), t, nil
+	return llvm.ConstReal(llvmType, llvm.Double(parsed)), t, nil
 }
-func (s *functionState) emitStringLiteral(expr *ast.StringLit, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStringLiteral(expr *ast.StringLit, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	value := s.emitGlobalStringBytes(expr.Value, "str")
 	resultType := s.exprType(expr)
 	if resultType == nil {
@@ -317,14 +318,14 @@ func (s *functionState) emitStringLiteral(expr *ast.StringLit, expected semantic
 		if err != nil {
 			return nil, nil, err
 		}
-		viewValue := llvmGetUndef(viewLLVMType)
-		viewValue = llvmBuildInsertValue(s.builder, viewValue, value, 0, cStringFree("str.view.data"))
-		viewValue = llvmBuildInsertValue(s.builder, viewValue, llvmConstInt(i64Type, llvmIRUnsignedLongLong(len(expr.Value)), 0), 1, cStringFree("str.view.len"))
+		viewValue := llvm.GetUndef(viewLLVMType)
+		viewValue = llvm.BuildInsertValue(s.builder, viewValue, value, 0, cStringFree("str.view.data"))
+		viewValue = llvm.BuildInsertValue(s.builder, viewValue, llvm.ConstInt(i64Type, llvm.UnsignedLongLong(len(expr.Value)), 0), 1, cStringFree("str.view.len"))
 		return viewValue, resultType, nil
 	}
 	return value, resultType, nil
 }
-func (s *functionState) emitCharLiteral(expr *ast.CharLit) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitCharLiteral(expr *ast.CharLit) (llvm.ValueRef, semantic.Type, error) {
 	t := s.exprType(expr)
 	if t == nil {
 		t = s.g.namedType("char")
@@ -337,5 +338,5 @@ func (s *functionState) emitCharLiteral(expr *ast.CharLit) (llvmIRValueRef, sema
 	if !ok {
 		return nil, nil, fmt.Errorf("failed to parse char literal %q", expr.Value)
 	}
-	return llvmConstInt(llvmType, llvmIRUnsignedLongLong(parsed), 0), t, nil
+	return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(parsed), 0), t, nil
 }

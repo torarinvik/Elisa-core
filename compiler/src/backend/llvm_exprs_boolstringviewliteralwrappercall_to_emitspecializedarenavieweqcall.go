@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -133,7 +134,7 @@ func (s *functionState) memcpyOperandsAreDisjoint(destExpr ast.Expr, srcExpr ast
 	}
 	return s.g.semanticReadView().ExprsAreDisjoint(destCarrier, srcCarrier)
 }
-func (s *functionState) emitSpecializedMemcpyCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedMemcpyCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok {
 		return nil, nil, false, nil
@@ -158,7 +159,7 @@ func (s *functionState) emitSpecializedMemcpyCall(expr *ast.CallExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, true, err
 	}
-	args := make([]llvmIRValueRef, 0, len(expr.Args))
+	args := make([]llvm.ValueRef, 0, len(expr.Args))
 	for i, arg := range expr.Args {
 		var expected semantic.Type
 		if i < len(funcType.Params) {
@@ -176,12 +177,12 @@ func (s *functionState) emitSpecializedMemcpyCall(expr *ast.CallExpr) (llvmIRVal
 	}
 	call := s.buildCall(llvmFnType, callee, args, callName)
 	if s.memcpyOperandsAreDisjoint(expr.Args[0], expr.Args[1]) {
-		s.addCallSiteEnumAttribute(call, llvmIRUnsigned(1), "noalias")
-		s.addCallSiteEnumAttribute(call, llvmIRUnsigned(2), "noalias")
+		s.addCallSiteEnumAttribute(call, llvm.Unsigned(1), "noalias")
+		s.addCallSiteEnumAttribute(call, llvm.Unsigned(2), "noalias")
 	}
 	return call, funcType.Return, true, nil
 }
-func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok || ident.Name != "arena_da_copy_exact" {
 		return nil, nil, false, nil
@@ -249,8 +250,8 @@ func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (ll
 		if err != nil {
 			return nil, nil, true, err
 		}
-		dstData := llvmBuildExtractValue(s.builder, dstValue, 0, cStringFree("view.copy.dst.data"))
-		srcData := llvmBuildExtractValue(s.builder, srcValue, 0, cStringFree("view.copy.src.data"))
+		dstData := llvm.BuildExtractValue(s.builder, dstValue, 0, cStringFree("view.copy.dst.data"))
+		srcData := llvm.BuildExtractValue(s.builder, srcValue, 0, cStringFree("view.copy.src.data"))
 		domainName := ""
 		dstScopeName := ""
 		srcScopeName := ""
@@ -260,15 +261,15 @@ func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (ll
 			srcScopeName = domainName + ".src"
 		}
 		for i := uint64(0); i < exactCopyCount; i++ {
-			indexValue := llvmConstInt(usizeType, llvmIRUnsignedLongLong(i), 0)
-			indices := []llvmIRValueRef{indexValue}
-			srcPtr := llvmBuildGEP2(s.builder, elemLLVMType, srcData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.copy.src.elem.ptr"))
-			elemValue := llvmBuildLoad2(s.builder, elemLLVMType, srcPtr, cStringFree("view.copy.elem"))
+			indexValue := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(i), 0)
+			indices := []llvm.ValueRef{indexValue}
+			srcPtr := llvm.BuildGEP2(s.builder, elemLLVMType, srcData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.copy.src.elem.ptr"))
+			elemValue := llvm.BuildLoad2(s.builder, elemLLVMType, srcPtr, cStringFree("view.copy.elem"))
 			if disjoint {
 				s.attachAliasScopeMetadataWithNames(elemValue, domainName, srcScopeName, []string{dstScopeName})
 			}
-			dstPtr := llvmBuildGEP2(s.builder, elemLLVMType, dstData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.copy.dst.elem.ptr"))
-			store := llvmBuildStore(s.builder, elemValue, dstPtr)
+			dstPtr := llvm.BuildGEP2(s.builder, elemLLVMType, dstData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.copy.dst.elem.ptr"))
+			store := llvm.BuildStore(s.builder, elemValue, dstPtr)
 			if disjoint {
 				s.attachAliasScopeMetadataWithNames(store, domainName, dstScopeName, []string{srcScopeName})
 			}
@@ -279,10 +280,10 @@ func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	dstData := llvmBuildExtractValue(s.builder, dstValue, 0, cStringFree("view.copy.dst.data"))
-	dstLen := llvmBuildExtractValue(s.builder, dstValue, 1, cStringFree("view.copy.dst.len"))
-	srcData := llvmBuildExtractValue(s.builder, srcValue, 0, cStringFree("view.copy.src.data"))
-	srcLen := llvmBuildExtractValue(s.builder, srcValue, 1, cStringFree("view.copy.src.len"))
+	dstData := llvm.BuildExtractValue(s.builder, dstValue, 0, cStringFree("view.copy.dst.data"))
+	dstLen := llvm.BuildExtractValue(s.builder, dstValue, 1, cStringFree("view.copy.dst.len"))
+	srcData := llvm.BuildExtractValue(s.builder, srcValue, 0, cStringFree("view.copy.src.data"))
+	srcLen := llvm.BuildExtractValue(s.builder, srcValue, 1, cStringFree("view.copy.src.len"))
 	usizeType, err := s.g.lowerBuiltin("usize")
 	if err != nil {
 		return nil, nil, true, err
@@ -297,10 +298,10 @@ func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	copyElemSizeConst := llvmConstInt(usizeType, llvmIRUnsignedLongLong(copyElemSize), 0)
-	dstBytes := llvmBuildMul(s.builder, dstLen, copyElemSizeConst, cStringFree("view.copy.dst.bytes"))
-	srcBytes := llvmBuildMul(s.builder, srcLen, copyElemSizeConst, cStringFree("view.copy.src.bytes"))
-	zeroBytes := llvmConstInt(usizeType, 0, 0)
+	copyElemSizeConst := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(copyElemSize), 0)
+	dstBytes := llvm.BuildMul(s.builder, dstLen, copyElemSizeConst, cStringFree("view.copy.dst.bytes"))
+	srcBytes := llvm.BuildMul(s.builder, srcLen, copyElemSizeConst, cStringFree("view.copy.src.bytes"))
+	zeroBytes := llvm.ConstInt(usizeType, 0, 0)
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	memcpyType := s.g.cachedRuntimeHelperType("arena_memcpy", func() *semantic.FuncType {
@@ -314,50 +315,50 @@ func (s *functionState) emitSpecializedArenaViewCopyCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	buildMemcpyNoAlias := func(byteCount llvmIRValueRef) {
-		memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvmIRValueRef{dstData, srcData, byteCount}, "view.copy.memcpy")
-		s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(1), "noalias")
-		s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(2), "noalias")
+	buildMemcpyNoAlias := func(byteCount llvm.ValueRef) {
+		memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvm.ValueRef{dstData, srcData, byteCount}, "view.copy.memcpy")
+		s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(1), "noalias")
+		s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(2), "noalias")
 	}
 
 	if s.g.semanticReadView().ExprsHaveEqualExtentSize(dstExpr, srcExpr) {
-		zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), dstBytes, zeroBytes, cStringFree("view.copy.bytes.zero"))
-		copyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.exact.fast"))
-		mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.exact.merge"))
-		llvmBuildCondBr(s.builder, zeroCond, mergeBB, copyBB)
+		zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), dstBytes, zeroBytes, cStringFree("view.copy.bytes.zero"))
+		copyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.exact.fast"))
+		mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.exact.merge"))
+		llvm.BuildCondBr(s.builder, zeroCond, mergeBB, copyBB)
 
-		llvmPositionBuilderAtEnd(s.builder, copyBB)
+		llvm.PositionBuilderAtEnd(s.builder, copyBB)
 		buildMemcpyNoAlias(dstBytes)
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 
-		llvmPositionBuilderAtEnd(s.builder, mergeBB)
+		llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 		return nil, funcType.Return, true, nil
 	}
 
-	lenEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), dstBytes, srcBytes, cStringFree("view.copy.bytes.eq"))
-	copyCheckBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fast.check"))
-	fallbackBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fallback"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.merge"))
-	llvmBuildCondBr(s.builder, lenEqual, copyCheckBB, fallbackBB)
+	lenEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), dstBytes, srcBytes, cStringFree("view.copy.bytes.eq"))
+	copyCheckBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fast.check"))
+	fallbackBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fallback"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.merge"))
+	llvm.BuildCondBr(s.builder, lenEqual, copyCheckBB, fallbackBB)
 
-	llvmPositionBuilderAtEnd(s.builder, copyCheckBB)
-	zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), dstBytes, zeroBytes, cStringFree("view.copy.bytes.zero"))
-	copyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fast"))
-	llvmBuildCondBr(s.builder, zeroCond, mergeBB, copyBB)
+	llvm.PositionBuilderAtEnd(s.builder, copyCheckBB)
+	zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), dstBytes, zeroBytes, cStringFree("view.copy.bytes.zero"))
+	copyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.copy.fast"))
+	llvm.BuildCondBr(s.builder, zeroCond, mergeBB, copyBB)
 
-	llvmPositionBuilderAtEnd(s.builder, copyBB)
+	llvm.PositionBuilderAtEnd(s.builder, copyBB)
 	buildMemcpyNoAlias(dstBytes)
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, fallbackBB)
-	fallbackCall := s.buildCall(llvmFnType, callee, []llvmIRValueRef{dstValue, srcValue}, "")
+	llvm.PositionBuilderAtEnd(s.builder, fallbackBB)
+	fallbackCall := s.buildCall(llvmFnType, callee, []llvm.ValueRef{dstValue, srcValue}, "")
 	_ = fallbackCall
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	return nil, funcType.Return, true, nil
 }
-func (s *functionState) emitSpecializedArenaViewEqCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedArenaViewEqCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok || ident.Name != "arena_da_eq_exact" {
 		return nil, nil, false, nil
@@ -411,19 +412,19 @@ func (s *functionState) emitSpecializedArenaViewEqCall(expr *ast.CallExpr) (llvm
 	if err != nil {
 		return nil, nil, true, err
 	}
-	leftData := llvmBuildExtractValue(s.builder, leftValue, 0, cStringFree("view.eq.left.data"))
-	leftLen := llvmBuildExtractValue(s.builder, leftValue, 1, cStringFree("view.eq.left.len"))
-	rightData := llvmBuildExtractValue(s.builder, rightValue, 0, cStringFree("view.eq.right.data"))
+	leftData := llvm.BuildExtractValue(s.builder, leftValue, 0, cStringFree("view.eq.left.data"))
+	leftLen := llvm.BuildExtractValue(s.builder, leftValue, 1, cStringFree("view.eq.left.len"))
+	rightData := llvm.BuildExtractValue(s.builder, rightValue, 0, cStringFree("view.eq.right.data"))
 	if hasSmallExactEqByteCount {
 		if exactEqByteCount == 0 {
-			return llvmConstInt(llvmInt1TypeInContext(s.g.context), 1, 0), resultType, true, nil
+			return llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 1, 0), resultType, true, nil
 		}
-		byteType := llvmInt8TypeInContext(s.g.context)
+		byteType := llvm.Int8TypeInContext(s.g.context)
 		usizeType, err := s.g.lowerBuiltin("usize")
 		if err != nil {
 			return nil, nil, true, err
 		}
-		cmpResult := llvmConstInt(llvmInt1TypeInContext(s.g.context), 1, 0)
+		cmpResult := llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 1, 0)
 		domainName := ""
 		leftScopeName := ""
 		rightScopeName := ""
@@ -433,24 +434,24 @@ func (s *functionState) emitSpecializedArenaViewEqCall(expr *ast.CallExpr) (llvm
 			rightScopeName = domainName + ".right"
 		}
 		for i := uint64(0); i < exactEqByteCount; i++ {
-			indexValue := llvmConstInt(usizeType, llvmIRUnsignedLongLong(i), 0)
-			indices := []llvmIRValueRef{indexValue}
-			leftBytePtr := llvmBuildGEP2(s.builder, byteType, leftData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.eq.left.byte.ptr"))
-			leftByte := llvmBuildLoad2(s.builder, byteType, leftBytePtr, cStringFree("view.eq.left.byte"))
+			indexValue := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(i), 0)
+			indices := []llvm.ValueRef{indexValue}
+			leftBytePtr := llvm.BuildGEP2(s.builder, byteType, leftData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.eq.left.byte.ptr"))
+			leftByte := llvm.BuildLoad2(s.builder, byteType, leftBytePtr, cStringFree("view.eq.left.byte"))
 			if disjoint {
 				s.attachAliasScopeMetadataWithNames(leftByte, domainName, leftScopeName, []string{rightScopeName})
 			}
-			rightBytePtr := llvmBuildGEP2(s.builder, byteType, rightData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.eq.right.byte.ptr"))
-			rightByte := llvmBuildLoad2(s.builder, byteType, rightBytePtr, cStringFree("view.eq.right.byte"))
+			rightBytePtr := llvm.BuildGEP2(s.builder, byteType, rightData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.eq.right.byte.ptr"))
+			rightByte := llvm.BuildLoad2(s.builder, byteType, rightBytePtr, cStringFree("view.eq.right.byte"))
 			if disjoint {
 				s.attachAliasScopeMetadataWithNames(rightByte, domainName, rightScopeName, []string{leftScopeName})
 			}
-			bytesEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), leftByte, rightByte, cStringFree("view.eq.byte.eq"))
-			cmpResult = llvmBuildAnd(s.builder, cmpResult, bytesEqual, cStringFree("view.eq.byte.and"))
+			bytesEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), leftByte, rightByte, cStringFree("view.eq.byte.eq"))
+			cmpResult = llvm.BuildAnd(s.builder, cmpResult, bytesEqual, cStringFree("view.eq.byte.and"))
 		}
 		return cmpResult, resultType, true, nil
 	}
-	_ = llvmBuildExtractValue(s.builder, rightValue, 1, cStringFree("view.eq.right.len"))
+	_ = llvm.BuildExtractValue(s.builder, rightValue, 1, cStringFree("view.eq.right.len"))
 	usizeType, err := s.g.lowerBuiltin("usize")
 	if err != nil {
 		return nil, nil, true, err
@@ -463,28 +464,28 @@ func (s *functionState) emitSpecializedArenaViewEqCall(expr *ast.CallExpr) (llvm
 	if err != nil {
 		return nil, nil, true, err
 	}
-	byteCount := llvmBuildMul(s.builder, leftLen, llvmConstInt(usizeType, llvmIRUnsignedLongLong(eqElemSize), 0), cStringFree("view.eq.bytes"))
-	zeroBytes := llvmConstInt(usizeType, 0, 0)
-	zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), byteCount, zeroBytes, cStringFree("view.eq.bytes.zero"))
-	entryBlock := llvmGetInsertBlock(s.builder)
-	memcmpBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.eq.memcmp"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.eq.merge"))
-	llvmBuildCondBr(s.builder, zeroCond, mergeBB, memcmpBB)
+	byteCount := llvm.BuildMul(s.builder, leftLen, llvm.ConstInt(usizeType, llvm.UnsignedLongLong(eqElemSize), 0), cStringFree("view.eq.bytes"))
+	zeroBytes := llvm.ConstInt(usizeType, 0, 0)
+	zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), byteCount, zeroBytes, cStringFree("view.eq.bytes.zero"))
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	memcmpBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.eq.memcmp"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.eq.merge"))
+	llvm.BuildCondBr(s.builder, zeroCond, mergeBB, memcmpBB)
 
-	llvmPositionBuilderAtEnd(s.builder, memcmpBB)
+	llvm.PositionBuilderAtEnd(s.builder, memcmpBB)
 	cmp, err := s.emitMemcmpEqualValue(leftData, rightData, byteCount, "view.eq.memcmp", disjoint)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	memcmpEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	memcmpEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	boolType := llvmInt1TypeInContext(s.g.context)
-	phi := llvmBuildPhi(s.builder, boolType, cStringFree("view.eq.result"))
-	trueValue := llvmConstInt(boolType, 1, 0)
-	values := []llvmIRValueRef{trueValue, cmp}
-	blocks := []llvmIRBlockRef{entryBlock, memcmpEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	boolType := llvm.Int1TypeInContext(s.g.context)
+	phi := llvm.BuildPhi(s.builder, boolType, cStringFree("view.eq.result"))
+	trueValue := llvm.ConstInt(boolType, 1, 0)
+	values := []llvm.ValueRef{trueValue, cmp}
+	blocks := []llvm.BlockRef{entryBlock, memcmpEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, true, nil
 }

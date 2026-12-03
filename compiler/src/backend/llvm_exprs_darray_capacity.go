@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitBuiltinDArrayReserveCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArrayReserveCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -56,7 +57,7 @@ func (s *functionState) emitBuiltinDArrayReserveCall(expr *ast.CallExpr) (llvmIR
 // emitBuiltinDArrayResizeCall lowers `da.resize(n)`: ensure capacity >= n (one growth, like
 // reserve) then seal count := n (like clear, but storing n instead of 0). The result is a
 // fixed-length array filled by index — no per-element push.
-func (s *functionState) emitBuiltinDArrayResizeCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArrayResizeCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -108,7 +109,7 @@ func (s *functionState) emitBuiltinDArrayResizeCall(expr *ast.CallExpr) (llvmIRV
 			return nil, nil, true, err
 		}
 	}
-	llvmBuildStore(s.builder, neededValue, countPtr)
+	llvm.BuildStore(s.builder, neededValue, countPtr)
 	return darrayPtr, resultType, true, nil
 }
 
@@ -197,17 +198,17 @@ func darrayElemNeedsZeroInit(t semantic.Type, seen map[semantic.Type]bool) bool 
 // darray's backing store. The capacity is already >= neededCount (caller ran
 // emitBuiltinDArrayEnsureCapacity). A memset of a zero-length tail (shrink/no-op) is
 // harmless, so the only guard needed is a saturating subtraction.
-func (s *functionState) emitDArrayResizeZeroFillTail(darrayPtr llvmIRValueRef, darrayType *semantic.DArrayType, countPtr llvmIRValueRef, neededValue llvmIRValueRef) error {
+func (s *functionState) emitDArrayResizeZeroFillTail(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType, countPtr llvm.ValueRef, neededValue llvm.ValueRef) error {
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return err
 	}
-	oldCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.resize.oldcount"))
-	grows := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGT), neededValue, oldCount, cStringFree("darray.resize.grows"))
-	rawDelta := llvmBuildSub(s.builder, neededValue, oldCount, cStringFree("darray.resize.rawdelta"))
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	deltaCount := llvmBuildSelect(s.builder, grows, rawDelta, zero, cStringFree("darray.resize.delta"))
+	oldCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.resize.oldcount"))
+	grows := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGT), neededValue, oldCount, cStringFree("darray.resize.grows"))
+	rawDelta := llvm.BuildSub(s.builder, neededValue, oldCount, cStringFree("darray.resize.rawdelta"))
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	deltaCount := llvm.BuildSelect(s.builder, grows, rawDelta, zero, cStringFree("darray.resize.delta"))
 
 	elemSize, err := s.sizeOfType(darrayType.Elem)
 	if err != nil {
@@ -226,10 +227,10 @@ func (s *functionState) emitDArrayResizeZeroFillTail(darrayPtr llvmIRValueRef, d
 	if err != nil {
 		return err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	itemsValue := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.resize.items"))
-	i8Type := llvmInt8TypeInContext(s.g.context)
-	tailPtr := llvmBuildGEP2(s.builder, i8Type, itemsValue, llvmValueSlicePtr([]llvmIRValueRef{offsetBytes}), 1, cStringFree("darray.resize.tailptr"))
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	itemsValue := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("darray.resize.items"))
+	i8Type := llvm.Int8TypeInContext(s.g.context)
+	tailPtr := llvm.BuildGEP2(s.builder, i8Type, itemsValue, llvmValueSlicePtr([]llvm.ValueRef{offsetBytes}), 1, cStringFree("darray.resize.tailptr"))
 
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -245,15 +246,15 @@ func (s *functionState) emitDArrayResizeZeroFillTail(darrayPtr llvmIRValueRef, d
 	if err != nil {
 		return err
 	}
-	fillZero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
+	fillZero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
 	fillValue, err := s.coerceValue(fillZero, s.g.namedType("i32"), memsetValueType)
 	if err != nil {
 		return err
 	}
-	_ = s.buildCall(memsetLLVMType, memsetCallee, []llvmIRValueRef{tailPtr, fillValue, tailBytes}, "darray.resize.zerofill")
+	_ = s.buildCall(memsetLLVMType, memsetCallee, []llvm.ValueRef{tailPtr, fillValue, tailBytes}, "darray.resize.zerofill")
 	return nil
 }
-func (s *functionState) emitBuiltinDArrayClearCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArrayClearCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -281,10 +282,10 @@ func (s *functionState) emitBuiltinDArrayClearCall(expr *ast.CallExpr) (llvmIRVa
 	if err != nil {
 		return nil, nil, true, err
 	}
-	llvmBuildStore(s.builder, llvmConstInt(usizeLLVMType, 0, 0), countPtr)
+	llvm.BuildStore(s.builder, llvm.ConstInt(usizeLLVMType, 0, 0), countPtr)
 	return darrayPtr, resultType, true, nil
 }
-func (s *functionState) emitBuiltinDArrayTruncateCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDArrayTruncateCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -312,26 +313,26 @@ func (s *functionState) emitBuiltinDArrayTruncateCall(expr *ast.CallExpr) (llvmI
 	if err != nil {
 		return nil, nil, true, err
 	}
-	currentCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.truncate.count"))
+	currentCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.truncate.count"))
 	limitValue, _, err := s.emitExpr(expr.Args[0], usizeType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	shouldStore := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), limitValue, currentCount, cStringFree("darray.truncate.lt"))
-	entryBlock := llvmGetInsertBlock(s.builder)
-	storeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("darray.truncate.store"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("darray.truncate.merge"))
-	llvmBuildCondBr(s.builder, shouldStore, storeBB, mergeBB)
+	shouldStore := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), limitValue, currentCount, cStringFree("darray.truncate.lt"))
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	storeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("darray.truncate.store"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("darray.truncate.merge"))
+	llvm.BuildCondBr(s.builder, shouldStore, storeBB, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, storeBB)
-	llvmBuildStore(s.builder, limitValue, countPtr)
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, storeBB)
+	llvm.BuildStore(s.builder, limitValue, countPtr)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	_ = entryBlock
 	return darrayPtr, resultType, true, nil
 }
-func (s *functionState) emitBuiltinDArrayReceiverPtr(receiver ast.Expr, receiverRefType *semantic.RefType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBuiltinDArrayReceiverPtr(receiver ast.Expr, receiverRefType *semantic.RefType) (llvm.ValueRef, semantic.Type, error) {
 	if receiverRefType != nil {
 		ptr, _, err := s.emitExpr(receiver, receiverRefType)
 		return ptr, receiverRefType, err
@@ -343,7 +344,7 @@ func (s *functionState) emitBuiltinDArrayReceiverPtr(receiver ast.Expr, receiver
 	resultType := &semantic.RefType{Elem: s.exprType(receiver), Mutable: true, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	return ptr, resultType, nil
 }
-func (s *functionState) emitBuiltinDArrayCountPtr(darrayPtr llvmIRValueRef, darrayType *semantic.DArrayType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBuiltinDArrayCountPtr(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType) (llvm.ValueRef, semantic.Type, error) {
 	if darrayType == nil {
 		return nil, nil, fmt.Errorf("missing darray type")
 	}
@@ -351,10 +352,10 @@ func (s *functionState) emitBuiltinDArrayCountPtr(darrayPtr llvmIRValueRef, darr
 	if err != nil {
 		return nil, nil, err
 	}
-	countPtr := llvmBuildStructGEP2(s.builder, containerType, darrayPtr, 1, cStringFree("darray.count.ptr"))
+	countPtr := llvm.BuildStructGEP2(s.builder, containerType, darrayPtr, 1, cStringFree("darray.count.ptr"))
 	return countPtr, s.g.namedType("usize"), nil
 }
-func (s *functionState) emitBuiltinDArrayItemsPtr(darrayPtr llvmIRValueRef, darrayType *semantic.DArrayType) (llvmIRValueRef, error) {
+func (s *functionState) emitBuiltinDArrayItemsPtr(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType) (llvm.ValueRef, error) {
 	if darrayType == nil {
 		return nil, fmt.Errorf("missing darray type")
 	}
@@ -362,9 +363,9 @@ func (s *functionState) emitBuiltinDArrayItemsPtr(darrayPtr llvmIRValueRef, darr
 	if err != nil {
 		return nil, err
 	}
-	return llvmBuildStructGEP2(s.builder, containerType, darrayPtr, 0, cStringFree("darray.items.ptr")), nil
+	return llvm.BuildStructGEP2(s.builder, containerType, darrayPtr, 0, cStringFree("darray.items.ptr")), nil
 }
-func (s *functionState) emitBuiltinDArrayCapacityPtr(darrayPtr llvmIRValueRef, darrayType *semantic.DArrayType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBuiltinDArrayCapacityPtr(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType) (llvm.ValueRef, semantic.Type, error) {
 	if darrayType == nil {
 		return nil, nil, fmt.Errorf("missing darray type")
 	}
@@ -372,10 +373,10 @@ func (s *functionState) emitBuiltinDArrayCapacityPtr(darrayPtr llvmIRValueRef, d
 	if err != nil {
 		return nil, nil, err
 	}
-	capacityPtr := llvmBuildStructGEP2(s.builder, containerType, darrayPtr, 2, cStringFree("darray.capacity.ptr"))
+	capacityPtr := llvm.BuildStructGEP2(s.builder, containerType, darrayPtr, 2, cStringFree("darray.capacity.ptr"))
 	return capacityPtr, s.g.namedType("usize"), nil
 }
-func (s *functionState) emitBuiltinStoreReceiverPtr(receiver ast.Expr, receiverRefType *semantic.RefType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBuiltinStoreReceiverPtr(receiver ast.Expr, receiverRefType *semantic.RefType) (llvm.ValueRef, semantic.Type, error) {
 	if receiverRefType != nil {
 		ptr, _, err := s.emitExpr(receiver, receiverRefType)
 		return ptr, receiverRefType.Elem, err
@@ -386,7 +387,7 @@ func (s *functionState) emitBuiltinStoreReceiverPtr(receiver ast.Expr, receiverR
 	}
 	return ptr, s.exprType(receiver), nil
 }
-func (s *functionState) emitBuiltinStoreFieldDArrayPtr(storePtr llvmIRValueRef, storeType semantic.Type, fieldName string) (llvmIRValueRef, *semantic.DArrayType, error) {
+func (s *functionState) emitBuiltinStoreFieldDArrayPtr(storePtr llvm.ValueRef, storeType semantic.Type, fieldName string) (llvm.ValueRef, *semantic.DArrayType, error) {
 	fieldType, index, _, _, err := s.g.fieldInfo(storeType, fieldName)
 	if err != nil {
 		return nil, nil, err
@@ -399,10 +400,10 @@ func (s *functionState) emitBuiltinStoreFieldDArrayPtr(storePtr llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	fieldPtr := llvmBuildStructGEP2(s.builder, containerType, storePtr, llvmIRUnsigned(index), cStringFree("store."+fieldName+".ptr"))
+	fieldPtr := llvm.BuildStructGEP2(s.builder, containerType, storePtr, llvm.Unsigned(index), cStringFree("store."+fieldName+".ptr"))
 	return fieldPtr, darrayType, nil
 }
-func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvmIRValueRef, darrayType *semantic.DArrayType, arenaRef llvmIRValueRef, neededValue llvmIRValueRef, name string) error {
+func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType, arenaRef llvm.ValueRef, neededValue llvm.ValueRef, name string) error {
 	if darrayType == nil {
 		return fmt.Errorf("missing darray type")
 	}
@@ -414,33 +415,33 @@ func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvmIRValueRef
 	if err != nil {
 		return err
 	}
-	currentCapacity := llvmBuildLoad2(s.builder, usizeLLVMType, capacityPtr, cStringFree(name+".capacity"))
-	hasCapacity := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGE), currentCapacity, neededValue, cStringFree(name+".capacity.ok"))
-	growBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".grow"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".cont"))
-	llvmBuildCondBr(s.builder, hasCapacity, contBB, growBB)
+	currentCapacity := llvm.BuildLoad2(s.builder, usizeLLVMType, capacityPtr, cStringFree(name+".capacity"))
+	hasCapacity := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGE), currentCapacity, neededValue, cStringFree(name+".capacity.ok"))
+	growBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".grow"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".cont"))
+	llvm.BuildCondBr(s.builder, hasCapacity, contBB, growBB)
 
-	llvmPositionBuilderAtEnd(s.builder, growBB)
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
+	llvm.PositionBuilderAtEnd(s.builder, growBB)
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
 	// Keep the compiler's builtin push lowering in lockstep with
 	// elisacore_std.collections' ARENA_DA_INIT_CAP. A stale 256 here defeats
 	// the runtime's small-seed policy and multiplies peak memory during the
 	// recursive AST construction that motivated that policy.
-	initCap := llvmConstInt(usizeLLVMType, 8, 0)
+	initCap := llvm.ConstInt(usizeLLVMType, 8, 0)
 	doubledOrNeeded, err := s.emitSafeDoubledCapacity(currentCapacity, neededValue, usizeLLVMType, name)
 	if err != nil {
 		return err
 	}
-	baseCapacity := llvmBuildSelect(
+	baseCapacity := llvm.BuildSelect(
 		s.builder,
-		llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), currentCapacity, zero, cStringFree(name+".capacity.zero")),
+		llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), currentCapacity, zero, cStringFree(name+".capacity.zero")),
 		initCap,
 		doubledOrNeeded,
 		cStringFree(name+".capacity.base"),
 	)
-	newCapacity := llvmBuildSelect(
+	newCapacity := llvm.BuildSelect(
 		s.builder,
-		llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), baseCapacity, neededValue, cStringFree(name+".capacity.lt")),
+		llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), baseCapacity, neededValue, cStringFree(name+".capacity.lt")),
 		neededValue,
 		baseCapacity,
 		cStringFree(name+".capacity.new"),
@@ -461,9 +462,9 @@ func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvmIRValueRef
 	if err != nil {
 		return err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	currentItems := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree(name+".items"))
-	isNull := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), currentItems, llvmConstPointerNull(voidPtrType), cStringFree(name+".items.null"))
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	currentItems := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree(name+".items"))
+	isNull := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), currentItems, llvm.ConstPointerNull(voidPtrType), cStringFree(name+".items.null"))
 
 	arenaType := s.g.namedType("Arena")
 	arenaRefType := &semantic.RefType{Elem: arenaType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -490,29 +491,29 @@ func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvmIRValueRef
 	if err != nil {
 		return err
 	}
-	allocBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".alloc"))
-	reallocBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".realloc"))
-	storeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".store"))
-	llvmBuildCondBr(s.builder, isNull, allocBB, reallocBB)
+	allocBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".alloc"))
+	reallocBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".realloc"))
+	storeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".store"))
+	llvm.BuildCondBr(s.builder, isNull, allocBB, reallocBB)
 
-	llvmPositionBuilderAtEnd(s.builder, allocBB)
-	allocated := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{arenaRef, newSize}, name+".alloc")
-	allocEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, storeBB)
+	llvm.PositionBuilderAtEnd(s.builder, allocBB)
+	allocated := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaRef, newSize}, name+".alloc")
+	allocEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, storeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, reallocBB)
-	reallocated := s.buildCall(reallocLLVMType, reallocCallee, []llvmIRValueRef{arenaRef, currentItems, oldSize, newSize}, name+".realloc")
-	reallocEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, storeBB)
+	llvm.PositionBuilderAtEnd(s.builder, reallocBB)
+	reallocated := s.buildCall(reallocLLVMType, reallocCallee, []llvm.ValueRef{arenaRef, currentItems, oldSize, newSize}, name+".realloc")
+	reallocEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, storeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, storeBB)
-	newItems := llvmBuildPhi(s.builder, voidPtrType, cStringFree(name+".items.new"))
-	llvmAddIncoming(newItems, llvmValueSlicePtr([]llvmIRValueRef{allocated, reallocated}), llvmBlockSlicePtr([]llvmIRBlockRef{allocEnd, reallocEnd}), 2)
-	llvmBuildStore(s.builder, newItems, itemsPtr)
-	llvmBuildStore(s.builder, newCapacity, capacityPtr)
-	llvmBuildBr(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, storeBB)
+	newItems := llvm.BuildPhi(s.builder, voidPtrType, cStringFree(name+".items.new"))
+	llvm.AddIncoming(newItems, llvmValueSlicePtr([]llvm.ValueRef{allocated, reallocated}), llvmBlockSlicePtr([]llvm.BlockRef{allocEnd, reallocEnd}), 2)
+	llvm.BuildStore(s.builder, newItems, itemsPtr)
+	llvm.BuildStore(s.builder, newCapacity, capacityPtr)
+	llvm.BuildBr(s.builder, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }
 func builtinStoreResultRefType(storeType *semantic.StructType) *semantic.RefType {

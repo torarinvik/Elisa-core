@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -106,7 +107,7 @@ func (s *functionState) shorthandConstEnumMemberInfo(expr *ast.ShorthandMemberEx
 	return constEnumType, member, true
 }
 
-func (s *functionState) emitConstEnumMemberExpr(constEnumType *semantic.ConstEnumType, member *semantic.ConstEnumMember) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitConstEnumMemberExpr(constEnumType *semantic.ConstEnumType, member *semantic.ConstEnumMember) (llvm.ValueRef, semantic.Type, error) {
 	if constEnumType == nil || member == nil {
 		return nil, nil, fmt.Errorf("missing const enum member metadata")
 	}
@@ -114,5 +115,5 @@ func (s *functionState) emitConstEnumMemberExpr(constEnumType *semantic.ConstEnu
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmConstInt(llvmType, llvmIRUnsignedLongLong(member.Value), boolToLLVMBool(member.Value < 0)), constEnumType, nil
+	return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(member.Value), boolToLLVMBool(member.Value < 0)), constEnumType, nil
 }

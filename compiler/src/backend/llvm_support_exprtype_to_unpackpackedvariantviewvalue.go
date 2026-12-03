@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -297,7 +298,7 @@ func (s *functionState) resolvePackedVariantViewSurfaceTypeExpr(expr ast.TypeExp
 	return viewType, nil
 }
 
-func (s *functionState) materializePackedVariantViewValue(binding packedVariantViewBinding) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) materializePackedVariantViewValue(binding packedVariantViewBinding) (llvm.ValueRef, semantic.Type, error) {
 	if binding.typ == nil {
 		return nil, nil, fmt.Errorf("missing packedview binding type")
 	}
@@ -336,7 +337,7 @@ func (s *functionState) materializePackedVariantViewValue(binding packedVariantV
 	}
 	return value, binding.typ, nil
 }
-func (s *functionState) buildPackedVariantViewValue(viewType *semantic.PackedVariantViewType, handle llvmIRValueRef, store *packedStoreBinding) (llvmIRValueRef, error) {
+func (s *functionState) buildPackedVariantViewValue(viewType *semantic.PackedVariantViewType, handle llvm.ValueRef, store *packedStoreBinding) (llvm.ValueRef, error) {
 	if viewType == nil || viewType.Enum == nil {
 		return nil, fmt.Errorf("missing packedview type metadata")
 	}
@@ -344,10 +345,10 @@ func (s *functionState) buildPackedVariantViewValue(viewType *semantic.PackedVar
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(llvmType)
-	value = llvmBuildInsertValue(s.builder, value, handle, 0, cStringFree("packedview.handle"))
+	value := llvm.GetUndef(llvmType)
+	value = llvm.BuildInsertValue(s.builder, value, handle, 0, cStringFree("packedview.handle"))
 	if viewType.Enum.StoreType != nil {
-		storeValue := llvmIRValueRef(nil)
+		storeValue := llvm.ValueRef(nil)
 		if store != nil && store.typ != nil && store.value != nil {
 			storeValue = store.value
 		}
@@ -357,7 +358,7 @@ func (s *functionState) buildPackedVariantViewValue(viewType *semantic.PackedVar
 				return nil, err
 			}
 		}
-		value = llvmBuildInsertValue(s.builder, value, storeValue, 1, cStringFree("packedview.store"))
+		value = llvm.BuildInsertValue(s.builder, value, storeValue, 1, cStringFree("packedview.store"))
 	}
 	return value, nil
 }
@@ -376,15 +377,15 @@ func (g *llvmGenerator) cachedPackedVariantViewType(enumType *semantic.EnumType,
 	}
 	return viewType
 }
-func (s *functionState) unpackPackedVariantViewValue(value llvmIRValueRef, viewType *semantic.PackedVariantViewType) (packedVariantViewBinding, error) {
+func (s *functionState) unpackPackedVariantViewValue(value llvm.ValueRef, viewType *semantic.PackedVariantViewType) (packedVariantViewBinding, error) {
 	if viewType == nil || viewType.Enum == nil {
 		return packedVariantViewBinding{}, fmt.Errorf("missing packedview type metadata")
 	}
 	binding := packedVariantViewBinding{typ: viewType}
-	binding.handle = llvmBuildExtractValue(s.builder, value, 0, cStringFree("packedview.handle.extract"))
+	binding.handle = llvm.BuildExtractValue(s.builder, value, 0, cStringFree("packedview.handle.extract"))
 	if viewType.Enum.StoreType != nil {
 		binding.store = packedStoreBinding{
-			value: llvmBuildExtractValue(s.builder, value, 1, cStringFree("packedview.store.extract")),
+			value: llvm.BuildExtractValue(s.builder, value, 1, cStringFree("packedview.store.extract")),
 			typ:   viewType.Enum.StoreType,
 		}
 	}

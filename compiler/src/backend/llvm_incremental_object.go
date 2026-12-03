@@ -2,20 +2,6 @@
 
 package backend
 
-/*
-#cgo darwin,arm64 CXXFLAGS: -std=c++17 -I/opt/homebrew/opt/llvm/include
-#cgo darwin,amd64 CXXFLAGS: -std=c++17 -I/usr/local/opt/llvm/include
-#cgo linux CXXFLAGS: -std=c++17 -I/usr/lib/llvm-23/include -I/usr/include -I/usr/lib/llvm-22/include -I/usr/lib/llvm-21/include -I/usr/lib/llvm-20/include -I/usr/lib/llvm-19/include -I/usr/lib/llvm-18/include -I/usr/lib/llvm-17/include -I/usr/lib/llvm-16/include -I/usr/lib/llvm-15/include
-#cgo windows,amd64 CXXFLAGS: -std=c++17 -IC:/msys64/mingw64/include
-#cgo windows,arm64 CXXFLAGS: -std=c++17 -IC:/msys64/clangarm64/include
-#include <stdlib.h>
-#include <llvm-c/BitWriter.h>
-#include <llvm-c/Core.h>
-#include <llvm-c/TargetMachine.h>
-#include "parallel_emit.h"
-*/
-import "C"
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -88,7 +75,7 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 	g, err := compileLLVMModuleConfigured(result, options.OptLevel, options.PackedProfile, options.TargetTriple, options.DebugInfo, options.Trace, func(g *llvmGenerator) {
 		g.inputReads = inputReads
 		if !options.DebugInfo {
-			discardLLVMValueNames(g.context)
+			llvm.DiscardLLVMValueNames(g.context)
 		}
 		g.sharedResult = true
 	}, sharedLookups)
@@ -110,7 +97,7 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 	partitionPipeline := ""
 	if s.diskCodegenFlag("ELISACORE_PARALLEL_OPT") && partitionWorkersAvailable && options.OptLevel != OptimizationLevel0 &&
 		!options.Serial && !virtualObjectSource(result) && native.Triple == target.Triple &&
-		int64(C.elisacoreObjectPartitionWeight(g.module)) >= s.minWeight && C.elisacoreSelectiveCloneSupported(g.module) != 0 {
+		int64(llvm.ObjectPartitionWeight(g.module)) >= s.minWeight && llvm.SelectiveCloneSupported(g.module) != 0 {
 		partitionPipeline = optimizationPipeline(options.OptLevel)
 	} else {
 		optimized, err := s.optimizeObjectModule(g, options.OptLevel)
@@ -128,7 +115,7 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 	s.recordStats(func(stats *IncrementalObjectStats) { stats.IRTime += irDuration })
 	identity := strings.TrimSpace(filename)
 	virtual := identity == "" || identity == "-" || identity == "/dev/stdin" || (strings.HasPrefix(identity, "<") && strings.HasSuffix(identity, ">"))
-	if options.Serial || virtual || native.Triple != target.Triple || int64(C.elisacoreObjectPartitionWeight(g.module)) < s.minWeight {
+	if options.Serial || virtual || native.Triple != target.Triple || int64(llvm.ObjectPartitionWeight(g.module)) < s.minWeight {
 		return s.emitDirectObject(g, outputPath)
 	}
 	// Fixed codegen/relocation/code-model settings are shared with writeObjectFile.
@@ -143,13 +130,13 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 	if fastCodegen {
 		codegenLevel = "none-codegen"
 	}
-	triple := C.LLVMGetTargetMachineTriple(g.targetMachine)
-	cpu := C.LLVMGetTargetMachineCPU(g.targetMachine)
-	features := C.LLVMGetTargetMachineFeatureString(g.targetMachine)
-	config, _ := json.Marshal([]string{"incremental-object-v4-validation-layout-v1", C.GoString(triple), C.GoString(cpu), C.GoString(features), codegenLevel, "default-reloc", "default-code-model", partitionPipeline})
-	C.LLVMDisposeMessage(triple)
-	C.LLVMDisposeMessage(cpu)
-	C.LLVMDisposeMessage(features)
+	triple := llvm.GetTargetMachineTriple(g.targetMachine)
+	cpu := llvm.GetTargetMachineCPU(g.targetMachine)
+	features := llvm.GetTargetMachineFeatureString(g.targetMachine)
+	config, _ := json.Marshal([]string{"incremental-object-v4-validation-layout-v1", llvm.GoString(triple), llvm.GoString(cpu), llvm.GoString(features), codegenLevel, "default-reloc", "default-code-model", partitionPipeline})
+	llvm.DisposeMessage(triple)
+	llvm.DisposeMessage(cpu)
+	llvm.DisposeMessage(features)
 	configKey := string(config)
 	targetID := sha256.Sum256(config)
 	dir, err := os.MkdirTemp(filepath.Dir(outputPath), ".elisa-object-parts-")
@@ -165,12 +152,12 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 		return err
 	}
 	unitID := sha256.Sum256([]byte(origin))
-	namespace := C.CString(hex.EncodeToString(unitID[:]))
-	defer C.free(unsafe.Pointer(namespace))
+	namespace := llvm.CString(hex.EncodeToString(unitID[:]))
+	defer llvm.Free(unsafe.Pointer(namespace))
 	parts := make([]string, s.partitions)
-	var ownerCount C.size_t
+	var ownerCount llvm.Size
 	ownerMapStart := time.Now()
-	owners := C.elisacoreStableObjectOwners(g.module, C.int(s.partitions), &ownerCount)
+	owners := llvm.StableObjectOwners(g.module, llvm.Int(s.partitions), &ownerCount)
 	ownerMapDuration := time.Since(ownerMapStart)
 	s.recordStats(func(stats *IncrementalObjectStats) {
 		stats.OwnerMapTime += ownerMapDuration
@@ -179,49 +166,49 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 			stats.OwnerMapBuilds++
 		}
 	})
-	if owners == nil || C.elisacoreSelectiveCloneSupported(g.module) == 0 {
+	if owners == nil || llvm.SelectiveCloneSupported(g.module) == 0 {
 		if owners != nil {
-			C.free(unsafe.Pointer(owners))
+			llvm.Free(unsafe.Pointer(owners))
 		}
 		return s.emitDirectObject(g, outputPath)
 	}
 	// The C owner array is indexed by the optimized module's function order. Each
 	// clone consumes it synchronously without retaining it; keep the source module
 	// unchanged until all partitions have been cloned, then free it once here.
-	defer C.free(unsafe.Pointer(owners))
+	defer llvm.Free(unsafe.Pointer(owners))
 	// Per-partition optimization imports small foreign callees as available_externally
 	// copies (ELISACORE_PARALLEL_OPT_IMPORT instructions or fewer), so inlining still
 	// crosses partitions. Each partition's cache key is its exact bitcode, imported
 	// bodies included, so editing an imported function invalidates its importers.
-	var imports *C.uchar
+	var imports *llvm.UnsignedChar
 	if weight := parallelOptImportWeight(); partitionPipeline != "" && weight > 0 {
-		imports = C.elisacoreObjectImportSets(g.module, owners, ownerCount, C.int(s.partitions), C.longlong(weight))
+		imports = llvm.ObjectImportSets(g.module, owners, ownerCount, llvm.Int(s.partitions), llvm.LongLong(weight))
 		if imports != nil {
-			defer C.free(unsafe.Pointer(imports))
+			defer llvm.Free(unsafe.Pointer(imports))
 		}
 	}
 	// The module is serialized once; each worker loads only its partition's bodies
 	// into a private LLVM context, so partitions are prepared, keyed and (on a
 	// miss) compiled concurrently. Cache keys stay the exact partition bitcode.
 	wholeStart := time.Now()
-	whole := C.LLVMWriteBitcodeToMemoryBuffer(g.module)
+	whole := llvm.WriteBitcodeToMemoryBuffer(g.module)
 	if whole == nil {
 		return s.emitDirectObject(g, outputPath)
 	}
-	defer C.LLVMDisposeMemoryBuffer(whole)
-	wholeData := C.LLVMGetBufferStart(whole)
-	wholeSize := C.size_t(C.LLVMGetBufferSize(whole))
+	defer llvm.DisposeMemoryBuffer(whole)
+	wholeData := llvm.GetBufferStart(whole)
+	wholeSize := llvm.Size(llvm.GetBufferSize(whole))
 	wholeDuration := time.Since(wholeStart)
 	s.recordStats(func(stats *IncrementalObjectStats) {
 		stats.BitcodeTime += wholeDuration
 		stats.PartitionTime += wholeDuration
 	})
-	machineTriple := C.LLVMGetTargetMachineTriple(g.targetMachine)
-	machineCPU := C.LLVMGetTargetMachineCPU(g.targetMachine)
-	machineFeatures := C.LLVMGetTargetMachineFeatureString(g.targetMachine)
-	defer C.LLVMDisposeMessage(machineTriple)
-	defer C.LLVMDisposeMessage(machineCPU)
-	defer C.LLVMDisposeMessage(machineFeatures)
+	machineTriple := llvm.GetTargetMachineTriple(g.targetMachine)
+	machineCPU := llvm.GetTargetMachineCPU(g.targetMachine)
+	machineFeatures := llvm.GetTargetMachineFeatureString(g.targetMachine)
+	defer llvm.DisposeMessage(machineTriple)
+	defer llvm.DisposeMessage(machineCPU)
+	defer llvm.DisposeMessage(machineFeatures)
 	objects := make([][]byte, len(parts))
 	errs := make([]error, len(parts))
 	declined := make([]bool, len(parts))
@@ -240,9 +227,9 @@ func (s *IncrementalObjectSession) WriteObject(result *semantic.Result, outputPa
 		go func() {
 			defer wg.Done()
 			for part := range next {
-				var row *C.uchar
+				var row *llvm.UnsignedChar
 				if imports != nil {
-					row = (*C.uchar)(unsafe.Add(unsafe.Pointer(imports), uintptr(part)*uintptr(ownerCount)))
+					row = (*llvm.UnsignedChar)(unsafe.Add(unsafe.Pointer(imports), uintptr(part)*uintptr(ownerCount)))
 				}
 				objects[part], declined[part], errs[part] = s.buildPartition(part, options.OptLevel, partitionPipeline, wholeData, wholeSize, namespace, owners, ownerCount, row, configKey, unitID, targetID, machineTriple, machineCPU, machineFeatures)
 			}
@@ -292,30 +279,30 @@ func (s *IncrementalObjectSession) emitDirectObject(g *llvmGenerator, outputPath
 // buildPartition loads one partition into a private context, looks its exact
 // bitcode up in the session and compiles it on a miss. declined reports a
 // partition the loader cannot split; the caller then emits the module directly.
-func (s *IncrementalObjectSession) buildPartition(part int, level OptimizationLevel, pipeline string, wholeData *C.char, wholeSize C.size_t, namespace *C.char, owners *C.longlong, ownerCount C.size_t, imports *C.uchar, configKey string, unitID, targetID [32]byte, triple, cpu, features *C.char) (object []byte, declined bool, err error) {
+func (s *IncrementalObjectSession) buildPartition(part int, level OptimizationLevel, pipeline string, wholeData *llvm.Char, wholeSize llvm.Size, namespace *llvm.Char, owners *llvm.LongLong, ownerCount llvm.Size, imports *llvm.UnsignedChar, configKey string, unitID, targetID [32]byte, triple, cpu, features *llvm.Char) (object []byte, declined bool, err error) {
 	partitionStart := time.Now()
-	context := C.LLVMContextCreate()
-	defer C.LLVMContextDispose(context)
-	var message *C.char
-	module := C.elisacoreLoadObjectPartitionImporting(context, wholeData, wholeSize, C.int(s.partitions), C.int(part), namespace, owners, ownerCount, imports, &message)
+	context := llvm.ContextCreate()
+	defer llvm.ContextDispose(context)
+	var message *llvm.Char
+	module := llvm.LoadObjectPartitionImporting(context, wholeData, wholeSize, llvm.Int(s.partitions), llvm.Int(part), namespace, owners, ownerCount, imports, &message)
 	if module == nil {
 		if message != nil {
-			text := C.GoString(message)
-			C.free(unsafe.Pointer(message))
+			text := llvm.GoString(message)
+			llvm.Free(unsafe.Pointer(message))
 			return nil, false, fmt.Errorf("incremental object partition %d: %s", part, text)
 		}
 		return nil, true, nil
 	}
-	defer C.LLVMDisposeModule(module)
+	defer llvm.DisposeModule(module)
 	cloneDuration := time.Since(partitionStart)
 	bitcodeStart := time.Now()
-	bitcode := C.LLVMWriteBitcodeToMemoryBuffer(module)
-	if uint64(C.LLVMGetBufferSize(bitcode)) > 1<<31-1 {
-		C.LLVMDisposeMemoryBuffer(bitcode)
+	bitcode := llvm.WriteBitcodeToMemoryBuffer(module)
+	if uint64(llvm.GetBufferSize(bitcode)) > 1<<31-1 {
+		llvm.DisposeMemoryBuffer(bitcode)
 		return nil, true, nil
 	}
-	inputData := C.LLVMGetBufferStart(bitcode)
-	inputSize := int(C.LLVMGetBufferSize(bitcode))
+	inputData := llvm.GetBufferStart(bitcode)
+	inputSize := int(llvm.GetBufferSize(bitcode))
 	inputBytes := unsafe.Slice((*byte)(unsafe.Pointer(inputData)), inputSize)
 	var objectKey [32]byte
 	retainInput := inputSize <= s.maxBytes-len(configKey)
@@ -327,7 +314,7 @@ func (s *IncrementalObjectSession) buildPartition(part int, level OptimizationLe
 	if object == nil && retainInput {
 		retainedInput = string(inputBytes)
 	}
-	defer C.LLVMDisposeMemoryBuffer(bitcode)
+	defer llvm.DisposeMemoryBuffer(bitcode)
 	bitcodeDuration := time.Since(bitcodeStart)
 	s.recordStats(func(stats *IncrementalObjectStats) {
 		stats.CloneTime += cloneDuration
@@ -344,21 +331,21 @@ func (s *IncrementalObjectSession) buildPartition(part int, level OptimizationLe
 			return nil, false, fmt.Errorf("incremental optimization partition %d: %w", part, err)
 		}
 	} else {
-		var buffer C.LLVMMemoryBufferRef
-		if C.elisacoreEmitPartitionObject(module, triple, cpu, features, C.int(machineCodegenMode(level)), &buffer, &message) == 0 {
+		var buffer llvm.MemoryBufferRef
+		if llvm.EmitPartitionObject(module, triple, cpu, features, llvm.Int(machineCodegenMode(level)), &buffer, &message) == 0 {
 			text := "native emission failed"
 			if message != nil {
-				text = C.GoString(message)
-				C.free(unsafe.Pointer(message))
+				text = llvm.GoString(message)
+				llvm.Free(unsafe.Pointer(message))
 			}
 			return nil, false, fmt.Errorf("incremental object partition %d: %s", part, text)
 		}
-		if uint64(C.LLVMGetBufferSize(buffer)) > 1<<31-1 {
-			C.LLVMDisposeMemoryBuffer(buffer)
+		if uint64(llvm.GetBufferSize(buffer)) > 1<<31-1 {
+			llvm.DisposeMemoryBuffer(buffer)
 			return nil, false, fmt.Errorf("incremental native partition exceeds buffer limit")
 		}
-		object = C.GoBytes(unsafe.Pointer(C.LLVMGetBufferStart(buffer)), C.int(C.LLVMGetBufferSize(buffer)))
-		C.LLVMDisposeMemoryBuffer(buffer)
+		object = llvm.GoBytes(unsafe.Pointer(llvm.GetBufferStart(buffer)), llvm.Int(llvm.GetBufferSize(buffer)))
+		llvm.DisposeMemoryBuffer(buffer)
 	}
 	nativeDuration := time.Since(nativeStart)
 	s.recordStats(func(stats *IncrementalObjectStats) {
@@ -369,13 +356,6 @@ func (s *IncrementalObjectSession) buildPartition(part int, level OptimizationLe
 		s.retainObjectForSlotWithKey(retainedInput, configKey, object, incrementalObjectSlot(unitID, targetID, part), objectKey)
 	}
 	return object, false, nil
-}
-
-func cBool(b bool) C.int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // mergeObjects links the partition objects into one relocatable object.
@@ -414,14 +394,14 @@ func (s *IncrementalObjectSession) tryPartitionedObject(result *semantic.Result,
 	if options.OptLevel == OptimizationLevel0 {
 		codegenLevel = "none-codegen"
 	}
-	triple := C.LLVMGetTargetMachineTriple(probe.targetMachine)
-	cpu := C.LLVMGetTargetMachineCPU(probe.targetMachine)
-	features := C.LLVMGetTargetMachineFeatureString(probe.targetMachine)
+	triple := llvm.GetTargetMachineTriple(probe.targetMachine)
+	cpu := llvm.GetTargetMachineCPU(probe.targetMachine)
+	features := llvm.GetTargetMachineFeatureString(probe.targetMachine)
 	pipeline := ""
 	if options.OptLevel != OptimizationLevel0 {
 		pipeline = optimizationPipeline(options.OptLevel)
 	}
-	settings := []string{"partitioned-ir-object-v5-validation-layout-v1", C.GoString(triple), C.GoString(cpu), C.GoString(features), codegenLevel, "default-reloc", "default-code-model", pipeline}
+	settings := []string{"partitioned-ir-object-v5-validation-layout-v1", llvm.GoString(triple), llvm.GoString(cpu), llvm.GoString(features), codegenLevel, "default-reloc", "default-code-model", pipeline}
 	if s.diskCodegenFlag("ELISACORE_NATIVE_FRAGMENTS") && s.disk != nil && options.OptLevel != OptimizationLevel0 {
 		merger, err := s.nativeFragmentMergeKey()
 		if err != nil {
@@ -430,9 +410,9 @@ func (s *IncrementalObjectSession) tryPartitionedObject(result *semantic.Result,
 		settings = append(settings, fmt.Sprintf("native-fragments-v1:%d", nativeFragmentCount), merger)
 	}
 	config, _ := json.Marshal(settings)
-	C.LLVMDisposeMessage(triple)
-	C.LLVMDisposeMessage(cpu)
-	C.LLVMDisposeMessage(features)
+	llvm.DisposeMessage(triple)
+	llvm.DisposeMessage(cpu)
+	llvm.DisposeMessage(features)
 	probe.dispose()
 	origin, err := filepath.Abs(result.ActiveFile().Filename)
 	if err != nil {

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const smallZeroIR = `target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
@@ -110,7 +112,7 @@ func TestSmallZeroFillsWithDiscardedValueNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	discardLLVMValueNames(g.context)
+	llvm.DiscardLLVMValueNames(g.context)
 	if n := expandSmallZeroFills(g.module); n != 1 {
 		t.Fatalf("expanded %d fills with discarded names", n)
 	}

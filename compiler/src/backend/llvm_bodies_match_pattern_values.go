@@ -4,19 +4,20 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitStructMatchFieldValue(actualValue llvmIRValueRef, actualType semantic.Type, field structLiteralField, name string) (llvmIRValueRef, error) {
-	return llvmBuildExtractValue(s.builder, actualValue, llvmIRUnsigned(field.Index), cStringFree(name)), nil
+func (s *functionState) emitStructMatchFieldValue(actualValue llvm.ValueRef, actualType semantic.Type, field structLiteralField, name string) (llvm.ValueRef, error) {
+	return llvm.BuildExtractValue(s.builder, actualValue, llvm.Unsigned(field.Index), cStringFree(name)), nil
 }
 
 // emitRangeMatchPatternTest emits the docs/122 §5.2 range arm (`LO..<HI` / `LO..=HI`):
 // scrutinee >= LO chained through an intermediate block into scrutinee </<= HI, with
 // signedness taken from the common comparison type — the two-comparison analogue of
 // emitLiteralMatchPatternTest's single equality.
-func (s *functionState) emitRangeMatchPatternTest(p *ast.MatchRangePattern, actualValue llvmIRValueRef, actualType semantic.Type, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) error {
+func (s *functionState) emitRangeMatchPatternTest(p *ast.MatchRangePattern, actualValue llvm.ValueRef, actualType semantic.Type, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
 	if p.Lo == nil || p.Hi == nil {
 		return fmt.Errorf("range pattern is missing a bound")
 	}
@@ -40,36 +41,36 @@ func (s *functionState) emitRangeMatchPatternTest(p *ast.MatchRangePattern, actu
 		}
 	}
 	signed := isSignedIntegerType(comparisonType)
-	gePred := llvmIRIntPredicate(llvmIntUGE)
-	hiPred := llvmIRIntPredicate(llvmIntULT)
+	gePred := llvm.IntPredicate(llvm.IntUGE)
+	hiPred := llvm.IntPredicate(llvm.IntULT)
 	if p.Inclusive {
-		hiPred = llvmIRIntPredicate(llvmIntULE)
+		hiPred = llvm.IntPredicate(llvm.IntULE)
 	}
 	if signed {
-		gePred = llvmIRIntPredicate(llvmIntSGE)
-		hiPred = llvmIRIntPredicate(llvmIntSLT)
+		gePred = llvm.IntPredicate(llvm.IntSGE)
+		hiPred = llvm.IntPredicate(llvm.IntSLT)
 		if p.Inclusive {
-			hiPred = llvmIRIntPredicate(llvmIntSLE)
+			hiPred = llvm.IntPredicate(llvm.IntSLE)
 		}
 	}
 	loValue, _, err := s.emitExpr(p.Lo, comparisonType)
 	if err != nil {
 		return err
 	}
-	hiBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.range.hi"))
-	loCmp := llvmBuildICmp(s.builder, gePred, coercedActual, loValue, cStringFree("match.range.lo"))
-	llvmBuildCondBr(s.builder, loCmp, hiBB, failureBB)
-	llvmPositionBuilderAtEnd(s.builder, hiBB)
+	hiBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.range.hi"))
+	loCmp := llvm.BuildICmp(s.builder, gePred, coercedActual, loValue, cStringFree("match.range.lo"))
+	llvm.BuildCondBr(s.builder, loCmp, hiBB, failureBB)
+	llvm.PositionBuilderAtEnd(s.builder, hiBB)
 	hiValue, _, err := s.emitExpr(p.Hi, comparisonType)
 	if err != nil {
 		return err
 	}
-	hiCmp := llvmBuildICmp(s.builder, hiPred, coercedActual, hiValue, cStringFree("match.range.hi.cmp"))
-	llvmBuildCondBr(s.builder, hiCmp, successBB, failureBB)
+	hiCmp := llvm.BuildICmp(s.builder, hiPred, coercedActual, hiValue, cStringFree("match.range.hi.cmp"))
+	llvm.BuildCondBr(s.builder, hiCmp, successBB, failureBB)
 	return nil
 }
 
-func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actualValue llvmIRValueRef, actualType semantic.Type, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) error {
+func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actualValue llvm.ValueRef, actualType semantic.Type, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
 	if literalExpr == nil {
 		return fmt.Errorf("missing literal pattern expression")
 	}
@@ -107,7 +108,7 @@ func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actual
 				if err != nil {
 					return err
 				}
-				llvmBuildCondBr(s.builder, cmp, successBB, failureBB)
+				llvm.BuildCondBr(s.builder, cmp, successBB, failureBB)
 				return nil
 			}
 		}
@@ -117,7 +118,7 @@ func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actual
 		if err != nil {
 			return err
 		}
-		llvmBuildCondBr(s.builder, cmp, successBB, failureBB)
+		llvm.BuildCondBr(s.builder, cmp, successBB, failureBB)
 		return nil
 	}
 	comparisonType := actualType
@@ -137,15 +138,15 @@ func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actual
 		return err
 	}
 	if isFloatType(comparisonType) {
-		cmp := llvmBuildFCmp(s.builder, llvmRealOEQ, coercedActual, literalValue, cStringFree("match.literal.eq"))
-		llvmBuildCondBr(s.builder, cmp, successBB, failureBB)
+		cmp := llvm.BuildFCmp(s.builder, llvm.RealOEQ, coercedActual, literalValue, cStringFree("match.literal.eq"))
+		llvm.BuildCondBr(s.builder, cmp, successBB, failureBB)
 		return nil
 	}
-	cmp := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), coercedActual, literalValue, cStringFree("match.literal.eq"))
-	llvmBuildCondBr(s.builder, cmp, successBB, failureBB)
+	cmp := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), coercedActual, literalValue, cStringFree("match.literal.eq"))
+	llvm.BuildCondBr(s.builder, cmp, successBB, failureBB)
 	return nil
 }
-func (s *functionState) emitRuntimeStringCompareLiteralValue(actualValue llvmIRValueRef, literalExpr ast.Expr, literalType semantic.Type, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvmIRValueRef, error) {
+func (s *functionState) emitRuntimeStringCompareLiteralValue(actualValue llvm.ValueRef, literalExpr ast.Expr, literalType semantic.Type, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvm.ValueRef, error) {
 	firstValue := actualValue
 	secondValue, _, err := s.emitExpr(literalExpr, literalType)
 	if err != nil {
@@ -164,22 +165,22 @@ func (s *functionState) emitRuntimeStringCompareLiteralValue(actualValue llvmIRV
 	if err != nil {
 		return nil, err
 	}
-	call := s.buildCall(llvmFnType, callee, []llvmIRValueRef{firstValue, secondValue}, "match.literal.str")
+	call := s.buildCall(llvmFnType, callee, []llvm.ValueRef{firstValue, secondValue}, "match.literal.str")
 	helperLLVMType, err := s.g.lowerType(helperReturn)
 	if err != nil {
 		return nil, err
 	}
-	zero := llvmConstInt(helperLLVMType, 0, 0)
-	return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), call, zero, cStringFree("match.literal.str.eq")), nil
+	zero := llvm.ConstInt(helperLLVMType, 0, 0)
+	return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), call, zero, cStringFree("match.literal.str.eq")), nil
 }
-func (s *functionState) emitMatchedVariantPayloadPatternTest(pattern *ast.MatchVariantPattern, actualValue llvmIRValueRef, decodedActualValue llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, originExpr ast.Expr, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) (llvmIRValueRef, packedPayloadValueCache, error) {
+func (s *functionState) emitMatchedVariantPayloadPatternTest(pattern *ast.MatchVariantPattern, actualValue llvm.ValueRef, decodedActualValue llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, originExpr ast.Expr, successBB llvm.BlockRef, failureBB llvm.BlockRef) (llvm.ValueRef, packedPayloadValueCache, error) {
 	matchedDecodedValue := decodedActualValue
 	if pattern == nil || variant == nil {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return matchedDecodedValue, packedPayloadValueCache{}, nil
 	}
 	if len(pattern.Args) == 0 {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return matchedDecodedValue, packedPayloadValueCache{}, nil
 	}
 	namedCount := 0
@@ -214,7 +215,7 @@ func (s *functionState) emitMatchedVariantPayloadPatternTest(pattern *ast.MatchV
 		}
 	}
 	if lastNestedPattern < 0 {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return matchedDecodedValue, packedPayloadValueCache{}, nil
 	}
 	payloadValues, err := s.extractEnumVariantPayloadValues(actualValue, matchedDecodedValue, enumType, variant, store, originExpr)
@@ -235,13 +236,13 @@ func (s *functionState) emitMatchedVariantPayloadPatternTest(pattern *ast.MatchV
 		}
 		nextSuccess := successBB
 		if i != lastNestedPattern {
-			nextSuccess = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.pattern.next"))
+			nextSuccess = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.pattern.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arg.Pattern, payloadValues[i], nil, variant.Payload[i], s.nestedPayloadPatternStore(variant.Payload[i], enumType, store), nil, nil, nextSuccess, failureBB); err != nil {
 			return nil, packedPayloadValueCache{}, err
 		}
 		if i != lastNestedPattern {
-			llvmPositionBuilderAtEnd(s.builder, nextSuccess)
+			llvm.PositionBuilderAtEnd(s.builder, nextSuccess)
 		}
 	}
 	return matchedDecodedValue, cachedPayloads, nil

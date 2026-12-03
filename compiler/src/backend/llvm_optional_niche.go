@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -36,7 +37,7 @@ func (g *llvmGenerator) optionalEnumNicheField(t semantic.Type) (*semantic.EnumT
 // take the handle's type (so the record carries one narrow slot, no presence flag), everything
 // else lowers as usual. Field byte offsets derive from this same lowering, so sizing and access
 // stay consistent by construction.
-func (g *llvmGenerator) lowerEnumPayloadFieldType(t semantic.Type) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerEnumPayloadFieldType(t semantic.Type) (llvm.TypeRef, error) {
 	if enumType, ok := g.optionalEnumNicheField(t); ok {
 		return g.lowerPackedEnumType(enumType)
 	}
@@ -44,40 +45,40 @@ func (g *llvmGenerator) lowerEnumPayloadFieldType(t semantic.Type) (llvmIRTypeRe
 }
 
 // optionalEnumNicheSentinel returns the absent-marker constant in the handle's own width.
-func (s *functionState) optionalEnumNicheSentinel(enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) optionalEnumNicheSentinel(enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	handleType, err := s.g.lowerPackedEnumType(enumType)
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstInt(handleType, llvmIRUnsignedLongLong(enumType.Root().NullSentinelValue()), 0), nil
+	return llvm.ConstInt(handleType, llvm.UnsignedLongLong(enumType.Root().NullSentinelValue()), 0), nil
 }
 
 // packOptionalEnumNicheValue converts the generic `{bool, handle}` carrier into the record's
 // niche slot: present ? handle : sentinel.
-func (s *functionState) packOptionalEnumNicheValue(carrierValue llvmIRValueRef, enumType *semantic.EnumType, name string) (llvmIRValueRef, error) {
-	present := llvmBuildExtractValue(s.builder, carrierValue, 0, cStringFree(name+".niche.present"))
-	handleValue := llvmBuildExtractValue(s.builder, carrierValue, 1, cStringFree(name+".niche.handle"))
+func (s *functionState) packOptionalEnumNicheValue(carrierValue llvm.ValueRef, enumType *semantic.EnumType, name string) (llvm.ValueRef, error) {
+	present := llvm.BuildExtractValue(s.builder, carrierValue, 0, cStringFree(name+".niche.present"))
+	handleValue := llvm.BuildExtractValue(s.builder, carrierValue, 1, cStringFree(name+".niche.handle"))
 	sentinel, err := s.optionalEnumNicheSentinel(enumType)
 	if err != nil {
 		return nil, err
 	}
-	return llvmBuildSelect(s.builder, present, handleValue, sentinel, cStringFree(name+".niche.pack")), nil
+	return llvm.BuildSelect(s.builder, present, handleValue, sentinel, cStringFree(name+".niche.pack")), nil
 }
 
 // unpackOptionalEnumNicheValue converts the record's niche slot back into the generic carrier:
 // {handle != sentinel, handle}.
-func (s *functionState) unpackOptionalEnumNicheValue(nicheValue llvmIRValueRef, optionalType *semantic.OptionalType, enumType *semantic.EnumType, name string) (llvmIRValueRef, error) {
+func (s *functionState) unpackOptionalEnumNicheValue(nicheValue llvm.ValueRef, optionalType *semantic.OptionalType, enumType *semantic.EnumType, name string) (llvm.ValueRef, error) {
 	sentinel, err := s.optionalEnumNicheSentinel(enumType)
 	if err != nil {
 		return nil, err
 	}
-	present := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), nicheValue, sentinel, cStringFree(name+".niche.unpack.present"))
+	present := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), nicheValue, sentinel, cStringFree(name+".niche.unpack.present"))
 	carrierType, err := s.g.lowerType(optionalType)
 	if err != nil {
 		return nil, err
 	}
-	carrier := llvmGetUndef(carrierType)
-	carrier = llvmBuildInsertValue(s.builder, carrier, present, 0, cStringFree(name+".niche.unpack.flag"))
-	carrier = llvmBuildInsertValue(s.builder, carrier, nicheValue, 1, cStringFree(name+".niche.unpack.value"))
+	carrier := llvm.GetUndef(carrierType)
+	carrier = llvm.BuildInsertValue(s.builder, carrier, present, 0, cStringFree(name+".niche.unpack.flag"))
+	carrier = llvm.BuildInsertValue(s.builder, carrier, nicheValue, 1, cStringFree(name+".niche.unpack.value"))
 	return carrier, nil
 }

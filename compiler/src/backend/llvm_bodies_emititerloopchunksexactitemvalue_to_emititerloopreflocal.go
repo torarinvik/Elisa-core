@@ -4,19 +4,20 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitIterLoopChunksExactItemValue(carrierValue llvmIRValueRef, carrierType *semantic.GenericInstanceType, indexValue llvmIRValueRef, name string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIterLoopChunksExactItemValue(carrierValue llvm.ValueRef, carrierType *semantic.GenericInstanceType, indexValue llvm.ValueRef, name string) (llvm.ValueRef, semantic.Type, error) {
 	chunkType, ok := semantic.ChunksExactViewItemType(carrierType)
 	if !ok || chunkType == nil {
 		return nil, nil, fmt.Errorf("iterable loop chunks_exact item type is not supported for %s", carrierType.String())
 	}
-	sourceValue := llvmBuildExtractValue(s.builder, carrierValue, 0, cStringFree(name+".chunks.source"))
-	chunkSizeValue := llvmBuildExtractValue(s.builder, carrierValue, 1, cStringFree(name+".chunks.chunk_size"))
-	startValue := llvmBuildMul(s.builder, indexValue, chunkSizeValue, cStringFree(name+".chunks.start"))
-	endValue := llvmBuildAdd(s.builder, startValue, chunkSizeValue, cStringFree(name+".chunks.end"))
+	sourceValue := llvm.BuildExtractValue(s.builder, carrierValue, 0, cStringFree(name+".chunks.source"))
+	chunkSizeValue := llvm.BuildExtractValue(s.builder, carrierValue, 1, cStringFree(name+".chunks.chunk_size"))
+	startValue := llvm.BuildMul(s.builder, indexValue, chunkSizeValue, cStringFree(name+".chunks.start"))
+	endValue := llvm.BuildAdd(s.builder, startValue, chunkSizeValue, cStringFree(name+".chunks.end"))
 	value, err := s.emitArenaViewSliceValue(sourceValue, chunkType, startValue, endValue, name+".chunks.item")
 	if err != nil {
 		return nil, nil, err
@@ -36,7 +37,7 @@ func iterLoopIsDictSource(t semantic.Type) bool {
 	}
 }
 
-func (s *functionState) iterLoopDictBucketType(dictType *semantic.DictType) (*semantic.GenericInstanceType, llvmIRTypeRef, error) {
+func (s *functionState) iterLoopDictBucketType(dictType *semantic.DictType) (*semantic.GenericInstanceType, llvm.TypeRef, error) {
 	base, ok := s.g.lookupNamedType("DictBucket")
 	if !ok {
 		return nil, nil, fmt.Errorf("missing runtime struct DictBucket")
@@ -49,7 +50,7 @@ func (s *functionState) iterLoopDictBucketType(dictType *semantic.DictType) (*se
 	return bucketType, llvmType, nil
 }
 
-func (s *functionState) iterLoopDictSourcePtr(sourceAlloca llvmIRValueRef, sourceType semantic.Type, sourceName string) (*semantic.DictType, llvmIRValueRef, error) {
+func (s *functionState) iterLoopDictSourcePtr(sourceAlloca llvm.ValueRef, sourceType semantic.Type, sourceName string) (*semantic.DictType, llvm.ValueRef, error) {
 	switch tt := sourceType.(type) {
 	case *semantic.DictType:
 		return tt, sourceAlloca, nil
@@ -71,7 +72,7 @@ func (s *functionState) iterLoopDictSourcePtr(sourceAlloca llvmIRValueRef, sourc
 	}
 }
 
-func (s *functionState) emitIterLoopDictCapacity(sourceAlloca llvmIRValueRef, sourceType semantic.Type, sourceName string) (llvmIRValueRef, error) {
+func (s *functionState) emitIterLoopDictCapacity(sourceAlloca llvm.ValueRef, sourceType semantic.Type, sourceName string) (llvm.ValueRef, error) {
 	dictType, dictPtr, err := s.iterLoopDictSourcePtr(sourceAlloca, sourceType, sourceName)
 	if err != nil {
 		return nil, err
@@ -81,11 +82,11 @@ func (s *functionState) emitIterLoopDictCapacity(sourceAlloca llvmIRValueRef, so
 		return nil, err
 	}
 	usizeType := s.g.namedType("usize")
-	capacityPtr := llvmBuildStructGEP2(s.builder, dictLLVMType, dictPtr, 3, cStringFree(sourceName+".iter.dict.capacity.ptr"))
+	capacityPtr := llvm.BuildStructGEP2(s.builder, dictLLVMType, dictPtr, 3, cStringFree(sourceName+".iter.dict.capacity.ptr"))
 	return s.loadValue(capacityPtr, usizeType, sourceName+".iter.dict.capacity")
 }
 
-func (s *functionState) emitIterLoopDictBucketPtr(sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (*semantic.DictType, *semantic.GenericInstanceType, llvmIRTypeRef, llvmIRValueRef, error) {
+func (s *functionState) emitIterLoopDictBucketPtr(sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (*semantic.DictType, *semantic.GenericInstanceType, llvm.TypeRef, llvm.ValueRef, error) {
 	dictType, dictPtr, err := s.iterLoopDictSourcePtr(sourceAlloca, sourceType, sourceName)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -98,30 +99,30 @@ func (s *functionState) emitIterLoopDictBucketPtr(sourceAlloca llvmIRValueRef, s
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	itemsPtrPtr := llvmBuildStructGEP2(s.builder, dictLLVMType, dictPtr, 0, cStringFree(sourceName+".iter.dict.items.ptr"))
+	itemsPtrPtr := llvm.BuildStructGEP2(s.builder, dictLLVMType, dictPtr, 0, cStringFree(sourceName+".iter.dict.items.ptr"))
 	itemsPtr, err := s.loadValue(itemsPtrPtr, &semantic.RefType{Elem: bucketType, Mutable: true, State: semantic.RefStateNullable, Storage: semantic.RefStorageAny}, sourceName+".iter.dict.items")
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	bucketPtr := llvmBuildGEP2(s.builder, bucketLLVMType, itemsPtr, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree(sourceName+".iter.dict.bucket"))
+	bucketPtr := llvm.BuildGEP2(s.builder, bucketLLVMType, itemsPtr, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(sourceName+".iter.dict.bucket"))
 	return dictType, bucketType, bucketLLVMType, bucketPtr, nil
 }
 
-func (s *functionState) emitIterLoopDictOccupied(sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (llvmIRValueRef, error) {
+func (s *functionState) emitIterLoopDictOccupied(sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (llvm.ValueRef, error) {
 	_, _, bucketLLVMType, bucketPtr, err := s.emitIterLoopDictBucketPtr(sourceAlloca, sourceType, indexValue, sourceName)
 	if err != nil {
 		return nil, err
 	}
-	statePtr := llvmBuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 2, cStringFree(sourceName+".iter.dict.state.ptr"))
+	statePtr := llvm.BuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 2, cStringFree(sourceName+".iter.dict.state.ptr"))
 	stateValue, err := s.loadValue(statePtr, s.g.namedType("u8"), sourceName+".iter.dict.state")
 	if err != nil {
 		return nil, err
 	}
-	occupied := llvmConstInt(llvmInt8TypeInContext(s.g.context), 1, 0)
-	return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), stateValue, occupied, cStringFree(sourceName+".iter.dict.occupied")), nil
+	occupied := llvm.ConstInt(llvm.Int8TypeInContext(s.g.context), 1, 0)
+	return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), stateValue, occupied, cStringFree(sourceName+".iter.dict.occupied")), nil
 }
 
-func (s *functionState) emitIterLoopDictEntryValue(sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIterLoopDictEntryValue(sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (llvm.ValueRef, semantic.Type, error) {
 	dictType, _, bucketLLVMType, bucketPtr, err := s.emitIterLoopDictBucketPtr(sourceAlloca, sourceType, indexValue, sourceName)
 	if err != nil {
 		return nil, nil, err
@@ -131,8 +132,8 @@ func (s *functionState) emitIterLoopDictEntryValue(sourceAlloca llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	keyPtr := llvmBuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 0, cStringFree(sourceName+".iter.dict.key.ptr"))
-	valuePtr := llvmBuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 1, cStringFree(sourceName+".iter.dict.value.ptr"))
+	keyPtr := llvm.BuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 0, cStringFree(sourceName+".iter.dict.key.ptr"))
+	valuePtr := llvm.BuildStructGEP2(s.builder, bucketLLVMType, bucketPtr, 1, cStringFree(sourceName+".iter.dict.value.ptr"))
 	keyValue, err := s.loadValue(keyPtr, dictType.Key, sourceName+".iter.dict.key")
 	if err != nil {
 		return nil, nil, err
@@ -141,13 +142,13 @@ func (s *functionState) emitIterLoopDictEntryValue(sourceAlloca llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	itemValue := llvmGetUndef(itemLLVMType)
-	itemValue = llvmBuildInsertValue(s.builder, itemValue, keyValue, 0, cStringFree(sourceName+".iter.dict.item.key"))
-	itemValue = llvmBuildInsertValue(s.builder, itemValue, valueValue, 1, cStringFree(sourceName+".iter.dict.item.value"))
+	itemValue := llvm.GetUndef(itemLLVMType)
+	itemValue = llvm.BuildInsertValue(s.builder, itemValue, keyValue, 0, cStringFree(sourceName+".iter.dict.item.key"))
+	itemValue = llvm.BuildInsertValue(s.builder, itemValue, valueValue, 1, cStringFree(sourceName+".iter.dict.item.value"))
 	return itemValue, itemType, nil
 }
 
-func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvmIRValueRef, sourceType semantic.Type, sourceName string) (llvmIRValueRef, error) {
+func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm.ValueRef, sourceType semantic.Type, sourceName string) (llvm.ValueRef, error) {
 	if colExpr, ok := sourceExpr.(*ast.EnumColumnExpr); ok {
 		return s.emitEnumColumnScanCount(colExpr, sourceName)
 	}
@@ -161,13 +162,13 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 		if !tt.HasConstSize {
 			return nil, fmt.Errorf("iterable loop over %s requires constant array extent metadata", sourceType.String())
 		}
-		return llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(tt.ConstSize), 0), nil
+		return llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(tt.ConstSize), 0), nil
 	case *semantic.DArrayType, *semantic.ViewType:
 		containerLLVMType, err := s.g.lowerType(sourceType)
 		if err != nil {
 			return nil, err
 		}
-		lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
+		lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
 		lenValue, err := s.loadValue(lenPtr, usizeType, sourceName+".iter.len")
 		if err != nil {
 			return nil, err
@@ -192,7 +193,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 		if err != nil {
 			return nil, err
 		}
-		lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
+		lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
 		lenValue, err := s.loadValue(lenPtr, s.g.namedType("i64"), sourceName+".iter.len")
 		if err != nil {
 			return nil, err
@@ -212,9 +213,9 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 			if err != nil {
 				return nil, err
 			}
-			innerSourceValue := llvmBuildExtractValue(s.builder, sourceValue, 0, cStringFree(sourceName+".iter.projected.inner.extract"))
+			innerSourceValue := llvm.BuildExtractValue(s.builder, sourceValue, 0, cStringFree(sourceName+".iter.projected.inner.extract"))
 			_ = projectedLLVMType
-			llvmBuildStore(s.builder, innerSourceValue, innerSourceAlloca)
+			llvm.BuildStore(s.builder, innerSourceValue, innerSourceAlloca)
 			return s.emitIterLoopCount(nil, innerSourceAlloca, projectedSourceType, sourceName+".iter.projected")
 		}
 		if _, ok := semantic.ChunksExactViewItemType(tt); !ok {
@@ -224,7 +225,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 		if err != nil {
 			return nil, err
 		}
-		lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 2, cStringFree(sourceName+".iter.len.ptr"))
+		lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 2, cStringFree(sourceName+".iter.len.ptr"))
 		lenValue, err := s.loadValue(lenPtr, usizeType, sourceName+".iter.len")
 		if err != nil {
 			return nil, err
@@ -238,7 +239,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 		if err != nil {
 			return nil, err
 		}
-		lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
+		lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceAlloca, 1, cStringFree(sourceName+".iter.len.ptr"))
 		lenValue, err := s.loadValue(lenPtr, s.g.namedType("i64"), sourceName+".iter.len")
 		if err != nil {
 			return nil, err
@@ -257,13 +258,13 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 			if !elem.HasConstSize {
 				return nil, fmt.Errorf("iterable loop over %s requires constant array extent metadata", sourceType.String())
 			}
-			return llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(elem.ConstSize), 0), nil
+			return llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(elem.ConstSize), 0), nil
 		case *semantic.DArrayType, *semantic.ViewType:
 			containerLLVMType, err := s.g.lowerType(tt.Elem)
 			if err != nil {
 				return nil, err
 			}
-			lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
+			lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
 			lenValue, err := s.loadValue(lenPtr, usizeType, sourceName+".iter.len")
 			if err != nil {
 				return nil, err
@@ -284,7 +285,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 			if err != nil {
 				return nil, err
 			}
-			lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
+			lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
 			lenValue, err := s.loadValue(lenPtr, s.g.namedType("i64"), sourceName+".iter.len")
 			if err != nil {
 				return nil, err
@@ -298,7 +299,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 			if err != nil {
 				return nil, err
 			}
-			lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
+			lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceValue, 1, cStringFree(sourceName+".iter.len.ptr"))
 			lenValue, err := s.loadValue(lenPtr, s.g.namedType("i64"), sourceName+".iter.len")
 			if err != nil {
 				return nil, err
@@ -312,7 +313,7 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 			if err != nil {
 				return nil, err
 			}
-			lenPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, sourceValue, 2, cStringFree(sourceName+".iter.len.ptr"))
+			lenPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, sourceValue, 2, cStringFree(sourceName+".iter.len.ptr"))
 			lenValue, err := s.loadValue(lenPtr, usizeType, sourceName+".iter.len")
 			if err != nil {
 				return nil, err
@@ -325,16 +326,16 @@ func (s *functionState) emitIterLoopCount(sourceExpr ast.Expr, sourceAlloca llvm
 		return nil, fmt.Errorf("unsupported iterable loop source %s", sourceType.String())
 	}
 }
-func (s *functionState) emitIterLoopElementAddress(sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (llvmIRValueRef, semantic.Type, error) {
-	zero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
+func (s *functionState) emitIterLoopElementAddress(sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (llvm.ValueRef, semantic.Type, error) {
+	zero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
 	switch tt := sourceType.(type) {
 	case *semantic.ArrayType:
 		arrayLLVMType, err := s.g.lowerType(tt)
 		if err != nil {
 			return nil, nil, err
 		}
-		indices := []llvmIRValueRef{zero, indexValue}
-		ptr := llvmBuildGEP2(s.builder, arrayLLVMType, sourceAlloca, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(sourceName+".iter.ptr"))
+		indices := []llvm.ValueRef{zero, indexValue}
+		ptr := llvm.BuildGEP2(s.builder, arrayLLVMType, sourceAlloca, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(sourceName+".iter.ptr"))
 		return ptr, tt.Elem, nil
 	case *semantic.DArrayType:
 		containerLLVMType, err := s.g.lowerType(tt)
@@ -369,8 +370,8 @@ func (s *functionState) emitIterLoopElementAddress(sourceAlloca llvmIRValueRef, 
 			if err != nil {
 				return nil, nil, err
 			}
-			indices := []llvmIRValueRef{zero, indexValue}
-			ptr := llvmBuildGEP2(s.builder, arrayLLVMType, sourceValue, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(sourceName+".iter.ptr"))
+			indices := []llvm.ValueRef{zero, indexValue}
+			ptr := llvm.BuildGEP2(s.builder, arrayLLVMType, sourceValue, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(sourceName+".iter.ptr"))
 			return ptr, elem.Elem, nil
 		case *semantic.DArrayType:
 			containerLLVMType, err := s.g.lowerType(tt.Elem)
@@ -393,7 +394,7 @@ func (s *functionState) emitIterLoopElementAddress(sourceAlloca llvmIRValueRef, 
 		return nil, nil, fmt.Errorf("iterable loop does not support ref binding for %s", sourceType.String())
 	}
 }
-func (s *functionState) emitIterLoopStringIndexValue(stringValue llvmIRValueRef, operandType semantic.Type, indexValue llvmIRValueRef, name string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIterLoopStringIndexValue(stringValue llvm.ValueRef, operandType semantic.Type, indexValue llvm.ValueRef, name string) (llvm.ValueRef, semantic.Type, error) {
 	helperName, _, ok := runtimeStringIndexedOperand(operandType)
 	if !ok {
 		return nil, nil, fmt.Errorf("iterable loop string index is not supported for %s", operandType.String())
@@ -421,10 +422,10 @@ func (s *functionState) emitIterLoopStringIndexValue(stringValue llvmIRValueRef,
 	if err != nil {
 		return nil, nil, err
 	}
-	call := s.buildCall(llvmFnType, callee, []llvmIRValueRef{stringValue, coercedIndex}, name)
+	call := s.buildCall(llvmFnType, callee, []llvm.ValueRef{stringValue, coercedIndex}, name)
 	return call, resultType, nil
 }
-func (s *functionState) emitIterLoopElementValue(sourceExpr ast.Expr, sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIterLoopElementValue(sourceExpr ast.Expr, sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (llvm.ValueRef, semantic.Type, error) {
 	if colExpr, ok := sourceExpr.(*ast.EnumColumnExpr); ok {
 		return s.emitEnumColumnScanElement(colExpr, indexValue, sourceName)
 	}
@@ -443,7 +444,7 @@ func (s *functionState) emitIterLoopElementValue(sourceExpr ast.Expr, sourceAllo
 			if err != nil {
 				return nil, nil, err
 			}
-			return llvmBuildZExt(s.builder, loaded, llvmResultType, cStringFree(sourceName+".iter.char")), s.g.namedType("char"), nil
+			return llvm.BuildZExt(s.builder, loaded, llvmResultType, cStringFree(sourceName+".iter.char")), s.g.namedType("char"), nil
 		}
 		value, err := s.loadValue(ptr, elemType, sourceName+".iter.value")
 		return value, elemType, err
@@ -498,7 +499,7 @@ func (s *functionState) emitIterLoopElementValue(sourceExpr ast.Expr, sourceAllo
 				if err != nil {
 					return nil, nil, err
 				}
-				return llvmBuildZExt(s.builder, loaded, llvmResultType, cStringFree(sourceName+".iter.char")), s.g.namedType("char"), nil
+				return llvm.BuildZExt(s.builder, loaded, llvmResultType, cStringFree(sourceName+".iter.char")), s.g.namedType("char"), nil
 			}
 			value, err := s.loadValue(ptr, elemType, sourceName+".iter.value")
 			return value, elemType, err
@@ -552,7 +553,7 @@ func (s *functionState) emitIterLoopElementValue(sourceExpr ast.Expr, sourceAllo
 		return nil, nil, fmt.Errorf("unsupported iterable loop source %s", sourceType.String())
 	}
 }
-func (s *functionState) emitIterLoopRefLocal(name string, refType *semantic.RefType, ptrValue llvmIRValueRef) error {
+func (s *functionState) emitIterLoopRefLocal(name string, refType *semantic.RefType, ptrValue llvm.ValueRef) error {
 	if name == "_" {
 		return nil
 	}
@@ -561,6 +562,6 @@ func (s *functionState) emitIterLoopRefLocal(name string, refType *semantic.RefT
 		return err
 	}
 	s.defineBinding(name, valueBinding{ptr: alloca, typ: refType})
-	llvmBuildStore(s.builder, ptrValue, alloca)
+	llvm.BuildStore(s.builder, ptrValue, alloca)
 	return nil
 }

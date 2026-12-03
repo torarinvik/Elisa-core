@@ -2,20 +2,9 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/Analysis.h>
-#include <llvm-c/BitWriter.h>
-#include <llvm-c/Core.h>
-#include <llvm-c/TargetMachine.h>
-#include "parallel_emit.h"
-
-extern void elisacorePruneObjectDeclarations(LLVMModuleRef m);
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"encoding/hex"
 	"errors"
@@ -76,7 +65,7 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 		// LLVM retains GlobalValue names while discarding non-semantic local SSA
 		// names. Set this before lowering to avoid creating source-offset names.
 		if !options.DebugInfo {
-			C.LLVMContextSetDiscardValueNames(g.context, 1)
+			llvm.ContextSetDiscardValueNames(g.context, 1)
 		}
 	}, shared)
 	partitionGenNanos.Add(int64(time.Since(irStart)))
@@ -123,7 +112,7 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 			return nil, nil, fmt.Errorf("partition %d specialization module: %w", part, err)
 		}
 	}
-	if !finishPartitionModule(g.module, part, parts, unit, g.partLocalHelpers) {
+	if !llvm.FinishPartitionModule(g.module, part, parts, unit, g.partLocalHelpers) {
 		if os.Getenv("ELISACORE_PARTITION_DECLINE_DEBUG") == "1" {
 			fmt.Fprintf(os.Stderr, "[partition-decline] part %d: finishPartitionModule\n", part)
 		}
@@ -148,11 +137,11 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 	partitionIRNanos.Add(int64(irDuration))
 	var bodies, defs int64
 	var specializationDefinitions []string
-	for f := C.LLVMGetFirstFunction(g.module); f != nil; f = C.LLVMGetNextFunction(f) {
-		isDeclaration := C.LLVMIsDeclaration(f) != 0
+	for f := llvm.GetFirstFunction(g.module); f != nil; f = llvm.GetNextFunction(f) {
+		isDeclaration := llvm.IsDeclaration(f) != 0
 		if !isDeclaration {
 			defs++
-			name := llvmValueName(f)
+			name := llvm.ValueName(f)
 			if g.partSpecializationDefinitions[name] {
 				specializationDefinitions = append(specializationDefinitions, name)
 			}
@@ -160,16 +149,16 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 				*members = append(*members, partitionScheduleStem(name))
 			}
 		}
-		if !isDeclaration && C.LLVMGetLinkage(f) != C.LLVMWeakODRLinkage {
+		if !isDeclaration && llvm.GetLinkage(f) != llvm.WeakODRLinkage {
 			bodies++
 		}
 	}
 	partitionDefs.Add(defs)
 	partitionOwned.Add(bodies)
 	bitcodeStart := time.Now()
-	bitcode := C.LLVMWriteBitcodeToMemoryBuffer(g.module)
-	inputData := C.LLVMGetBufferStart(bitcode)
-	inputSize := int(C.LLVMGetBufferSize(bitcode))
+	bitcode := llvm.WriteBitcodeToMemoryBuffer(g.module)
+	inputData := llvm.GetBufferStart(bitcode)
+	inputSize := int(llvm.GetBufferSize(bitcode))
 	inputBytes := unsafe.Slice((*byte)(unsafe.Pointer(inputData)), inputSize)
 	var object []byte
 	var objectKey [32]byte
@@ -182,7 +171,7 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 	if object == nil && retainInput {
 		retainedInput = string(inputBytes)
 	}
-	defer C.LLVMDisposeMemoryBuffer(bitcode)
+	defer llvm.DisposeMemoryBuffer(bitcode)
 	bitcodeDuration := time.Since(bitcodeStart)
 	partitionBitcodeNanos.Add(int64(bitcodeDuration))
 	s.recordStats(func(stats *IncrementalObjectStats) {
@@ -199,12 +188,12 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 		return nil, nil, fmt.Errorf("partition %d: %w", part, err)
 	}
 	s.recordStats(func(stats *IncrementalObjectStats) { stats.IRTime += time.Since(verifyStart) })
-	triple := C.LLVMGetTargetMachineTriple(g.targetMachine)
-	cpu := C.LLVMGetTargetMachineCPU(g.targetMachine)
-	features := C.LLVMGetTargetMachineFeatureString(g.targetMachine)
-	defer C.LLVMDisposeMessage(triple)
-	defer C.LLVMDisposeMessage(cpu)
-	defer C.LLVMDisposeMessage(features)
+	triple := llvm.GetTargetMachineTriple(g.targetMachine)
+	cpu := llvm.GetTargetMachineCPU(g.targetMachine)
+	features := llvm.GetTargetMachineFeatureString(g.targetMachine)
+	defer llvm.DisposeMessage(triple)
+	defer llvm.DisposeMessage(cpu)
+	defer llvm.DisposeMessage(features)
 	nativeStart := time.Now()
 	if options.OptLevel != OptimizationLevel0 {
 		// The worker consumes the independently owned bitcode buffer and the
@@ -235,18 +224,18 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 			return nil, nil, fmt.Errorf("partition %d: %w", part, err)
 		}
 	} else {
-		var buffer C.LLVMMemoryBufferRef
-		var message *C.char
-		if C.elisacoreEmitPartitionObject(g.module, triple, cpu, features, C.int(machineCodegenMode(options.OptLevel)), &buffer, &message) == 0 {
+		var buffer llvm.MemoryBufferRef
+		var message *llvm.Char
+		if llvm.EmitPartitionObject(g.module, triple, cpu, features, llvm.Int(machineCodegenMode(options.OptLevel)), &buffer, &message) == 0 {
 			text := "native emission failed"
 			if message != nil {
-				text = C.GoString(message)
-				C.free(unsafe.Pointer(message))
+				text = llvm.GoString(message)
+				llvm.Free(unsafe.Pointer(message))
 			}
 			return nil, nil, fmt.Errorf("partition %d: %s", part, text)
 		}
-		object = C.GoBytes(unsafe.Pointer(C.LLVMGetBufferStart(buffer)), C.int(C.LLVMGetBufferSize(buffer)))
-		C.LLVMDisposeMemoryBuffer(buffer)
+		object = llvm.GoBytes(unsafe.Pointer(llvm.GetBufferStart(buffer)), llvm.Int(llvm.GetBufferSize(buffer)))
+		llvm.DisposeMemoryBuffer(buffer)
 	}
 
 	nativeDuration := time.Since(nativeStart)
@@ -371,7 +360,7 @@ func partitionedIRWorkOrderWithReads(result *semantic.Result, parts int, recorde
 		if sym, ok := view.LookupGlobalSymbol(name, "partition-priority-symbol"); ok && sym != nil && sym.LinkName != "" {
 			name = sym.LinkName
 		}
-		preferred[partitionOwner(name, parts)] = true
+		preferred[llvm.PartitionOwner(name, parts)] = true
 		if len(previous) != 0 && len(previous[0]) == parts {
 			genericStem := sanitizeIdentifier(name)
 			if len(genericStem) > 48 {

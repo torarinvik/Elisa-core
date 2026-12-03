@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"sort"
 )
 
-func (s *functionState) bindMatchedPackedVariantView(name string, pattern ast.MatchPattern, enumValue llvmIRValueRef, decodedValue llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding, payloadValues packedPayloadValueCache) {
+func (s *functionState) bindMatchedPackedVariantView(name string, pattern ast.MatchPattern, enumValue llvm.ValueRef, decodedValue llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding, payloadValues packedPayloadValueCache) {
 	if enumType == nil || !enumType.Packed {
 		return
 	}
@@ -155,28 +156,28 @@ func (s *functionState) emitExpectPatternStmt(stmt *ast.ExpectPatternStmt) error
 			s.defineBinding(name, valueBinding{ptr: alloca, typ: bindings[name], mutable: false})
 		}
 	}
-	successBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.ok"))
-	failureBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.fail"))
+	successBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.ok"))
+	failureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.fail"))
 	if len(stmt.Patterns) == 0 {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 	} else {
 		for i, pattern := range stmt.Patterns {
 			nextFailure := failureBB
 			if i != len(stmt.Patterns)-1 {
-				nextFailure = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.next"))
+				nextFailure = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.next"))
 			}
 			if err := s.emitConditionPatternTestAndBind(pattern, actualValue, actualType, stmt.Value, successBB, nextFailure); err != nil {
 				return err
 			}
 			if i != len(stmt.Patterns)-1 {
-				llvmPositionBuilderAtEnd(s.builder, nextFailure)
+				llvm.PositionBuilderAtEnd(s.builder, nextFailure)
 			}
 		}
 	}
-	llvmPositionBuilderAtEnd(s.builder, failureBB)
+	llvm.PositionBuilderAtEnd(s.builder, failureBB)
 	if err := s.emitPanicWithBacktrace(stmt.Position, &ast.StringLit{Position: stmt.Position, Value: "expect pattern failed"}); err != nil {
 		return err
 	}
-	llvmPositionBuilderAtEnd(s.builder, successBB)
+	llvm.PositionBuilderAtEnd(s.builder, successBB)
 	return nil
 }

@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func crossPartitionImportLeaf(root string) string {
 	for i := 0; ; i++ {
 		name := fmt.Sprintf("import_leaf%d", i)
-		if partitionOwner(name, 4) != partitionOwner(root, 4) {
+		if llvm.PartitionOwner(name, 4) != llvm.PartitionOwner(root, 4) {
 			return name
 		}
 	}
@@ -26,12 +28,14 @@ func TestPartitionImportsHaveNoEmittedForeignDefinition(t *testing.T) {
 	for _, annotation := range []string{"", "@inline(never)\n"} {
 		source := fmt.Sprintf("%sdef %s(value: i64) -> i64:\n    return value + 1\n\ndef main() -> i64:\n    return %s(20)\n", annotation, leaf, leaf)
 		result := parseAndAnalyzeBackendTest(t, "import-linkage.elisa", source)
-		part := partitionOwner("main", 4)
-		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { g.partBody = func(name string) bool { return partitionOwner(name, 4) == part } })
+		part := llvm.PartitionOwner("main", 4)
+		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
+			g.partBody = func(name string) bool { return llvm.PartitionOwner(name, 4) == part }
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !finishPartitionModule(g.module, part, 4, "import-test") {
+		if !llvm.FinishPartitionModule(g.module, part, 4, "import-test") {
 			g.dispose()
 			t.Fatal("declined")
 		}
@@ -113,7 +117,7 @@ func TestPartitionImportsPreserveFunctionPointerIdentity(t *testing.T) {
 	leaf := ""
 	for i := 0; i < 100; i++ {
 		name := fmt.Sprintf("address_leaf%d", i)
-		if partitionOwner(name, 4) != partitionOwner("from_a", 4) && partitionOwner(name, 4) != partitionOwner("from_b", 4) {
+		if llvm.PartitionOwner(name, 4) != llvm.PartitionOwner("from_a", 4) && llvm.PartitionOwner(name, 4) != llvm.PartitionOwner("from_b", 4) {
 			leaf = name
 			break
 		}

@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr.SafeReceiver != nil {
 		return s.emitSafeTransformCallExpr(expr)
 	}
@@ -21,25 +22,25 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 	if err != nil {
 		return nil, nil, err
 	}
-	presentBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.present"))
-	noneBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.none"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.merge"))
-	llvmBuildCondBr(s.builder, presentValue, presentBB, noneBB)
+	presentBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.present"))
+	noneBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.none"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.call.merge"))
+	llvm.BuildCondBr(s.builder, presentValue, presentBB, noneBB)
 
 	var (
-		wrappedValue llvmIRValueRef
-		noneValue    llvmIRValueRef
-		presentEnd   llvmIRBlockRef
-		noneEnd      llvmIRBlockRef
+		wrappedValue llvm.ValueRef
+		noneValue    llvm.ValueRef
+		presentEnd   llvm.BlockRef
+		noneEnd      llvm.BlockRef
 	)
 
-	llvmPositionBuilderAtEnd(s.builder, presentBB)
+	llvm.PositionBuilderAtEnd(s.builder, presentBB)
 	info := (*semantic.SafeCallInfo)(nil)
 	if s != nil && s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnSafeCallsMap() {
 		info = s.g.semanticReadView().ValueSafeCalls(expr)
 	}
 	var (
-		callValue llvmIRValueRef
+		callValue llvm.ValueRef
 		callType  semantic.Type
 	)
 	if info != nil && info.ResolvedFuncName != "" {
@@ -74,7 +75,7 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 		if err != nil {
 			return nil, nil, err
 		}
-		args := make([]llvmIRValueRef, 0, 1+len(info.TailArgs)+len(info.ImplicitArgs))
+		args := make([]llvm.ValueRef, 0, 1+len(info.TailArgs)+len(info.ImplicitArgs))
 		args = append(args, receiverArg)
 		for i, arg := range info.TailArgs {
 			paramIndex := i + 1
@@ -115,7 +116,7 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 			return nil, nil, fmt.Errorf("cannot call non-function value of type %s", calleeType.String())
 		}
 		loweredArgs := expr.LoweredArgs()
-		args := make([]llvmIRValueRef, 0, len(loweredArgs))
+		args := make([]llvm.ValueRef, 0, len(loweredArgs))
 		for i, arg := range loweredArgs {
 			var expected semantic.Type
 			if i < len(funcType.Params) {
@@ -133,8 +134,8 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 		}
 	}
 	if isVoidType(resultType) {
-		presentEnd = llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		presentEnd = llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 	} else {
 		optionalType, ok := resultType.(*semantic.OptionalType)
 		if !ok || optionalType == nil || optionalType.Value == nil {
@@ -148,11 +149,11 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 		if err != nil {
 			return nil, nil, err
 		}
-		presentEnd = llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		presentEnd = llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, noneBB)
+	llvm.PositionBuilderAtEnd(s.builder, noneBB)
 	if !isVoidType(resultType) {
 		optionalType := resultType.(*semantic.OptionalType)
 		noneValue, err = s.buildOptionalNone(optionalType)
@@ -160,10 +161,10 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 			return nil, nil, err
 		}
 	}
-	noneEnd = llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	noneEnd = llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if isVoidType(resultType) {
 		return nil, resultType, nil
 	}
@@ -171,31 +172,31 @@ func (s *functionState) emitSafeCallExpr(expr *ast.CallExpr) (llvmIRValueRef, se
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, resultLLVMType, cStringFree("safe.call.result"))
-	values := []llvmIRValueRef{wrappedValue, noneValue}
-	blocks := []llvmIRBlockRef{presentEnd, noneEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	phi := llvm.BuildPhi(s.builder, resultLLVMType, cStringFree("safe.call.result"))
+	values := []llvm.ValueRef{wrappedValue, noneValue}
+	blocks := []llvm.BlockRef{presentEnd, noneEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, nil
 }
-func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, error) {
 	resultType := s.exprType(expr)
 	presentValue, receiverValue, receiverType, err := s.emitSafeChainReceiverValue(expr.SafeReceiver)
 	if err != nil {
 		return nil, nil, err
 	}
-	presentBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.present"))
-	noneBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.none"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.merge"))
-	llvmBuildCondBr(s.builder, presentValue, presentBB, noneBB)
+	presentBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.present"))
+	noneBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.none"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.transform.merge"))
+	llvm.BuildCondBr(s.builder, presentValue, presentBB, noneBB)
 
 	var (
-		wrappedValue llvmIRValueRef
-		noneValue    llvmIRValueRef
-		presentEnd   llvmIRBlockRef
-		noneEnd      llvmIRBlockRef
+		wrappedValue llvm.ValueRef
+		noneValue    llvm.ValueRef
+		presentEnd   llvm.BlockRef
+		noneEnd      llvm.BlockRef
 	)
 
-	llvmPositionBuilderAtEnd(s.builder, presentBB)
+	llvm.PositionBuilderAtEnd(s.builder, presentBB)
 	info := (*semantic.SafeCallInfo)(nil)
 	if s != nil && s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnSafeCallsMap() {
 		info = s.g.semanticReadView().ValueSafeCalls(expr)
@@ -256,7 +257,7 @@ func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, err
 	}
-	args := make([]llvmIRValueRef, 0, len(synthetic.Args)+len(implicitArgs))
+	args := make([]llvm.ValueRef, 0, len(synthetic.Args)+len(implicitArgs))
 	for i, arg := range synthetic.Args {
 		if i == receiverArgIndex {
 			args = append(args, receiverArg)
@@ -291,8 +292,8 @@ func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRVal
 		return nil, nil, err
 	}
 	if isVoidType(resultType) {
-		presentEnd = llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		presentEnd = llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 	} else {
 		optionalType, ok := resultType.(*semantic.OptionalType)
 		if !ok || optionalType == nil || optionalType.Value == nil {
@@ -306,11 +307,11 @@ func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRVal
 		if err != nil {
 			return nil, nil, err
 		}
-		presentEnd = llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		presentEnd = llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, noneBB)
+	llvm.PositionBuilderAtEnd(s.builder, noneBB)
 	if !isVoidType(resultType) {
 		optionalType := resultType.(*semantic.OptionalType)
 		noneValue, err = s.buildOptionalNone(optionalType)
@@ -318,10 +319,10 @@ func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRVal
 			return nil, nil, err
 		}
 	}
-	noneEnd = llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	noneEnd = llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if isVoidType(resultType) {
 		return nil, resultType, nil
 	}
@@ -329,9 +330,9 @@ func (s *functionState) emitSafeTransformCallExpr(expr *ast.CallExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, resultLLVMType, cStringFree("safe.transform.result"))
-	values := []llvmIRValueRef{wrappedValue, noneValue}
-	blocks := []llvmIRBlockRef{presentEnd, noneEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	phi := llvm.BuildPhi(s.builder, resultLLVMType, cStringFree("safe.transform.result"))
+	values := []llvm.ValueRef{wrappedValue, noneValue}
+	blocks := []llvm.BlockRef{presentEnd, noneEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, nil
 }

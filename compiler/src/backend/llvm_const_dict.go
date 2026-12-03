@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -18,7 +19,7 @@ type staticDictSlot struct {
 	occupied  bool
 }
 
-func (g *llvmGenerator) constDictLiteralValue(expr *ast.ListLitExpr, dictType *semantic.DictType, namespace string) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constDictLiteralValue(expr *ast.ListLitExpr, dictType *semantic.DictType, namespace string) (llvm.ValueRef, error) {
 	if expr == nil || dictType == nil {
 		return nil, fmt.Errorf("const dict literal requires a dict type")
 	}
@@ -75,9 +76,9 @@ func (g *llvmGenerator) constDictLiteralValue(expr *ast.ListLitExpr, dictType *s
 	if err != nil {
 		return nil, err
 	}
-	ptrType := llvmPointerTypeInContext(g.context, 0)
+	ptrType := llvm.PointerTypeInContext(g.context, 0)
 
-	itemsValue := llvmConstNull(ptrType)
+	itemsValue := llvm.ConstNull(ptrType)
 	if capacity > 0 {
 		itemsValue, err = g.constDictBucketArray(expr, dictType, slots, capacity, namespace)
 		if err != nil {
@@ -85,19 +86,19 @@ func (g *llvmGenerator) constDictLiteralValue(expr *ast.ListLitExpr, dictType *s
 		}
 	}
 
-	count := llvmConstInt(usizeType, llvmIRUnsignedLongLong(len(expr.Elems)), 0)
-	capValue := llvmConstInt(usizeType, llvmIRUnsignedLongLong(capacity), 0)
-	fields := []llvmIRValueRef{
+	count := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(len(expr.Elems)), 0)
+	capValue := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(capacity), 0)
+	fields := []llvm.ValueRef{
 		itemsValue,
 		count,
 		count,
 		capValue,
-		llvmConstNull(ptrType),
+		llvm.ConstNull(ptrType),
 	}
-	return llvmConstNamedStruct(dictLLVMType, llvmValueSlicePtr(fields), llvmIRUnsigned(len(fields))), nil
+	return llvm.ConstNamedStruct(dictLLVMType, llvmValueSlicePtr(fields), llvm.Unsigned(len(fields))), nil
 }
 
-func (g *llvmGenerator) constDictBucketArray(expr *ast.ListLitExpr, dictType *semantic.DictType, slots []staticDictSlot, capacity int, namespace string) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constDictBucketArray(expr *ast.ListLitExpr, dictType *semantic.DictType, slots []staticDictSlot, capacity int, namespace string) (llvm.ValueRef, error) {
 	base, ok := g.lookupNamedType("DictBucket")
 	if !ok {
 		return nil, fmt.Errorf("missing runtime struct DictBucket")
@@ -107,7 +108,7 @@ func (g *llvmGenerator) constDictBucketArray(expr *ast.ListLitExpr, dictType *se
 	if err != nil {
 		return nil, err
 	}
-	arrayType := llvmArrayType2(bucketLLVMType, llvmIRUint64(capacity))
+	arrayType := llvm.ArrayType2(bucketLLVMType, llvm.Uint64(capacity))
 
 	zeroKey, err := g.constZero(dictType.Key)
 	if err != nil {
@@ -117,12 +118,12 @@ func (g *llvmGenerator) constDictBucketArray(expr *ast.ListLitExpr, dictType *se
 	if err != nil {
 		return nil, err
 	}
-	stateType := llvmInt8TypeInContext(g.context)
-	buckets := make([]llvmIRValueRef, 0, capacity)
+	stateType := llvm.Int8TypeInContext(g.context)
+	buckets := make([]llvm.ValueRef, 0, capacity)
 	for _, slot := range slots {
 		key := zeroKey
 		value := zeroValue
-		state := llvmConstInt(stateType, 0, 0)
+		state := llvm.ConstInt(stateType, 0, 0)
 		if slot.occupied {
 			key, err = g.constExprValueInNamespace(slot.keyExpr, dictType.Key, namespace)
 			if err != nil {
@@ -132,22 +133,22 @@ func (g *llvmGenerator) constDictBucketArray(expr *ast.ListLitExpr, dictType *se
 			if err != nil {
 				return nil, err
 			}
-			state = llvmConstInt(stateType, 1, 0)
+			state = llvm.ConstInt(stateType, 1, 0)
 		}
-		fields := []llvmIRValueRef{key, value, state}
-		buckets = append(buckets, llvmConstNamedStruct(bucketLLVMType, llvmValueSlicePtr(fields), llvmIRUnsigned(len(fields))))
+		fields := []llvm.ValueRef{key, value, state}
+		buckets = append(buckets, llvm.ConstNamedStruct(bucketLLVMType, llvmValueSlicePtr(fields), llvm.Unsigned(len(fields))))
 	}
-	initializer := llvmConstArray2(bucketLLVMType, llvmValueSlicePtr(buckets), llvmIRUint64(len(buckets)))
+	initializer := llvm.ConstArray2(bucketLLVMType, llvmValueSlicePtr(buckets), llvm.Uint64(len(buckets)))
 	name := cString(g.nextSyntheticName(".const.dict.buckets."))
-	defer llvmFree(unsafe.Pointer(name))
-	global := llvmAddGlobal(g.module, arrayType, name)
-	llvmSetLinkage(global, llvmPrivateLinkage)
-	llvmSetGlobalConstant(global, 1)
-	llvmSetUnnamedAddress(global, llvmGlobalUnnamedAddr)
-	llvmSetInitializer(global, initializer)
-	zero32 := llvmConstInt(llvmInt32TypeInContext(g.context), 0, 0)
-	indices := []llvmIRValueRef{zero32, zero32}
-	return llvmConstInBoundsGEP2(arrayType, global, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices))), nil
+	defer llvm.Free(unsafe.Pointer(name))
+	global := llvm.AddGlobal(g.module, arrayType, name)
+	llvm.SetLinkage(global, llvm.PrivateLinkage)
+	llvm.SetGlobalConstant(global, 1)
+	llvm.SetUnnamedAddress(global, llvm.GlobalUnnamedAddr)
+	llvm.SetInitializer(global, initializer)
+	zero32 := llvm.ConstInt(llvm.Int32TypeInContext(g.context), 0, 0)
+	indices := []llvm.ValueRef{zero32, zero32}
+	return llvm.ConstInBoundsGEP2(arrayType, global, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices))), nil
 }
 
 func staticDictCapacity(count int) int {

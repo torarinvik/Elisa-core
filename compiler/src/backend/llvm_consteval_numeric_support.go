@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -223,59 +224,59 @@ func integerBitWidth(t semantic.Type, wordBits int) int {
 		return wordBits
 	}
 }
-func llvmIntPredicate(op lexer.TokenKind, operandType semantic.Type) (llvmIRIntPredicate, error) {
+func llvmIntPredicate(op lexer.TokenKind, operandType semantic.Type) (llvm.IntPredicate, error) {
 	signed := isSignedIntegerType(operandType)
 	switch op {
 	case lexer.TOKEN_EQEQ:
-		return llvmIntEQ, nil
+		return llvm.IntEQ, nil
 	case lexer.TOKEN_BANGEQ:
-		return llvmIntNE, nil
+		return llvm.IntNE, nil
 	case lexer.TOKEN_LT:
 		if signed {
-			return llvmIntSLT, nil
+			return llvm.IntSLT, nil
 		}
-		return llvmIntULT, nil
+		return llvm.IntULT, nil
 	case lexer.TOKEN_GT:
 		if signed {
-			return llvmIntSGT, nil
+			return llvm.IntSGT, nil
 		}
-		return llvmIntUGT, nil
+		return llvm.IntUGT, nil
 	case lexer.TOKEN_LTEQ:
 		if signed {
-			return llvmIntSLE, nil
+			return llvm.IntSLE, nil
 		}
-		return llvmIntULE, nil
+		return llvm.IntULE, nil
 	case lexer.TOKEN_GTEQ:
 		if signed {
-			return llvmIntSGE, nil
+			return llvm.IntSGE, nil
 		}
-		return llvmIntUGE, nil
+		return llvm.IntUGE, nil
 	default:
 		return 0, fmt.Errorf("unsupported comparison operator %s", lexer.TokenName(op))
 	}
 }
-func llvmFloatPredicate(op lexer.TokenKind) (llvmIRRealPredicate, error) {
+func llvmFloatPredicate(op lexer.TokenKind) (llvm.RealPredicate, error) {
 	switch op {
 	case lexer.TOKEN_EQEQ:
-		return llvmRealOEQ, nil
+		return llvm.RealOEQ, nil
 	case lexer.TOKEN_BANGEQ:
 		// C/IEEE `!=` is unordered-not-equal: NaN != every value, including
 		// another NaN. LLVMRealONE is ordered-not-equal and incorrectly returns
 		// false for NaN.
-		return llvmRealUNE, nil
+		return llvm.RealUNE, nil
 	case lexer.TOKEN_LT:
-		return llvmRealOLT, nil
+		return llvm.RealOLT, nil
 	case lexer.TOKEN_GT:
-		return llvmRealOGT, nil
+		return llvm.RealOGT, nil
 	case lexer.TOKEN_LTEQ:
-		return llvmRealOLE, nil
+		return llvm.RealOLE, nil
 	case lexer.TOKEN_GTEQ:
-		return llvmRealOGE, nil
+		return llvm.RealOGE, nil
 	default:
 		return 0, fmt.Errorf("unsupported comparison operator %s", lexer.TokenName(op))
 	}
 }
-func cStringFree(s string) *llvmIRChar {
+func cStringFree(s string) *llvm.Char {
 	if s == "" {
 		return nil
 	}
@@ -284,12 +285,12 @@ func cStringFree(s string) *llvmIRChar {
 	if ptr := moduleCStringState.byName[s]; ptr != nil {
 		return ptr
 	}
-	ptr := llvmCString(s)
+	ptr := llvm.CString(s)
 	if moduleCStringState.byName == nil {
 		// Production callers are enclosed by begin/endModuleCStringLifetime.
 		// Keep the helper total for isolated backend tests too; those tests must
 		// use the same lifetime pair when they exercise LLVM builders.
-		moduleCStringState.byName = make(map[string]*llvmIRChar)
+		moduleCStringState.byName = make(map[string]*llvm.Char)
 	}
 	moduleCStringState.byName[s] = ptr
 	moduleCStringState.owned = append(moduleCStringState.owned, ptr)

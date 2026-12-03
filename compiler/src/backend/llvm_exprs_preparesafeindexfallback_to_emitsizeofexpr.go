@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue llvmIRValueRef) (llvmIRValueRef, func() (llvmIRValueRef, semantic.Type, error), error) {
+func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue llvm.ValueRef) (llvm.ValueRef, func() (llvm.ValueRef, semantic.Type, error), error) {
 	objectType := s.exprType(expr.Object)
 	if objectType == nil {
 		return nil, nil, fmt.Errorf("missing semantic type for safe index operand")
@@ -23,7 +24,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 			return nil, nil, err
 		}
 		ops := &packedStoreOps{s: s, storeValue: storeValue, storeType: storeType}
-		return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+		return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 			return ops.storeValueAt(indexValue, "safe.index.value")
 		}, nil
 	}
@@ -37,7 +38,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 		if err != nil {
 			return nil, nil, err
 		}
-		return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+		return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 			return s.loadArrayIndexValue(arrayPtr, t, indexValue, "safe.index.value")
 		}, nil
 	case *semantic.DArrayType:
@@ -49,7 +50,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 		if err != nil {
 			return nil, nil, err
 		}
-		return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+		return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 			ptr, elemType, err := s.emitRuntimeIndexedAddress(containerPtr, t, t.Elem, indexValue)
 			if err != nil {
 				return nil, nil, err
@@ -66,7 +67,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 		if err != nil {
 			return nil, nil, err
 		}
-		return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+		return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 			ptr, elemType, err := s.emitRuntimeIndexedAddress(containerPtr, t, t.Elem, indexValue)
 			if err != nil {
 				return nil, nil, err
@@ -85,7 +86,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 			if err != nil {
 				return nil, nil, err
 			}
-			return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+			return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 				return s.loadArrayIndexValue(arrayPtr, elem, indexValue, "safe.index.value")
 			}, nil
 		case *semantic.DArrayType:
@@ -97,7 +98,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 			if err != nil {
 				return nil, nil, err
 			}
-			return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+			return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 				ptr, elemType, err := s.emitRuntimeIndexedAddress(containerPtr, elem, elem.Elem, indexValue)
 				if err != nil {
 					return nil, nil, err
@@ -114,7 +115,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 			if err != nil {
 				return nil, nil, err
 			}
-			return countValue, func() (llvmIRValueRef, semantic.Type, error) {
+			return countValue, func() (llvm.ValueRef, semantic.Type, error) {
 				ptr, elemType, err := s.emitRuntimeIndexedAddress(containerPtr, elem, elem.Elem, indexValue)
 				if err != nil {
 					return nil, nil, err
@@ -126,7 +127,7 @@ func (s *functionState) prepareSafeIndexFallback(expr *ast.IndexExpr, indexValue
 	}
 	return nil, nil, fmt.Errorf("safe index fallback is not implemented for %s", objectType.String())
 }
-func (s *functionState) safeIndexArrayCountValue(arrayType *semantic.ArrayType) (llvmIRValueRef, error) {
+func (s *functionState) safeIndexArrayCountValue(arrayType *semantic.ArrayType) (llvm.ValueRef, error) {
 	if arrayType == nil || !arrayType.HasConstSize || arrayType.ConstSize < 0 {
 		return nil, fmt.Errorf("safe index fallback requires a concrete array bound")
 	}
@@ -134,25 +135,25 @@ func (s *functionState) safeIndexArrayCountValue(arrayType *semantic.ArrayType) 
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(arrayType.ConstSize), 0), nil
+	return llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(arrayType.ConstSize), 0), nil
 }
-func (s *functionState) loadArrayIndexValue(arrayPtr llvmIRValueRef, arrayType *semantic.ArrayType, indexValue llvmIRValueRef, name string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) loadArrayIndexValue(arrayPtr llvm.ValueRef, arrayType *semantic.ArrayType, indexValue llvm.ValueRef, name string) (llvm.ValueRef, semantic.Type, error) {
 	arrayLLVMType, err := s.g.lowerType(arrayType)
 	if err != nil {
 		return nil, nil, err
 	}
-	zero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
-	indices := []llvmIRValueRef{zero, indexValue}
-	ptr := llvmBuildGEP2(s.builder, arrayLLVMType, arrayPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(name+".ptr"))
+	zero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
+	indices := []llvm.ValueRef{zero, indexValue}
+	ptr := llvm.BuildGEP2(s.builder, arrayLLVMType, arrayPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(name+".ptr"))
 	value, err := s.loadValue(ptr, arrayType.Elem, name)
 	return value, arrayType.Elem, err
 }
-func (s *functionState) emitContainerCountValue(containerPtr llvmIRValueRef, containerType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitContainerCountValue(containerPtr llvm.ValueRef, containerType semantic.Type, name string) (llvm.ValueRef, error) {
 	containerLLVMType, err := s.g.lowerType(containerType)
 	if err != nil {
 		return nil, err
 	}
-	countPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, containerPtr, 1, cStringFree(name+".ptr"))
+	countPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, containerPtr, 1, cStringFree(name+".ptr"))
 	usizeType := s.g.namedType("usize")
 	count, err := s.loadValue(countPtr, usizeType, name)
 	if err != nil {
@@ -166,7 +167,7 @@ func (s *functionState) emitContainerCountValue(containerPtr llvmIRValueRef, con
 	}
 	return count, nil
 }
-func (s *functionState) emitChunksExactIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitChunksExactIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	chunkType, ok := semantic.ChunksExactViewItemType(s.exprType(expr.Object))
 	if !ok || chunkType == nil {
 		return nil, nil, false, nil
@@ -184,17 +185,17 @@ func (s *functionState) emitChunksExactIndexExpr(expr *ast.IndexExpr) (llvmIRVal
 	if err != nil {
 		return nil, nil, true, err
 	}
-	sourceValue := llvmBuildExtractValue(s.builder, objectValue, 0, cStringFree("chunks.source"))
-	chunkSizeValue := llvmBuildExtractValue(s.builder, objectValue, 1, cStringFree("chunks.chunk_size"))
-	startValue := llvmBuildMul(s.builder, indexValue, chunkSizeValue, cStringFree("chunks.start"))
-	endValue := llvmBuildAdd(s.builder, startValue, chunkSizeValue, cStringFree("chunks.end"))
+	sourceValue := llvm.BuildExtractValue(s.builder, objectValue, 0, cStringFree("chunks.source"))
+	chunkSizeValue := llvm.BuildExtractValue(s.builder, objectValue, 1, cStringFree("chunks.chunk_size"))
+	startValue := llvm.BuildMul(s.builder, indexValue, chunkSizeValue, cStringFree("chunks.start"))
+	endValue := llvm.BuildAdd(s.builder, startValue, chunkSizeValue, cStringFree("chunks.end"))
 	value, err := s.emitArenaViewSliceValue(sourceValue, chunkType, startValue, endValue, "chunks.item")
 	if err != nil {
 		return nil, nil, true, err
 	}
 	return value, chunkType, true, nil
 }
-func (s *functionState) emitRuntimeStringIndexExpr(expr *ast.IndexExpr, helperName string, operandType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimeStringIndexExpr(expr *ast.IndexExpr, helperName string, operandType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	stringValue, _, err := s.emitExpr(expr.Object, operandType)
 	if err != nil {
 		return nil, nil, err
@@ -222,7 +223,7 @@ func (s *functionState) emitRuntimeStringIndexExpr(expr *ast.IndexExpr, helperNa
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []llvmIRValueRef{stringValue, indexValue}
+	args := []llvm.ValueRef{stringValue, indexValue}
 	call := s.buildCall(llvmFnType, callee, args, "stridx")
 	return call, resultType, nil
 }
@@ -243,7 +244,7 @@ func semanticStringArrayType(t semantic.Type) (*semantic.ArrayType, bool) {
 	}
 	return arrayType, true
 }
-func (s *functionState) emitStaticStringIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStaticStringIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, error) {
 	ptr, _, err := s.emitIndexAddress(expr, false)
 	if err != nil {
 		return nil, nil, err
@@ -258,7 +259,7 @@ func (s *functionState) emitStaticStringIndexExpr(expr *ast.IndexExpr) (llvmIRVa
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmBuildZExt(s.builder, loaded, llvmResultType, cStringFree("stridx.zext")), resultType, nil
+	return llvm.BuildZExt(s.builder, loaded, llvmResultType, cStringFree("stridx.zext")), resultType, nil
 }
 func runtimeStringIndexedOperand(t semantic.Type) (string, semantic.Type, bool) {
 	if _, ok := t.(*semantic.CStrType); ok {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -35,39 +36,39 @@ func (s *functionState) programPackedStore(enumType *semantic.EnumType) (packedS
 		}
 		s.g.globals[getterName] = getter
 	}
-	fnType := llvmGlobalGetValueType(getter)
-	value := llvmBuildCall2(s.builder, fnType, getter, nil, 0, cStringFree("program.store"))
+	fnType := llvm.GlobalGetValueType(getter)
+	value := llvm.BuildCall2(s.builder, fnType, getter, nil, 0, cStringFree("program.store"))
 	return packedStoreBinding{value: value, typ: storeType}, true, nil
 }
 
-func (s *functionState) emitProgramStoreGetter(name string, root *semantic.EnumType, storeType *semantic.PackedEnumStoreType, storeLLVMType llvmIRTypeRef) (llvmIRValueRef, error) {
+func (s *functionState) emitProgramStoreGetter(name string, root *semantic.EnumType, storeType *semantic.PackedEnumStoreType, storeLLVMType llvm.TypeRef) (llvm.ValueRef, error) {
 	g := s.g
-	globalName := llvmCString("__elisa_program_store." + root.Name)
-	defer llvmFree(unsafe.Pointer(globalName))
-	global := llvmAddGlobal(g.module, storeLLVMType, globalName)
-	llvmSetInitializer(global, llvmConstNull(storeLLVMType))
-	llvmSetLinkage(global, llvmLinkOnceAnyLinkage)
+	globalName := llvm.CString("__elisa_program_store." + root.Name)
+	defer llvm.Free(unsafe.Pointer(globalName))
+	global := llvm.AddGlobal(g.module, storeLLVMType, globalName)
+	llvm.SetInitializer(global, llvm.ConstNull(storeLLVMType))
+	llvm.SetLinkage(global, llvm.LinkOnceAnyLinkage)
 
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	fnType := llvmFunctionType(storeLLVMType, nil, 0, 0)
-	fn := llvmAddFunction(g.module, nameC, fnType)
-	llvmSetLinkage(fn, llvmLinkOnceAnyLinkage)
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	fnType := llvm.FunctionType(storeLLVMType, nil, 0, 0)
+	fn := llvm.AddFunction(g.module, nameC, fnType)
+	llvm.SetLinkage(fn, llvm.LinkOnceAnyLinkage)
 
-	builder := llvmCreateBuilderInContext(g.context)
-	defer llvmDisposeBuilder(builder)
-	entry := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
-	initBB := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("init"))
-	readyBB := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("ready"))
-	llvmPositionBuilderAtEnd(builder, entry)
-	current := llvmBuildLoad2(builder, storeLLVMType, global, cStringFree("store"))
-	state := llvmBuildExtractValue(builder, current, 2, cStringFree("state"))
-	isNull := llvmBuildIsNull(builder, state, cStringFree("uninit"))
-	llvmBuildCondBr(builder, isNull, initBB, readyBB)
-	llvmPositionBuilderAtEnd(builder, readyBB)
-	llvmBuildRet(builder, current)
+	builder := llvm.CreateBuilderInContext(g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
+	initBB := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("init"))
+	readyBB := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("ready"))
+	llvm.PositionBuilderAtEnd(builder, entry)
+	current := llvm.BuildLoad2(builder, storeLLVMType, global, cStringFree("store"))
+	state := llvm.BuildExtractValue(builder, current, 2, cStringFree("state"))
+	isNull := llvm.BuildIsNull(builder, state, cStringFree("uninit"))
+	llvm.BuildCondBr(builder, isNull, initBB, readyBB)
+	llvm.PositionBuilderAtEnd(builder, readyBB)
+	llvm.BuildRet(builder, current)
 
-	llvmPositionBuilderAtEnd(builder, initBB)
+	llvm.PositionBuilderAtEnd(builder, initBB)
 	arena, ok, err := s.programRegionArena(root.DeclaredStoreRegion())
 	if err != nil {
 		return nil, err
@@ -80,8 +81,8 @@ func (s *functionState) emitProgramStoreGetter(name string, root *semantic.EnumT
 	if err != nil {
 		return nil, err
 	}
-	llvmBuildStore(builder, created, global)
-	llvmBuildRet(builder, created)
+	llvm.BuildStore(builder, created, global)
+	llvm.BuildRet(builder, created)
 	return fn, nil
 }
 
@@ -106,11 +107,11 @@ func (s *functionState) programRegionArena(name string) (valueBinding, bool, err
 	if err != nil {
 		return valueBinding{}, false, err
 	}
-	nameC := llvmCString(key)
-	defer llvmFree(unsafe.Pointer(nameC))
-	value := llvmAddGlobal(s.g.module, llvmType, nameC)
-	llvmSetInitializer(value, llvmConstNull(llvmType))
-	llvmSetLinkage(value, llvmLinkOnceAnyLinkage)
+	nameC := llvm.CString(key)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	value := llvm.AddGlobal(s.g.module, llvmType, nameC)
+	llvm.SetInitializer(value, llvm.ConstNull(llvmType))
+	llvm.SetLinkage(value, llvm.LinkOnceAnyLinkage)
 	s.g.applyTypeAlignment(value, arenaType)
 	s.g.globals[key] = value
 	return valueBinding{ptr: value, typ: arenaType}, true, nil

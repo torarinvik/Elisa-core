@@ -5,6 +5,8 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const boundedLaggedRecurrenceIR = `
@@ -63,7 +65,7 @@ func TestAffineLaggedRecurrencePreservesOverflowContract(t *testing.T) {
 	})
 	t.Run("no signed wrap", func(t *testing.T) {
 		source := strings.ReplaceAll(source, "add i64 %current, 1", "add nsw i64 %current, 1")
-		if !boundedDivisionUnrollSupported() {
+		if !llvm.BoundedDivisionUnrollSupported() {
 			t.Skip("requires LLVM 23")
 		}
 		g, err := parseLLVMIRForSplitHalfTest(source)
@@ -80,7 +82,7 @@ func TestAffineLaggedRecurrencePreservesOverflowContract(t *testing.T) {
 
 func testLaggedRecurrenceUnroll(t *testing.T, source string, wantUnroll bool) string {
 	t.Helper()
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 

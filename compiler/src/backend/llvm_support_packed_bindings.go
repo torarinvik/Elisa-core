@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -43,7 +44,7 @@ func (s *functionState) lookupPackedStore(enumType *semantic.EnumType) (packedSt
 	}
 	return packedStoreBinding{}, false
 }
-func (s *functionState) bindPackedStoreValue(t semantic.Type, value llvmIRValueRef) {
+func (s *functionState) bindPackedStoreValue(t semantic.Type, value llvm.ValueRef) {
 	storeType, ok := t.(*semantic.PackedEnumStoreType)
 	if !ok || storeType == nil || storeType.Enum == nil || value == nil {
 		return
@@ -73,7 +74,7 @@ func (s *functionState) invalidatePackedReadCaches() {
 	clear(s.packedDirectFieldReads)
 	clear(s.packedVariantPayloadReads)
 }
-func (s *functionState) lookupPackedStoreFieldValue(key packedStoreExtractCacheKey) (llvmIRValueRef, bool) {
+func (s *functionState) lookupPackedStoreFieldValue(key packedStoreExtractCacheKey) (llvm.ValueRef, bool) {
 	if s == nil {
 		return nil, false
 	}
@@ -89,7 +90,7 @@ func (s *functionState) lookupPackedStoreFieldValue(key packedStoreExtractCacheK
 	value, ok := s.packedStoreValues[key]
 	return value, ok && value != nil
 }
-func (s *functionState) cachePackedStoreFieldValue(key packedStoreExtractCacheKey, value llvmIRValueRef) {
+func (s *functionState) cachePackedStoreFieldValue(key packedStoreExtractCacheKey, value llvm.ValueRef) {
 	if s == nil || value == nil {
 		return
 	}
@@ -109,7 +110,7 @@ func (s *functionState) cachePackedStoreFieldValue(key packedStoreExtractCacheKe
 		return
 	}
 	if s.packedStoreValues == nil {
-		s.packedStoreValues = map[packedStoreExtractCacheKey]llvmIRValueRef{}
+		s.packedStoreValues = map[packedStoreExtractCacheKey]llvm.ValueRef{}
 	}
 	s.packedStoreValues[key] = value
 }
@@ -266,7 +267,7 @@ func (s *functionState) packedReadOriginKey(expr ast.Expr) (packedReadOriginKey,
 		return packedReadOriginKey{}, false, nil
 	}
 }
-func (s *functionState) bindPackedEnumStorage(name string, enumType *semantic.EnumType, ptr llvmIRValueRef) {
+func (s *functionState) bindPackedEnumStorage(name string, enumType *semantic.EnumType, ptr llvm.ValueRef) {
 	if name == "" || enumType == nil || !enumType.Packed || ptr == nil {
 		return
 	}
@@ -276,7 +277,7 @@ func (s *functionState) bindPackedEnumStorage(name string, enumType *semantic.En
 	if s.scope.packedEnumPtrs == nil {
 		s.scope.packedEnumPtrs = map[string]packedEnumStorageBinding{}
 	}
-	s.scope.packedEnumPtrs[name] = packedEnumStorageBinding{ptr: ptr, block: llvmGetInsertBlock(s.builder), typ: enumType}
+	s.scope.packedEnumPtrs[name] = packedEnumStorageBinding{ptr: ptr, block: llvm.GetInsertBlock(s.builder), typ: enumType}
 }
 func (s *functionState) bindPackedCommonFieldValues(name string, enumType *semantic.EnumType, values packedPayloadValueCache) {
 	if name == "" || enumType == nil || !enumType.Packed || values.empty() {
@@ -296,7 +297,7 @@ func (s *functionState) bindPackedCommonFieldValues(name string, enumType *seman
 	}
 	s.scope.packedCommonValues[name] = binding
 }
-func (s *functionState) lookupPackedCommonFieldValue(name string, enumType *semantic.EnumType, fieldName string) (llvmIRValueRef, bool) {
+func (s *functionState) lookupPackedCommonFieldValue(name string, enumType *semantic.EnumType, fieldName string) (llvm.ValueRef, bool) {
 	if name == "" || enumType == nil || fieldName == "" {
 		return nil, false
 	}
@@ -329,7 +330,7 @@ func clonePackedPayloadValues(values packedPayloadValueCache) packedPayloadValue
 	if len(values.values) == 0 {
 		return cloned
 	}
-	cloned.values = make(map[string]llvmIRValueRef, len(values.values))
+	cloned.values = make(map[string]llvm.ValueRef, len(values.values))
 	for key, value := range values.values {
 		if value != nil {
 			cloned.values[key] = value
@@ -343,7 +344,7 @@ func clonePackedPayloadValues(values packedPayloadValueCache) packedPayloadValue
 func (c packedPayloadValueCache) empty() bool {
 	return c.name1 == "" && c.name2 == "" && len(c.values) == 0
 }
-func (c *packedPayloadValueCache) add(name string, value llvmIRValueRef) {
+func (c *packedPayloadValueCache) add(name string, value llvm.ValueRef) {
 	if c == nil || name == "" || value == nil {
 		return
 	}
@@ -358,14 +359,14 @@ func (c *packedPayloadValueCache) add(name string, value llvmIRValueRef) {
 		return
 	}
 	if c.values == nil {
-		c.values = map[string]llvmIRValueRef{
+		c.values = map[string]llvm.ValueRef{
 			c.name1: c.value1,
 			c.name2: c.value2,
 		}
 	}
 	c.values[name] = value
 }
-func (c packedPayloadValueCache) lookup(name string) (llvmIRValueRef, bool) {
+func (c packedPayloadValueCache) lookup(name string) (llvm.ValueRef, bool) {
 	if name == "" {
 		return nil, false
 	}
@@ -378,13 +379,13 @@ func (c packedPayloadValueCache) lookup(name string) (llvmIRValueRef, bool) {
 	value, ok := c.values[name]
 	return value, ok && value != nil
 }
-func (s *functionState) bindPackedVariantView(name string, viewType *semantic.PackedVariantViewType, ptr llvmIRValueRef, handle llvmIRValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache) {
+func (s *functionState) bindPackedVariantView(name string, viewType *semantic.PackedVariantViewType, ptr llvm.ValueRef, handle llvm.ValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache) {
 	s.bindPackedVariantViewInternal(name, viewType, ptr, handle, store, payloadValues, true)
 }
-func (s *functionState) bindPackedVariantViewOwned(name string, viewType *semantic.PackedVariantViewType, ptr llvmIRValueRef, handle llvmIRValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache) {
+func (s *functionState) bindPackedVariantViewOwned(name string, viewType *semantic.PackedVariantViewType, ptr llvm.ValueRef, handle llvm.ValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache) {
 	s.bindPackedVariantViewInternal(name, viewType, ptr, handle, store, payloadValues, false)
 }
-func (s *functionState) bindPackedVariantViewInternal(name string, viewType *semantic.PackedVariantViewType, ptr llvmIRValueRef, handle llvmIRValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache, clonePayloads bool) {
+func (s *functionState) bindPackedVariantViewInternal(name string, viewType *semantic.PackedVariantViewType, ptr llvm.ValueRef, handle llvm.ValueRef, store packedStoreBinding, payloadValues packedPayloadValueCache, clonePayloads bool) {
 	if name == "" || viewType == nil || (ptr == nil && handle == nil) {
 		return
 	}
@@ -421,7 +422,7 @@ func (s *functionState) markPackedVariantViewHandleBlock(name string) {
 	if name == "" || s.scope == nil {
 		return
 	}
-	block := llvmGetInsertBlock(s.builder)
+	block := llvm.GetInsertBlock(s.builder)
 	if s.scope.packedViewName == name {
 		s.scope.packedViewBinding.handleBlock = block
 		return
@@ -435,7 +436,7 @@ func (s *functionState) lookupPackedVariantView(name string) (packedVariantViewB
 	if name == "" {
 		return packedVariantViewBinding{}, false
 	}
-	currentBlock := llvmGetInsertBlock(s.builder)
+	currentBlock := llvm.GetInsertBlock(s.builder)
 	// A memoized handle load from another block does not dominate this one (see handleBlock);
 	// drop it from the returned copy. The binding stays usable only if a decoded ptr remains.
 	usable := func(binding packedVariantViewBinding) (packedVariantViewBinding, bool) {

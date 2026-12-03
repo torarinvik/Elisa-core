@@ -4,13 +4,14 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"elisacore/src/unparse"
 	"fmt"
 )
 
-func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern, mode ast.IterBindMode, itemType semantic.Type, itemValue llvmIRValueRef, itemPtr llvmIRValueRef) error {
+func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern, mode ast.IterBindMode, itemType semantic.Type, itemValue llvm.ValueRef, itemPtr llvm.ValueRef) error {
 	switch p := pattern.(type) {
 	case *ast.MoveBindNamePattern:
 		if mode == ast.IterBindValue {
@@ -29,7 +30,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 					return err
 				}
 				s.defineBinding(tempName, valueBinding{ptr: tempAlloca, typ: itemType, mutable: false})
-				llvmBuildStore(s.builder, itemValue, tempAlloca)
+				llvm.BuildStore(s.builder, itemValue, tempAlloca)
 				tempIdent := &ast.Ident{Position: p.Position, Name: tempName}
 				for _, arg := range p.Args {
 					if arg.Name == "_" {
@@ -62,7 +63,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 					if !ok {
 						return fmt.Errorf("unknown field %q in iterable destructuring", fieldName)
 					}
-					fieldValue := llvmBuildExtractValue(s.builder, itemValue, llvmIRUnsigned(field.Index), cStringFree(arg.Name+".iter.field"))
+					fieldValue := llvm.BuildExtractValue(s.builder, itemValue, llvm.Unsigned(field.Index), cStringFree(arg.Name+".iter.field"))
 					if err := s.emitMoveBindLocal(arg.Name, field.Type, fieldValue); err != nil {
 						return err
 					}
@@ -82,7 +83,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 				if !ok {
 					return fmt.Errorf("unknown field %q in iterable destructuring", fieldName)
 				}
-				fieldPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvmIRUnsigned(field.Index), cStringFree(arg.Name+".iter.field.ptr"))
+				fieldPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvm.Unsigned(field.Index), cStringFree(arg.Name+".iter.field.ptr"))
 				refType := &semantic.RefType{Elem: field.Type, Mutable: mode == ast.IterBindMutableRef, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny}
 				if err := s.emitIterLoopRefLocal(arg.Name, refType, fieldPtr); err != nil {
 					return err
@@ -99,7 +100,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 				if p.Args[i].Name == "_" {
 					continue
 				}
-				fieldValue := llvmBuildExtractValue(s.builder, itemValue, llvmIRUnsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.field"))
+				fieldValue := llvm.BuildExtractValue(s.builder, itemValue, llvm.Unsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.field"))
 				if err := s.emitMoveBindLocal(p.Args[i].Name, fields[i].Type, fieldValue); err != nil {
 					return err
 				}
@@ -114,7 +115,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 			if p.Args[i].Name == "_" {
 				continue
 			}
-			fieldPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvmIRUnsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.field.ptr"))
+			fieldPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvm.Unsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.field.ptr"))
 			refType := &semantic.RefType{Elem: fields[i].Type, Mutable: mode == ast.IterBindMutableRef, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny}
 			if err := s.emitIterLoopRefLocal(p.Args[i].Name, refType, fieldPtr); err != nil {
 				return err
@@ -135,7 +136,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 				if p.Args[i].Name == "_" {
 					continue
 				}
-				fieldValue := llvmBuildExtractValue(s.builder, itemValue, llvmIRUnsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.tuple.field"))
+				fieldValue := llvm.BuildExtractValue(s.builder, itemValue, llvm.Unsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.tuple.field"))
 				if err := s.emitMoveBindLocal(p.Args[i].Name, fields[i].Type, fieldValue); err != nil {
 					return err
 				}
@@ -150,7 +151,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 			if p.Args[i].Name == "_" {
 				continue
 			}
-			fieldPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvmIRUnsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.tuple.field.ptr"))
+			fieldPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, itemPtr, llvm.Unsigned(fields[i].Index), cStringFree(p.Args[i].Name+".iter.tuple.field.ptr"))
 			refType := &semantic.RefType{Elem: fields[i].Type, Mutable: mode == ast.IterBindMutableRef, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny}
 			if err := s.emitIterLoopRefLocal(p.Args[i].Name, refType, fieldPtr); err != nil {
 				return err
@@ -163,7 +164,7 @@ func (s *functionState) emitIterLoopPatternBindings(pattern ast.MoveBindPattern,
 		return fmt.Errorf("unsupported iterable loop pattern %T", pattern)
 	}
 }
-func (s *functionState) buildEnumerateItemValue(tupleType semantic.Type, indexValue llvmIRValueRef, itemValue llvmIRValueRef, itemActualType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) buildEnumerateItemValue(tupleType semantic.Type, indexValue llvm.ValueRef, itemValue llvm.ValueRef, itemActualType semantic.Type, name string) (llvm.ValueRef, error) {
 	tuple, ok := semantic.StripAggregateStateType(tupleType).(*semantic.TupleType)
 	if !ok || tuple == nil || len(tuple.Fields) != 2 {
 		return nil, fmt.Errorf("enumerate loop item requires a 2-field tuple type")
@@ -183,9 +184,9 @@ func (s *functionState) buildEnumerateItemValue(tupleType semantic.Type, indexVa
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(tupleLLVMType)
-	value = llvmBuildInsertValue(s.builder, value, indexCoerced, 0, cStringFree(name+".enumerate.item.index.insert"))
-	value = llvmBuildInsertValue(s.builder, value, itemCoerced, 1, cStringFree(name+".enumerate.item.value.insert"))
+	value := llvm.GetUndef(tupleLLVMType)
+	value = llvm.BuildInsertValue(s.builder, value, indexCoerced, 0, cStringFree(name+".enumerate.item.index.insert"))
+	value = llvm.BuildInsertValue(s.builder, value, itemCoerced, 1, cStringFree(name+".enumerate.item.value.insert"))
 	return value, nil
 }
 
@@ -200,7 +201,7 @@ type iterViewTransform struct {
 	itemType semantic.Type
 }
 
-func (s *functionState) peelIterViewTransforms(sourceName string, sourceAlloca llvmIRValueRef, sourceType semantic.Type, bindMode ast.IterBindMode) (llvmIRValueRef, semantic.Type, []iterViewTransform, error) {
+func (s *functionState) peelIterViewTransforms(sourceName string, sourceAlloca llvm.ValueRef, sourceType semantic.Type, bindMode ast.IterBindMode) (llvm.ValueRef, semantic.Type, []iterViewTransform, error) {
 	iterSourceAlloca := sourceAlloca
 	iterSourceType := sourceType
 	transforms := []iterViewTransform{}
@@ -225,8 +226,8 @@ func (s *functionState) peelIterViewTransforms(sourceName string, sourceAlloca l
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			innerSourceValue := llvmBuildExtractValue(s.builder, carrierValue, 0, cStringFree(sourceName+".enumerate.source.extract"))
-			llvmBuildStore(s.builder, innerSourceValue, innerSourceAlloca)
+			innerSourceValue := llvm.BuildExtractValue(s.builder, carrierValue, 0, cStringFree(sourceName+".enumerate.source.extract"))
+			llvm.BuildStore(s.builder, innerSourceValue, innerSourceAlloca)
 			transforms = append(transforms, iterViewTransform{kind: iterViewTransformEnumerate, itemType: enumerateItemType})
 			iterSourceAlloca = innerSourceAlloca
 			iterSourceType = innerSourceType
@@ -254,7 +255,7 @@ func iterLoopBaseSourceExpr(expr ast.Expr) ast.Expr {
 	}
 }
 
-func (s *functionState) applyIterViewTransforms(sourceName string, indexValue llvmIRValueRef, stepBB llvmIRBlockRef, itemValue llvmIRValueRef, itemType semantic.Type, transforms []iterViewTransform) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) applyIterViewTransforms(sourceName string, indexValue llvm.ValueRef, stepBB llvm.BlockRef, itemValue llvm.ValueRef, itemType semantic.Type, transforms []iterViewTransform) (llvm.ValueRef, semantic.Type, error) {
 	currentValue := itemValue
 	currentType := itemType
 	for i := len(transforms) - 1; i >= 0; i-- {
@@ -272,37 +273,37 @@ func (s *functionState) applyIterViewTransforms(sourceName string, indexValue ll
 	return currentValue, currentType, nil
 }
 
-func (s *functionState) emitEqualityCompare(left llvmIRValueRef, leftType semantic.Type, right llvmIRValueRef, rightType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitEqualityCompare(left llvm.ValueRef, leftType semantic.Type, right llvm.ValueRef, rightType semantic.Type, name string) (llvm.ValueRef, error) {
 	rightValue, err := s.coerceValue(right, rightType, leftType)
 	if err != nil {
 		return nil, err
 	}
 	if isFloatType(leftType) {
-		return llvmBuildFCmp(s.builder, llvmIRRealPredicate(llvmRealOEQ), left, rightValue, cStringFree(name)), nil
+		return llvm.BuildFCmp(s.builder, llvm.RealPredicate(llvm.RealOEQ), left, rightValue, cStringFree(name)), nil
 	}
-	return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), left, rightValue, cStringFree(name)), nil
+	return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), left, rightValue, cStringFree(name)), nil
 }
 
-func (s *functionState) emitIterFilterBranch(pattern ast.MoveBindPattern, sourceType semantic.Type, rowValue llvmIRValueRef, filter ast.Expr, passBB llvmIRBlockRef, failBB llvmIRBlockRef, name string) error {
+func (s *functionState) emitIterFilterBranch(pattern ast.MoveBindPattern, sourceType semantic.Type, rowValue llvm.ValueRef, filter ast.Expr, passBB llvm.BlockRef, failBB llvm.BlockRef, name string) error {
 	if filter == nil {
-		llvmBuildBr(s.builder, passBB)
+		llvm.BuildBr(s.builder, passBB)
 		return nil
 	}
 	if binary, ok := filter.(*ast.BinaryExpr); ok && binary != nil {
 		switch binary.Op {
 		case lexer.TOKEN_AND:
-			rightBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".and.rhs"))
+			rightBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".and.rhs"))
 			if err := s.emitIterFilterBranch(pattern, sourceType, rowValue, binary.Left, rightBB, failBB, name+".and.left"); err != nil {
 				return err
 			}
-			llvmPositionBuilderAtEnd(s.builder, rightBB)
+			llvm.PositionBuilderAtEnd(s.builder, rightBB)
 			return s.emitIterFilterBranch(pattern, sourceType, rowValue, binary.Right, passBB, failBB, name+".and.right")
 		case lexer.TOKEN_OR:
-			rightBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".or.rhs"))
+			rightBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".or.rhs"))
 			if err := s.emitIterFilterBranch(pattern, sourceType, rowValue, binary.Left, passBB, rightBB, name+".or.left"); err != nil {
 				return err
 			}
-			llvmPositionBuilderAtEnd(s.builder, rightBB)
+			llvm.PositionBuilderAtEnd(s.builder, rightBB)
 			return s.emitIterFilterBranch(pattern, sourceType, rowValue, binary.Right, passBB, failBB, name+".or.right")
 		}
 	}
@@ -314,7 +315,7 @@ func (s *functionState) emitIterFilterBranch(pattern ast.MoveBindPattern, source
 	if err != nil {
 		return err
 	}
-	llvmBuildCondBr(s.builder, filterBool, passBB, failBB)
+	llvm.BuildCondBr(s.builder, filterBool, passBB, failBB)
 	return nil
 }
 
@@ -338,7 +339,7 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, sourceValue, sourceAlloca)
+	llvm.BuildStore(s.builder, sourceValue, sourceAlloca)
 
 	iterSourceAlloca, iterSourceType, transforms, err := s.peelIterViewTransforms(sourceName, sourceAlloca, sourceType, stmt.Mode)
 	if err != nil {
@@ -358,36 +359,36 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	if err != nil {
 		return err
 	}
-	zeroValue := llvmConstInt(usizeLLVMType, 0, 0)
-	llvmBuildStore(s.builder, zeroValue, indexAlloca)
+	zeroValue := llvm.ConstInt(usizeLLVMType, 0, 0)
+	llvm.BuildStore(s.builder, zeroValue, indexAlloca)
 
-	condBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.cond"))
-	bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.body"))
-	stepBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.step"))
-	exitBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.end"))
-	llvmBuildBr(s.builder, condBB)
+	condBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.cond"))
+	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.body"))
+	stepBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.step"))
+	exitBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.end"))
+	llvm.BuildBr(s.builder, condBB)
 
-	llvmPositionBuilderAtEnd(s.builder, condBB)
+	llvm.PositionBuilderAtEnd(s.builder, condBB)
 	indexValue, err := s.loadValue(indexAlloca, usizeType, sourceName+".index")
 	if err != nil {
 		return err
 	}
-	condValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, countValue, cStringFree("iter.cmp"))
-	llvmBuildCondBr(s.builder, condValue, bodyBB, exitBB)
+	condValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, countValue, cStringFree("iter.cmp"))
+	llvm.BuildCondBr(s.builder, condValue, bodyBB, exitBB)
 
 	itemType, ok := iterLoopItemTypeBackend(iterSourceType)
 	if !ok && stmt.Mode != ast.IterBindValue {
 		return fmt.Errorf("iterable loop ref binding requires an addressable array-like source, got %s", iterSourceType.String())
 	}
-	llvmPositionBuilderAtEnd(s.builder, bodyBB)
+	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 	s.pushScope()
 	iterScope := s.scope
 	drainCleanupFloor := -1
 	var drainBinder scopedCleanupBinding
 	iterIndexValue := indexValue
 	if stmt.Reverse {
-		lastIndex := llvmBuildSub(s.builder, countValue, llvmConstInt(usizeLLVMType, 1, 0), cStringFree("iter.rev.last"))
-		iterIndexValue = llvmBuildSub(s.builder, lastIndex, indexValue, cStringFree("iter.rev.index"))
+		lastIndex := llvm.BuildSub(s.builder, countValue, llvm.ConstInt(usizeLLVMType, 1, 0), cStringFree("iter.rev.last"))
+		iterIndexValue = llvm.BuildSub(s.builder, lastIndex, indexValue, cStringFree("iter.rev.index"))
 	}
 	if colExpr, ok := iterSourceExpr.(*ast.EnumColumnExpr); ok {
 		if _, err := s.emitEnumColumnScanCategoryFilter(colExpr, iterIndexValue, stepBB, sourceName); err != nil {
@@ -396,17 +397,17 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 		}
 	}
 	if iterLoopIsDictSource(iterSourceType) {
-		occupiedBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.dict.occupied"))
+		occupiedBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.dict.occupied"))
 		occupiedValue, err := s.emitIterLoopDictOccupied(iterSourceAlloca, iterSourceType, iterIndexValue, sourceName)
 		if err != nil {
 			s.popScope()
 			return err
 		}
-		llvmBuildCondBr(s.builder, occupiedValue, occupiedBB, stepBB)
-		llvmPositionBuilderAtEnd(s.builder, occupiedBB)
+		llvm.BuildCondBr(s.builder, occupiedValue, occupiedBB, stepBB)
+		llvm.PositionBuilderAtEnd(s.builder, occupiedBB)
 	}
-	var boundItemValue llvmIRValueRef
-	var boundItemPtr llvmIRValueRef
+	var boundItemValue llvm.ValueRef
+	var boundItemPtr llvm.ValueRef
 	if stmt.Mode == ast.IterBindValue {
 		itemValue, resolvedItemType, err := s.emitIterLoopElementValue(iterSourceExpr, iterSourceAlloca, iterSourceType, iterIndexValue, sourceName)
 		if err != nil {
@@ -466,17 +467,17 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	// skip edge through a block that drops it before stepping.
 	filterSkipBB := stepBB
 	if drainCleanupFloor >= 0 && (stmt.PatternFilter != nil || stmt.WhereFilter != nil || stmt.Filter != nil) {
-		filterSkipBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.drain.filtered"))
-		resumeBB := llvmGetInsertBlock(s.builder)
-		llvmPositionBuilderAtEnd(s.builder, filterSkipBB)
+		filterSkipBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.drain.filtered"))
+		resumeBB := llvm.GetInsertBlock(s.builder)
+		llvm.PositionBuilderAtEnd(s.builder, filterSkipBB)
 		if err := s.emitConditionalDrop(drainBinder); err != nil {
 			s.popScope()
 			return err
 		}
 		if !s.currentBlockTerminated() {
-			llvmBuildBr(s.builder, stepBB)
+			llvm.BuildBr(s.builder, stepBB)
 		}
-		llvmPositionBuilderAtEnd(s.builder, resumeBB)
+		llvm.PositionBuilderAtEnd(s.builder, resumeBB)
 	}
 	if stmt.PatternFilter != nil {
 		filterValue := boundItemValue
@@ -496,28 +497,28 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 				return err
 			}
 		}
-		filterBodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.pattern.filter.body"))
+		filterBodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.pattern.filter.body"))
 		if _, _, err := s.emitMatchPatternTest(stmt.PatternFilter, filterValue, nil, filterType, nil, nil, nil, filterBodyBB, filterSkipBB); err != nil {
 			s.popScope()
 			return err
 		}
-		llvmPositionBuilderAtEnd(s.builder, filterBodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, filterBodyBB)
 	}
 	if stmt.WhereFilter != nil {
-		filterBodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.where.filter.body"))
+		filterBodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.where.filter.body"))
 		if err := s.emitIterFilterBranch(stmt.Pattern, iterSourceType, boundItemValue, stmt.WhereFilter, filterBodyBB, filterSkipBB, "iter.where.filter"); err != nil {
 			s.popScope()
 			return err
 		}
-		llvmPositionBuilderAtEnd(s.builder, filterBodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, filterBodyBB)
 	}
 	if stmt.Filter != nil {
-		filterBodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.filter.body"))
+		filterBodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.filter.body"))
 		if err := s.emitIterFilterBranch(stmt.Pattern, iterSourceType, boundItemValue, stmt.Filter, filterBodyBB, filterSkipBB, "iter.filter"); err != nil {
 			s.popScope()
 			return err
 		}
-		llvmPositionBuilderAtEnd(s.builder, filterBodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, filterBodyBB)
 	}
 	s.pushLoopTargets(exitBB, stepBB)
 	if drainCleanupFloor >= 0 {
@@ -541,14 +542,14 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	}
 	s.popScope()
 	if !s.currentBlockTerminated() {
-		llvmBuildBr(s.builder, stepBB)
+		llvm.BuildBr(s.builder, stepBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, stepBB)
+	llvm.PositionBuilderAtEnd(s.builder, stepBB)
 	if !s.currentBlockTerminated() {
-		nextValue := llvmBuildAdd(s.builder, indexValue, llvmConstInt(usizeLLVMType, 1, 0), cStringFree("iter.next"))
-		llvmBuildStore(s.builder, nextValue, indexAlloca)
-		backedge := llvmBuildBr(s.builder, condBB)
+		nextValue := llvm.BuildAdd(s.builder, indexValue, llvm.ConstInt(usizeLLVMType, 1, 0), cStringFree("iter.next"))
+		llvm.BuildStore(s.builder, nextValue, indexAlloca)
+		backedge := llvm.BuildBr(s.builder, condBB)
 		// A plain forward `for x in xs:` whose body is the clean element-wise store shape is
 		// expected to vectorize (docs/70). Filtered / reversed / view-transformed / dict / column
 		// -scan loops have body-side branching that legitimately explains scalar execution, so
@@ -562,6 +563,6 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 		}
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, exitBB)
+	llvm.PositionBuilderAtEnd(s.builder, exitBB)
 	return nil
 }

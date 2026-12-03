@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"fmt"
 )
@@ -18,15 +19,15 @@ import (
 // elemSize is a compile-time constant, so the overflow test is a single compare
 // against the constant SIZE_MAX/elemSize (no umul intrinsic needed). For
 // elemSize <= 1 the product cannot exceed countValue, so the check is skipped.
-func (s *functionState) emitCheckedElemByteCount(countValue llvmIRValueRef, elemSize uint64, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedElemByteCount(countValue llvm.ValueRef, elemSize uint64, name string) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return nil, err
 	}
-	elemSizeValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(elemSize), 0)
+	elemSizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(elemSize), 0)
 	if elemSize <= 1 {
-		return llvmBuildMul(s.builder, countValue, elemSizeValue, cStringFree(name+".bytes")), nil
+		return llvm.BuildMul(s.builder, countValue, elemSizeValue, cStringFree(name+".bytes")), nil
 	}
 	// maxCount = SIZE_MAX / elemSize. count > maxCount  <=>  count*elemSize overflows.
 	//
@@ -38,23 +39,23 @@ func (s *functionState) emitCheckedElemByteCount(countValue llvmIRValueRef, elem
 		sizeMax = (uint64(1) << uint(bits)) - 1
 	}
 	maxCount := sizeMax / elemSize
-	maxCountValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(maxCount), 0)
-	overflow := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGT), countValue, maxCountValue, cStringFree(name+".size.overflow"))
+	maxCountValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(maxCount), 0)
+	overflow := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGT), countValue, maxCountValue, cStringFree(name+".size.overflow"))
 
-	trapBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".size.overflow.trap"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".size.ok"))
-	llvmBuildCondBr(s.builder, overflow, trapBB, contBB)
+	trapBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".size.overflow.trap"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".size.ok"))
+	llvm.BuildCondBr(s.builder, overflow, trapBB, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, trapBB)
+	llvm.PositionBuilderAtEnd(s.builder, trapBB)
 	if err := s.emitTrapUnreachable(name + ".size.overflow"); err != nil {
 		return nil, err
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
-	return llvmBuildMul(s.builder, countValue, elemSizeValue, cStringFree(name+".bytes")), nil
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
+	return llvm.BuildMul(s.builder, countValue, elemSizeValue, cStringFree(name+".bytes")), nil
 }
 
-func (s *functionState) emitReserveBoundExpr(expr ast.Expr, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitReserveBoundExpr(expr ast.Expr, name string) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	if reserveBoundNeedsCheckedArithmetic(expr) {
 		return s.emitCheckedUSizeReserveBoundExpr(expr, name)
@@ -78,7 +79,7 @@ func reserveBoundNeedsCheckedArithmetic(expr ast.Expr) bool {
 	return false
 }
 
-func (s *functionState) emitCheckedUSizeReserveBoundExpr(expr ast.Expr, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedUSizeReserveBoundExpr(expr ast.Expr, name string) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	if paren, ok := expr.(*ast.ParenExpr); ok && paren != nil {
 		return s.emitCheckedUSizeReserveBoundExpr(paren.Inner, name)
@@ -108,25 +109,25 @@ func (s *functionState) emitCheckedUSizeReserveBoundExpr(expr ast.Expr, name str
 	}
 }
 
-func (s *functionState) emitCheckedUSizeBinaryIntrinsic(intrinsicName string, left, right llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedUSizeBinaryIntrinsic(intrinsicName string, left, right llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	value, overflow, err := s.emitUSizeBinaryOverflowIntrinsic(intrinsicName, left, right, name)
 	if err != nil {
 		return nil, err
 	}
-	trapBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".overflow.trap"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".ok"))
-	llvmBuildCondBr(s.builder, overflow, trapBB, contBB)
+	trapBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".overflow.trap"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".ok"))
+	llvm.BuildCondBr(s.builder, overflow, trapBB, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, trapBB)
+	llvm.PositionBuilderAtEnd(s.builder, trapBB)
 	if err := s.emitTrapUnreachable(name + ".overflow"); err != nil {
 		return nil, err
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return value, nil
 }
 
-func (s *functionState) emitUSizeBinaryOverflowIntrinsic(intrinsicName string, left, right llvmIRValueRef, name string) (llvmIRValueRef, llvmIRValueRef, error) {
+func (s *functionState) emitUSizeBinaryOverflowIntrinsic(intrinsicName string, left, right llvm.ValueRef, name string) (llvm.ValueRef, llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
@@ -136,26 +137,26 @@ func (s *functionState) emitUSizeBinaryOverflowIntrinsic(intrinsicName string, l
 	if err != nil {
 		return nil, nil, err
 	}
-	call := llvmBuildCall2(s.builder, llvmGlobalGetValueType(fn), fn, llvmValueSlicePtr([]llvmIRValueRef{left, right}), 2, cStringFree(name+".checked"))
-	value := llvmBuildExtractValue(s.builder, call, 0, cStringFree(name+".value"))
-	overflow := llvmBuildExtractValue(s.builder, call, 1, cStringFree(name+".overflow"))
+	call := llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(fn), fn, llvmValueSlicePtr([]llvm.ValueRef{left, right}), 2, cStringFree(name+".checked"))
+	value := llvm.BuildExtractValue(s.builder, call, 0, cStringFree(name+".value"))
+	overflow := llvm.BuildExtractValue(s.builder, call, 1, cStringFree(name+".overflow"))
 	return value, overflow, nil
 }
 
-func (s *functionState) emitCheckedUSizeAdd(left, right llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedUSizeAdd(left, right llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	return s.emitCheckedUSizeBinaryIntrinsic("llvm.uadd.with.overflow", left, right, name)
 }
 
-func (s *functionState) emitCheckedUSizeMul(left, right llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedUSizeMul(left, right llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	return s.emitCheckedUSizeBinaryIntrinsic("llvm.umul.with.overflow", left, right, name)
 }
 
-func (s *functionState) emitSafeDoubledCapacity(currentCapacity, neededCapacity llvmIRValueRef, usizeLLVMType llvmIRTypeRef, name string) (llvmIRValueRef, error) {
-	doubled, overflow, err := s.emitUSizeBinaryOverflowIntrinsic("llvm.umul.with.overflow", currentCapacity, llvmConstInt(usizeLLVMType, 2, 0), name+".capacity.double")
+func (s *functionState) emitSafeDoubledCapacity(currentCapacity, neededCapacity llvm.ValueRef, usizeLLVMType llvm.TypeRef, name string) (llvm.ValueRef, error) {
+	doubled, overflow, err := s.emitUSizeBinaryOverflowIntrinsic("llvm.umul.with.overflow", currentCapacity, llvm.ConstInt(usizeLLVMType, 2, 0), name+".capacity.double")
 	if err != nil {
 		return nil, err
 	}
-	return llvmBuildSelect(s.builder, overflow, neededCapacity, doubled, cStringFree(name+".capacity.double.safe")), nil
+	return llvm.BuildSelect(s.builder, overflow, neededCapacity, doubled, cStringFree(name+".capacity.double.safe")), nil
 }
 
 // signedOverflowIntrinsicName maps `+`/`-`/`*` to the LLVM signed-with-overflow intrinsic. The
@@ -178,7 +179,7 @@ func signedOverflowIntrinsicName(op lexer.TokenKind) (string, bool) {
 // debug/contracts-enabled lowering of signed arithmetic: trapping on overflow makes the static
 // verifier's "signed arithmetic does not overflow" assumption sound in exactly the builds where
 // contracts are live. Release builds keep the plain wrapping op (callers gate on the opt level).
-func (s *functionState) emitCheckedSignedBinary(op lexer.TokenKind, left, right llvmIRValueRef, llvmType llvmIRTypeRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCheckedSignedBinary(op lexer.TokenKind, left, right llvm.ValueRef, llvmType llvm.TypeRef, name string) (llvm.ValueRef, error) {
 	intrinsicName, ok := signedOverflowIntrinsicName(op)
 	if !ok {
 		return nil, fmt.Errorf("no signed overflow intrinsic for operator %v", op)
@@ -187,27 +188,27 @@ func (s *functionState) emitCheckedSignedBinary(op lexer.TokenKind, left, right 
 	if err != nil {
 		return nil, err
 	}
-	call := llvmBuildCall2(s.builder, llvmGlobalGetValueType(fn), fn, llvmValueSlicePtr([]llvmIRValueRef{left, right}), 2, cStringFree(name+".checked"))
-	value := llvmBuildExtractValue(s.builder, call, 0, cStringFree(name+".value"))
-	overflow := llvmBuildExtractValue(s.builder, call, 1, cStringFree(name+".overflow"))
-	trapBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".overflow.trap"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".ok"))
-	llvmBuildCondBr(s.builder, overflow, trapBB, contBB)
+	call := llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(fn), fn, llvmValueSlicePtr([]llvm.ValueRef{left, right}), 2, cStringFree(name+".checked"))
+	value := llvm.BuildExtractValue(s.builder, call, 0, cStringFree(name+".value"))
+	overflow := llvm.BuildExtractValue(s.builder, call, 1, cStringFree(name+".overflow"))
+	trapBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".overflow.trap"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".ok"))
+	llvm.BuildCondBr(s.builder, overflow, trapBB, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, trapBB)
+	llvm.PositionBuilderAtEnd(s.builder, trapBB)
 	if err := s.emitTrapUnreachable(name + ".overflow"); err != nil {
 		return nil, err
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return value, nil
 }
 
-func (s *functionState) overflowIntrinsic(name string, llvmType llvmIRTypeRef) (llvmIRValueRef, error) {
+func (s *functionState) overflowIntrinsic(name string, llvmType llvm.TypeRef) (llvm.ValueRef, error) {
 	nameC := cStringFree(name)
-	intrinsicID := llvmLookupIntrinsicID(nameC, llvmIRSize(len(name)))
+	intrinsicID := llvm.LookupIntrinsicID(nameC, llvm.Size(len(name)))
 	if intrinsicID == 0 {
 		return nil, fmt.Errorf("unknown LLVM intrinsic %s", name)
 	}
-	return llvmGetIntrinsicDeclaration(s.g.module, intrinsicID, llvmTypeSlicePtr([]llvmIRTypeRef{llvmType}), 1), nil
+	return llvm.GetIntrinsicDeclaration(s.g.module, intrinsicID, llvmTypeSlicePtr([]llvm.TypeRef{llvmType}), 1), nil
 }

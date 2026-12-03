@@ -4,13 +4,14 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func (s *functionState) emitStringViewStaticLiteralEqual(viewExpr ast.Expr, viewType semantic.Type, literalExpr ast.Expr, literalText string) (llvmIRValueRef, error) {
+func (s *functionState) emitStringViewStaticLiteralEqual(viewExpr ast.Expr, viewType semantic.Type, literalExpr ast.Expr, literalText string) (llvm.ValueRef, error) {
 	// Through a REFERENCE (`found: mutable sview&`, e.g. `dict.get(...) is existing`),
 	// emitExpr yields the POINTER rather than the StringView aggregate, and the
 	// ExtractValue below then ran on a pointer and took LLVM down with a SIGSEGV inside
@@ -28,16 +29,16 @@ func (s *functionState) emitStringViewStaticLiteralEqual(viewExpr ast.Expr, view
 // emitStringViewValueStaticLiteralEqual lowers the literal comparison from an
 // already evaluated view value. Match scrutinees use this form so a call or
 // other effectful expression is never emitted a second time for each arm.
-func (s *functionState) emitStringViewValueStaticLiteralEqual(viewValue llvmIRValueRef, literalExpr ast.Expr, literalText string) (llvmIRValueRef, error) {
-	viewData := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree("svlit.data"))
-	viewLen := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree("svlit.len"))
+func (s *functionState) emitStringViewValueStaticLiteralEqual(viewValue llvm.ValueRef, literalExpr ast.Expr, literalText string) (llvm.ValueRef, error) {
+	viewData := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree("svlit.data"))
+	viewLen := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree("svlit.len"))
 	literalLen := len([]byte(literalText))
 	lenLLVMType, err := s.g.lowerBuiltin("i64")
 	if err != nil {
 		return nil, err
 	}
-	lenValue := llvmConstInt(lenLLVMType, llvmIRUnsignedLongLong(literalLen), 0)
-	lenEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), viewLen, lenValue, cStringFree("svlit.len.eq"))
+	lenValue := llvm.ConstInt(lenLLVMType, llvm.UnsignedLongLong(literalLen), 0)
+	lenEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), viewLen, lenValue, cStringFree("svlit.len.eq"))
 	if literalLen == 0 {
 		return lenEqual, nil
 	}
@@ -47,22 +48,22 @@ func (s *functionState) emitStringViewValueStaticLiteralEqual(viewValue llvmIRVa
 	// preserve the runtime helper's null guard before it reaches byte loads or
 	// memcmp. The pointer comparison itself is safe; the branch below keeps all
 	// memory reads control-dependent on both the length and non-null checks.
-	viewDataNonNull := llvmBuildICmp(
+	viewDataNonNull := llvm.BuildICmp(
 		s.builder,
-		llvmIRIntPredicate(llvmIntNE),
+		llvm.IntPredicate(llvm.IntNE),
 		viewData,
-		llvmConstNull(llvmTypeOf(viewData)),
+		llvm.ConstNull(llvm.TypeOf(viewData)),
 		cStringFree("svlit.data.nonnull"),
 	)
-	compareAllowed := llvmBuildAnd(s.builder, lenEqual, viewDataNonNull, cStringFree("svlit.valid"))
+	compareAllowed := llvm.BuildAnd(s.builder, lenEqual, viewDataNonNull, cStringFree("svlit.valid"))
 
-	entryBlock := llvmGetInsertBlock(s.builder)
-	compareBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svlit.compare"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svlit.merge"))
-	llvmBuildCondBr(s.builder, compareAllowed, compareBB, mergeBB)
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	compareBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svlit.compare"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svlit.merge"))
+	llvm.BuildCondBr(s.builder, compareAllowed, compareBB, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, compareBB)
-	var compareValue llvmIRValueRef
+	llvm.PositionBuilderAtEnd(s.builder, compareBB)
+	var compareValue llvm.ValueRef
 	if literalLen <= 8 {
 		compareValue, err = s.emitStringViewLiteralBytesEqual(viewData, literalText)
 	} else {
@@ -75,26 +76,26 @@ func (s *functionState) emitStringViewValueStaticLiteralEqual(viewValue llvmIRVa
 	if err != nil {
 		return nil, err
 	}
-	compareEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	compareEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	boolType := llvmInt1TypeInContext(s.g.context)
-	phi := llvmBuildPhi(s.builder, boolType, cStringFree("svlit.eq"))
-	falseValue := llvmConstInt(boolType, 0, 0)
-	values := []llvmIRValueRef{falseValue, compareValue}
-	blocks := []llvmIRBlockRef{entryBlock, compareEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	boolType := llvm.Int1TypeInContext(s.g.context)
+	phi := llvm.BuildPhi(s.builder, boolType, cStringFree("svlit.eq"))
+	falseValue := llvm.ConstInt(boolType, 0, 0)
+	values := []llvm.ValueRef{falseValue, compareValue}
+	blocks := []llvm.BlockRef{entryBlock, compareEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, nil
 }
-func (s *functionState) emitCStrStaticLiteralEqual(textExpr ast.Expr, textType semantic.Type, literalExpr ast.Expr, literalText string) (llvmIRValueRef, error) {
+func (s *functionState) emitCStrStaticLiteralEqual(textExpr ast.Expr, textType semantic.Type, literalExpr ast.Expr, literalText string) (llvm.ValueRef, error) {
 	if classifyRuntimeStringCompareKind(textType) != runtimeStringCompareCStr {
 		return nil, fmt.Errorf("cstr literal specialization requires cstr operand")
 	}
 	lenType := s.g.namedType("i64")
 	var (
-		textData llvmIRValueRef
-		textLen  llvmIRValueRef
+		textData llvm.ValueRef
+		textLen  llvm.ValueRef
 		err      error
 	)
 	if baseExpr, baseType, start, end, ok := s.constantCStrSliceCall(textExpr); ok {
@@ -118,19 +119,19 @@ func (s *functionState) emitCStrStaticLiteralEqual(textExpr ast.Expr, textType s
 	if err != nil {
 		return nil, err
 	}
-	lenValue := llvmConstInt(lenLLVMType, llvmIRUnsignedLongLong(literalLen), 0)
-	lenEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), textLen, lenValue, cStringFree("cstrlit.len.eq"))
+	lenValue := llvm.ConstInt(lenLLVMType, llvm.UnsignedLongLong(literalLen), 0)
+	lenEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), textLen, lenValue, cStringFree("cstrlit.len.eq"))
 	if literalLen == 0 {
 		return lenEqual, nil
 	}
 
-	entryBlock := llvmGetInsertBlock(s.builder)
-	compareBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cstrlit.compare"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cstrlit.merge"))
-	llvmBuildCondBr(s.builder, lenEqual, compareBB, mergeBB)
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	compareBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cstrlit.compare"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cstrlit.merge"))
+	llvm.BuildCondBr(s.builder, lenEqual, compareBB, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, compareBB)
-	var compareValue llvmIRValueRef
+	llvm.PositionBuilderAtEnd(s.builder, compareBB)
+	var compareValue llvm.ValueRef
 	if literalLen <= 8 {
 		compareValue, err = s.emitStringViewLiteralBytesEqual(textData, literalText)
 	} else {
@@ -143,21 +144,21 @@ func (s *functionState) emitCStrStaticLiteralEqual(textExpr ast.Expr, textType s
 	if err != nil {
 		return nil, err
 	}
-	compareEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	compareEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	boolType := llvmInt1TypeInContext(s.g.context)
-	phi := llvmBuildPhi(s.builder, boolType, cStringFree("cstrlit.eq"))
-	falseValue := llvmConstInt(boolType, 0, 0)
-	values := []llvmIRValueRef{falseValue, compareValue}
-	blocks := []llvmIRBlockRef{entryBlock, compareEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	boolType := llvm.Int1TypeInContext(s.g.context)
+	phi := llvm.BuildPhi(s.builder, boolType, cStringFree("cstrlit.eq"))
+	falseValue := llvm.ConstInt(boolType, 0, 0)
+	values := []llvm.ValueRef{falseValue, compareValue}
+	blocks := []llvm.BlockRef{entryBlock, compareEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, nil
 }
-func (s *functionState) emitStringViewLiteralBytesEqual(viewData llvmIRValueRef, literalText string) (llvmIRValueRef, error) {
-	boolType := llvmInt1TypeInContext(s.g.context)
-	byteType := llvmInt8TypeInContext(s.g.context)
+func (s *functionState) emitStringViewLiteralBytesEqual(viewData llvm.ValueRef, literalText string) (llvm.ValueRef, error) {
+	boolType := llvm.Int1TypeInContext(s.g.context)
+	byteType := llvm.Int8TypeInContext(s.g.context)
 	indexType, err := s.g.lowerBuiltin("usize")
 	if err != nil {
 		return nil, err
@@ -165,8 +166,8 @@ func (s *functionState) emitStringViewLiteralBytesEqual(viewData llvmIRValueRef,
 	if err := s.g.ensureTargetMachine(); err != nil {
 		return nil, err
 	}
-	littleEndian := llvmByteOrder(s.g.targetData) == llvmLittleEndian
-	result := llvmConstInt(boolType, 1, 0)
+	littleEndian := llvm.ByteOrder(s.g.targetData) == llvm.LittleEndian
+	result := llvm.ConstInt(boolType, 1, 0)
 	// The caller has checked the length (and a nonempty view's pointer).
 	// Load only complete chunks within those bytes, with alignment 1: views
 	// need not be word-aligned and the last byte may precede a guard page.
@@ -183,29 +184,29 @@ func (s *functionState) emitStringViewLiteralBytesEqual(viewData llvmIRValueRef,
 			}
 			word |= uint64(literalText[offset+j]) << (8 * shift)
 		}
-		indexValue := llvmConstInt(indexType, llvmIRUnsignedLongLong(offset), 0)
-		indices := []llvmIRValueRef{indexValue}
-		ptr := llvmBuildGEP2(s.builder, byteType, viewData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("svlit.chunk.ptr"))
-		chunkType := llvmIntTypeInContext(s.g.context, llvmIRUnsigned(width*8))
-		value := llvmBuildLoad2(s.builder, chunkType, ptr, cStringFree("svlit.chunk"))
-		llvmSetAlignment(value, 1)
-		literalValue := llvmConstInt(chunkType, llvmIRUnsignedLongLong(word), 0)
-		equal := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), value, literalValue, cStringFree("svlit.chunk.eq"))
-		result = llvmBuildAnd(s.builder, result, equal, cStringFree("svlit.bytes.and"))
+		indexValue := llvm.ConstInt(indexType, llvm.UnsignedLongLong(offset), 0)
+		indices := []llvm.ValueRef{indexValue}
+		ptr := llvm.BuildGEP2(s.builder, byteType, viewData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("svlit.chunk.ptr"))
+		chunkType := llvm.IntTypeInContext(s.g.context, llvm.Unsigned(width*8))
+		value := llvm.BuildLoad2(s.builder, chunkType, ptr, cStringFree("svlit.chunk"))
+		llvm.SetAlignment(value, 1)
+		literalValue := llvm.ConstInt(chunkType, llvm.UnsignedLongLong(word), 0)
+		equal := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), value, literalValue, cStringFree("svlit.chunk.eq"))
+		result = llvm.BuildAnd(s.builder, result, equal, cStringFree("svlit.bytes.and"))
 		offset += width
 	}
 	return result, nil
 }
-func (s *functionState) emitMemcmpEqual(left llvmIRValueRef, right llvmIRValueRef, length int) (llvmIRValueRef, error) {
+func (s *functionState) emitMemcmpEqual(left llvm.ValueRef, right llvm.ValueRef, length int) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return nil, err
 	}
-	lengthValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(length), 0)
+	lengthValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(length), 0)
 	return s.emitMemcmpEqualValue(left, right, lengthValue, "svlit.memcmp", false)
 }
-func (s *functionState) emitMemcmpEqualValue(left llvmIRValueRef, right llvmIRValueRef, lengthValue llvmIRValueRef, callName string, noAliasArgs bool) (llvmIRValueRef, error) {
+func (s *functionState) emitMemcmpEqualValue(left llvm.ValueRef, right llvm.ValueRef, lengthValue llvm.ValueRef, callName string, noAliasArgs bool) (llvm.ValueRef, error) {
 	voidType := s.g.namedType("void")
 	usizeType := s.g.namedType("usize")
 	// libc's memcmp returns C int (i32); Elisa's `int` is 64-bit and conflicts
@@ -225,17 +226,17 @@ func (s *functionState) emitMemcmpEqualValue(left llvmIRValueRef, right llvmIRVa
 	if err != nil {
 		return nil, err
 	}
-	call := s.buildCall(llvmFnType, callee, []llvmIRValueRef{left, right, lengthValue}, callName)
+	call := s.buildCall(llvmFnType, callee, []llvm.ValueRef{left, right, lengthValue}, callName)
 	if noAliasArgs {
-		s.addCallSiteEnumAttribute(call, llvmIRUnsigned(1), "noalias")
-		s.addCallSiteEnumAttribute(call, llvmIRUnsigned(2), "noalias")
+		s.addCallSiteEnumAttribute(call, llvm.Unsigned(1), "noalias")
+		s.addCallSiteEnumAttribute(call, llvm.Unsigned(2), "noalias")
 	}
 	intLLVMType, err := s.g.lowerType(intType)
 	if err != nil {
 		return nil, err
 	}
-	zero := llvmConstInt(intLLVMType, 0, 0)
-	return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), call, zero, cStringFree(callName+".eq")), nil
+	zero := llvm.ConstInt(intLLVMType, 0, 0)
+	return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), call, zero, cStringFree(callName+".eq")), nil
 }
 func (s *functionState) staticCStringLiteral(expr ast.Expr) (string, bool) {
 	switch n := expr.(type) {
@@ -255,47 +256,47 @@ func (s *functionState) staticCStringLiteral(expr ast.Expr) (string, bool) {
 		return "", false
 	}
 }
-func (s *functionState) emitLogicalExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitLogicalExpr(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	left, _, err := s.emitExpr(expr.Left, s.g.namedType("bool"))
 	if err != nil {
 		return nil, nil, err
 	}
-	parentBlock := llvmGetInsertBlock(s.builder)
+	parentBlock := llvm.GetInsertBlock(s.builder)
 	rhsName := cString("logic.rhs")
-	defer llvmFree(unsafe.Pointer(rhsName))
-	rhsBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, rhsName)
+	defer llvm.Free(unsafe.Pointer(rhsName))
+	rhsBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, rhsName)
 	mergeName := cString("logic.end")
-	defer llvmFree(unsafe.Pointer(mergeName))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, mergeName)
+	defer llvm.Free(unsafe.Pointer(mergeName))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, mergeName)
 
 	if expr.Op == lexer.TOKEN_AND {
-		llvmBuildCondBr(s.builder, left, rhsBB, mergeBB)
+		llvm.BuildCondBr(s.builder, left, rhsBB, mergeBB)
 	} else {
-		llvmBuildCondBr(s.builder, left, mergeBB, rhsBB)
+		llvm.BuildCondBr(s.builder, left, mergeBB, rhsBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, rhsBB)
+	llvm.PositionBuilderAtEnd(s.builder, rhsBB)
 	right, _, err := s.emitExpr(expr.Right, s.g.namedType("bool"))
 	if err != nil {
 		return nil, nil, err
 	}
-	rhsEnd := llvmGetInsertBlock(s.builder)
-	if llvmGetBasicBlockTerminator(rhsEnd) == nil {
-		llvmBuildBr(s.builder, mergeBB)
+	rhsEnd := llvm.GetInsertBlock(s.builder)
+	if llvm.GetBasicBlockTerminator(rhsEnd) == nil {
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, llvmInt1TypeInContext(s.g.context), cStringFree("logicphi"))
-	fallback := llvmConstInt(llvmInt1TypeInContext(s.g.context), 0, 0)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, llvm.Int1TypeInContext(s.g.context), cStringFree("logicphi"))
+	fallback := llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 0, 0)
 	if expr.Op == lexer.TOKEN_OR {
-		fallback = llvmConstInt(llvmInt1TypeInContext(s.g.context), 1, 0)
+		fallback = llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 1, 0)
 	}
-	values := []llvmIRValueRef{fallback, right}
-	blocks := []llvmIRBlockRef{parentBlock, rhsEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	values := []llvm.ValueRef{fallback, right}
+	blocks := []llvm.BlockRef{parentBlock, rhsEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, s.g.namedType("bool"), nil
 }
-func (s *functionState) emitUnaryExpr(expr *ast.UnaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitUnaryExpr(expr *ast.UnaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Operand == nil {
 		pos := lexer.Pos{}
 		op := lexer.TokenKind(0)
@@ -317,14 +318,14 @@ func (s *functionState) emitUnaryExpr(expr *ast.UnaryExpr) (llvmIRValueRef, sema
 	resultType := s.exprType(expr)
 	switch expr.Op {
 	case lexer.TOKEN_NOT:
-		return llvmBuildNot(s.builder, value, cStringFree("nottmp")), resultType, nil
+		return llvm.BuildNot(s.builder, value, cStringFree("nottmp")), resultType, nil
 	case lexer.TOKEN_MINUS:
 		if isFloatType(operandType) {
-			return llvmBuildFNeg(s.builder, value, cStringFree("negtmp")), resultType, nil
+			return llvm.BuildFNeg(s.builder, value, cStringFree("negtmp")), resultType, nil
 		}
-		return llvmBuildNeg(s.builder, value, cStringFree("negtmp")), resultType, nil
+		return llvm.BuildNeg(s.builder, value, cStringFree("negtmp")), resultType, nil
 	case lexer.TOKEN_TILDE:
-		return llvmBuildNot(s.builder, value, cStringFree("invt")), resultType, nil
+		return llvm.BuildNot(s.builder, value, cStringFree("invt")), resultType, nil
 	case lexer.TOKEN_BANG:
 		return value, resultType, nil
 	default:

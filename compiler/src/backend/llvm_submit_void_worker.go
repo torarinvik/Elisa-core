@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -15,7 +16,7 @@ import (
 //
 // whose task keeps a zero u8. A store-capturing worker gets the same zero from its
 // capture thunk (llvm_submit_store_capture.go).
-func (s *functionState) emitVoidWorkerSubmitCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitVoidWorkerSubmitCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || callIdentName(expr) != "pool_submit1" || len(expr.Args) != 3 {
 		return nil, nil, false, nil
 	}
@@ -34,7 +35,7 @@ func (s *functionState) emitVoidWorkerSubmitCall(expr *ast.CallExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	arguments := make([]llvmIRValueRef, len(expr.Args))
+	arguments := make([]llvm.ValueRef, len(expr.Args))
 	for index, argument := range expr.Args {
 		value, _, err := s.emitExpr(argument, submitType.Params[index])
 		if err != nil {
@@ -53,7 +54,7 @@ func workerReturnsNothing(worker *semantic.FuncType) bool {
 // taskHandleAs gives a submitted task the Task type semantic analysis assigned to the
 // submit call. A Task handle has the same layout whatever its result type, so the value
 // is reinterpreted through memory when the two lower to different LLVM types.
-func (s *functionState) taskHandleAs(task llvmIRValueRef, actual semantic.Type, wanted semantic.Type) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) taskHandleAs(task llvm.ValueRef, actual semantic.Type, wanted semantic.Type) (llvm.ValueRef, semantic.Type, bool, error) {
 	if wanted == nil {
 		return task, actual, true, nil
 	}
@@ -61,13 +62,13 @@ func (s *functionState) taskHandleAs(task llvmIRValueRef, actual semantic.Type, 
 	if err != nil {
 		return nil, nil, true, err
 	}
-	if llvmTypeOf(task) == wantedLLVM {
+	if llvm.TypeOf(task) == wantedLLVM {
 		return task, wanted, true, nil
 	}
 	slot, err := s.createEntryAllocaRaw("submit.task.handle", actual)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	llvmBuildStore(s.builder, task, slot)
-	return llvmBuildLoad2(s.builder, wantedLLVM, slot, cStringFree("submit.task")), wanted, true, nil
+	llvm.BuildStore(s.builder, task, slot)
+	return llvm.BuildLoad2(s.builder, wantedLLVM, slot, cStringFree("submit.task")), wanted, true, nil
 }

@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"sort"
@@ -46,7 +47,7 @@ func packedEnumMatchCanUseTagSwitch(enumType *semantic.EnumType, arms []ast.Matc
 	}
 	return len(seen) >= 3
 }
-func (s *functionState) emitStringMatchPatternTest(pattern ast.MatchPattern, actualValue llvmIRValueRef, actualExpr ast.Expr, actualType semantic.Type, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) error {
+func (s *functionState) emitStringMatchPatternTest(pattern ast.MatchPattern, actualValue llvm.ValueRef, actualExpr ast.Expr, actualType semantic.Type, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
 	_, _, err := s.emitMatchPatternTest(pattern, actualValue, nil, actualType, nil, actualExpr, nil, successBB, failureBB)
 	return err
 }
@@ -179,16 +180,16 @@ func (s *functionState) resolveTupleMatchPatternElems(pattern *ast.MatchTuplePat
 	}
 	return fields, nil
 }
-func (s *functionState) extractEnumTagValue(enumValue llvmIRValueRef, decodedEnumValue llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvmIRValueRef, error) {
+func (s *functionState) extractEnumTagValue(enumValue llvm.ValueRef, decodedEnumValue llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvm.ValueRef, error) {
 	if enumType != nil && enumType.Packed {
 		return s.loadEnumTag(decodedEnumValue, enumValue, enumType, store)
 	}
 	if enumIsTagOnly(enumType) {
 		return enumValue, nil
 	}
-	return llvmBuildExtractValue(s.builder, enumValue, 0, cStringFree("match.tag.value")), nil
+	return llvm.BuildExtractValue(s.builder, enumValue, 0, cStringFree("match.tag.value")), nil
 }
-func (s *functionState) extractEnumVariantPayloadValues(enumValue llvmIRValueRef, decodedEnumValue llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, originExpr ast.Expr) ([]llvmIRValueRef, error) {
+func (s *functionState) extractEnumVariantPayloadValues(enumValue llvm.ValueRef, decodedEnumValue llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, originExpr ast.Expr) ([]llvm.ValueRef, error) {
 	if variant == nil || len(variant.Payload) == 0 {
 		return nil, nil
 	}
@@ -219,7 +220,7 @@ func (s *functionState) extractEnumVariantPayloadValues(enumValue llvmIRValueRef
 // prepareNonPackedEnumMatchTemp materializes a non-packed enum scrutinee once.
 // Callers invoke it before emitting dispatch so its copy dominates every arm;
 // nested/fallback extraction still remains safe when no pre-seeding occurred.
-func (s *functionState) prepareNonPackedEnumMatchTemp(enumValue llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) prepareNonPackedEnumMatchTemp(enumValue llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	if enumValue == nil || enumType == nil || enumType.Packed || enumIsTagOnly(enumType) {
 		return nil, nil
 	}
@@ -231,7 +232,7 @@ func (s *functionState) prepareNonPackedEnumMatchTemp(enumValue llvmIRValueRef, 
 		return nil, err
 	}
 	if s.nonPackedEnumMatchTemps == nil {
-		s.nonPackedEnumMatchTemps = make(map[llvmIRValueRef]llvmIRValueRef)
+		s.nonPackedEnumMatchTemps = make(map[llvm.ValueRef]llvm.ValueRef)
 	}
 	s.nonPackedEnumMatchTemps[enumValue] = ptr
 	return ptr, nil
@@ -343,13 +344,13 @@ func constEnumMatchIsExhaustive(constEnumType *semantic.ConstEnumType, arms []as
 	}
 	return len(covered) == len(constEnumType.Members)
 }
-func (s *functionState) loadEnumTag(decodedEnumPtr llvmIRValueRef, enumPtr llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvmIRValueRef, error) {
+func (s *functionState) loadEnumTag(decodedEnumPtr llvm.ValueRef, enumPtr llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvm.ValueRef, error) {
 	if enumType != nil && !enumType.Packed && enumIsTagOnly(enumType) {
 		tagType, err := s.g.lowerEnumTagType(enumType)
 		if err != nil {
 			return nil, err
 		}
-		return llvmBuildLoad2(s.builder, tagType, enumPtr, cStringFree("match.tag.value")), nil
+		return llvm.BuildLoad2(s.builder, tagType, enumPtr, cStringFree("match.tag.value")), nil
 	}
 	if enumType != nil && enumType.Packed {
 		if decodedEnumPtr != nil {
@@ -369,14 +370,14 @@ func (s *functionState) loadEnumTag(decodedEnumPtr llvmIRValueRef, enumPtr llvmI
 	if err != nil {
 		return nil, err
 	}
-	tagPtr := llvmBuildStructGEP2(s.builder, enumLLVMType, enumPtr, 0, cStringFree("match.tag.ptr"))
+	tagPtr := llvm.BuildStructGEP2(s.builder, enumLLVMType, enumPtr, 0, cStringFree("match.tag.ptr"))
 	tagType, err := s.g.lowerEnumTagType(enumType)
 	if err != nil {
 		return nil, err
 	}
-	return llvmBuildLoad2(s.builder, tagType, tagPtr, cStringFree("match.tag.value")), nil
+	return llvm.BuildLoad2(s.builder, tagType, tagPtr, cStringFree("match.tag.value")), nil
 }
-func (s *functionState) readInlineWordHandlePayload(handleValue llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant) ([]llvmIRValueRef, bool, error) {
+func (s *functionState) readInlineWordHandlePayload(handleValue llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant) ([]llvm.ValueRef, bool, error) {
 	if !s.canInlinePackedEnumVariant(enumType, variant) || len(variant.Payload) != 1 {
 		return nil, false, nil
 	}
@@ -388,12 +389,12 @@ func (s *functionState) readInlineWordHandlePayload(handleValue llvmIRValueRef, 
 	if err != nil {
 		return nil, false, err
 	}
-	shifted := llvmBuildLShr(s.builder, handleValue, llvmConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.payload.bits"))
-	masked := llvmBuildAnd(s.builder, shifted, llvmConstInt(uintptrLLVMType, llvmIRUnsignedLongLong(0x0000ffffffffffff), 0), cStringFree("packed.inline.payload.mask"))
-	value := llvmBuildTrunc(s.builder, masked, payloadLLVMType, cStringFree("packed.inline.payload.value"))
-	return []llvmIRValueRef{value}, true, nil
+	shifted := llvm.BuildLShr(s.builder, handleValue, llvm.ConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.payload.bits"))
+	masked := llvm.BuildAnd(s.builder, shifted, llvm.ConstInt(uintptrLLVMType, llvm.UnsignedLongLong(0x0000ffffffffffff), 0), cStringFree("packed.inline.payload.mask"))
+	value := llvm.BuildTrunc(s.builder, masked, payloadLLVMType, cStringFree("packed.inline.payload.value"))
+	return []llvm.ValueRef{value}, true, nil
 }
-func (s *functionState) loadEnumVariantPayload(decodedEnumPtr llvmIRValueRef, enumPtr llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, origin packedReadOriginKey) ([]llvmIRValueRef, error) {
+func (s *functionState) loadEnumVariantPayload(decodedEnumPtr llvm.ValueRef, enumPtr llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, origin packedReadOriginKey) ([]llvm.ValueRef, error) {
 	if variant == nil || len(variant.Payload) == 0 {
 		return nil, nil
 	}
@@ -432,7 +433,7 @@ func (s *functionState) loadEnumVariantPayload(decodedEnumPtr llvmIRValueRef, en
 	}
 	// docs/76 free-null niche: record slots for optional enum children hold the bare handle;
 	// rebuild the generic carrier as each field value crosses the record boundary.
-	unpackNiche := func(value llvmIRValueRef, fieldType semantic.Type) (llvmIRValueRef, error) {
+	unpackNiche := func(value llvm.ValueRef, fieldType semantic.Type) (llvm.ValueRef, error) {
 		nicheEnum, ok := s.g.optionalEnumNicheField(fieldType)
 		if !ok {
 			return value, nil
@@ -440,24 +441,24 @@ func (s *functionState) loadEnumVariantPayload(decodedEnumPtr llvmIRValueRef, en
 		return s.unpackOptionalEnumNicheValue(value, fieldType.(*semantic.OptionalType), nicheEnum, "match.payload")
 	}
 	if len(variant.Payload) == 1 {
-		value := llvmBuildLoad2(s.builder, payloadType, payloadPtr, cStringFree("match.payload"))
+		value := llvm.BuildLoad2(s.builder, payloadType, payloadPtr, cStringFree("match.payload"))
 		// The AoS record payload is tiled at handle width (u32) and sits at a 4-byte
 		// offset after the tag, so `payloadPtr` is only 4-aligned even when the loaded
 		// struct (e.g. a DynArray side-table with an 8-byte data pointer) has a natural
 		// 8-byte alignment. Declaring the load's true (under-)alignment prevents -O2 from
 		// assuming 8-alignment and miscompiling the load (comprehension-filter Call SEGV).
-		llvmSetAlignment(value, 4)
+		llvm.SetAlignment(value, 4)
 		value, err := unpackNiche(value, variant.Payload[0])
 		if err != nil {
 			return nil, err
 		}
-		return []llvmIRValueRef{value}, nil
+		return []llvm.ValueRef{value}, nil
 	}
-	aggregate := llvmBuildLoad2(s.builder, payloadType, payloadPtr, cStringFree("match.payload"))
-	llvmSetAlignment(aggregate, 4)
-	values := make([]llvmIRValueRef, 0, len(variant.Payload))
+	aggregate := llvm.BuildLoad2(s.builder, payloadType, payloadPtr, cStringFree("match.payload"))
+	llvm.SetAlignment(aggregate, 4)
+	values := make([]llvm.ValueRef, 0, len(variant.Payload))
 	for i, fieldType := range variant.Payload {
-		value := llvmBuildExtractValue(s.builder, aggregate, llvmIRUnsigned(i), cStringFree("match.payload.field"))
+		value := llvm.BuildExtractValue(s.builder, aggregate, llvm.Unsigned(i), cStringFree("match.payload.field"))
 		value, err := unpackNiche(value, fieldType)
 		if err != nil {
 			return nil, err
@@ -466,7 +467,7 @@ func (s *functionState) loadEnumVariantPayload(decodedEnumPtr llvmIRValueRef, en
 	}
 	return values, nil
 }
-func (s *functionState) readPackedEnumVariantPayloadWithStore(handleValue llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, origin packedReadOriginKey) ([]llvmIRValueRef, bool, error) {
+func (s *functionState) readPackedEnumVariantPayloadWithStore(handleValue llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, store *packedStoreBinding, origin packedReadOriginKey) ([]llvm.ValueRef, bool, error) {
 	if enumType == nil || !enumType.Packed || variant == nil || len(variant.Payload) == 0 {
 		return nil, false, nil
 	}
@@ -483,7 +484,7 @@ func (s *functionState) readPackedEnumVariantPayloadWithStore(handleValue llvmIR
 	cachePayloadValues := false
 	if ops.canCacheDirectReadValues(enumType) {
 		if s.packedVariantPayloadReads == nil {
-			s.packedVariantPayloadReads = map[packedVariantPayloadReadCacheKey][]llvmIRValueRef{}
+			s.packedVariantPayloadReads = map[packedVariantPayloadReadCacheKey][]llvm.ValueRef{}
 		}
 		originKey, cacheHandle := ops.directReadCacheIdentity(enumType, origin, handleValue)
 		payloadCacheKey = packedVariantPayloadReadCacheKey{
@@ -500,7 +501,7 @@ func (s *functionState) readPackedEnumVariantPayloadWithStore(handleValue llvmIR
 		cachePayloadValues = true
 	}
 	tailIndex, hasTail := variant.TailPayloadIndex()
-	var tailValue llvmIRValueRef
+	var tailValue llvm.ValueRef
 	if hasTail {
 		var err error
 		tailValue, ok, err = ops.loadTailView(handleValue, enumType, variant, tailIndex, "packed.payload.tail")
@@ -513,7 +514,7 @@ func (s *functionState) readPackedEnumVariantPayloadWithStore(handleValue llvmIR
 	} else if !ops.canDirectWordRead() {
 		return nil, false, nil
 	}
-	values := make([]llvmIRValueRef, 0, len(variant.Payload))
+	values := make([]llvm.ValueRef, 0, len(variant.Payload))
 	for payloadIndex, payloadType := range variant.Payload {
 		if hasTail && payloadIndex == tailIndex {
 			values = append(values, tailValue)

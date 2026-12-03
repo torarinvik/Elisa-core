@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const checkedMulBatchIR = `define i64 @mulbatch(ptr %a, ptr %b, ptr %out, i64 %n) nounwind {
@@ -106,7 +108,7 @@ declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)
 }
 
 func TestCheckedSquareOuterLoopRange(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const body = `define i64 @square_loop() {

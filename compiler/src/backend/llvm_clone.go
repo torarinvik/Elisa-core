@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -20,7 +21,7 @@ func isCloneCallee(expr *ast.CallExpr) bool {
 	return ok && ident != nil && ident.Name == "clone"
 }
 
-func (s *functionState) emitBuiltinCloneCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinCloneCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || !isCloneCallee(expr) || s == nil || s.g == nil || s.g.result == nil || !s.g.result.IsCompilerBuiltinHelperCall(expr, "clone") {
 		return nil, nil, false, nil
 	}
@@ -58,7 +59,7 @@ func (s *functionState) emitBuiltinCloneCall(expr *ast.CallExpr) (llvmIRValueRef
 // semantic layer has already proven the size is a compile-time constant and the
 // elements are pure value data (no region owner needed), so this is a plain
 // elementwise value copy with no allocation.
-func (s *functionState) emitBuiltinCopyCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinCopyCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || callSpecializedIdentName(expr) != "copy" || s == nil || s.g == nil || s.g.result == nil || !s.g.result.IsCompilerBuiltinHelperCall(expr, "copy") {
 		return nil, nil, false, nil
 	}
@@ -85,7 +86,7 @@ func (s *functionState) emitBuiltinCopyCall(expr *ast.CallExpr) (llvmIRValueRef,
 	return value, targetType, true, nil
 }
 
-func (s *functionState) emitCloneValue(sourceValue llvmIRValueRef, sourceType semantic.Type, targetType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneValue(sourceValue llvm.ValueRef, sourceType semantic.Type, targetType semantic.Type, name string) (llvm.ValueRef, error) {
 	targetType = semantic.StripAggregateStateType(targetType)
 	sourceType = semantic.StripAggregateStateType(sourceType)
 	if targetType == nil || sourceType == nil {
@@ -116,7 +117,7 @@ func (s *functionState) emitCloneValue(sourceValue llvmIRValueRef, sourceType se
 	}
 }
 
-func (s *functionState) emitCloneStructLikeValue(sourceValue llvmIRValueRef, targetType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneStructLikeValue(sourceValue llvm.ValueRef, targetType semantic.Type, name string) (llvm.ValueRef, error) {
 	fields, err := s.g.structLiteralFields(targetType)
 	if err != nil {
 		return nil, err
@@ -125,19 +126,19 @@ func (s *functionState) emitCloneStructLikeValue(sourceValue llvmIRValueRef, tar
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(llvmType)
+	value := llvm.GetUndef(llvmType)
 	for _, field := range fields {
-		sourceField := llvmBuildExtractValue(s.builder, sourceValue, llvmIRUnsigned(field.Index), cStringFree(name+"."+field.Decl.Name+".src"))
+		sourceField := llvm.BuildExtractValue(s.builder, sourceValue, llvm.Unsigned(field.Index), cStringFree(name+"."+field.Decl.Name+".src"))
 		clonedField, err := s.emitCloneValue(sourceField, field.Type, field.Type, name+"."+field.Decl.Name)
 		if err != nil {
 			return nil, err
 		}
-		value = llvmBuildInsertValue(s.builder, value, clonedField, llvmIRUnsigned(field.Index), cStringFree(name+"."+field.Decl.Name+".dst"))
+		value = llvm.BuildInsertValue(s.builder, value, clonedField, llvm.Unsigned(field.Index), cStringFree(name+"."+field.Decl.Name+".dst"))
 	}
 	return value, nil
 }
 
-func (s *functionState) emitCloneArrayValue(sourceValue llvmIRValueRef, sourceType semantic.Type, targetType *semantic.ArrayType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneArrayValue(sourceValue llvm.ValueRef, sourceType semantic.Type, targetType *semantic.ArrayType, name string) (llvm.ValueRef, error) {
 	sourceArray, ok := sourceType.(*semantic.ArrayType)
 	if !ok || sourceArray == nil || !targetType.HasConstSize {
 		return nil, fmt.Errorf("clone array expects a fixed array source")
@@ -146,19 +147,19 @@ func (s *functionState) emitCloneArrayValue(sourceValue llvmIRValueRef, sourceTy
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(llvmType)
+	value := llvm.GetUndef(llvmType)
 	for i := int64(0); i < targetType.ConstSize; i++ {
-		sourceElem := llvmBuildExtractValue(s.builder, sourceValue, llvmIRUnsigned(i), cStringFree(name+".src.elem"))
+		sourceElem := llvm.BuildExtractValue(s.builder, sourceValue, llvm.Unsigned(i), cStringFree(name+".src.elem"))
 		clonedElem, err := s.emitCloneValue(sourceElem, sourceArray.Elem, targetType.Elem, name+".elem")
 		if err != nil {
 			return nil, err
 		}
-		value = llvmBuildInsertValue(s.builder, value, clonedElem, llvmIRUnsigned(i), cStringFree(name+".dst.elem"))
+		value = llvm.BuildInsertValue(s.builder, value, clonedElem, llvm.Unsigned(i), cStringFree(name+".dst.elem"))
 	}
 	return value, nil
 }
 
-func (s *functionState) emitCloneDArrayValue(sourceValue llvmIRValueRef, sourceType semantic.Type, targetType *semantic.DArrayType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceType semantic.Type, targetType *semantic.DArrayType, name string) (llvm.ValueRef, error) {
 	owner, ok := s.regionArenaOwner(targetType.Region)
 	if !ok {
 		owner, ok = s.lookupTreeAllocOwner()
@@ -179,9 +180,9 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvmIRValueRef, sourceT
 	if err != nil {
 		return nil, err
 	}
-	zeroCount := llvmConstInt(usizeLLVMType, 0, 0)
+	zeroCount := llvm.ConstInt(usizeLLVMType, 0, 0)
 
-	cloneDynamicElems := func(sourceData llvmIRValueRef, sourceElemType semantic.Type, countValue llvmIRValueRef) (llvmIRValueRef, error) {
+	cloneDynamicElems := func(sourceData llvm.ValueRef, sourceElemType semantic.Type, countValue llvm.ValueRef) (llvm.ValueRef, error) {
 		elemSizeBytes, err := s.sizeOfType(targetType.Elem)
 		if err != nil {
 			return nil, err
@@ -198,76 +199,76 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvmIRValueRef, sourceT
 		if err != nil {
 			return nil, err
 		}
-		loopEntry := llvmGetInsertBlock(s.builder)
-		one := llvmConstInt(usizeLLVMType, 1, 0)
-		loopBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".loop"))
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".body"))
-		endBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".end"))
-		llvmBuildBr(s.builder, loopBB)
-		llvmPositionBuilderAtEnd(s.builder, loopBB)
-		indexValue := llvmBuildPhi(s.builder, usizeLLVMType, cStringFree(name+".index"))
-		more := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, countValue, cStringFree(name+".cond"))
-		llvmBuildCondBr(s.builder, more, bodyBB, endBB)
+		loopEntry := llvm.GetInsertBlock(s.builder)
+		one := llvm.ConstInt(usizeLLVMType, 1, 0)
+		loopBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".loop"))
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".body"))
+		endBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".end"))
+		llvm.BuildBr(s.builder, loopBB)
+		llvm.PositionBuilderAtEnd(s.builder, loopBB)
+		indexValue := llvm.BuildPhi(s.builder, usizeLLVMType, cStringFree(name+".index"))
+		more := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, countValue, cStringFree(name+".cond"))
+		llvm.BuildCondBr(s.builder, more, bodyBB, endBB)
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
-		sourcePtr := llvmBuildGEP2(s.builder, elemLLVMType, sourceData, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree(name+".src.ptr"))
-		sourceElem := llvmBuildLoad2(s.builder, elemLLVMType, sourcePtr, cStringFree(name+".src.elem"))
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
+		sourcePtr := llvm.BuildGEP2(s.builder, elemLLVMType, sourceData, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(name+".src.ptr"))
+		sourceElem := llvm.BuildLoad2(s.builder, elemLLVMType, sourcePtr, cStringFree(name+".src.elem"))
 		clonedElem, err := s.emitCloneValue(sourceElem, sourceElemType, targetType.Elem, name+".elem")
 		if err != nil {
 			return nil, err
 		}
-		destPtr := llvmBuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree(name+".dst.ptr"))
-		llvmBuildStore(s.builder, clonedElem, destPtr)
-		next := llvmBuildAdd(s.builder, indexValue, one, cStringFree(name+".next"))
+		destPtr := llvm.BuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(name+".dst.ptr"))
+		llvm.BuildStore(s.builder, clonedElem, destPtr)
+		next := llvm.BuildAdd(s.builder, indexValue, one, cStringFree(name+".next"))
 		// A nested element clone may append blocks. The back edge comes
 		// from the block where that clone leaves the builder.
-		backEdge := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, loopBB)
-		llvmAddIncoming(indexValue, llvmValueSlicePtr([]llvmIRValueRef{zeroCount, next}), llvmBlockSlicePtr([]llvmIRBlockRef{loopEntry, backEdge}), 2)
+		backEdge := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, loopBB)
+		llvm.AddIncoming(indexValue, llvmValueSlicePtr([]llvm.ValueRef{zeroCount, next}), llvmBlockSlicePtr([]llvm.BlockRef{loopEntry, backEdge}), 2)
 
-		llvmPositionBuilderAtEnd(s.builder, endBB)
-		materialized := llvmGetUndef(llvmResultType)
-		materialized = llvmBuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
-		materialized = llvmBuildInsertValue(s.builder, materialized, countValue, 1, cStringFree(name+".count"))
-		materialized = llvmBuildInsertValue(s.builder, materialized, countValue, 2, cStringFree(name+".capacity"))
+		llvm.PositionBuilderAtEnd(s.builder, endBB)
+		materialized := llvm.GetUndef(llvmResultType)
+		materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 1, cStringFree(name+".count"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 2, cStringFree(name+".capacity"))
 		return materialized, nil
 	}
 
-	buildMaterializedFromDynamicSource := func(sourceData llvmIRValueRef, sourceElemType semantic.Type, countValue llvmIRValueRef) (llvmIRValueRef, error) {
-		zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), countValue, zeroCount, cStringFree(name+".count.zero"))
-		allocBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".alloc"))
-		mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
-		entryBlock := llvmGetInsertBlock(s.builder)
-		llvmBuildCondBr(s.builder, zeroCond, mergeBB, allocBB)
+	buildMaterializedFromDynamicSource := func(sourceData llvm.ValueRef, sourceElemType semantic.Type, countValue llvm.ValueRef) (llvm.ValueRef, error) {
+		zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), countValue, zeroCount, cStringFree(name+".count.zero"))
+		allocBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".alloc"))
+		mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
+		entryBlock := llvm.GetInsertBlock(s.builder)
+		llvm.BuildCondBr(s.builder, zeroCond, mergeBB, allocBB)
 
-		llvmPositionBuilderAtEnd(s.builder, allocBB)
+		llvm.PositionBuilderAtEnd(s.builder, allocBB)
 		materialized, err := cloneDynamicElems(sourceData, sourceElemType, countValue)
 		if err != nil {
 			return nil, err
 		}
-		allocEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		allocEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 
-		llvmPositionBuilderAtEnd(s.builder, mergeBB)
-		phi := llvmBuildPhi(s.builder, llvmResultType, cStringFree(name+".result"))
-		llvmAddIncoming(phi, llvmValueSlicePtr([]llvmIRValueRef{zeroResult, materialized}), llvmBlockSlicePtr([]llvmIRBlockRef{entryBlock, allocEnd}), 2)
+		llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+		phi := llvm.BuildPhi(s.builder, llvmResultType, cStringFree(name+".result"))
+		llvm.AddIncoming(phi, llvmValueSlicePtr([]llvm.ValueRef{zeroResult, materialized}), llvmBlockSlicePtr([]llvm.BlockRef{entryBlock, allocEnd}), 2)
 		return phi, nil
 	}
 
 	switch st := sourceType.(type) {
 	case *semantic.DArrayType:
-		sourceData := llvmBuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
-		countValue := llvmBuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.count"))
+		sourceData := llvm.BuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
+		countValue := llvm.BuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.count"))
 		return buildMaterializedFromDynamicSource(sourceData, st.Elem, countValue)
 	case *semantic.ViewType:
-		sourceData := llvmBuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
-		countValue := llvmBuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.len"))
+		sourceData := llvm.BuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
+		countValue := llvm.BuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.len"))
 		return buildMaterializedFromDynamicSource(sourceData, st.Elem, countValue)
 	case *semantic.SViewType:
 		// sview = { data ptr (field 0), len i64 (field 1) }. Deep-copy the viewed
 		// u8 bytes into the region, producing an owned darray[u8] / dstr.
-		sourceData := llvmBuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
-		lenValue := llvmBuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.len"))
+		sourceData := llvm.BuildExtractValue(s.builder, sourceValue, 0, cStringFree(name+".src.data"))
+		lenValue := llvm.BuildExtractValue(s.builder, sourceValue, 1, cStringFree(name+".src.len"))
 		countValue, err := s.coerceValue(lenValue, s.g.namedType("i64"), usizeType)
 		if err != nil {
 			return nil, err
@@ -284,8 +285,8 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvmIRValueRef, sourceT
 		if err != nil {
 			return nil, err
 		}
-		countConst := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(st.ConstSize), 0)
-		byteCount := llvmBuildMul(s.builder, countConst, llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(elemSizeBytes), 0), cStringFree(name+".bytes"))
+		countConst := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(st.ConstSize), 0)
+		byteCount := llvm.BuildMul(s.builder, countConst, llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(elemSizeBytes), 0), cStringFree(name+".bytes"))
 		allocPtr, err := s.emitTreeOwnerAllocBytes(owner, byteCount, name)
 		if err != nil {
 			return nil, err
@@ -295,26 +296,26 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvmIRValueRef, sourceT
 			return nil, err
 		}
 		for i := int64(0); i < st.ConstSize; i++ {
-			sourceElem := llvmBuildExtractValue(s.builder, sourceValue, llvmIRUnsigned(i), cStringFree(name+".src.elem"))
+			sourceElem := llvm.BuildExtractValue(s.builder, sourceValue, llvm.Unsigned(i), cStringFree(name+".src.elem"))
 			clonedElem, err := s.emitCloneValue(sourceElem, st.Elem, targetType.Elem, name+".elem")
 			if err != nil {
 				return nil, err
 			}
-			indexValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(i), 0)
-			destPtr := llvmBuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree(name+".dst.ptr"))
-			llvmBuildStore(s.builder, clonedElem, destPtr)
+			indexValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(i), 0)
+			destPtr := llvm.BuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(name+".dst.ptr"))
+			llvm.BuildStore(s.builder, clonedElem, destPtr)
 		}
-		materialized := llvmGetUndef(llvmResultType)
-		materialized = llvmBuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
-		materialized = llvmBuildInsertValue(s.builder, materialized, countConst, 1, cStringFree(name+".count"))
-		materialized = llvmBuildInsertValue(s.builder, materialized, countConst, 2, cStringFree(name+".capacity"))
+		materialized := llvm.GetUndef(llvmResultType)
+		materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countConst, 1, cStringFree(name+".count"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countConst, 2, cStringFree(name+".capacity"))
 		return materialized, nil
 	default:
 		return nil, fmt.Errorf("clone cannot materialize %s into %s", sourceType.String(), targetType.String())
 	}
 }
 
-func (s *functionState) emitCloneOptionalValue(sourceValue llvmIRValueRef, sourceType semantic.Type, targetType *semantic.OptionalType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneOptionalValue(sourceValue llvm.ValueRef, sourceType semantic.Type, targetType *semantic.OptionalType, name string) (llvm.ValueRef, error) {
 	sourceOptional, ok := sourceType.(*semantic.OptionalType)
 	if !ok || sourceOptional == nil {
 		return nil, fmt.Errorf("clone optional expects optional source")
@@ -323,12 +324,12 @@ func (s *functionState) emitCloneOptionalValue(sourceValue llvmIRValueRef, sourc
 	if err != nil {
 		return nil, err
 	}
-	presentBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".present"))
-	absentBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".absent"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
-	llvmBuildCondBr(s.builder, presentValue, presentBB, absentBB)
+	presentBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".present"))
+	absentBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".absent"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
+	llvm.BuildCondBr(s.builder, presentValue, presentBB, absentBB)
 
-	llvmPositionBuilderAtEnd(s.builder, presentBB)
+	llvm.PositionBuilderAtEnd(s.builder, presentBB)
 	payloadValue, err := s.extractOptionalPayload(sourceValue, sourceOptional)
 	if err != nil {
 		return nil, err
@@ -341,28 +342,28 @@ func (s *functionState) emitCloneOptionalValue(sourceValue llvmIRValueRef, sourc
 	if err != nil {
 		return nil, err
 	}
-	presentEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	presentEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, absentBB)
+	llvm.PositionBuilderAtEnd(s.builder, absentBB)
 	noneValue, err := s.buildOptionalNone(targetType)
 	if err != nil {
 		return nil, err
 	}
-	absentEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	absentEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	optionalLLVMType, err := s.g.lowerType(targetType)
 	if err != nil {
 		return nil, err
 	}
-	phi := llvmBuildPhi(s.builder, optionalLLVMType, cStringFree(name+".result"))
-	llvmAddIncoming(phi, llvmValueSlicePtr([]llvmIRValueRef{someValue, noneValue}), llvmBlockSlicePtr([]llvmIRBlockRef{presentEnd, absentEnd}), 2)
+	phi := llvm.BuildPhi(s.builder, optionalLLVMType, cStringFree(name+".result"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr([]llvm.ValueRef{someValue, noneValue}), llvmBlockSlicePtr([]llvm.BlockRef{presentEnd, absentEnd}), 2)
 	return phi, nil
 }
 
-func (s *functionState) emitCloneErrorUnionValue(sourceValue llvmIRValueRef, sourceType semantic.Type, targetType *semantic.ErrorUnionType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitCloneErrorUnionValue(sourceValue llvm.ValueRef, sourceType semantic.Type, targetType *semantic.ErrorUnionType, name string) (llvm.ValueRef, error) {
 	sourceUnion, ok := sourceType.(*semantic.ErrorUnionType)
 	if !ok || sourceUnion == nil {
 		return nil, fmt.Errorf("clone error union expects error-union source")
@@ -375,14 +376,14 @@ func (s *functionState) emitCloneErrorUnionValue(sourceValue llvmIRValueRef, sou
 	if err != nil {
 		return nil, err
 	}
-	zeroCode := llvmConstInt(codeLLVMType, 0, 0)
-	success := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), errorCode, zeroCode, cStringFree(name+".ok"))
-	successBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".success"))
-	failureBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".failure"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
-	llvmBuildCondBr(s.builder, success, successBB, failureBB)
+	zeroCode := llvm.ConstInt(codeLLVMType, 0, 0)
+	success := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), errorCode, zeroCode, cStringFree(name+".ok"))
+	successBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".success"))
+	failureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".failure"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
+	llvm.BuildCondBr(s.builder, success, successBB, failureBB)
 
-	llvmPositionBuilderAtEnd(s.builder, successBB)
+	llvm.PositionBuilderAtEnd(s.builder, successBB)
 	payloadValue, err := s.extractErrorUnionPayload(sourceValue, sourceUnion)
 	if err != nil {
 		return nil, err
@@ -395,23 +396,23 @@ func (s *functionState) emitCloneErrorUnionValue(sourceValue llvmIRValueRef, sou
 	if err != nil {
 		return nil, err
 	}
-	successEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	successEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, failureBB)
+	llvm.PositionBuilderAtEnd(s.builder, failureBB)
 	failureValue, err := s.buildErrorUnionFailure(targetType, errorCode)
 	if err != nil {
 		return nil, err
 	}
-	failureEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	failureEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	unionLLVMType, err := s.g.lowerType(targetType)
 	if err != nil {
 		return nil, err
 	}
-	phi := llvmBuildPhi(s.builder, unionLLVMType, cStringFree(name+".result"))
-	llvmAddIncoming(phi, llvmValueSlicePtr([]llvmIRValueRef{successValue, failureValue}), llvmBlockSlicePtr([]llvmIRBlockRef{successEnd, failureEnd}), 2)
+	phi := llvm.BuildPhi(s.builder, unionLLVMType, cStringFree(name+".result"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr([]llvm.ValueRef{successValue, failureValue}), llvmBlockSlicePtr([]llvm.BlockRef{successEnd, failureEnd}), 2)
 	return phi, nil
 }

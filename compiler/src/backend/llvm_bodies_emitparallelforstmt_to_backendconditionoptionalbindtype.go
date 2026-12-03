@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -48,7 +49,7 @@ func (s *functionState) defaultParallelForPool(stmt *ast.ParallelForStmt) (activ
 	if err != nil {
 		return activePoolBinding{}, err
 	}
-	llvmBuildStore(s.builder, poolValue, poolAlloca)
+	llvm.BuildStore(s.builder, poolValue, poolAlloca)
 
 	coresCallee, coresType, err := s.ensureRuntimeFunction("perf_cores", nil)
 	if err != nil {
@@ -66,8 +67,8 @@ func (s *functionState) defaultParallelForPool(stmt *ast.ParallelForStmt) (activ
 	// perf_cores() returns i64; usize is the same width on supported targets, so a bitcast/trunc is
 	// unnecessary -- the value is already a non-negative core count in an i64.
 	workers := coresI64
-	if llvmGetIntTypeWidth(llvmTypeOf(coresI64)) != llvmGetIntTypeWidth(usizeLLVM) {
-		workers = llvmBuildTrunc(s.builder, coresI64, usizeLLVM, cStringFree("parallel.default.cores.usize"))
+	if llvm.GetIntTypeWidth(llvm.TypeOf(coresI64)) != llvm.GetIntTypeWidth(usizeLLVM) {
+		workers = llvm.BuildTrunc(s.builder, coresI64, usizeLLVM, cStringFree("parallel.default.cores.usize"))
 	}
 	return activePoolBinding{name: "__parallel_default_pool", ptr: poolAlloca, typ: poolType, workers: workers}, nil
 }
@@ -98,7 +99,7 @@ func (s *functionState) emitParallelForStmtWithPool(stmt *ast.ParallelForStmt, i
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, sourceValue, sourceAlloca)
+	llvm.BuildStore(s.builder, sourceValue, sourceAlloca)
 	s.defineBinding(sourceName, valueBinding{ptr: sourceAlloca, typ: info.SourceType})
 
 	sourceIdent := &ast.Ident{Position: stmt.Position, Name: sourceName}
@@ -130,7 +131,7 @@ func (s *functionState) emitParallelForStmtWithPool(stmt *ast.ParallelForStmt, i
 		return err
 	}
 	groupValue := s.buildCall(taskGroupNewLLVMType, taskGroupNew, nil, "task.group.new")
-	llvmBuildStore(s.builder, groupValue, groupAlloca)
+	llvm.BuildStore(s.builder, groupValue, groupAlloca)
 	s.defineBinding(groupName, valueBinding{ptr: groupAlloca, typ: groupType})
 
 	workerFn, workerFnType, chunkType, err := s.emitParallelForWorkerFunction(stmt, info, prefix, partitionLocal)
@@ -141,7 +142,7 @@ func (s *functionState) emitParallelForStmtWithPool(stmt *ast.ParallelForStmt, i
 	if partitionLocal && !partitionLocalSubmit {
 		s.g.partUnsafeHelpers = true
 	}
-	var poolSubmit llvmIRValueRef
+	var poolSubmit llvm.ValueRef
 	var poolSubmitType *semantic.FuncType
 	if partitionLocalSubmit {
 		s.g.partSyntheticDepth++
@@ -178,61 +179,61 @@ func (s *functionState) emitParallelForStmtWithPool(stmt *ast.ParallelForStmt, i
 	if err != nil {
 		return err
 	}
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	one := llvmConstInt(usizeLLVMType, 1, 0)
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	one := llvm.ConstInt(usizeLLVMType, 1, 0)
 
 	startAlloca, err := s.createEntryAlloca(prefix+"_start", usizeType)
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, zero, startAlloca)
+	llvm.BuildStore(s.builder, zero, startAlloca)
 
-	hasWorkers := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), pool.workers, zero, cStringFree("parallel.workers.nonzero"))
-	hasItems := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), totalValue, zero, cStringFree("parallel.total.nonzero"))
-	shouldRun := llvmBuildAnd(s.builder, hasWorkers, hasItems, cStringFree("parallel.should.run"))
+	hasWorkers := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), pool.workers, zero, cStringFree("parallel.workers.nonzero"))
+	hasItems := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), totalValue, zero, cStringFree("parallel.total.nonzero"))
+	shouldRun := llvm.BuildAnd(s.builder, hasWorkers, hasItems, cStringFree("parallel.should.run"))
 
-	runBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.run"))
-	loopCondBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.cond"))
-	loopBodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.body"))
-	waitBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.wait"))
-	exitBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.end"))
+	runBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.run"))
+	loopCondBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.cond"))
+	loopBodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.body"))
+	waitBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.wait"))
+	exitBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("parallel.end"))
 
-	llvmBuildCondBr(s.builder, shouldRun, runBB, exitBB)
+	llvm.BuildCondBr(s.builder, shouldRun, runBB, exitBB)
 
-	llvmPositionBuilderAtEnd(s.builder, runBB)
-	adjustedTotal := llvmBuildAdd(s.builder, totalValue, llvmBuildSub(s.builder, pool.workers, one, cStringFree("parallel.workers.minus.one")), cStringFree("parallel.total.adjusted"))
-	chunkSize := llvmBuildUDiv(s.builder, adjustedTotal, pool.workers, cStringFree("parallel.chunk.size"))
-	llvmBuildBr(s.builder, loopCondBB)
+	llvm.PositionBuilderAtEnd(s.builder, runBB)
+	adjustedTotal := llvm.BuildAdd(s.builder, totalValue, llvm.BuildSub(s.builder, pool.workers, one, cStringFree("parallel.workers.minus.one")), cStringFree("parallel.total.adjusted"))
+	chunkSize := llvm.BuildUDiv(s.builder, adjustedTotal, pool.workers, cStringFree("parallel.chunk.size"))
+	llvm.BuildBr(s.builder, loopCondBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopCondBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopCondBB)
 	startValue, err := s.loadValue(startAlloca, usizeType, prefix+".start")
 	if err != nil {
 		return err
 	}
-	hasMore := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), startValue, totalValue, cStringFree("parallel.has.more"))
-	llvmBuildCondBr(s.builder, hasMore, loopBodyBB, waitBB)
+	hasMore := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), startValue, totalValue, cStringFree("parallel.has.more"))
+	llvm.BuildCondBr(s.builder, hasMore, loopBodyBB, waitBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopBodyBB)
-	endCandidate := llvmBuildAdd(s.builder, startValue, chunkSize, cStringFree("parallel.end.candidate"))
+	llvm.PositionBuilderAtEnd(s.builder, loopBodyBB)
+	endCandidate := llvm.BuildAdd(s.builder, startValue, chunkSize, cStringFree("parallel.end.candidate"))
 	endValue := s.emitUnsignedMin(endCandidate, totalValue, usizeLLVMType, "parallel.end")
 	chunkValue, err := s.buildParallelForChunkValue(info, chunkType, sourceValue, startValue, endValue)
 	if err != nil {
 		return err
 	}
-	taskValue := s.buildCall(poolSubmitLLVMType, poolSubmit, []llvmIRValueRef{pool.ptr, workerFn, chunkValue}, "parallel.submit")
-	s.buildCall(taskGroupAddLLVMType, taskGroupAdd, []llvmIRValueRef{groupAlloca, taskValue}, "")
-	llvmBuildStore(s.builder, endValue, startAlloca)
-	llvmBuildBr(s.builder, loopCondBB)
+	taskValue := s.buildCall(poolSubmitLLVMType, poolSubmit, []llvm.ValueRef{pool.ptr, workerFn, chunkValue}, "parallel.submit")
+	s.buildCall(taskGroupAddLLVMType, taskGroupAdd, []llvm.ValueRef{groupAlloca, taskValue}, "")
+	llvm.BuildStore(s.builder, endValue, startAlloca)
+	llvm.BuildBr(s.builder, loopCondBB)
 
-	llvmPositionBuilderAtEnd(s.builder, waitBB)
-	s.buildCall(taskGroupWaitLLVMType, taskGroupWait, []llvmIRValueRef{groupAlloca}, "")
-	llvmBuildBr(s.builder, exitBB)
+	llvm.PositionBuilderAtEnd(s.builder, waitBB)
+	s.buildCall(taskGroupWaitLLVMType, taskGroupWait, []llvm.ValueRef{groupAlloca}, "")
+	llvm.BuildBr(s.builder, exitBB)
 
-	llvmPositionBuilderAtEnd(s.builder, exitBB)
+	llvm.PositionBuilderAtEnd(s.builder, exitBB)
 	_ = workerFnType
 	return nil
 }
-func (s *functionState) emitParallelForWorkerFunction(stmt *ast.ParallelForStmt, info *semantic.ParallelForInfo, prefix string, partitionLocal bool) (llvmIRValueRef, *semantic.FuncType, *semantic.StructType, error) {
+func (s *functionState) emitParallelForWorkerFunction(stmt *ast.ParallelForStmt, info *semantic.ParallelForInfo, prefix string, partitionLocal bool) (llvm.ValueRef, *semantic.FuncType, *semantic.StructType, error) {
 	chunkType, err := s.buildParallelForChunkType(info, prefix)
 	if err != nil {
 		return nil, nil, nil, err
@@ -249,11 +250,11 @@ func (s *functionState) emitParallelForWorkerFunction(stmt *ast.ParallelForStmt,
 	s.g.functions[workerName] = workerFn
 	s.g.setDefinedFunctionLinkage(workerName, workerFn, workerType)
 	if partitionLocal {
-		llvmSetLinkage(workerFn, llvmPrivateLinkage)
+		llvm.SetLinkage(workerFn, llvm.PrivateLinkage)
 		if s.g.partLocalHelpers == nil {
 			s.g.partLocalHelpers = make(map[string]bool)
 		}
-		s.g.partLocalHelpers[llvmValueName(workerFn)] = true
+		s.g.partLocalHelpers[llvm.ValueName(workerFn)] = true
 	}
 
 	chunkParamName := prefix + "_chunk"
@@ -430,12 +431,12 @@ func (s *functionState) buildParallelForChunkType(info *semantic.ParallelForInfo
 		Decl:   decl,
 	}, nil
 }
-func (s *functionState) buildParallelForChunkValue(info *semantic.ParallelForInfo, chunkType *semantic.StructType, sourceValue, startValue, endValue llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildParallelForChunkValue(info *semantic.ParallelForInfo, chunkType *semantic.StructType, sourceValue, startValue, endValue llvm.ValueRef) (llvm.ValueRef, error) {
 	chunkLLVMType, err := s.g.lowerType(chunkType)
 	if err != nil {
 		return nil, err
 	}
-	chunkValue := llvmGetUndef(chunkLLVMType)
+	chunkValue := llvm.GetUndef(chunkLLVMType)
 	captureBase := 3
 	if info.BandMode {
 		// Build this worker's band inline: { base: source.base + start*sizeof(T), count: end-start }.
@@ -453,21 +454,21 @@ func (s *functionState) buildParallelForChunkValue(info *semantic.ParallelForInf
 		if err != nil {
 			return nil, err
 		}
-		srcBase := llvmBuildExtractValue(s.builder, sourceValue, 0, cStringFree("band.src.base"))
-		elemSizeConst := llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(elemSize), 0)
-		offset := llvmBuildMul(s.builder, startValue, elemSizeConst, cStringFree("band.offset"))
-		bandBase := llvmBuildAdd(s.builder, srcBase, offset, cStringFree("band.base"))
-		bandCount := llvmBuildSub(s.builder, endValue, startValue, cStringFree("band.count"))
-		bandValue := llvmGetUndef(sliceLLVM)
-		bandValue = llvmBuildInsertValue(s.builder, bandValue, bandBase, 0, cStringFree("band.base.ins"))
-		bandValue = llvmBuildInsertValue(s.builder, bandValue, bandCount, 1, cStringFree("band.count.ins"))
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, bandValue, 0, cStringFree("parallel.chunk.band"))
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, startValue, 1, cStringFree("parallel.chunk.start"))
+		srcBase := llvm.BuildExtractValue(s.builder, sourceValue, 0, cStringFree("band.src.base"))
+		elemSizeConst := llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(elemSize), 0)
+		offset := llvm.BuildMul(s.builder, startValue, elemSizeConst, cStringFree("band.offset"))
+		bandBase := llvm.BuildAdd(s.builder, srcBase, offset, cStringFree("band.base"))
+		bandCount := llvm.BuildSub(s.builder, endValue, startValue, cStringFree("band.count"))
+		bandValue := llvm.GetUndef(sliceLLVM)
+		bandValue = llvm.BuildInsertValue(s.builder, bandValue, bandBase, 0, cStringFree("band.base.ins"))
+		bandValue = llvm.BuildInsertValue(s.builder, bandValue, bandCount, 1, cStringFree("band.count.ins"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, bandValue, 0, cStringFree("parallel.chunk.band"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, startValue, 1, cStringFree("parallel.chunk.start"))
 		captureBase = 2
 	} else {
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, sourceValue, 0, cStringFree("parallel.chunk.source"))
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, startValue, 1, cStringFree("parallel.chunk.start"))
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, endValue, 2, cStringFree("parallel.chunk.end"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, sourceValue, 0, cStringFree("parallel.chunk.source"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, startValue, 1, cStringFree("parallel.chunk.start"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, endValue, 2, cStringFree("parallel.chunk.end"))
 	}
 	for i, name := range info.Captures {
 		binding, ok := s.lookupBinding(name)
@@ -478,11 +479,11 @@ func (s *functionState) buildParallelForChunkValue(info *semantic.ParallelForInf
 		if err != nil {
 			return nil, err
 		}
-		chunkValue = llvmBuildInsertValue(s.builder, chunkValue, value, llvmIRUnsigned(captureBase+i), cStringFree("parallel.chunk.capture"))
+		chunkValue = llvm.BuildInsertValue(s.builder, chunkValue, value, llvm.Unsigned(captureBase+i), cStringFree("parallel.chunk.capture"))
 	}
 	return chunkValue, nil
 }
-func (s *functionState) ensureRuntimeFunction(name string, bindings map[string]semantic.Type) (llvmIRValueRef, *semantic.FuncType, error) {
+func (s *functionState) ensureRuntimeFunction(name string, bindings map[string]semantic.Type) (llvm.ValueRef, *semantic.FuncType, error) {
 	sym, ok := s.g.lookupGlobal(name)
 	if !ok {
 		return nil, nil, fmt.Errorf("missing runtime function %q", name)

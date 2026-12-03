@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -49,14 +50,14 @@ func isIterLoopRuntimeStringViewType(t semantic.Type) bool {
 	st, ok := t.(*semantic.StructType)
 	return ok && st != nil && st.Name == "StringView"
 }
-func (s *functionState) emitStoreRowsCarrierStorePtr(sourceAlloca llvmIRValueRef, sourceType semantic.Type, sourceName string) (*semantic.StoreRowsViewType, llvmIRValueRef, error) {
+func (s *functionState) emitStoreRowsCarrierStorePtr(sourceAlloca llvm.ValueRef, sourceType semantic.Type, sourceName string) (*semantic.StoreRowsViewType, llvm.ValueRef, error) {
 	switch tt := sourceType.(type) {
 	case *semantic.StoreRowsViewType:
 		carrierValue, err := s.loadValue(sourceAlloca, sourceType, sourceName+".rows")
 		if err != nil {
 			return nil, nil, err
 		}
-		storePtr := llvmBuildExtractValue(s.builder, carrierValue, 0, cStringFree(sourceName+".rows.store"))
+		storePtr := llvm.BuildExtractValue(s.builder, carrierValue, 0, cStringFree(sourceName+".rows.store"))
 		return tt, storePtr, nil
 	case *semantic.RefType:
 		rowsType, ok := tt.Elem.(*semantic.StoreRowsViewType)
@@ -74,7 +75,7 @@ func (s *functionState) emitStoreRowsCarrierStorePtr(sourceAlloca llvmIRValueRef
 		if err != nil {
 			return nil, nil, err
 		}
-		storeFieldPtr := llvmBuildStructGEP2(s.builder, rowsLLVMType, carrierPtr, 0, cStringFree(sourceName+".rows.store.ptr"))
+		storeFieldPtr := llvm.BuildStructGEP2(s.builder, rowsLLVMType, carrierPtr, 0, cStringFree(sourceName+".rows.store.ptr"))
 		storePtr, err := s.loadValue(storeFieldPtr, &semantic.RefType{Elem: rowsType.Store, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}, sourceName+".rows.store")
 		if err != nil {
 			return nil, nil, err
@@ -84,7 +85,7 @@ func (s *functionState) emitStoreRowsCarrierStorePtr(sourceAlloca llvmIRValueRef
 		return nil, nil, fmt.Errorf("unsupported store rows carrier %s", sourceType.String())
 	}
 }
-func (s *functionState) emitStoreRowsCount(sourceAlloca llvmIRValueRef, sourceType semantic.Type, sourceName string) (llvmIRValueRef, error) {
+func (s *functionState) emitStoreRowsCount(sourceAlloca llvm.ValueRef, sourceType semantic.Type, sourceName string) (llvm.ValueRef, error) {
 	rowsType, storePtr, err := s.emitStoreRowsCarrierStorePtr(sourceAlloca, sourceType, sourceName)
 	if err != nil {
 		return nil, err
@@ -94,7 +95,7 @@ func (s *functionState) emitStoreRowsCount(sourceAlloca llvmIRValueRef, sourceTy
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstInt(usizeType, 0, 0), nil
+		return llvm.ConstInt(usizeType, 0, 0), nil
 	}
 	firstField := rowsType.Store.StoreFieldOrder[0]
 	columnPtr, darrayType, err := s.emitBuiltinStoreFieldDArrayPtr(storePtr, rowsType.Store, firstField)
@@ -107,7 +108,7 @@ func (s *functionState) emitStoreRowsCount(sourceAlloca llvmIRValueRef, sourceTy
 	}
 	return s.loadValue(countPtr, usizeType, sourceName+".rows.count")
 }
-func (s *functionState) emitStoreRowItemValue(sourceAlloca llvmIRValueRef, sourceType semantic.Type, indexValue llvmIRValueRef, sourceName string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStoreRowItemValue(sourceAlloca llvm.ValueRef, sourceType semantic.Type, indexValue llvm.ValueRef, sourceName string) (llvm.ValueRef, semantic.Type, error) {
 	rowsType, storePtr, err := s.emitStoreRowsCarrierStorePtr(sourceAlloca, sourceType, sourceName)
 	if err != nil {
 		return nil, nil, err
@@ -117,8 +118,8 @@ func (s *functionState) emitStoreRowItemValue(sourceAlloca llvmIRValueRef, sourc
 	if err != nil {
 		return nil, nil, err
 	}
-	rowValue := llvmGetUndef(rowLLVMType)
-	rowValue = llvmBuildInsertValue(s.builder, rowValue, storePtr, 0, cStringFree(sourceName+".row.store"))
-	rowValue = llvmBuildInsertValue(s.builder, rowValue, indexValue, 1, cStringFree(sourceName+".row.index"))
+	rowValue := llvm.GetUndef(rowLLVMType)
+	rowValue = llvm.BuildInsertValue(s.builder, rowValue, storePtr, 0, cStringFree(sourceName+".row.store"))
+	rowValue = llvm.BuildInsertValue(s.builder, rowValue, indexValue, 1, cStringFree(sourceName+".row.index"))
 	return rowValue, rowType, nil
 }

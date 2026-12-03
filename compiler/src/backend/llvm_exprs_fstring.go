@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
@@ -21,7 +22,7 @@ import (
 // length (no strlen); an sview extracts {data, len}; a dstr extracts {items, count}; a plain cstr
 // calls ctx_strlen. All four symbols are whitelisted native-runtime-support exports, so this works
 // in programs that never include the std runtime themselves.
-func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -46,8 +47,8 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 
 	// Evaluate every part once, in order, collecting (ptr, len).
 	type fstrPart struct {
-		ptr llvmIRValueRef
-		len llvmIRValueRef
+		ptr llvm.ValueRef
+		len llvm.ValueRef
 	}
 	parts := make([]fstrPart, 0, len(expr.Args))
 	for _, arg := range expr.Args {
@@ -56,7 +57,7 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 			if err != nil {
 				return nil, nil, true, err
 			}
-			parts = append(parts, fstrPart{ptr: value, len: llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(len(lit.Value)), 0)})
+			parts = append(parts, fstrPart{ptr: value, len: llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(len(lit.Value)), 0)})
 			continue
 		}
 		argType := s.exprType(arg)
@@ -73,10 +74,10 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 			if err != nil {
 				return nil, nil, true, err
 			}
-			ptr := llvmBuildExtractValue(s.builder, value, 0, cStringFree("fstr.sview.ptr"))
-			ln := llvmBuildExtractValue(s.builder, value, 1, cStringFree("fstr.sview.len"))
-			if llvmTypeOf(ln) != usizeLLVM {
-				ln = llvmBuildIntCast2(s.builder, ln, usizeLLVM, 0, cStringFree("fstr.sview.len.usize"))
+			ptr := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("fstr.sview.ptr"))
+			ln := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("fstr.sview.len"))
+			if llvm.TypeOf(ln) != usizeLLVM {
+				ln = llvm.BuildIntCast2(s.builder, ln, usizeLLVM, 0, cStringFree("fstr.sview.len.usize"))
 			}
 			parts = append(parts, fstrPart{ptr: ptr, len: ln})
 		case *semantic.DArrayType:
@@ -84,10 +85,10 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 			if err != nil {
 				return nil, nil, true, err
 			}
-			ptr := llvmBuildExtractValue(s.builder, value, 0, cStringFree("fstr.dstr.items"))
-			ln := llvmBuildExtractValue(s.builder, value, 1, cStringFree("fstr.dstr.count"))
-			if llvmTypeOf(ln) != usizeLLVM {
-				ln = llvmBuildIntCast2(s.builder, ln, usizeLLVM, 0, cStringFree("fstr.dstr.count.usize"))
+			ptr := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("fstr.dstr.items"))
+			ln := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("fstr.dstr.count"))
+			if llvm.TypeOf(ln) != usizeLLVM {
+				ln = llvm.BuildIntCast2(s.builder, ln, usizeLLVM, 0, cStringFree("fstr.dstr.count.usize"))
 			}
 			parts = append(parts, fstrPart{ptr: ptr, len: ln})
 		case *semantic.CStrType:
@@ -107,8 +108,8 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 			if err != nil {
 				return nil, nil, true, err
 			}
-			args := []llvmIRValueRef{value}
-			ln := llvmBuildCall2(s.builder, strlenLLVM, strlenCallee, llvmValueSlicePtr(args), llvmIRUnsigned(len(args)), cStringFree("fstr.cstr.len"))
+			args := []llvm.ValueRef{value}
+			ln := llvm.BuildCall2(s.builder, strlenLLVM, strlenCallee, llvmValueSlicePtr(args), llvm.Unsigned(len(args)), cStringFree("fstr.cstr.len"))
 			parts = append(parts, fstrPart{ptr: value, len: ln})
 		default:
 			return nil, nil, true, fmt.Errorf("f-string part has unsupported type %s", argType)
@@ -116,9 +117,9 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 	}
 
 	// total = sum of lengths.
-	total := llvmConstInt(usizeLLVM, 0, 0)
+	total := llvm.ConstInt(usizeLLVM, 0, 0)
 	for _, part := range parts {
-		total = llvmBuildAdd(s.builder, total, part.len, cStringFree("fstr.total"))
+		total = llvm.BuildAdd(s.builder, total, part.len, cStringFree("fstr.total"))
 	}
 
 	// hdr = ctx_fstr_alloc(total); slot = alloca dstr; store hdr.
@@ -133,15 +134,15 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 	if err != nil {
 		return nil, nil, true, err
 	}
-	allocArgs := []llvmIRValueRef{total}
-	hdr := llvmBuildCall2(s.builder, allocLLVM, allocCallee, llvmValueSlicePtr(allocArgs), llvmIRUnsigned(len(allocArgs)), cStringFree("fstr.alloc"))
+	allocArgs := []llvm.ValueRef{total}
+	hdr := llvm.BuildCall2(s.builder, allocLLVM, allocCallee, llvmValueSlicePtr(allocArgs), llvm.Unsigned(len(allocArgs)), cStringFree("fstr.alloc"))
 
 	dstrLLVM, err := s.g.lowerType(dstrType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	slot := llvmBuildAlloca(s.builder, dstrLLVM, cStringFree("fstr.slot"))
-	llvmBuildStore(s.builder, hdr, slot)
+	slot := llvm.BuildAlloca(s.builder, dstrLLVM, cStringFree("fstr.slot"))
+	llvm.BuildStore(s.builder, hdr, slot)
 
 	// append each part.
 	dstrRefType := &semantic.RefType{Elem: dstrType, Mutable: true, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -159,12 +160,12 @@ func (s *functionState) emitBuiltinFStrCall(expr *ast.CallExpr) (llvmIRValueRef,
 	// A void call's result name must still be a NON-NIL C string (LLVM derefs Name[0]);
 	// cStringFree("") returns nil, so use cString (always non-nil) and free it.
 	emptyName := cString("")
-	defer llvmFree(unsafe.Pointer(emptyName))
+	defer llvm.Free(unsafe.Pointer(emptyName))
 	for _, part := range parts {
-		appendArgs := []llvmIRValueRef{slot, part.ptr, part.len}
-		llvmBuildCall2(s.builder, appendLLVM, appendCallee, llvmValueSlicePtr(appendArgs), llvmIRUnsigned(len(appendArgs)), emptyName)
+		appendArgs := []llvm.ValueRef{slot, part.ptr, part.len}
+		llvm.BuildCall2(s.builder, appendLLVM, appendCallee, llvmValueSlicePtr(appendArgs), llvm.Unsigned(len(appendArgs)), emptyName)
 	}
 
-	result := llvmBuildLoad2(s.builder, dstrLLVM, slot, cStringFree("fstr.result"))
+	result := llvm.BuildLoad2(s.builder, dstrLLVM, slot, cStringFree("fstr.result"))
 	return result, dstrType, true, nil
 }

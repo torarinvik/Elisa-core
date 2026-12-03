@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -89,13 +90,13 @@ func externViewLLVMParamPos(fn *semantic.FuncType, semanticIndex int) int {
 // convertExternViewArgs reorders and splits the explicit arguments of a C-ABI extern call
 // into its C parameter order, and remaps the byval index map to the new positions. Returns
 // the caller's slices unchanged when the order is the identity.
-func (s *functionState) convertExternViewArgs(fn *semantic.FuncType, args []llvmIRValueRef, byval map[int]llvmIRTypeRef) ([]llvmIRValueRef, map[int]llvmIRTypeRef) {
+func (s *functionState) convertExternViewArgs(fn *semantic.FuncType, args []llvm.ValueRef, byval map[int]llvm.TypeRef) ([]llvm.ValueRef, map[int]llvm.TypeRef) {
 	parts := externCParts(fn)
 	if parts == nil {
 		return args, byval
 	}
-	out := make([]llvmIRValueRef, 0, len(parts)+len(args))
-	var remapped map[int]llvmIRTypeRef
+	out := make([]llvm.ValueRef, 0, len(parts)+len(args))
+	var remapped map[int]llvm.TypeRef
 	for _, part := range parts {
 		if part.Param >= len(args) {
 			continue
@@ -103,13 +104,13 @@ func (s *functionState) convertExternViewArgs(fn *semantic.FuncType, args []llvm
 		arg := args[part.Param]
 		switch part.Part {
 		case semantic.CParamViewPtr:
-			out = append(out, llvmBuildExtractValue(s.builder, arg, 0, cStringFree("extern.view.ptr")))
+			out = append(out, llvm.BuildExtractValue(s.builder, arg, 0, cStringFree("extern.view.ptr")))
 		case semantic.CParamViewLen:
-			out = append(out, llvmBuildExtractValue(s.builder, arg, 1, cStringFree("extern.view.len")))
+			out = append(out, llvm.BuildExtractValue(s.builder, arg, 1, cStringFree("extern.view.len")))
 		default:
 			if ty, ok := byval[part.Param]; ok {
 				if remapped == nil {
-					remapped = map[int]llvmIRTypeRef{}
+					remapped = map[int]llvm.TypeRef{}
 				}
 				remapped[len(out)] = ty
 			}

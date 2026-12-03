@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"sort"
@@ -38,7 +39,7 @@ func (s *functionState) packedEnumVariantPayloadFieldByteOffset(enumType *semant
 	}
 	return baseOffsetBytes, true, nil
 }
-func (s *functionState) readPackedEnumTagWithStore(handleValue llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvmIRValueRef, error) {
+func (s *functionState) readPackedEnumTagWithStore(handleValue llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvm.ValueRef, error) {
 	ops, ok := s.packedStoreOpsFromBinding(store)
 	if !ok {
 		return nil, fmt.Errorf("packed enum %s tag read requires store context", enumType.Name)
@@ -68,7 +69,7 @@ func packedMatchHasWidePayloadAccess(arms []ast.MatchArm, minArgs int) bool {
 	}
 	return false
 }
-func (s *functionState) preloadPackedMatchCommonFieldValues(enumType *semantic.EnumType, matchValue ast.Expr, enumValue llvmIRValueRef, decodedMatchValue llvmIRValueRef, store *packedStoreBinding, arms []ast.MatchArm) (packedPayloadValueCache, error) {
+func (s *functionState) preloadPackedMatchCommonFieldValues(enumType *semantic.EnumType, matchValue ast.Expr, enumValue llvm.ValueRef, decodedMatchValue llvm.ValueRef, store *packedStoreBinding, arms []ast.MatchArm) (packedPayloadValueCache, error) {
 	var values packedPayloadValueCache
 	if s == nil || enumType == nil || !enumType.Packed || len(enumType.Common) == 0 || !packedEnumMatchCanUseTagSwitch(enumType, arms) {
 		return values, nil
@@ -101,7 +102,7 @@ func (s *functionState) preloadPackedMatchCommonFieldValues(enumType *semantic.E
 		}
 		fieldType := layout.Field.Type
 		cacheName := "packed.match.common.preload." + fieldName
-		var fieldValue llvmIRValueRef
+		var fieldValue llvm.ValueRef
 		switch {
 		case !layout.StoredInline:
 			if store == nil {
@@ -116,7 +117,7 @@ func (s *functionState) preloadPackedMatchCommonFieldValues(enumType *semantic.E
 			if err != nil {
 				return values, err
 			}
-			fieldPtr := llvmBuildStructGEP2(s.builder, containerType, decodedMatchValue, llvmIRUnsigned(layout.RowFieldIndex), cStringFree(cacheName+".ptr"))
+			fieldPtr := llvm.BuildStructGEP2(s.builder, containerType, decodedMatchValue, llvm.Unsigned(layout.RowFieldIndex), cStringFree(cacheName+".ptr"))
 			fieldValue, err = s.loadValue(fieldPtr, fieldType, cacheName)
 			if err != nil {
 				return values, err
@@ -173,7 +174,7 @@ func packedMatchShouldEagerDecode(view semantic.CodegenReadView, abi packedEnumA
 	}
 	return readsMatchedValueField
 }
-func (s *functionState) enumPayloadPtr(enumPtr llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) enumPayloadPtr(enumPtr llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	if enumIsTagOnly(enumType) {
 		return nil, fmt.Errorf("enum %s has no lowered payload storage", enumType.Name)
 	}
@@ -188,7 +189,7 @@ func (s *functionState) enumPayloadPtr(enumPtr llvmIRValueRef, enumType *semanti
 			return nil, err
 		}
 	}
-	return llvmBuildStructGEP2(s.builder, enumLLVMType, enumPtr, llvmIRUnsigned(payloadIndex), cStringFree("enum.payload.ptr")), nil
+	return llvm.BuildStructGEP2(s.builder, enumLLVMType, enumPtr, llvm.Unsigned(payloadIndex), cStringFree("enum.payload.ptr")), nil
 }
 func (s *functionState) resolvePackedViewStoreBinding(expr ast.Expr, enumType *semantic.EnumType) (*packedStoreBinding, bool, error) {
 	if expr == nil || enumType == nil {
@@ -371,5 +372,5 @@ func (s *functionState) syntheticPtrHandleStoreBinding(enumType *semantic.EnumTy
 	if err != nil {
 		return nil, err
 	}
-	return &packedStoreBinding{value: llvmGetUndef(loweredStore), typ: enumType.StoreType}, nil
+	return &packedStoreBinding{value: llvm.GetUndef(loweredStore), typ: enumType.StoreType}, nil
 }

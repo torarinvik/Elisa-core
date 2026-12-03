@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestSqrtNonNaNProof(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	bytes, err := os.ReadFile("testdata/sqrt_proof.ll")
@@ -49,7 +51,7 @@ func TestSqrtNonNaNProof(t *testing.T) {
 }
 
 func TestSqrtNonNaNCleanup(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	bytes, err := os.ReadFile("testdata/sqrt_proof.ll")
@@ -78,7 +80,7 @@ func TestSqrtNonNaNCleanup(t *testing.T) {
 // An NN induction must not acquire nonnegativity or finiteness from itself.
 // -Inf + +Inf is NaN, while the +0-seeded recurrence safely reaches +Inf.
 func TestSqrtInfinityInduction(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const ir = `
@@ -127,7 +129,7 @@ exit:
 }
 
 func TestSqrtDomainFromOrderedBranch(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `

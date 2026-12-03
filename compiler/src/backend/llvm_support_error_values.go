@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -23,7 +24,7 @@ func errorSetPayloadBaseIndex(set *semantic.ErrorSetType, tag string) int {
 	return base
 }
 
-func (s *functionState) remapErrorCode(value llvmIRValueRef, actual *semantic.ErrorSetType, expected *semantic.ErrorSetType) (llvmIRValueRef, error) {
+func (s *functionState) remapErrorCode(value llvm.ValueRef, actual *semantic.ErrorSetType, expected *semantic.ErrorSetType) (llvm.ValueRef, error) {
 	if actual == nil || expected == nil {
 		return nil, fmt.Errorf("missing error set for code remap")
 	}
@@ -41,7 +42,7 @@ func (s *functionState) remapErrorCode(value llvmIRValueRef, actual *semantic.Er
 	// value for a payloadless set.
 	sourceCode := value
 	if actual.HasPayloads() {
-		sourceCode = llvmBuildExtractValue(s.builder, value, 0, cStringFree("errmap.srccode"))
+		sourceCode = llvm.BuildExtractValue(s.builder, value, 0, cStringFree("errmap.srccode"))
 	}
 	mapped, err := s.errorCodeConstant(0)
 	if err != nil {
@@ -69,12 +70,12 @@ func (s *functionState) remapErrorCode(value llvmIRValueRef, actual *semantic.Er
 			return nil, err
 		}
 		tagID := sanitizeIdentifier(tag)
-		cmp := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), sourceCode, actualConst, cStringFree("errmap_is_"+tagID))
-		mask := llvmBuildZExt(s.builder, cmp, errorCodeType, cStringFree("errmap_mask_"+tagID))
-		negMask := llvmBuildSub(s.builder, llvmConstNull(errorCodeType), mask, cStringFree("errmap_negmask_"+tagID))
-		diff := llvmBuildXor(s.builder, mapped, expectedConst, cStringFree("errmap_diff_"+tagID))
-		maskedDiff := llvmBuildAnd(s.builder, diff, negMask, cStringFree("errmap_masked_"+tagID))
-		mapped = llvmBuildXor(s.builder, mapped, maskedDiff, cStringFree("errmap_"+tagID))
+		cmp := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), sourceCode, actualConst, cStringFree("errmap_is_"+tagID))
+		mask := llvm.BuildZExt(s.builder, cmp, errorCodeType, cStringFree("errmap_mask_"+tagID))
+		negMask := llvm.BuildSub(s.builder, llvm.ConstNull(errorCodeType), mask, cStringFree("errmap_negmask_"+tagID))
+		diff := llvm.BuildXor(s.builder, mapped, expectedConst, cStringFree("errmap_diff_"+tagID))
+		maskedDiff := llvm.BuildAnd(s.builder, diff, negMask, cStringFree("errmap_masked_"+tagID))
+		mapped = llvm.BuildXor(s.builder, mapped, maskedDiff, cStringFree("errmap_"+tagID))
 	}
 	if !expected.HasPayloads() {
 		return mapped, nil
@@ -87,8 +88,8 @@ func (s *functionState) remapErrorCode(value llvmIRValueRef, actual *semantic.Er
 	if err != nil {
 		return nil, err
 	}
-	destVal := llvmGetUndef(destType)
-	destVal = llvmBuildInsertValue(s.builder, destVal, mapped, 0, cStringFree("errmap.code"))
+	destVal := llvm.GetUndef(destType)
+	destVal = llvm.BuildInsertValue(s.builder, destVal, mapped, 0, cStringFree("errmap.code"))
 	if actual.HasPayloads() {
 		srcFieldIdx := 1
 		for _, tag := range actual.Tags {
@@ -98,30 +99,30 @@ func (s *functionState) remapErrorCode(value llvmIRValueRef, actual *semantic.Er
 			}
 			destBase := errorSetPayloadBaseIndex(expected, mappedTag)
 			for k := range actual.PayloadForTag(tag) {
-				fieldVal := llvmBuildExtractValue(s.builder, value, llvmIRUnsigned(srcFieldIdx), cStringFree("errmap.srcpayload"))
-				destVal = llvmBuildInsertValue(s.builder, destVal, fieldVal, llvmIRUnsigned(destBase+k), cStringFree("errmap.dstpayload"))
+				fieldVal := llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(srcFieldIdx), cStringFree("errmap.srcpayload"))
+				destVal = llvm.BuildInsertValue(s.builder, destVal, fieldVal, llvm.Unsigned(destBase+k), cStringFree("errmap.dstpayload"))
 				srcFieldIdx++
 			}
 		}
 	}
 	return destVal, nil
 }
-func (s *functionState) buildErrorUnionSuccess(unionType *semantic.ErrorUnionType, payload llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildErrorUnionSuccess(unionType *semantic.ErrorUnionType, payload llvm.ValueRef) (llvm.ValueRef, error) {
 	zeroCode, err := s.errorCodeConstant(0)
 	if err != nil {
 		return nil, err
 	}
 	return s.buildErrorUnionValue(unionType, zeroCode, payload)
 }
-func (s *functionState) buildOptionalSome(optionalType *semantic.OptionalType, payload llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildOptionalSome(optionalType *semantic.OptionalType, payload llvm.ValueRef) (llvm.ValueRef, error) {
 	presentType, err := s.g.lowerBuiltin("bool")
 	if err != nil {
 		return nil, err
 	}
-	present := llvmConstInt(presentType, 1, 0)
+	present := llvm.ConstInt(presentType, 1, 0)
 	return s.buildOptionalValue(optionalType, present, payload)
 }
-func (s *functionState) buildOptionalNone(optionalType *semantic.OptionalType) (llvmIRValueRef, error) {
+func (s *functionState) buildOptionalNone(optionalType *semantic.OptionalType) (llvm.ValueRef, error) {
 	if optionalType == nil {
 		return nil, fmt.Errorf("missing optional type")
 	}
@@ -133,10 +134,10 @@ func (s *functionState) buildOptionalNone(optionalType *semantic.OptionalType) (
 	if err != nil {
 		return nil, err
 	}
-	present := llvmConstInt(presentType, 0, 0)
+	present := llvm.ConstInt(presentType, 0, 0)
 	return s.buildOptionalValue(optionalType, present, payload)
 }
-func (s *functionState) buildOptionalValue(optionalType *semantic.OptionalType, present llvmIRValueRef, payload llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildOptionalValue(optionalType *semantic.OptionalType, present llvm.ValueRef, payload llvm.ValueRef) (llvm.ValueRef, error) {
 	if optionalType == nil {
 		return nil, fmt.Errorf("missing optional type")
 	}
@@ -144,9 +145,9 @@ func (s *functionState) buildOptionalValue(optionalType *semantic.OptionalType, 
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(llvmType)
-	value = llvmBuildInsertValue(s.builder, value, present, 0, cStringFree("optional.present"))
-	value = llvmBuildInsertValue(s.builder, value, payload, 1, cStringFree("optional.value"))
+	value := llvm.GetUndef(llvmType)
+	value = llvm.BuildInsertValue(s.builder, value, present, 0, cStringFree("optional.present"))
+	value = llvm.BuildInsertValue(s.builder, value, payload, 1, cStringFree("optional.value"))
 	return value, nil
 }
 
@@ -155,7 +156,7 @@ func (s *functionState) buildOptionalValue(optionalType *semantic.OptionalType, 
 // {code, payloads...} struct, so the code is inserted at field 0 (payload fields are
 // undef — never read on a void union, whose only datum is which tag fired). If the
 // value is already the struct (e.g. a `raise` built it), it is returned unchanged.
-func (s *functionState) wrapVoidErrorUnionCode(errorSet *semantic.ErrorSetType, errorCode llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) wrapVoidErrorUnionCode(errorSet *semantic.ErrorSetType, errorCode llvm.ValueRef) (llvm.ValueRef, error) {
 	if errorSet == nil || !errorSet.HasPayloads() {
 		return errorCode, nil
 	}
@@ -163,15 +164,15 @@ func (s *functionState) wrapVoidErrorUnionCode(errorSet *semantic.ErrorSetType, 
 	if err != nil {
 		return nil, err
 	}
-	if llvmTypeOf(errorCode) == errorType {
+	if llvm.TypeOf(errorCode) == errorType {
 		return errorCode, nil
 	}
-	setValue := llvmGetUndef(errorType)
-	setValue = llvmBuildInsertValue(s.builder, setValue, errorCode, 0, cStringFree("errset.code"))
+	setValue := llvm.GetUndef(errorType)
+	setValue = llvm.BuildInsertValue(s.builder, setValue, errorCode, 0, cStringFree("errset.code"))
 	return setValue, nil
 }
 
-func (s *functionState) buildErrorUnionFailure(unionType *semantic.ErrorUnionType, errorCode llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildErrorUnionFailure(unionType *semantic.ErrorUnionType, errorCode llvm.ValueRef) (llvm.ValueRef, error) {
 	if unionType == nil {
 		return nil, fmt.Errorf("missing error union type")
 	}
@@ -189,26 +190,26 @@ func (s *functionState) buildErrorUnionFailure(unionType *semantic.ErrorUnionTyp
 // module-level zero object instead of allocating a full payload-sized stack temporary at
 // every propagation site.  The split return ABI may still copy this zero to the caller's
 // already-zeroed out slot, which is harmless and keeps the representation total.
-func (s *functionState) errorUnionZeroPayloadGlobal(payloadType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) errorUnionZeroPayloadGlobal(payloadType semantic.Type) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerType(payloadType)
 	if err != nil {
 		return nil, err
 	}
 	name := "__elisa_errzero_" + llvmTypeSymbolName(errorUnionLayoutValue(payloadType))
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	global := llvmGetNamedGlobal(s.g.module, nameC)
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	global := llvm.GetNamedGlobal(s.g.module, nameC)
 	if global != nil {
 		return global, nil
 	}
-	global = llvmAddGlobal(s.g.module, llvmType, nameC)
-	llvmSetInitializer(global, llvmConstNull(llvmType))
-	llvmSetGlobalConstant(global, 1)
-	llvmSetLinkage(global, llvmPrivateLinkage)
+	global = llvm.AddGlobal(s.g.module, llvmType, nameC)
+	llvm.SetInitializer(global, llvm.ConstNull(llvmType))
+	llvm.SetGlobalConstant(global, 1)
+	llvm.SetLinkage(global, llvm.PrivateLinkage)
 	return global, nil
 }
 
-func (s *functionState) buildErrorSetValue(errorSet *semantic.ErrorSetType, tag string, args []llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildErrorSetValue(errorSet *semantic.ErrorSetType, tag string, args []llvm.ValueRef) (llvm.ValueRef, error) {
 	if errorSet == nil {
 		return nil, fmt.Errorf("missing error set type")
 	}
@@ -227,14 +228,14 @@ func (s *functionState) buildErrorSetValue(errorSet *semantic.ErrorSetType, tag 
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(llvmType)
-	value = llvmBuildInsertValue(s.builder, value, codeValue, 0, cStringFree("errset.code"))
+	value := llvm.GetUndef(llvmType)
+	value = llvm.BuildInsertValue(s.builder, value, codeValue, 0, cStringFree("errset.code"))
 	fieldIndex := 1
 	for _, candidate := range errorSet.Tags {
 		payload := errorSet.PayloadForTag(candidate)
 		for payloadIndex := range payload {
 			if candidate == tag && payloadIndex < len(args) {
-				value = llvmBuildInsertValue(s.builder, value, args[payloadIndex], llvmIRUnsigned(fieldIndex), cStringFree("errset.payload"))
+				value = llvm.BuildInsertValue(s.builder, value, args[payloadIndex], llvm.Unsigned(fieldIndex), cStringFree("errset.payload"))
 			}
 			fieldIndex++
 		}
@@ -242,28 +243,28 @@ func (s *functionState) buildErrorSetValue(errorSet *semantic.ErrorSetType, tag 
 	return value, nil
 }
 
-func (s *functionState) extractErrorSetCode(value llvmIRValueRef, errorSet *semantic.ErrorSetType) (llvmIRValueRef, error) {
+func (s *functionState) extractErrorSetCode(value llvm.ValueRef, errorSet *semantic.ErrorSetType) (llvm.ValueRef, error) {
 	if errorSet == nil {
 		return nil, fmt.Errorf("missing error set type")
 	}
 	if !errorSet.HasPayloads() {
 		return value, nil
 	}
-	return llvmBuildExtractValue(s.builder, value, 0, cStringFree("errset.code")), nil
+	return llvm.BuildExtractValue(s.builder, value, 0, cStringFree("errset.code")), nil
 }
 
-func (s *functionState) extractErrorSetPayloadValues(value llvmIRValueRef, errorSet *semantic.ErrorSetType, tag string) ([]llvmIRValueRef, error) {
+func (s *functionState) extractErrorSetPayloadValues(value llvm.ValueRef, errorSet *semantic.ErrorSetType, tag string) ([]llvm.ValueRef, error) {
 	if errorSet == nil {
 		return nil, fmt.Errorf("missing error set type")
 	}
 	payloadTypes := errorSet.PayloadForTag(tag)
-	values := make([]llvmIRValueRef, 0, len(payloadTypes))
+	values := make([]llvm.ValueRef, 0, len(payloadTypes))
 	fieldIndex := 1
 	for _, candidate := range errorSet.Tags {
 		payload := errorSet.PayloadForTag(candidate)
 		for range payload {
 			if candidate == tag {
-				values = append(values, llvmBuildExtractValue(s.builder, value, llvmIRUnsigned(fieldIndex), cStringFree("errset.payload")))
+				values = append(values, llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(fieldIndex), cStringFree("errset.payload")))
 				if len(values) == len(payloadTypes) {
 					return values, nil
 				}
@@ -277,7 +278,7 @@ func (s *functionState) extractErrorSetPayloadValues(value llvmIRValueRef, error
 	return values, nil
 }
 
-func (s *functionState) buildErrorUnionValue(unionType *semantic.ErrorUnionType, errorCode llvmIRValueRef, payload llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildErrorUnionValue(unionType *semantic.ErrorUnionType, errorCode llvm.ValueRef, payload llvm.ValueRef) (llvm.ValueRef, error) {
 	if unionType == nil {
 		return nil, fmt.Errorf("missing error union type")
 	}
@@ -297,7 +298,7 @@ func (s *functionState) buildErrorUnionValue(unionType *semantic.ErrorUnionType,
 	return s.buildErrorUnionValueFromPointer(unionType, errorCode, payloadSlot)
 }
 
-func (s *functionState) buildErrorUnionValueFromPointer(unionType *semantic.ErrorUnionType, errorCode llvmIRValueRef, payloadPtr llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) buildErrorUnionValueFromPointer(unionType *semantic.ErrorUnionType, errorCode llvm.ValueRef, payloadPtr llvm.ValueRef) (llvm.ValueRef, error) {
 	if unionType == nil || isVoidType(unionType.Value) || payloadPtr == nil {
 		return nil, fmt.Errorf("missing value-carrying error union pointer")
 	}
@@ -309,20 +310,20 @@ func (s *functionState) buildErrorUnionValueFromPointer(unionType *semantic.Erro
 	if err != nil {
 		return nil, err
 	}
-	if llvmTypeOf(errorCode) != errorType {
+	if llvm.TypeOf(errorCode) != errorType {
 		if !unionType.Errors.HasPayloads() {
 			return nil, fmt.Errorf("error union code type mismatch")
 		}
-		errorSetValue := llvmGetUndef(errorType)
-		errorSetValue = llvmBuildInsertValue(s.builder, errorSetValue, errorCode, 0, cStringFree("errset.code"))
+		errorSetValue := llvm.GetUndef(errorType)
+		errorSetValue = llvm.BuildInsertValue(s.builder, errorSetValue, errorCode, 0, cStringFree("errset.code"))
 		errorCode = errorSetValue
 	}
-	value := llvmGetUndef(llvmType)
-	value = llvmBuildInsertValue(s.builder, value, errorCode, 0, cStringFree("errunion.err"))
-	value = llvmBuildInsertValue(s.builder, value, payloadPtr, 1, cStringFree("errunion.value.ptr"))
+	value := llvm.GetUndef(llvmType)
+	value = llvm.BuildInsertValue(s.builder, value, errorCode, 0, cStringFree("errunion.err"))
+	value = llvm.BuildInsertValue(s.builder, value, payloadPtr, 1, cStringFree("errunion.value.ptr"))
 	return value, nil
 }
-func (s *functionState) extractErrorUnionCode(value llvmIRValueRef, unionType *semantic.ErrorUnionType) (llvmIRValueRef, error) {
+func (s *functionState) extractErrorUnionCode(value llvm.ValueRef, unionType *semantic.ErrorUnionType) (llvm.ValueRef, error) {
 	if unionType == nil {
 		return nil, fmt.Errorf("missing error union type")
 	}
@@ -331,35 +332,35 @@ func (s *functionState) extractErrorUnionCode(value llvmIRValueRef, unionType *s
 		// struct); callers extract the scalar code from it via extractErrorSetCode.
 		return value, nil
 	}
-	return llvmBuildExtractValue(s.builder, value, 0, cStringFree("errunion.code")), nil
+	return llvm.BuildExtractValue(s.builder, value, 0, cStringFree("errunion.code")), nil
 }
-func (s *functionState) extractErrorUnionPayload(value llvmIRValueRef, unionType *semantic.ErrorUnionType) (llvmIRValueRef, error) {
+func (s *functionState) extractErrorUnionPayload(value llvm.ValueRef, unionType *semantic.ErrorUnionType) (llvm.ValueRef, error) {
 	if unionType == nil || isVoidType(unionType.Value) {
 		return nil, fmt.Errorf("error union has no payload")
 	}
-	payloadPtr := llvmBuildExtractValue(s.builder, value, 1, cStringFree("errunion.payload.ptr"))
+	payloadPtr := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("errunion.payload.ptr"))
 	return s.loadValue(payloadPtr, unionType.Value, "errunion.payload")
 }
-func (s *functionState) extractOptionalPresent(value llvmIRValueRef, optionalType *semantic.OptionalType) (llvmIRValueRef, error) {
+func (s *functionState) extractOptionalPresent(value llvm.ValueRef, optionalType *semantic.OptionalType) (llvm.ValueRef, error) {
 	if optionalType == nil {
 		return nil, fmt.Errorf("missing optional type")
 	}
-	return llvmBuildExtractValue(s.builder, value, 0, cStringFree("optional.present")), nil
+	return llvm.BuildExtractValue(s.builder, value, 0, cStringFree("optional.present")), nil
 }
-func (s *functionState) extractOptionalPayload(value llvmIRValueRef, optionalType *semantic.OptionalType) (llvmIRValueRef, error) {
+func (s *functionState) extractOptionalPayload(value llvm.ValueRef, optionalType *semantic.OptionalType) (llvm.ValueRef, error) {
 	if optionalType == nil || optionalType.Value == nil {
 		return nil, fmt.Errorf("optional has no payload")
 	}
-	return llvmBuildExtractValue(s.builder, value, 1, cStringFree("optional.payload")), nil
+	return llvm.BuildExtractValue(s.builder, value, 1, cStringFree("optional.payload")), nil
 }
-func (s *functionState) errorCodeConstant(code uint32) (llvmIRValueRef, error) {
+func (s *functionState) errorCodeConstant(code uint32) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerBuiltin("u32")
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstInt(llvmType, llvmIRUnsignedLongLong(code), 0), nil
+	return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(code), 0), nil
 }
-func (s *functionState) coerceNumericValue(value llvmIRValueRef, actual semantic.Type, expected semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) coerceNumericValue(value llvm.ValueRef, actual semantic.Type, expected semantic.Type) (llvm.ValueRef, error) {
 	actual = numericCastType(actual)
 	expected = numericCastType(expected)
 	actualBits := integerBitWidth(actual, s.g.wordBits)
@@ -374,32 +375,32 @@ func (s *functionState) coerceNumericValue(value llvmIRValueRef, actual semantic
 			case actualBits == expectedBits:
 				return value, nil
 			case actualBits < expectedBits:
-				return llvmBuildFPExt(s.builder, value, expectedLLVM, cStringFree("fpext")), nil
+				return llvm.BuildFPExt(s.builder, value, expectedLLVM, cStringFree("fpext")), nil
 			default:
-				return llvmBuildFPTrunc(s.builder, value, expectedLLVM, cStringFree("fptrunc")), nil
+				return llvm.BuildFPTrunc(s.builder, value, expectedLLVM, cStringFree("fptrunc")), nil
 			}
 		}
 		if isSignedIntegerType(expected) {
-			return llvmBuildFPToSI(s.builder, value, expectedLLVM, cStringFree("fptosi")), nil
+			return llvm.BuildFPToSI(s.builder, value, expectedLLVM, cStringFree("fptosi")), nil
 		}
-		return llvmBuildFPToUI(s.builder, value, expectedLLVM, cStringFree("fptoui")), nil
+		return llvm.BuildFPToUI(s.builder, value, expectedLLVM, cStringFree("fptoui")), nil
 	}
 	if isFloatType(expected) {
 		if isSignedIntegerType(actual) {
-			return llvmBuildSIToFP(s.builder, value, expectedLLVM, cStringFree("sitofp")), nil
+			return llvm.BuildSIToFP(s.builder, value, expectedLLVM, cStringFree("sitofp")), nil
 		}
-		return llvmBuildUIToFP(s.builder, value, expectedLLVM, cStringFree("uitofp")), nil
+		return llvm.BuildUIToFP(s.builder, value, expectedLLVM, cStringFree("uitofp")), nil
 	}
 	switch {
 	case actualBits == expectedBits:
 		return value, nil
 	case actualBits < expectedBits:
 		if isSignedIntegerType(actual) {
-			return llvmBuildSExt(s.builder, value, expectedLLVM, cStringFree("sext")), nil
+			return llvm.BuildSExt(s.builder, value, expectedLLVM, cStringFree("sext")), nil
 		}
-		return llvmBuildZExt(s.builder, value, expectedLLVM, cStringFree("zext")), nil
+		return llvm.BuildZExt(s.builder, value, expectedLLVM, cStringFree("zext")), nil
 	default:
-		return llvmBuildTrunc(s.builder, value, expectedLLVM, cStringFree("trunc")), nil
+		return llvm.BuildTrunc(s.builder, value, expectedLLVM, cStringFree("trunc")), nil
 	}
 }
 func (s *functionState) binaryOperandType(op lexer.TokenKind, left semantic.Type, right semantic.Type) semantic.Type {
@@ -444,49 +445,49 @@ func backendValueContextOperandType(t semantic.Type) semantic.Type {
 	}
 	return t
 }
-func (s *functionState) emitAugmentedValue(op lexer.TokenKind, left llvmIRValueRef, right llvmIRValueRef, t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitAugmentedValue(op lexer.TokenKind, left llvm.ValueRef, right llvm.ValueRef, t semantic.Type) (llvm.ValueRef, error) {
 	switch op {
 	case lexer.TOKEN_PLUSEQ:
 		if isFloatType(t) {
-			return llvmBuildFAdd(s.builder, left, right, cStringFree("pluseq")), nil
+			return llvm.BuildFAdd(s.builder, left, right, cStringFree("pluseq")), nil
 		}
-		return llvmBuildAdd(s.builder, left, right, cStringFree("pluseq")), nil
+		return llvm.BuildAdd(s.builder, left, right, cStringFree("pluseq")), nil
 	case lexer.TOKEN_MINUSEQ:
 		if isFloatType(t) {
-			return llvmBuildFSub(s.builder, left, right, cStringFree("minuseq")), nil
+			return llvm.BuildFSub(s.builder, left, right, cStringFree("minuseq")), nil
 		}
-		return llvmBuildSub(s.builder, left, right, cStringFree("minuseq")), nil
+		return llvm.BuildSub(s.builder, left, right, cStringFree("minuseq")), nil
 	case lexer.TOKEN_STAREQ:
 		if isFloatType(t) {
-			return llvmBuildFMul(s.builder, left, right, cStringFree("stareq")), nil
+			return llvm.BuildFMul(s.builder, left, right, cStringFree("stareq")), nil
 		}
-		return llvmBuildMul(s.builder, left, right, cStringFree("stareq")), nil
+		return llvm.BuildMul(s.builder, left, right, cStringFree("stareq")), nil
 	case lexer.TOKEN_SLASHEQ:
 		if isFloatType(t) {
-			return llvmBuildFDiv(s.builder, left, right, cStringFree("slasheq")), nil
+			return llvm.BuildFDiv(s.builder, left, right, cStringFree("slasheq")), nil
 		}
 		if isSignedIntegerType(t) {
-			return llvmBuildSDiv(s.builder, left, right, cStringFree("slasheq")), nil
+			return llvm.BuildSDiv(s.builder, left, right, cStringFree("slasheq")), nil
 		}
-		return llvmBuildUDiv(s.builder, left, right, cStringFree("slasheq")), nil
+		return llvm.BuildUDiv(s.builder, left, right, cStringFree("slasheq")), nil
 	case lexer.TOKEN_PERCENTEQ:
 		if isSignedIntegerType(t) {
-			return llvmBuildSRem(s.builder, left, right, cStringFree("percenteq")), nil
+			return llvm.BuildSRem(s.builder, left, right, cStringFree("percenteq")), nil
 		}
-		return llvmBuildURem(s.builder, left, right, cStringFree("percenteq")), nil
+		return llvm.BuildURem(s.builder, left, right, cStringFree("percenteq")), nil
 	case lexer.TOKEN_CARETEQ:
-		return llvmBuildXor(s.builder, left, right, cStringFree("careteq")), nil
+		return llvm.BuildXor(s.builder, left, right, cStringFree("careteq")), nil
 	case lexer.TOKEN_PIPEEQ:
-		return llvmBuildOr(s.builder, left, right, cStringFree("pipeeq")), nil
+		return llvm.BuildOr(s.builder, left, right, cStringFree("pipeeq")), nil
 	case lexer.TOKEN_AMPEQ:
-		return llvmBuildAnd(s.builder, left, right, cStringFree("ampeq")), nil
+		return llvm.BuildAnd(s.builder, left, right, cStringFree("ampeq")), nil
 	case lexer.TOKEN_LSHIFTEQ:
-		return llvmBuildShl(s.builder, left, right, cStringFree("lshifteq")), nil
+		return llvm.BuildShl(s.builder, left, right, cStringFree("lshifteq")), nil
 	case lexer.TOKEN_RSHIFTEQ:
 		if isSignedIntegerType(t) {
-			return llvmBuildAShr(s.builder, left, right, cStringFree("rshifteq")), nil
+			return llvm.BuildAShr(s.builder, left, right, cStringFree("rshifteq")), nil
 		}
-		return llvmBuildLShr(s.builder, left, right, cStringFree("rshifteq")), nil
+		return llvm.BuildLShr(s.builder, left, right, cStringFree("rshifteq")), nil
 	default:
 		return nil, fmt.Errorf("unsupported augmented assignment operator %s", lexer.TokenName(op))
 	}

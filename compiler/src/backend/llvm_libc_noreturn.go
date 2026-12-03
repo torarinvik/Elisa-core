@@ -2,7 +2,10 @@
 
 package backend
 
-import "elisacore/src/ast"
+import (
+	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
+)
 
 // libcNoreturnSymbols are the C-standard functions declared `_Noreturn` in <stdlib.h> /
 // <unistd.h>: true = `void f(int)`, false = `void f(void)`. Their names are reserved by the C
@@ -21,19 +24,19 @@ var libcNoreturnSymbols = map[string]bool{
 
 // applyLibcNoreturnAttr marks fn noreturn when it is an `extern` whose linker symbol is a
 // C-standard noreturn function and whose lowered type matches the C signature exactly.
-func (g *llvmGenerator) applyLibcNoreturnAttr(fn llvmIRValueRef, elisaName, symbolName string, fnType llvmIRTypeRef) {
+func (g *llvmGenerator) applyLibcNoreturnAttr(fn llvm.ValueRef, elisaName, symbolName string, fnType llvm.TypeRef) {
 	wantIntParam, ok := libcNoreturnSymbols[symbolName]
 	if !ok || fn == nil || !g.isExternFuncDecl(elisaName) {
 		return
 	}
-	want := llvmIRInt(0)
+	want := llvm.Int(0)
 	if wantIntParam {
 		want = 1
 	}
-	if llvmLibcNoreturnSignature(fnType, want) == 0 {
+	if llvm.LibcNoreturnSignature(fnType, want) == 0 {
 		return
 	}
-	llvmAddNoreturnAttr(g.context, fn)
+	llvm.AddNoreturnAttr(g.context, fn)
 }
 
 func (g *llvmGenerator) isExternFuncDecl(name string) bool {

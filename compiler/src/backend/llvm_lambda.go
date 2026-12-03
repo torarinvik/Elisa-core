@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -14,7 +15,7 @@ type lambdaCaptureBinding struct {
 	binding valueBinding
 }
 
-func (g *llvmGenerator) ensureLambdaClosureType() (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureLambdaClosureType() (llvm.TypeRef, error) {
 	const name = "ElisaCoreLambdaClosure"
 	ty, err := g.ensureNamedStructType(name)
 	if err != nil {
@@ -23,9 +24,9 @@ func (g *llvmGenerator) ensureLambdaClosureType() (llvmIRTypeRef, error) {
 	if g.structBodies[name] {
 		return ty, nil
 	}
-	ptrType := llvmPointerTypeInContext(g.context, 0)
-	fields := []llvmIRTypeRef{ptrType, ptrType}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	ptrType := llvm.PointerTypeInContext(g.context, 0)
+	fields := []llvm.TypeRef{ptrType, ptrType}
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
@@ -80,7 +81,7 @@ func (s *functionState) lambdaCaptureBindings(expr *ast.LambdaExpr) ([]lambdaCap
 	return captures, nil
 }
 
-func (s *functionState) emitMallocBytes(byteCount uint64, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitMallocBytes(byteCount uint64, name string) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	llvmSizeType, err := s.g.lowerType(usizeType)
 	if err != nil {
@@ -97,15 +98,15 @@ func (s *functionState) emitMallocBytes(byteCount uint64, name string) (llvmIRVa
 	if err != nil {
 		return nil, err
 	}
-	sizeValue := llvmConstInt(llvmSizeType, llvmIRUnsignedLongLong(byteCount), 0)
-	return s.buildCall(llvmMallocType, callee, []llvmIRValueRef{sizeValue}, name), nil
+	sizeValue := llvm.ConstInt(llvmSizeType, llvm.UnsignedLongLong(byteCount), 0)
+	return s.buildCall(llvmMallocType, callee, []llvm.ValueRef{sizeValue}, name), nil
 }
 
-func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, name string) (llvmIRValueRef, llvmIRTypeRef, error) {
+func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, name string) (llvm.ValueRef, llvm.TypeRef, error) {
 	if len(captures) == 0 {
 		return nil, nil, nil
 	}
-	fieldTypes := make([]llvmIRTypeRef, 0, len(captures))
+	fieldTypes := make([]llvm.TypeRef, 0, len(captures))
 	for _, capture := range captures {
 		fieldType, err := s.g.lowerType(capture.binding.typ)
 		if err != nil {
@@ -113,7 +114,7 @@ func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, n
 		}
 		fieldTypes = append(fieldTypes, fieldType)
 	}
-	envType := llvmStructTypeInContext(s.g.context, llvmTypeSlicePtr(fieldTypes), llvmIRUnsigned(len(fieldTypes)), 0)
+	envType := llvm.StructTypeInContext(s.g.context, llvmTypeSlicePtr(fieldTypes), llvm.Unsigned(len(fieldTypes)), 0)
 	envBytes, err := s.g.abiSizeOfLLVMType(envType)
 	if err != nil {
 		return nil, nil, err
@@ -127,25 +128,25 @@ func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, n
 		if err != nil {
 			return nil, nil, err
 		}
-		fieldPtr := llvmBuildStructGEP2(s.builder, envType, envPtr, llvmIRUnsigned(i), cStringFree(name+"."+capture.name+".ptr"))
-		llvmBuildStore(s.builder, captureValue, fieldPtr)
+		fieldPtr := llvm.BuildStructGEP2(s.builder, envType, envPtr, llvm.Unsigned(i), cStringFree(name+"."+capture.name+".ptr"))
+		llvm.BuildStore(s.builder, captureValue, fieldPtr)
 	}
 	return envPtr, envType, nil
 }
 
-func (s *functionState) tagLambdaClosurePointer(ptr llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) tagLambdaClosurePointer(ptr llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	usizeType := s.g.namedType("usize")
 	llvmSizeType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return nil, err
 	}
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
-	ptrInt := llvmBuildPtrToInt(s.builder, ptr, llvmSizeType, cStringFree(name+".int"))
-	taggedInt := llvmBuildOr(s.builder, ptrInt, llvmConstInt(llvmSizeType, 1, 0), cStringFree(name+".tagged"))
-	return llvmBuildIntToPtr(s.builder, taggedInt, ptrType, cStringFree(name+".value")), nil
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+	ptrInt := llvm.BuildPtrToInt(s.builder, ptr, llvmSizeType, cStringFree(name+".int"))
+	taggedInt := llvm.BuildOr(s.builder, ptrInt, llvm.ConstInt(llvmSizeType, 1, 0), cStringFree(name+".tagged"))
+	return llvm.BuildIntToPtr(s.builder, taggedInt, ptrType, cStringFree(name+".value")), nil
 }
 
-func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semantic.FuncType, captures []lambdaCaptureBinding, envType llvmIRTypeRef, helperName string) (llvmIRValueRef, error) {
+func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semantic.FuncType, captures []lambdaCaptureBinding, envType llvm.TypeRef, helperName string) (llvm.ValueRef, error) {
 	if expr == nil || funcType == nil {
 		return nil, fmt.Errorf("missing lambda expression metadata")
 	}
@@ -162,21 +163,21 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 	// The helper is used only inside its defining partition. Keeping it local
 	// also prevents unrelated linked objects from defining the same name.
 	if s.g.partSynthNS != "" {
-		llvmSetLinkage(fnValue, llvmPrivateLinkage)
+		llvm.SetLinkage(fnValue, llvm.PrivateLinkage)
 		if s.g.partLocalHelpers == nil {
 			s.g.partLocalHelpers = make(map[string]bool)
 		}
-		s.g.partLocalHelpers[llvmValueName(fnValue)] = true
+		s.g.partLocalHelpers[llvm.ValueName(fnValue)] = true
 	}
-	if llvmCountBasicBlocks(fnValue) != 0 {
+	if llvm.CountBasicBlocks(fnValue) != 0 {
 		return fnValue, nil
 	}
 
-	builder := llvmCreateBuilderInContext(s.g.context)
-	defer llvmDisposeBuilder(builder)
+	builder := llvm.CreateBuilderInContext(s.g.context)
+	defer llvm.DisposeBuilder(builder)
 
-	entry := llvmAppendBasicBlockInContext(s.g.context, fnValue, cStringFree("entry"))
-	llvmPositionBuilderAtEnd(builder, entry)
+	entry := llvm.AppendBasicBlockInContext(s.g.context, fnValue, cStringFree("entry"))
+	llvm.PositionBuilderAtEnd(builder, entry)
 
 	decl := &ast.FuncDecl{Name: helperName, Params: append([]ast.ParamDecl(nil), expr.Params...), Body: expr.Body}
 	state := &functionState{
@@ -189,23 +190,23 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 
 	paramOffset := 0
 	if _, ok := nonVoidErrorUnion(helperType.Return); ok {
-		state.resultSlot = llvmGetParam(fnValue, 0)
+		state.resultSlot = llvm.GetParam(fnValue, 0)
 		paramOffset = 1
 	}
 	if hasEnv {
-		envParam := llvmGetParam(fnValue, llvmIRUnsigned(paramOffset))
+		envParam := llvm.GetParam(fnValue, llvm.Unsigned(paramOffset))
 		for i, capture := range captures {
-			fieldPtr := llvmBuildStructGEP2(builder, envType, envParam, llvmIRUnsigned(i), cStringFree(helperName+"."+capture.name+".env.ptr"))
+			fieldPtr := llvm.BuildStructGEP2(builder, envType, envParam, llvm.Unsigned(i), cStringFree(helperName+"."+capture.name+".env.ptr"))
 			captureLLVMType, err := state.g.lowerType(capture.binding.typ)
 			if err != nil {
 				return nil, err
 			}
-			captureValue := llvmBuildLoad2(builder, captureLLVMType, fieldPtr, cStringFree(helperName+"."+capture.name+".env"))
+			captureValue := llvm.BuildLoad2(builder, captureLLVMType, fieldPtr, cStringFree(helperName+"."+capture.name+".env"))
 			alloca, err := state.createEntryAlloca(capture.name, capture.binding.typ)
 			if err != nil {
 				return nil, err
 			}
-			llvmBuildStore(builder, captureValue, alloca)
+			llvm.BuildStore(builder, captureValue, alloca)
 			state.defineBinding(capture.name, valueBinding{ptr: alloca, typ: capture.binding.typ, mutable: capture.binding.mutable})
 			state.bindPackedStoreValue(capture.binding.typ, captureValue)
 		}
@@ -219,8 +220,8 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 		if err != nil {
 			return nil, err
 		}
-		paramValue := llvmGetParam(fnValue, llvmIRUnsigned(i+paramOffset))
-		llvmBuildStore(builder, paramValue, alloca)
+		paramValue := llvm.GetParam(fnValue, llvm.Unsigned(i+paramOffset))
+		llvm.BuildStore(builder, paramValue, alloca)
 		state.defineBinding(param.Name, valueBinding{ptr: alloca, typ: funcType.Params[i], mutable: param.Mutable})
 		state.bindPackedStoreValue(funcType.Params[i], paramValue)
 	}
@@ -248,7 +249,7 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 			return nil, err
 		}
 		if isVoidType(helperType.Return) {
-			llvmBuildRetVoid(builder)
+			llvm.BuildRetVoid(builder)
 		} else if retUnion, ok := helperType.Return.(*semantic.ErrorUnionType); ok && isVoidType(retUnion.Value) {
 			zeroCode, err := state.errorCodeConstant(0)
 			if err != nil {
@@ -258,7 +259,7 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 			if err != nil {
 				return nil, err
 			}
-			llvmBuildRet(builder, successValue)
+			llvm.BuildRet(builder, successValue)
 		} else {
 			return nil, fmt.Errorf("lambda helper %s may fall through without returning a value", helperName)
 		}
@@ -266,7 +267,7 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 	return fnValue, nil
 }
 
-func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvm.ValueRef, semantic.Type, error) {
 	funcType, ok := s.exprType(expr).(*semantic.FuncType)
 	if !ok || funcType == nil {
 		return nil, nil, fmt.Errorf("lambda expression is missing a function type")
@@ -303,10 +304,10 @@ func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvmIRValueRef, se
 	if err != nil {
 		return nil, nil, err
 	}
-	codeFieldPtr := llvmBuildStructGEP2(s.builder, closureType, closurePtr, 0, cStringFree(helperName+".closure.code.ptr"))
-	envFieldPtr := llvmBuildStructGEP2(s.builder, closureType, closurePtr, 1, cStringFree(helperName+".closure.env.ptr"))
-	llvmBuildStore(s.builder, helperValue, codeFieldPtr)
-	llvmBuildStore(s.builder, envPtr, envFieldPtr)
+	codeFieldPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 0, cStringFree(helperName+".closure.code.ptr"))
+	envFieldPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 1, cStringFree(helperName+".closure.env.ptr"))
+	llvm.BuildStore(s.builder, helperValue, codeFieldPtr)
+	llvm.BuildStore(s.builder, envPtr, envFieldPtr)
 	closureValue, err := s.tagLambdaClosurePointer(closurePtr, helperName+".closure")
 	if err != nil {
 		return nil, nil, err
@@ -314,7 +315,7 @@ func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvmIRValueRef, se
 	return closureValue, funcType, nil
 }
 
-func (s *functionState) emitFunctionValueCall(calleeValue llvmIRValueRef, funcType *semantic.FuncType, callArgs []llvmIRValueRef, callName string) (llvmIRValueRef, error) {
+func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcType *semantic.FuncType, callArgs []llvm.ValueRef, callName string) (llvm.ValueRef, error) {
 	if funcType == nil {
 		return nil, fmt.Errorf("missing function type for dynamic call")
 	}
@@ -339,23 +340,23 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvmIRValueRef, funcTy
 	if err != nil {
 		return nil, err
 	}
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
-	tagMask := llvmConstInt(llvmSizeType, 1, 0)
-	zero := llvmConstInt(llvmSizeType, 0, 0)
-	allOnes := llvmConstAllOnes(llvmSizeType)
-	clearMask := llvmConstSub(allOnes, tagMask)
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+	tagMask := llvm.ConstInt(llvmSizeType, 1, 0)
+	zero := llvm.ConstInt(llvmSizeType, 0, 0)
+	allOnes := llvm.ConstAllOnes(llvmSizeType)
+	clearMask := llvm.ConstSub(allOnes, tagMask)
 
-	calleeInt := llvmBuildPtrToInt(s.builder, calleeValue, llvmSizeType, cStringFree(callName+".callee.int"))
-	calleeTag := llvmBuildAnd(s.builder, calleeInt, tagMask, cStringFree(callName+".callee.tag"))
-	isClosure := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), calleeTag, zero, cStringFree(callName+".callee.is_closure"))
+	calleeInt := llvm.BuildPtrToInt(s.builder, calleeValue, llvmSizeType, cStringFree(callName+".callee.int"))
+	calleeTag := llvm.BuildAnd(s.builder, calleeInt, tagMask, cStringFree(callName+".callee.tag"))
+	isClosure := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), calleeTag, zero, cStringFree(callName+".callee.is_closure"))
 
-	rawBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".raw"))
-	closureBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".closure"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".merge"))
-	llvmBuildCondBr(s.builder, isClosure, closureBB, rawBB)
+	rawBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".raw"))
+	closureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".closure"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".merge"))
+	llvm.BuildCondBr(s.builder, isClosure, closureBB, rawBB)
 
-	incomingValues := make([]llvmIRValueRef, 0, 2)
-	incomingBlocks := make([]llvmIRBlockRef, 0, 2)
+	incomingValues := make([]llvm.ValueRef, 0, 2)
+	incomingBlocks := make([]llvm.BlockRef, 0, 2)
 	returnsVoid := isVoidType(funcType.Return)
 	rawCallName := callName + ".raw"
 	closureCallName := callName + ".closure"
@@ -364,25 +365,25 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvmIRValueRef, funcTy
 		closureCallName = ""
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, rawBB)
+	llvm.PositionBuilderAtEnd(s.builder, rawBB)
 	rawCall := s.buildTypedCall(rawLLVMType, calleeValue, callArgs, rawCallName, funcType)
 	if !s.currentBlockTerminated() {
-		rawEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		rawEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		if !returnsVoid {
 			incomingValues = append(incomingValues, rawCall)
 			incomingBlocks = append(incomingBlocks, rawEnd)
 		}
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, closureBB)
-	closureInt := llvmBuildAnd(s.builder, calleeInt, clearMask, cStringFree(callName+".closure.int"))
-	closurePtr := llvmBuildIntToPtr(s.builder, closureInt, ptrType, cStringFree(callName+".closure.ptr"))
-	codePtrPtr := llvmBuildStructGEP2(s.builder, closureType, closurePtr, 0, cStringFree(callName+".closure.code.ptr"))
-	envPtrPtr := llvmBuildStructGEP2(s.builder, closureType, closurePtr, 1, cStringFree(callName+".closure.env.ptr"))
-	codePtr := llvmBuildLoad2(s.builder, ptrType, codePtrPtr, cStringFree(callName+".closure.code"))
-	envPtr := llvmBuildLoad2(s.builder, ptrType, envPtrPtr, cStringFree(callName+".closure.env"))
-	closureArgs := make([]llvmIRValueRef, 0, len(callArgs)+1)
+	llvm.PositionBuilderAtEnd(s.builder, closureBB)
+	closureInt := llvm.BuildAnd(s.builder, calleeInt, clearMask, cStringFree(callName+".closure.int"))
+	closurePtr := llvm.BuildIntToPtr(s.builder, closureInt, ptrType, cStringFree(callName+".closure.ptr"))
+	codePtrPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 0, cStringFree(callName+".closure.code.ptr"))
+	envPtrPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 1, cStringFree(callName+".closure.env.ptr"))
+	codePtr := llvm.BuildLoad2(s.builder, ptrType, codePtrPtr, cStringFree(callName+".closure.code"))
+	envPtr := llvm.BuildLoad2(s.builder, ptrType, envPtrPtr, cStringFree(callName+".closure.env"))
+	closureArgs := make([]llvm.ValueRef, 0, len(callArgs)+1)
 	if _, ok := nonVoidErrorUnion(funcType.Return); ok {
 		closureArgs = append(closureArgs, callArgs[0], envPtr)
 		closureArgs = append(closureArgs, callArgs[1:]...)
@@ -392,22 +393,22 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvmIRValueRef, funcTy
 	}
 	closureCall := s.buildTypedCall(closureLLVMType, codePtr, closureArgs, closureCallName, funcType)
 	if !s.currentBlockTerminated() {
-		closureEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		closureEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		if !returnsVoid {
 			incomingValues = append(incomingValues, closureCall)
 			incomingBlocks = append(incomingBlocks, closureEnd)
 		}
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if returnsVoid {
 		return nil, nil
 	}
 	if len(incomingValues) == 1 {
 		return incomingValues[0], nil
 	}
-	phi := llvmBuildPhi(s.builder, llvmReturnType, cStringFree(callName))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingBlocks)))
+	phi := llvm.BuildPhi(s.builder, llvmReturnType, cStringFree(callName))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingBlocks)))
 	return phi, nil
 }

@@ -2,106 +2,15 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <string.h>
-#include <llvm-c/Core.h>
-
-static LLVMMetadataRef elisa_coreAliasMDString(LLVMContextRef ctx, const char* value) {
-	if (value == NULL) {
-		return LLVMMDStringInContext2(ctx, "", 0);
-	}
-	return LLVMMDStringInContext2(ctx, value, strlen(value));
-}
-
-static LLVMMetadataRef elisa_coreAliasMDNode(LLVMContextRef ctx, LLVMMetadataRef* operands, size_t count) {
-	return LLVMMDNodeInContext2(ctx, operands, count);
-}
-
-static unsigned elisa_coreMetadataKindID(LLVMContextRef ctx, const char* kindName) {
-	return LLVMGetMDKindIDInContext(ctx, kindName, strlen(kindName));
-}
-
-static void elisa_coreSetMetadataList(LLVMValueRef inst, LLVMContextRef ctx, const char* kindName, LLVMMetadataRef* scopes, size_t count) {
-	if (inst == NULL || ctx == NULL || kindName == NULL || count == 0) {
-		return;
-	}
-	LLVMMetadataRef list = elisa_coreAliasMDNode(ctx, scopes, count);
-	LLVMValueRef listValue = LLVMMetadataAsValue(ctx, list);
-	LLVMSetMetadata(inst, elisa_coreMetadataKindID(ctx, kindName), listValue);
-}
-
-static LLVMMetadataRef elisa_coreCreateAliasScopeDomain(LLVMContextRef ctx, const char* domainName) {
-	LLVMMetadataRef operands[1];
-	operands[0] = elisa_coreAliasMDString(ctx, domainName);
-	return elisa_coreAliasMDNode(ctx, operands, 1);
-}
-
-static LLVMMetadataRef elisa_coreCreateAliasScope(LLVMContextRef ctx, LLVMMetadataRef domain, const char* scopeName) {
-	LLVMMetadataRef operands[2];
-	operands[0] = elisa_coreAliasMDString(ctx, scopeName);
-	operands[1] = domain;
-	return elisa_coreAliasMDNode(ctx, operands, 2);
-}
-
-static void elisa_coreAttachAliasScopeMetadata(LLVMValueRef inst, LLVMContextRef ctx, const char* domainName, const char* aliasScopeName,
-	const char* noAliasScope1Name, int hasNoAliasScope1, const char* noAliasScope2Name, int hasNoAliasScope2) {
-	if (inst == NULL || ctx == NULL || domainName == NULL || aliasScopeName == NULL) {
-		return;
-	}
-	LLVMMetadataRef domain = elisa_coreCreateAliasScopeDomain(ctx, domainName);
-	LLVMMetadataRef aliasScope = elisa_coreCreateAliasScope(ctx, domain, aliasScopeName);
-	LLVMMetadataRef aliasScopes[1];
-	aliasScopes[0] = aliasScope;
-	elisa_coreSetMetadataList(inst, ctx, "alias.scope", aliasScopes, 1);
-
-	LLVMMetadataRef noAliasScopes[2];
-	size_t noAliasCount = 0;
-	if (hasNoAliasScope1 && noAliasScope1Name != NULL) {
-		noAliasScopes[noAliasCount++] = elisa_coreCreateAliasScope(ctx, domain, noAliasScope1Name);
-	}
-	if (hasNoAliasScope2 && noAliasScope2Name != NULL) {
-		noAliasScopes[noAliasCount++] = elisa_coreCreateAliasScope(ctx, domain, noAliasScope2Name);
-	}
-	if (noAliasCount != 0) {
-		elisa_coreSetMetadataList(inst, ctx, "noalias", noAliasScopes, noAliasCount);
-	}
-}
-
-// elisa_coreAttachDarrayAndComprehensionScope combines the shared darray header/element
-// separation with a comprehension's fresh-source/destination separation. LLVM has one metadata
-// slot for each list, so setting the two domains separately would overwrite one of them.
-static void elisa_coreAttachDarrayAndComprehensionScope(LLVMValueRef inst, LLVMContextRef ctx,
-	const char* comprehensionDomainName, const char* comprehensionAliasScopeName,
-	const char* comprehensionNoAliasScopeName) {
-	if (inst == NULL || ctx == NULL || comprehensionDomainName == NULL ||
-		comprehensionAliasScopeName == NULL || comprehensionNoAliasScopeName == NULL ||
-		comprehensionDomainName[0] == '\0' || comprehensionAliasScopeName[0] == '\0' ||
-		comprehensionNoAliasScopeName[0] == '\0') {
-		return;
-	}
-	LLVMMetadataRef darrayDomain = elisa_coreCreateAliasScopeDomain(ctx, "elisa.darray.aa");
-	LLVMMetadataRef comprehensionDomain = elisa_coreCreateAliasScopeDomain(ctx, comprehensionDomainName);
-	LLVMMetadataRef aliasScopes[2];
-	aliasScopes[0] = elisa_coreCreateAliasScope(ctx, darrayDomain, "elt");
-	aliasScopes[1] = elisa_coreCreateAliasScope(ctx, comprehensionDomain, comprehensionAliasScopeName);
-	LLVMMetadataRef noAliasScopes[2];
-	noAliasScopes[0] = elisa_coreCreateAliasScope(ctx, darrayDomain, "hdr");
-	noAliasScopes[1] = elisa_coreCreateAliasScope(ctx, comprehensionDomain, comprehensionNoAliasScopeName);
-	elisa_coreSetMetadataList(inst, ctx, "alias.scope", aliasScopes, 2);
-	elisa_coreSetMetadataList(inst, ctx, "noalias", noAliasScopes, 2);
-}
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic.Type) (C.LLVMValueRef, semantic.Type, error) {
+func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	// A `{k: v, ...}` brace literal is a populated dict literal: materialize an empty dict and
 	// insert each pair (arena sourced from the active region scope).
 	if expr.Brace && len(expr.Keys) > 0 {
@@ -153,13 +62,13 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 		if err != nil {
 			return nil, nil, err
 		}
-		current := C.LLVMGetUndef(llvmType)
+		current := llvm.GetUndef(llvmType)
 		for i, elem := range expr.Elems {
 			elemValue, _, err := s.emitExpr(elem, arrayType.Elem)
 			if err != nil {
 				return nil, nil, err
 			}
-			current = C.LLVMBuildInsertValue(s.builder, current, elemValue, C.unsigned(i), cStringFree("arraylit.elem"))
+			current = llvm.BuildInsertValue(s.builder, current, elemValue, llvm.Unsigned(i), cStringFree("arraylit.elem"))
 		}
 		return current, arrayType, nil
 	}
@@ -238,7 +147,7 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 	if literalCapacity < darrayLiteralMinCapacity {
 		literalCapacity = darrayLiteralMinCapacity
 	}
-	byteCount := C.LLVMConstInt(usizeLLVMType, C.ulonglong(uint64(literalCapacity)*elemSize), 0)
+	byteCount := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(uint64(literalCapacity)*elemSize), 0)
 	arenaType := s.g.namedType("Arena")
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -254,7 +163,7 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 	if err != nil {
 		return nil, nil, err
 	}
-	allocPtr := s.buildCall(allocLLVMType, allocCallee, []C.LLVMValueRef{arenaRef, byteCount}, "darray.literal.alloc")
+	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaRef, byteCount}, "darray.literal.alloc")
 	indexLLVMType, err := s.g.lowerBuiltin("usize")
 	if err != nil {
 		return nil, nil, err
@@ -264,37 +173,37 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 		if err != nil {
 			return nil, nil, err
 		}
-		indexValue := C.LLVMConstInt(indexLLVMType, C.ulonglong(i), 0)
-		indices := []C.LLVMValueRef{indexValue}
-		elemPtr := C.LLVMBuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr(indices), C.unsigned(len(indices)), cStringFree("darray.literal.elem.ptr"))
-		C.LLVMBuildStore(s.builder, elemValue, elemPtr)
+		indexValue := llvm.ConstInt(indexLLVMType, llvm.UnsignedLongLong(i), 0)
+		indices := []llvm.ValueRef{indexValue}
+		elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("darray.literal.elem.ptr"))
+		llvm.BuildStore(s.builder, elemValue, elemPtr)
 	}
-	countValue := C.LLVMConstInt(usizeLLVMType, C.ulonglong(literalCount), 0)
-	capacityValue := C.LLVMConstInt(usizeLLVMType, C.ulonglong(literalCapacity), 0)
-	current := C.LLVMGetUndef(llvmType)
-	current = C.LLVMBuildInsertValue(s.builder, current, allocPtr, 0, cStringFree("darray.literal.items"))
-	current = C.LLVMBuildInsertValue(s.builder, current, countValue, 1, cStringFree("darray.literal.count"))
-	current = C.LLVMBuildInsertValue(s.builder, current, capacityValue, 2, cStringFree("darray.literal.capacity"))
+	countValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(literalCount), 0)
+	capacityValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(literalCapacity), 0)
+	current := llvm.GetUndef(llvmType)
+	current = llvm.BuildInsertValue(s.builder, current, allocPtr, 0, cStringFree("darray.literal.items"))
+	current = llvm.BuildInsertValue(s.builder, current, countValue, 1, cStringFree("darray.literal.count"))
+	current = llvm.BuildInsertValue(s.builder, current, capacityValue, 2, cStringFree("darray.literal.capacity"))
 	return current, darrayType, nil
 }
 
-func (s *functionState) attachDarrayAndComprehensionScope(inst C.LLVMValueRef, domainName string, aliasScopeName string, noAliasScopeName string) {
+func (s *functionState) attachDarrayAndComprehensionScope(inst llvm.ValueRef, domainName string, aliasScopeName string, noAliasScopeName string) {
 	if s == nil || s.g == nil || inst == nil {
 		return
 	}
 	domainC := cString(domainName)
-	defer C.free(unsafe.Pointer(domainC))
+	defer llvm.Free(unsafe.Pointer(domainC))
 	aliasC := cString(aliasScopeName)
-	defer C.free(unsafe.Pointer(aliasC))
+	defer llvm.Free(unsafe.Pointer(aliasC))
 	noAliasC := cString(noAliasScopeName)
-	defer C.free(unsafe.Pointer(noAliasC))
-	C.elisa_coreAttachDarrayAndComprehensionScope(inst, s.g.context, domainC, aliasC, noAliasC)
+	defer llvm.Free(unsafe.Pointer(noAliasC))
+	llvm.AttachDarrayAndComprehensionScope(inst, s.g.context, domainC, aliasC, noAliasC)
 }
 
 // darrayLiteralMinCapacity is the minimum element capacity reserved for a darray literal.
 const darrayLiteralMinCapacity = 8
 
-func (s *functionState) emitSpreadListLitExpr(expr *ast.ListLitExpr, darrayType *semantic.DArrayType) (C.LLVMValueRef, semantic.Type, error) {
+func (s *functionState) emitSpreadListLitExpr(expr *ast.ListLitExpr, darrayType *semantic.DArrayType) (llvm.ValueRef, semantic.Type, error) {
 	resultName := s.g.nextSyntheticName("list.spread.result.")
 	resultInit := &ast.ListLitExpr{Position: expr.Position}
 	if s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnExprTypesMap() {
@@ -335,7 +244,7 @@ func (s *functionState) emitSpreadListLitExpr(expr *ast.ListLitExpr, darrayType 
 	}
 	return s.emitExprBlock(block, darrayType)
 }
-func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExpr) (C.LLVMValueRef, semantic.Type, error) {
+func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr.LoweredParallel != nil {
 		// `by par` map: the analyzer desugared this to a presize + parallel `par_map` fill (it knew
 		// the element type). Emit that block in place of the sequential comprehension.

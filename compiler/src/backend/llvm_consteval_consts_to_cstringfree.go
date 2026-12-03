@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -15,8 +16,8 @@ import (
 
 var moduleCStringState struct {
 	sync.Mutex
-	owned  []*llvmIRChar
-	byName map[string]*llvmIRChar
+	owned  []*llvm.Char
+	byName map[string]*llvm.Char
 	users  int
 }
 
@@ -31,7 +32,7 @@ func beginModuleCStringLifetime() {
 	defer moduleCStringState.Unlock()
 	if moduleCStringState.users == 0 {
 		moduleCStringState.owned = nil
-		moduleCStringState.byName = make(map[string]*llvmIRChar)
+		moduleCStringState.byName = make(map[string]*llvm.Char)
 	}
 	moduleCStringState.users++
 }
@@ -47,7 +48,7 @@ func endModuleCStringLifetime() {
 		return
 	}
 	for _, ptr := range moduleCStringState.owned {
-		llvmFree(unsafe.Pointer(ptr))
+		llvm.Free(unsafe.Pointer(ptr))
 	}
 	moduleCStringState.owned = nil
 	moduleCStringState.byName = nil

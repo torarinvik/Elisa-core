@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/parser"
 	"elisacore/src/semantic"
@@ -17,7 +18,7 @@ import (
 func TestPartitionedIRStartsChangedUnitFirst(t *testing.T) {
 	const parts = 64
 	name := "edited"
-	for i := 0; partitionOwner(name, parts) == 0; i++ {
+	for i := 0; llvm.PartitionOwner(name, parts) == 0; i++ {
 		name = fmt.Sprintf("edited%d", i)
 	}
 	before := fmt.Sprintf("def %s(x: i64) -> i64:\n    return x + 1\n\ndef main() -> i64:\n    return %s(1)\n", name, name)
@@ -52,7 +53,7 @@ func TestPartitionedIRStartsChangedUnitFirst(t *testing.T) {
 	}
 	// A generic instance can be emitted in a provider unit other than the
 	// hash of its source function. A persisted membership hint must queue it.
-	provider := (partitionOwner(name, parts) + 1) % parts
+	provider := (llvm.PartitionOwner(name, parts) + 1) % parts
 	members := make([][]string, parts)
 	members[provider] = []string{partitionScheduleStem(name + "$generic_v1$012345")}
 	withProviders := partitionedIRWorkOrder(result, parts, members)
@@ -60,7 +61,7 @@ func TestPartitionedIRStartsChangedUnitFirst(t *testing.T) {
 		t.Fatal("generic provider was not prioritized", withProviders[:2])
 	}
 	order := partitionedIRWorkOrder(result, parts)
-	if order[0] != partitionOwner(name, parts) {
+	if order[0] != llvm.PartitionOwner(name, parts) {
 		t.Fatal("likely miss was not queued first")
 	}
 	seen := map[int]bool{}

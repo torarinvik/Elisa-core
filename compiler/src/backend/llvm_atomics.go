@@ -2,14 +2,9 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/Core.h>
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
@@ -17,7 +12,7 @@ import (
 
 const atomicBoolStorageBits = 8
 
-func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	callName := callIdentName(expr)
 	if !isBackendAtomicRuntimeCall(callName) || len(expr.Args) != backendAtomicRuntimeArity(callName) {
 		return nil, nil, false, nil
@@ -30,9 +25,9 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 		}
 	}
 	if callName == "fence" {
-		name := C.CString("")
-		defer C.free(unsafe.Pointer(name))
-		C.LLVMBuildFence(s.builder, backendAtomicOrderingForExpr(expr.Args[0], backendAtomicOrderFence), 0, name)
+		name := llvm.CString("")
+		defer llvm.Free(unsafe.Pointer(name))
+		llvm.BuildFence(s.builder, backendAtomicOrderingForExpr(expr.Args[0], backendAtomicOrderFence), 0, name)
 		return nil, s.g.namedType("void"), true, nil
 	}
 	if len(expr.Args) == 0 {
@@ -46,14 +41,14 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 	if err != nil {
 		return nil, nil, true, err
 	}
-	valuePtr := C.LLVMBuildStructGEP2(s.builder, atomicLLVMType, slotPtr, 0, cStringFree("atomic."+callName+".value.ptr"))
+	valuePtr := llvm.BuildStructGEP2(s.builder, atomicLLVMType, slotPtr, 0, cStringFree("atomic."+callName+".value.ptr"))
 	boolPayload := semantic.IsBoolType(payloadType)
 	storageLLVMType := payloadLLVMType
 	if boolPayload {
 		// LLVM's i1 occupies one byte in a normal struct, but atomic i1 is
 		// invalid IR: atomic accesses must have a byte-sized value type. Keep the
 		// source-level carrier unchanged and widen only at the atomic boundary.
-		storageLLVMType = C.LLVMIntTypeInContext(s.g.context, atomicBoolStorageBits)
+		storageLLVMType = llvm.IntTypeInContext(s.g.context, atomicBoolStorageBits)
 	}
 	switch callName {
 	case "load":
@@ -61,10 +56,10 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 			return nil, nil, true, fmt.Errorf("load expects 2 arguments, got %d", len(expr.Args))
 		}
 		order := backendAtomicOrderingForExpr(expr.Args[1], backendAtomicOrderLoad)
-		load := C.LLVMBuildLoad2(s.builder, storageLLVMType, valuePtr, cStringFree("atomic.load"))
-		C.LLVMSetOrdering(load, order)
+		load := llvm.BuildLoad2(s.builder, storageLLVMType, valuePtr, cStringFree("atomic.load"))
+		llvm.SetOrdering(load, order)
 		if boolPayload {
-			load = C.LLVMBuildTrunc(s.builder, load, payloadLLVMType, cStringFree("atomic.load.bool"))
+			load = llvm.BuildTrunc(s.builder, load, payloadLLVMType, cStringFree("atomic.load.bool"))
 		}
 		return load, payloadType, true, nil
 	case "store":
@@ -80,11 +75,11 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 			return nil, nil, true, err
 		}
 		if boolPayload {
-			value = C.LLVMBuildZExt(s.builder, value, storageLLVMType, cStringFree("atomic.store.bool"))
+			value = llvm.BuildZExt(s.builder, value, storageLLVMType, cStringFree("atomic.store.bool"))
 		}
 		order := backendAtomicOrderingForExpr(expr.Args[2], backendAtomicOrderStore)
-		store := C.LLVMBuildStore(s.builder, value, valuePtr)
-		C.LLVMSetOrdering(store, order)
+		store := llvm.BuildStore(s.builder, value, valuePtr)
+		llvm.SetOrdering(store, order)
 		return nil, s.g.namedType("void"), true, nil
 	case "exchange":
 		if len(expr.Args) != 3 {
@@ -99,12 +94,12 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 			return nil, nil, true, err
 		}
 		if boolPayload {
-			value = C.LLVMBuildZExt(s.builder, value, storageLLVMType, cStringFree("atomic.exchange.bool"))
+			value = llvm.BuildZExt(s.builder, value, storageLLVMType, cStringFree("atomic.exchange.bool"))
 		}
 		order := backendAtomicOrderingForExpr(expr.Args[2], backendAtomicOrderReadModifyWrite)
-		previous := C.LLVMBuildAtomicRMW(s.builder, C.LLVMAtomicRMWBinOpXchg, valuePtr, value, order, 0)
+		previous := llvm.BuildAtomicRMW(s.builder, llvm.AtomicRMWBinOpXchg, valuePtr, value, order, 0)
 		if boolPayload {
-			previous = C.LLVMBuildTrunc(s.builder, previous, payloadLLVMType, cStringFree("atomic.exchange.bool.result"))
+			previous = llvm.BuildTrunc(s.builder, previous, payloadLLVMType, cStringFree("atomic.exchange.bool.result"))
 		}
 		return previous, payloadType, true, nil
 	case "compare_exchange":
@@ -128,13 +123,13 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 			return nil, nil, true, err
 		}
 		if boolPayload {
-			expected = C.LLVMBuildZExt(s.builder, expected, storageLLVMType, cStringFree("atomic.cmpxchg.bool.expected"))
-			desired = C.LLVMBuildZExt(s.builder, desired, storageLLVMType, cStringFree("atomic.cmpxchg.bool.desired"))
+			expected = llvm.BuildZExt(s.builder, expected, storageLLVMType, cStringFree("atomic.cmpxchg.bool.expected"))
+			desired = llvm.BuildZExt(s.builder, desired, storageLLVMType, cStringFree("atomic.cmpxchg.bool.desired"))
 		}
 		successOrder := backendAtomicOrderingForExpr(expr.Args[3], backendAtomicOrderReadModifyWrite)
 		failureOrder := backendAtomicOrderingForExpr(expr.Args[4], backendAtomicOrderCompareFailure)
-		cmpxchg := C.LLVMBuildAtomicCmpXchg(s.builder, valuePtr, expected, desired, successOrder, failureOrder, 0)
-		return C.LLVMBuildExtractValue(s.builder, cmpxchg, 1, cStringFree("atomic.cmpxchg.ok")), s.g.namedType("bool"), true, nil
+		cmpxchg := llvm.BuildAtomicCmpXchg(s.builder, valuePtr, expected, desired, successOrder, failureOrder, 0)
+		return llvm.BuildExtractValue(s.builder, cmpxchg, 1, cStringFree("atomic.cmpxchg.ok")), s.g.namedType("bool"), true, nil
 	case "fetch_add", "fetch_sub", "fetch_or", "fetch_and", "fetch_xor":
 		if len(expr.Args) != 3 {
 			return nil, nil, true, fmt.Errorf("%s expects 3 arguments, got %d", callName, len(expr.Args))
@@ -151,13 +146,13 @@ func (s *functionState) emitAtomicRuntimeCall(expr *ast.CallExpr) (C.LLVMValueRe
 			return nil, nil, true, fmt.Errorf("boolean atomic read-modify-write is not supported")
 		}
 		order := backendAtomicOrderingForExpr(expr.Args[2], backendAtomicOrderReadModifyWrite)
-		return C.LLVMBuildAtomicRMW(s.builder, backendAtomicRMWOp(callName), valuePtr, value, order, 0), payloadType, true, nil
+		return llvm.BuildAtomicRMW(s.builder, llvm.BackendAtomicRMWOp(callName), valuePtr, value, order, 0), payloadType, true, nil
 	default:
 		return nil, nil, false, nil
 	}
 }
 
-func (s *functionState) emitAtomicSlotPtr(expr ast.Expr, name string) (C.LLVMValueRef, semantic.Type, C.LLVMTypeRef, bool, error) {
+func (s *functionState) emitAtomicSlotPtr(expr ast.Expr, name string) (llvm.ValueRef, semantic.Type, llvm.TypeRef, bool, error) {
 	slotType := s.exprType(expr)
 	refType, ok := slotType.(*semantic.RefType)
 	if !ok {
@@ -217,10 +212,6 @@ func isBackendAtomicRuntimeCall(name string) bool {
 	}
 }
 
-func backendAtomicOrderingSeqCst() C.LLVMAtomicOrdering {
-	return C.LLVMAtomicOrderingSequentiallyConsistent
-}
-
 type backendAtomicOrderContext int
 
 const (
@@ -231,65 +222,65 @@ const (
 	backendAtomicOrderFence
 )
 
-func backendAtomicOrderingForExpr(expr ast.Expr, context backendAtomicOrderContext) C.LLVMAtomicOrdering {
+func backendAtomicOrderingForExpr(expr ast.Expr, context backendAtomicOrderContext) llvm.AtomicOrdering {
 	orderName, ok := backendAtomicMemoryOrderName(expr)
 	if !ok {
-		return backendAtomicOrderingSeqCst()
+		return llvm.BackendAtomicOrderingSeqCst()
 	}
 	switch context {
 	case backendAtomicOrderLoad:
 		switch orderName {
 		case "Relaxed":
-			return C.LLVMAtomicOrderingMonotonic
+			return llvm.AtomicOrderingMonotonic
 		case "Acquire":
-			return C.LLVMAtomicOrderingAcquire
+			return llvm.AtomicOrderingAcquire
 		case "SeqCst":
-			return C.LLVMAtomicOrderingSequentiallyConsistent
+			return llvm.AtomicOrderingSequentiallyConsistent
 		}
 	case backendAtomicOrderStore:
 		switch orderName {
 		case "Relaxed":
-			return C.LLVMAtomicOrderingMonotonic
+			return llvm.AtomicOrderingMonotonic
 		case "Release":
-			return C.LLVMAtomicOrderingRelease
+			return llvm.AtomicOrderingRelease
 		case "SeqCst":
-			return C.LLVMAtomicOrderingSequentiallyConsistent
+			return llvm.AtomicOrderingSequentiallyConsistent
 		}
 	case backendAtomicOrderReadModifyWrite:
 		switch orderName {
 		case "Relaxed":
-			return C.LLVMAtomicOrderingMonotonic
+			return llvm.AtomicOrderingMonotonic
 		case "Acquire":
-			return C.LLVMAtomicOrderingAcquire
+			return llvm.AtomicOrderingAcquire
 		case "Release":
-			return C.LLVMAtomicOrderingRelease
+			return llvm.AtomicOrderingRelease
 		case "AcqRel":
-			return C.LLVMAtomicOrderingAcquireRelease
+			return llvm.AtomicOrderingAcquireRelease
 		case "SeqCst":
-			return C.LLVMAtomicOrderingSequentiallyConsistent
+			return llvm.AtomicOrderingSequentiallyConsistent
 		}
 	case backendAtomicOrderCompareFailure:
 		switch orderName {
 		case "Relaxed":
-			return C.LLVMAtomicOrderingMonotonic
+			return llvm.AtomicOrderingMonotonic
 		case "Acquire":
-			return C.LLVMAtomicOrderingAcquire
+			return llvm.AtomicOrderingAcquire
 		case "SeqCst":
-			return C.LLVMAtomicOrderingSequentiallyConsistent
+			return llvm.AtomicOrderingSequentiallyConsistent
 		}
 	case backendAtomicOrderFence:
 		switch orderName {
 		case "Acquire":
-			return C.LLVMAtomicOrderingAcquire
+			return llvm.AtomicOrderingAcquire
 		case "Release":
-			return C.LLVMAtomicOrderingRelease
+			return llvm.AtomicOrderingRelease
 		case "AcqRel":
-			return C.LLVMAtomicOrderingAcquireRelease
+			return llvm.AtomicOrderingAcquireRelease
 		case "SeqCst":
-			return C.LLVMAtomicOrderingSequentiallyConsistent
+			return llvm.AtomicOrderingSequentiallyConsistent
 		}
 	}
-	return backendAtomicOrderingSeqCst()
+	return llvm.BackendAtomicOrderingSeqCst()
 }
 
 func backendAtomicMemoryOrderName(expr ast.Expr) (string, bool) {
@@ -306,22 +297,5 @@ func backendAtomicMemoryOrderName(expr ast.Expr) (string, bool) {
 		return field.Field, true
 	default:
 		return "", false
-	}
-}
-
-func backendAtomicRMWOp(name string) C.LLVMAtomicRMWBinOp {
-	switch name {
-	case "fetch_add":
-		return C.LLVMAtomicRMWBinOpAdd
-	case "fetch_sub":
-		return C.LLVMAtomicRMWBinOpSub
-	case "fetch_or":
-		return C.LLVMAtomicRMWBinOpOr
-	case "fetch_and":
-		return C.LLVMAtomicRMWBinOpAnd
-	case "fetch_xor":
-		return C.LLVMAtomicRMWBinOpXor
-	default:
-		return C.LLVMAtomicRMWBinOpXchg
 	}
 }

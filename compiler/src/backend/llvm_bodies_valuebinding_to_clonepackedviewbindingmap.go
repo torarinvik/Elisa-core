@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"strings"
 )
 
 type valueBinding struct {
-	ptr     llvmIRValueRef
+	ptr     llvm.ValueRef
 	typ     semantic.Type
 	mutable bool
 }
@@ -54,19 +55,19 @@ type functionState struct {
 	indexMergeDepth    int
 	g                  *llvmGenerator
 	decl               *ast.FuncDecl
-	fnValue            llvmIRValueRef
+	fnValue            llvm.ValueRef
 	fnType             *semantic.FuncType
-	builder            llvmIRBuilderRef
+	builder            llvm.BuilderRef
 	scope              *codegenScope
-	diScope            llvmIRMetadataRef
-	traceNameGlobal    llvmIRValueRef
+	diScope            llvm.MetadataRef
+	traceNameGlobal    llvm.ValueRef
 	typeMap            map[string]semantic.Type
 	// specializedExprTypes overlays the expression types recorded by the TEMPLATE
 	// analysis with the ones a re-analysis produced for THIS instantiation. Empty for
 	// a non-generic body. See semantic.Result.SpecializedExprTypes.
 	specializedExprTypes map[ast.Expr]semantic.Type
 	specializedFuncTypes map[*semantic.FuncType]*semantic.FuncType
-	resultSlot           llvmIRValueRef
+	resultSlot           llvm.ValueRef
 	sretReturn           bool
 	// A source-level `void main` retains its Elisa type but is emitted as the
 	// process entry point with an i32 return. Every void return path must therefore
@@ -84,15 +85,15 @@ type functionState struct {
 	// out of hot loops. Gated to scalar element types: a scalar buffer can never contain a darray
 	// header, so hdr != elt is always true (nested darray[darray[...]] is left untagged). All element
 	// accesses share ONE "elt" scope, so they remain may-alias to each other (no spurious vectorization).
-	aliasSafeElementPtrs map[llvmIRValueRef]bool
+	aliasSafeElementPtrs map[llvm.ValueRef]bool
 	// elementDerivedPtrs: addresses inside a darray/view element buffer whose plain-struct type is not
 	// alias-safe as a whole; only their scalar leaf fields get the elt tag (propagateAliasSafeFieldPtr).
-	elementDerivedPtrs map[llvmIRValueRef]bool
+	elementDerivedPtrs map[llvm.ValueRef]bool
 	// A compiler-generated fresh-result comprehension can prove that its source and
 	// destination darrays are distinct. Keep that fact scoped to the loop; self-extend
 	// and user-written loops remain conservative.
 	comprehensionAliasContext  *comprehensionAliasContext
-	comprehensionElementScopes map[llvmIRValueRef]comprehensionAliasAccess
+	comprehensionElementScopes map[llvm.ValueRef]comprehensionAliasAccess
 	// disjointScopes carries the per-parameter alias.scope identities for proven-distinct
 	// container-ref params (docs/84 Increment 3b). Nil unless -fnoalias is on AND the
 	// analyzer's whole-program FuncDisjointParams proved a self-noalias group for this fn.
@@ -100,12 +101,12 @@ type functionState struct {
 	// disjointElementPtrs maps a GEP'd element address of a proven-distinct param to its
 	// scope, so the subsequent load/store in loadValue/storeValue is tagged with the
 	// per-param scope (replacing the shared elt scope) for that element.
-	disjointElementPtrs map[llvmIRValueRef]*disjointParamScope
+	disjointElementPtrs map[llvm.ValueRef]*disjointParamScope
 	// pendingDisjointScope is the scope of the index-site object currently being lowered;
 	// set by emitIndexAddress and consumed once by emitRuntimePointerIndexedAddressWithType.
 	pendingDisjointScope *disjointParamScope
 	regions              []regionBinding
-	emptyArenaCandidates []llvmIRValueRef
+	emptyArenaCandidates []llvm.ValueRef
 	// darrayStackTag routes a fresh inferred-region darray (by name) to its assigned parallel
 	// arena (multi-stack regions, Phase B1b): name -> region arena tag "__auto_N#k". Populated at
 	// region entry from Result.RegionStacks, cleared at region exit. Empty for ordinary code.
@@ -122,7 +123,7 @@ type functionState struct {
 	// statement -> the stack arenas to free right after it (their objects died and are not
 	// aliased), in stack-id order. Several stacks can die after the same statement. Populated at
 	// region entry, fired once and removed when the statement is emitted.
-	earlyFreeByOffset map[int][]llvmIRValueRef
+	earlyFreeByOffset map[int][]llvm.ValueRef
 	packedStores      map[string]packedStoreBinding
 	// regionPackedStores caches the IMPLICIT region-backed packed store per (region, enum root)
 	// (getOrCreateRegionPackedStore). Unlike packedStores it is NOT scope-cloned/restored:
@@ -151,7 +152,7 @@ type functionState struct {
 	// a non-escaping local result (for example read_file's captured bytes) must not append a dead
 	// allocation after the caller's reserve/fixed report buffer. It is registered as a function
 	// cleanup, not as a region binding, because the adopted source region belongs to the caller.
-	scratchArena llvmIRValueRef
+	scratchArena llvm.ValueRef
 	// adoptedEscapeNames contains locals whose storage may be observed outside the current adopted
 	// function (return values, copied call arguments, or assignment initializers). Such locals keep
 	// the caller-owned arena; all other fresh locals may use scratchArena.
@@ -163,7 +164,7 @@ type functionState struct {
 	// aggregate into a local auto region and immediately push it into a by-reference output parameter.
 	// In that case the result must be built in the output parameter's arena, or the auto region can be
 	// freed while the output still contains the nested backing.
-	callerStorageArenas map[string]llvmIRValueRef
+	callerStorageArenas map[string]llvm.ValueRef
 	// activeInitializerName is set only while emitting a local initializer. It lets the implicit
 	// region argument for a storage-carrying call follow callerStorageArenas precisely, without
 	// routing unrelated temporary results to an output arena.
@@ -185,23 +186,23 @@ type functionState struct {
 	ambientGrownContainerRegion  string
 	currentSequenceRewrite       *sequenceRewriteCodegenContext
 	packedStoreValueKey1         packedStoreExtractCacheKey
-	packedStoreValue1            llvmIRValueRef
+	packedStoreValue1            llvm.ValueRef
 	packedStoreValueKey2         packedStoreExtractCacheKey
-	packedStoreValue2            llvmIRValueRef
+	packedStoreValue2            llvm.ValueRef
 	packedStoreValueKey3         packedStoreExtractCacheKey
-	packedStoreValue3            llvmIRValueRef
-	packedStoreValues            map[packedStoreExtractCacheKey]llvmIRValueRef
-	packedVariantSparseTagReads  map[packedVariantSparseTagReadCacheKey]llvmIRValueRef
-	packedVariantSparseWordReads map[packedVariantSparseWordReadCacheKey]llvmIRValueRef
-	packedDenseDArrayItemsReads  map[packedDenseDArrayItemsReadCacheKey]llvmIRValueRef
-	packedDenseTagReads          map[packedDenseTagReadCacheKey]llvmIRValueRef
-	packedDenseWordReads         map[packedDenseWordReadCacheKey]llvmIRValueRef
-	packedDenseSideWordReads     map[packedDenseSideWordReadCacheKey]llvmIRValueRef
-	packedDirectFieldReads       map[packedDirectFieldReadCacheKey]llvmIRValueRef
-	packedVariantPayloadReads    map[packedVariantPayloadReadCacheKey][]llvmIRValueRef
+	packedStoreValue3            llvm.ValueRef
+	packedStoreValues            map[packedStoreExtractCacheKey]llvm.ValueRef
+	packedVariantSparseTagReads  map[packedVariantSparseTagReadCacheKey]llvm.ValueRef
+	packedVariantSparseWordReads map[packedVariantSparseWordReadCacheKey]llvm.ValueRef
+	packedDenseDArrayItemsReads  map[packedDenseDArrayItemsReadCacheKey]llvm.ValueRef
+	packedDenseTagReads          map[packedDenseTagReadCacheKey]llvm.ValueRef
+	packedDenseWordReads         map[packedDenseWordReadCacheKey]llvm.ValueRef
+	packedDenseSideWordReads     map[packedDenseSideWordReadCacheKey]llvm.ValueRef
+	packedDirectFieldReads       map[packedDirectFieldReadCacheKey]llvm.ValueRef
+	packedVariantPayloadReads    map[packedVariantPayloadReadCacheKey][]llvm.ValueRef
 	// nonPackedEnumMatchTemps maps a match scrutinee SSA value to the single
 	// addressable copy emitted before its dispatch. The copy dominates every arm.
-	nonPackedEnumMatchTemps map[llvmIRValueRef]llvmIRValueRef
+	nonPackedEnumMatchTemps map[llvm.ValueRef]llvm.ValueRef
 	// straightLineBlockParent maps a basic block created purely as a straight-line continuation of
 	// another (e.g. the `wd.ok` arm of an index bounds-check, whose `wd.fail` arm always traps) to its
 	// predecessor. Such a block is only reachable from that predecessor, so a value live in the
@@ -209,12 +210,12 @@ type functionState struct {
 	// chain so repeated reads across trap-guard splits still share one cached read; real divergent
 	// blocks (if/match/loop arms) never register here and keep distinct keys (plus the explicit
 	// invalidatePackedReadCaches at mutations/binds), so cross-branch reuse stays blocked.
-	straightLineBlockParent map[llvmIRBlockRef]llvmIRBlockRef
+	straightLineBlockParent map[llvm.BlockRef]llvm.BlockRef
 	scopedCleanups          []scopedCleanupBinding
 	checkpoints             map[string]checkpointBinding
 	poolScopes              []activePoolBinding
-	breakTargets            []llvmIRBlockRef
-	continueTargets         []llvmIRBlockRef
+	breakTargets            []llvm.BlockRef
+	continueTargets         []llvm.BlockRef
 	loopCleanupFloors       []int
 	cleanupDepth            int
 	scopePool               []*codegenScope
@@ -234,11 +235,11 @@ type functionState struct {
 	// Large compiler-generated temporaries are heap-backed to keep debug/O0 stack
 	// frames bounded. They are allocated in the entry block and freed on every
 	// normal function exit after the return payload has been copied out.
-	heapTemps []llvmIRValueRef
+	heapTemps []llvm.ValueRef
 }
 
 type oldCapture struct {
-	val llvmIRValueRef
+	val llvm.ValueRef
 	typ semantic.Type
 }
 
@@ -371,13 +372,13 @@ const (
 type scopedCleanupBinding struct {
 	kind      scopedCleanupKind
 	name      string
-	ptr       llvmIRValueRef
+	ptr       llvm.ValueRef
 	typ       semantic.Type
 	owner     *codegenScope
 	deferBody *deferredBodyBinding
 	// flagPtr is the i1 "still owns its value" slot for a scopedCleanupDrop binding:
 	// set at the declaration, cleared by any move, tested before the destructor runs.
-	flagPtr llvmIRValueRef
+	flagPtr llvm.ValueRef
 	// dropHook is the mangled `__drop__` symbol to call for a scopedCleanupDrop binding.
 	dropHook string
 }
@@ -387,7 +388,7 @@ type deferredBodyBinding struct {
 }
 type regionBinding struct {
 	name  string
-	ptr   llvmIRValueRef
+	ptr   llvm.ValueRef
 	typ   semantic.Type
 	owned bool
 }
@@ -401,113 +402,113 @@ const (
 type checkpointBinding struct {
 	kind       checkpointBindingKind
 	name       string
-	targetPtr  llvmIRValueRef
+	targetPtr  llvm.ValueRef
 	targetType semantic.Type
-	markPtr    llvmIRValueRef
+	markPtr    llvm.ValueRef
 	markType   semantic.Type
 }
 type packedStoreBinding struct {
-	value llvmIRValueRef
+	value llvm.ValueRef
 	typ   *semantic.PackedEnumStoreType
 	// regionArena marks an IMPLICIT region-backed store (docs/74) with the arena it was built on.
 	// nil for an explicit or threaded store (those are reused unconditionally). An implicit store is
 	// reused only within its own region; entering a nested region (a different arena) builds a fresh
 	// one, so per-region trees are reclaimed with their region instead of leaking into an outer one.
-	regionArena llvmIRValueRef
+	regionArena llvm.ValueRef
 }
 type treeAllocOwnerBinding struct {
-	arenaRef    llvmIRValueRef
-	arenaRefPtr llvmIRValueRef
+	arenaRef    llvm.ValueRef
+	arenaRefPtr llvm.ValueRef
 	// storeAnchorBlock/storeAnchorInstr mark the position right after this owner's arena
 	// became initialized. Implicit region-backed packed stores (getOrCreateRegionPackedStore)
 	// are emitted THERE, not at first use: a first use inside a loop body would otherwise
 	// re-execute ctx_aos_store_new every iteration (a fresh empty store per iteration), so a
 	// handle escaping one iteration decodes against a different store — the machine-from
 	// degenerate-darray SIGBUS. One hoisted store per (region, enum) dominates every use.
-	storeAnchorBlock llvmIRBlockRef
-	storeAnchorInstr llvmIRValueRef
+	storeAnchorBlock llvm.BlockRef
+	storeAnchorInstr llvm.ValueRef
 }
 
 // regionPackedStoreKey identifies an implicit region-backed packed store: the owning region's
 // stable arena identity (an alloca/param pointer) plus the enum root's name.
 type regionPackedStoreKey struct {
-	region llvmIRValueRef
+	region llvm.ValueRef
 	enum   string
 }
 type packedStoreExtractCacheKey struct {
-	block llvmIRBlockRef
-	store llvmIRValueRef
-	index llvmIRUnsigned
+	block llvm.BlockRef
+	store llvm.ValueRef
+	index llvm.Unsigned
 }
 type packedVariantSparseTagReadCacheKey struct {
-	block     llvmIRBlockRef
+	block     llvm.BlockRef
 	storeType *semantic.PackedEnumStoreType
-	state     llvmIRValueRef
-	handle    llvmIRValueRef
+	state     llvm.ValueRef
+	handle    llvm.ValueRef
 }
 type packedVariantSparseWordReadCacheKey struct {
-	block     llvmIRBlockRef
+	block     llvm.BlockRef
 	storeType *semantic.PackedEnumStoreType
-	state     llvmIRValueRef
-	handle    llvmIRValueRef
-	offset    llvmIRValueRef
+	state     llvm.ValueRef
+	handle    llvm.ValueRef
+	offset    llvm.ValueRef
 }
 type packedReadOriginKey struct {
-	root llvmIRValueRef
+	root llvm.ValueRef
 	path string
 }
 type packedDenseTagReadCacheKey struct {
-	block     llvmIRBlockRef
+	block     llvm.BlockRef
 	storeType *semantic.PackedEnumStoreType
-	state     llvmIRValueRef
+	state     llvm.ValueRef
 	origin    packedReadOriginKey
-	handle    llvmIRValueRef
+	handle    llvm.ValueRef
 }
 type packedDenseDArrayItemsReadCacheKey struct {
-	block            llvmIRBlockRef
+	block            llvm.BlockRef
 	storeType        *semantic.PackedEnumStoreType
-	state            llvmIRValueRef
+	state            llvm.ValueRef
 	fieldOffsetBytes uint64
 }
 type packedDenseWordReadCacheKey struct {
-	block     llvmIRBlockRef
+	block     llvm.BlockRef
 	storeType *semantic.PackedEnumStoreType
-	state     llvmIRValueRef
+	state     llvm.ValueRef
 	origin    packedReadOriginKey
-	handle    llvmIRValueRef
-	offset    llvmIRValueRef
+	handle    llvm.ValueRef
+	offset    llvm.ValueRef
 }
 type packedDenseSideWordReadCacheKey struct {
-	block     llvmIRBlockRef
+	block     llvm.BlockRef
 	storeType *semantic.PackedEnumStoreType
-	state     llvmIRValueRef
+	state     llvm.ValueRef
 	origin    packedReadOriginKey
-	index     llvmIRValueRef
-	offset    llvmIRValueRef
+	index     llvm.ValueRef
+	offset    llvm.ValueRef
 }
 type packedDirectFieldReadCacheKey struct {
-	block    llvmIRBlockRef
-	store    llvmIRValueRef
+	block    llvm.BlockRef
+	store    llvm.ValueRef
 	enumType *semantic.EnumType
 	origin   packedReadOriginKey
-	handle   llvmIRValueRef
+	handle   llvm.ValueRef
 	offset   uint64
 	size     uint64
 	typeKey  string
 }
 type packedVariantPayloadReadCacheKey struct {
-	block    llvmIRBlockRef
-	store    llvmIRValueRef
+	block    llvm.BlockRef
+	store    llvm.ValueRef
 	enumType *semantic.EnumType
 	variant  *semantic.EnumVariant
 	origin   packedReadOriginKey
-	handle   llvmIRValueRef
+	handle   llvm.ValueRef
 }
 type packedEnumStorageBinding struct {
-	ptr llvmIRValueRef
+	ptr llvm.ValueRef
 	// block is where ptr (the decoded record address) was computed; reuse is only sound
 	// from the same basic block (a sibling branch is not dominated by it).
-	block llvmIRBlockRef
+	block llvm.BlockRef
 	typ   *semantic.EnumType
 }
 type packedCommonFieldValueBinding struct {
@@ -515,33 +516,33 @@ type packedCommonFieldValueBinding struct {
 	values packedPayloadValueCache
 }
 type packedVariantViewBinding struct {
-	ptr llvmIRValueRef
+	ptr llvm.ValueRef
 	// ptrBlock is the basic block where ptr (the decoded record address) was computed. A
 	// memoized decode is only safe to reuse from the SAME block — a sibling branch is not
 	// dominated by it (LLVM "instruction does not dominate all uses"). Other blocks re-decode.
-	ptrBlock llvmIRBlockRef
-	handle   llvmIRValueRef
+	ptrBlock llvm.BlockRef
+	handle   llvm.ValueRef
 	// handleBlock is the basic block where a MEMOIZED handle load was emitted (emitIdent's
 	// load-and-rebind path). Like ptrBlock, the cached SSA value is only safe to reuse from the
 	// same block — a sibling branch is not dominated by it. nil means the handle is valid
 	// wherever the binding is visible (e.g. a pattern-dispatch extract that dominates the arm).
-	handleBlock   llvmIRBlockRef
+	handleBlock   llvm.BlockRef
 	store         packedStoreBinding
 	typ           *semantic.PackedVariantViewType
 	payloadValues packedPayloadValueCache
 }
 type packedPayloadValueCache struct {
 	name1  string
-	value1 llvmIRValueRef
+	value1 llvm.ValueRef
 	name2  string
-	value2 llvmIRValueRef
-	values map[string]llvmIRValueRef
+	value2 llvm.ValueRef
+	values map[string]llvm.ValueRef
 }
 type activePoolBinding struct {
 	name    string
-	ptr     llvmIRValueRef
+	ptr     llvm.ValueRef
 	typ     semantic.Type
-	workers llvmIRValueRef
+	workers llvm.ValueRef
 }
 
 const (

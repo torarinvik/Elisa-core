@@ -8,10 +8,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestCoveredArrayInitialization(t *testing.T) {
-	if runtime.GOARCH != "arm64" || !scratchPrefixSupported() {
+	if runtime.GOARCH != "arm64" || !llvm.ScratchPrefixSupported() {
 		t.Skip("LLVM 23 AArch64 optimization")
 	}
 	data, err := os.ReadFile("testdata/covered_array_nested.ll")
@@ -54,13 +56,13 @@ func TestCoveredArrayInitialization(t *testing.T) {
 			if e = g.verify(); e != nil {
 				t.Fatalf("invalid fixture: %v", e)
 			}
-			if n := elideScratchPrefixInitializers(g.module); n != tc.want {
+			if n := llvm.ElideScratchPrefixInitializers(g.module); n != tc.want {
 				t.Fatalf("removed %d clears; want %d", n, tc.want)
 			}
 			if e = g.verify(); e != nil {
 				t.Fatal(e)
 			}
-			if n := elideScratchPrefixInitializers(g.module); n != 0 {
+			if n := llvm.ElideScratchPrefixInitializers(g.module); n != 0 {
 				t.Fatalf("second pass removed %d additional clears", n)
 			}
 		})
@@ -68,7 +70,7 @@ func TestCoveredArrayInitialization(t *testing.T) {
 }
 
 func TestCoveredArrayRevisitMarkerIsConsumed(t *testing.T) {
-	if runtime.GOARCH != "arm64" || !scratchPrefixSupported() {
+	if runtime.GOARCH != "arm64" || !llvm.ScratchPrefixSupported() {
 		t.Skip("LLVM 23 AArch64 optimization")
 	}
 	data, err := os.ReadFile("testdata/covered_array_nested.ll")
@@ -80,13 +82,13 @@ func TestCoveredArrayRevisitMarkerIsConsumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := elideScratchPrefixInitializers(g.module); n != 2 {
+	if n := llvm.ElideScratchPrefixInitializers(g.module); n != 2 {
 		t.Fatalf("removed %d clears; want 2", n)
 	}
 	if !strings.Contains(g.printModule(), "!elisa.covered-array-revisit") {
 		t.Fatal("missing revisit marker")
 	}
-	unrollGuardedReductionsForTest(g.module)
+	llvm.UnrollGuardedReductionsForTest(g.module)
 	if strings.Contains(g.printModule(), "!elisa.covered-array-revisit") {
 		t.Fatal("revisit marker leaked")
 	}
@@ -96,7 +98,7 @@ func TestCoveredArrayRevisitMarkerIsConsumed(t *testing.T) {
 }
 
 func TestCoveredArrayRevisitAfterReduction(t *testing.T) {
-	if runtime.GOARCH != "arm64" || !scratchPrefixSupported() {
+	if runtime.GOARCH != "arm64" || !llvm.ScratchPrefixSupported() {
 		t.Skip("LLVM 23 AArch64 optimization")
 	}
 	data, err := os.ReadFile("testdata/covered_array_nested.ll")
@@ -109,10 +111,10 @@ func TestCoveredArrayRevisitAfterReduction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := elideScratchPrefixInitializers(g.module); n != 2 {
+	if n := llvm.ElideScratchPrefixInitializers(g.module); n != 2 {
 		t.Fatalf("removed %d clears; want 2", n)
 	}
-	if n := unrollGuardedReductionsForTest(g.module); n != 1 {
+	if n := llvm.UnrollGuardedReductionsForTest(g.module); n != 1 {
 		t.Fatalf("unrolled %d reductions; want 1", n)
 	}
 	if strings.Contains(g.printModule(), "!elisa.covered-array-revisit") {
@@ -124,7 +126,7 @@ func TestCoveredArrayRevisitAfterReduction(t *testing.T) {
 }
 
 func TestCoveredArrayRevisitSkipsLargeModule(t *testing.T) {
-	if runtime.GOARCH != "arm64" || !scratchPrefixSupported() {
+	if runtime.GOARCH != "arm64" || !llvm.ScratchPrefixSupported() {
 		t.Skip("LLVM 23 AArch64 optimization")
 	}
 	data, err := os.ReadFile("testdata/covered_array_nested.ll")
@@ -140,10 +142,10 @@ func TestCoveredArrayRevisitSkipsLargeModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := elideScratchPrefixInitializers(g.module); n != 2 {
+	if n := llvm.ElideScratchPrefixInitializers(g.module); n != 2 {
 		t.Fatalf("removed %d clears; want 2", n)
 	}
-	if n := unrollGuardedReductionsForTest(g.module); n != 1 {
+	if n := llvm.UnrollGuardedReductionsForTest(g.module); n != 1 {
 		t.Fatalf("unrolled %d reductions; want 1", n)
 	}
 	got := g.printModule()

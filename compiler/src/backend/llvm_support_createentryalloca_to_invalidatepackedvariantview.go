@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -14,23 +15,23 @@ func llvmLocalName(name string) string {
 	return strings.ReplaceAll(name, "\x00", "$internal")
 }
 
-func (s *functionState) createEntryAllocaRaw(name string, t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) createEntryAllocaRaw(name string, t semantic.Type) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerType(t)
 	if err != nil {
 		return nil, err
 	}
-	builder := llvmCreateBuilderInContext(s.g.context)
-	defer llvmDisposeBuilder(builder)
-	entry := llvmGetEntryBasicBlock(s.fnValue)
-	first := llvmGetFirstInstruction(entry)
+	builder := llvm.CreateBuilderInContext(s.g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.GetEntryBasicBlock(s.fnValue)
+	first := llvm.GetFirstInstruction(entry)
 	if first != nil {
-		llvmPositionBuilderBefore(builder, first)
+		llvm.PositionBuilderBefore(builder, first)
 	} else {
-		llvmPositionBuilderAtEnd(builder, entry)
+		llvm.PositionBuilderAtEnd(builder, entry)
 	}
 	nameC := cString(llvmLocalName(name))
-	defer llvmFree(unsafe.Pointer(nameC))
-	alloca := llvmBuildAlloca(builder, llvmType, nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	alloca := llvm.BuildAlloca(builder, llvmType, nameC)
 	s.g.applyTypeAlignment(alloca, t)
 	return alloca, nil
 }
@@ -41,13 +42,13 @@ const largeCompilerTempHeapThresholdBytes = 64 * 1024
 // name. Large source locals are just as capable of exhausting the native stack as
 // compiler-generated workspaces (especially closed ADTs whose largest variant
 // contains fixed arrays), so every caller goes through the same size gate.
-func (s *functionState) createEntryAlloca(name string, t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) createEntryAlloca(name string, t semantic.Type) (llvm.ValueRef, error) {
 	return s.createTempStorage(name, t)
 }
 
 // createTempStorage keeps ordinary storage on the stack but moves very large
 // locals and compiler-generated workspaces to entry-dominating heap storage.
-func (s *functionState) createTempStorage(name string, t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) createTempStorage(name string, t semantic.Type) (llvm.ValueRef, error) {
 	sizeBytes, err := s.g.abiSizeOfType(t)
 	if err != nil {
 		return nil, err
@@ -71,19 +72,19 @@ func (s *functionState) createTempStorage(name string, t semantic.Type) (llvmIRV
 	if err != nil {
 		return nil, err
 	}
-	builder := llvmCreateBuilderInContext(s.g.context)
-	defer llvmDisposeBuilder(builder)
-	entry := llvmGetEntryBasicBlock(s.fnValue)
-	first := llvmGetFirstInstruction(entry)
+	builder := llvm.CreateBuilderInContext(s.g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.GetEntryBasicBlock(s.fnValue)
+	first := llvm.GetFirstInstruction(entry)
 	if first != nil {
-		llvmPositionBuilderBefore(builder, first)
+		llvm.PositionBuilderBefore(builder, first)
 	} else {
-		llvmPositionBuilderAtEnd(builder, entry)
+		llvm.PositionBuilderAtEnd(builder, entry)
 	}
-	sizeValue := llvmConstInt(llvmSizeType, llvmIRUnsignedLongLong(sizeBytes), 0)
+	sizeValue := llvm.ConstInt(llvmSizeType, llvm.UnsignedLongLong(sizeBytes), 0)
 	nameC := cString(llvmLocalName(name) + ".heap")
-	defer llvmFree(unsafe.Pointer(nameC))
-	ptr := llvmBuildCall2(builder, llvmMallocType, callee, llvmValueSlicePtr([]llvmIRValueRef{sizeValue}), 1, nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	ptr := llvm.BuildCall2(builder, llvmMallocType, callee, llvmValueSlicePtr([]llvm.ValueRef{sizeValue}), 1, nameC)
 	s.heapTemps = append(s.heapTemps, ptr)
 	return ptr, nil
 }
@@ -107,9 +108,9 @@ func (s *functionState) emitHeapTempCleanup() error {
 	// Void calls cannot have an LLVM result name, but LLVMBuildCall2 still
 	// requires a non-nil C string for the name argument.
 	emptyName := cString("")
-	defer llvmFree(unsafe.Pointer(emptyName))
+	defer llvm.Free(unsafe.Pointer(emptyName))
 	for i := len(s.heapTemps) - 1; i >= 0; i-- {
-		llvmBuildCall2(s.builder, llvmFreeType, callee, llvmValueSlicePtr([]llvmIRValueRef{s.heapTemps[i]}), 1, emptyName)
+		llvm.BuildCall2(s.builder, llvmFreeType, callee, llvmValueSlicePtr([]llvm.ValueRef{s.heapTemps[i]}), 1, emptyName)
 	}
 	return nil
 }
@@ -117,7 +118,7 @@ func (s *functionState) emitHeapTempCleanup() error {
 // createEntryAllocaZeroed allocas in the entry block AND stores a zero value there, so the slot is
 // initialized exactly ONCE per function call. Used for loop-reset regions: the arena is zeroed
 // before the loop, then reset (not re-created) each iteration so its blocks are reused.
-func (s *functionState) createEntryAllocaZeroed(name string, t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) createEntryAllocaZeroed(name string, t semantic.Type) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerType(t)
 	if err != nil {
 		return nil, err
@@ -126,28 +127,28 @@ func (s *functionState) createEntryAllocaZeroed(name string, t semantic.Type) (l
 	if err != nil {
 		return nil, err
 	}
-	builder := llvmCreateBuilderInContext(s.g.context)
-	defer llvmDisposeBuilder(builder)
-	entry := llvmGetEntryBasicBlock(s.fnValue)
-	first := llvmGetFirstInstruction(entry)
+	builder := llvm.CreateBuilderInContext(s.g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.GetEntryBasicBlock(s.fnValue)
+	first := llvm.GetFirstInstruction(entry)
 	if first != nil {
-		llvmPositionBuilderBefore(builder, first)
+		llvm.PositionBuilderBefore(builder, first)
 	} else {
-		llvmPositionBuilderAtEnd(builder, entry)
+		llvm.PositionBuilderAtEnd(builder, entry)
 	}
 	nameC := cString(llvmLocalName(name))
-	defer llvmFree(unsafe.Pointer(nameC))
-	alloca := llvmBuildAlloca(builder, llvmType, nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	alloca := llvm.BuildAlloca(builder, llvmType, nameC)
 	s.g.applyTypeAlignment(alloca, t)
-	llvmBuildStore(builder, zero, alloca)
+	llvm.BuildStore(builder, zero, alloca)
 	return alloca, nil
 }
 func (s *functionState) currentBlockTerminated() bool {
-	block := llvmGetInsertBlock(s.builder)
+	block := llvm.GetInsertBlock(s.builder)
 	if block == nil {
 		return true
 	}
-	return llvmGetBasicBlockTerminator(block) != nil
+	return llvm.GetBasicBlockTerminator(block) != nil
 }
 func (s *functionState) pushScope() {
 	var scope *codegenScope
@@ -413,13 +414,13 @@ func stackTagArgIdentName(e ast.Expr) (string, bool) {
 // annotated with that region, read the matching argument's region, and pass
 // that region's arena from the caller's region environment. Order matches the
 // hidden params appended by lowerFunctionType.
-func (s *functionState) resolveRegionArenaArgs(expr *ast.CallExpr, fn *semantic.FuncType, loweredArgs []ast.Expr, emittedArgs []llvmIRValueRef) ([]llvmIRValueRef, error) {
+func (s *functionState) resolveRegionArenaArgs(expr *ast.CallExpr, fn *semantic.FuncType, loweredArgs []ast.Expr, emittedArgs []llvm.ValueRef) ([]llvm.ValueRef, error) {
 	if s == nil || expr == nil || fn == nil || len(fn.RegionParams) == 0 {
 		return nil, nil
 	}
-	out := make([]llvmIRValueRef, 0, len(fn.RegionParams))
+	out := make([]llvm.ValueRef, 0, len(fn.RegionParams))
 	for _, regionParam := range fn.RegionParams {
-		var arena llvmIRValueRef
+		var arena llvm.ValueRef
 		for i, p := range fn.Params {
 			if matchedRegionName(p, p, regionParam) == "" && containerRegionName(p) != regionParam {
 				continue
@@ -509,17 +510,17 @@ func (s *functionState) resolveRegionArenaArgs(expr *ast.CallExpr, fn *semantic.
 	}
 	return out, nil
 }
-func (s *functionState) treeOwnerArenaRefValue(owner treeAllocOwnerBinding, name string) (llvmIRValueRef, error) {
+func (s *functionState) treeOwnerArenaRefValue(owner treeAllocOwnerBinding, name string) (llvm.ValueRef, error) {
 	if owner.arenaRef != nil {
 		return owner.arenaRef, nil
 	}
 	if owner.arenaRefPtr != nil {
-		ptrType := llvmPointerTypeInContext(s.g.context, 0)
-		return llvmBuildLoad2(s.builder, ptrType, owner.arenaRefPtr, cStringFree(name)), nil
+		ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+		return llvm.BuildLoad2(s.builder, ptrType, owner.arenaRefPtr, cStringFree(name)), nil
 	}
 	return nil, nil
 }
-func (s *functionState) bindImplicitTreeOwnerParam(name string, t semantic.Type, ptr llvmIRValueRef, value llvmIRValueRef) {
+func (s *functionState) bindImplicitTreeOwnerParam(name string, t semantic.Type, ptr llvm.ValueRef, value llvm.ValueRef) {
 	if s == nil || s.treeAllocOwner.arenaRef != nil || s.treeAllocOwner.arenaRefPtr != nil {
 		return
 	}

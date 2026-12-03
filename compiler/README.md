@@ -7,6 +7,7 @@ Start with the [repository README](../README.md) for prerequisites and a first E
 | Path | Purpose |
 | --- | --- |
 | [`src/`](src/) | CLI, lexer, parser, semantic analysis, and LLVM code generation |
+| [`src/backend/llvm/`](src/backend/llvm/) | LLVM C API bindings and C helpers; the rest of the code generator makes no cgo calls of its own |
 | [`cmd/compilereuse/`](cmd/compilereuse/) | Compile-output reuse program for Stage0 builds; the logic is in [`internal/compilereuse/`](internal/compilereuse/) |
 | [`runtime/elisacore_std/`](runtime/elisacore_std/) | Elisa runtime and standard library |
 | [`test/`](test/) | Go-based compiler fixture suites |

@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) packedEnumFieldHandleValue(expr ast.Expr, objectType semantic.Type, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) packedEnumFieldHandleValue(expr ast.Expr, objectType semantic.Type, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	if refType, ok := objectType.(*semantic.RefType); ok {
 		if refEnum, ok := refType.Elem.(*semantic.EnumType); ok && refEnum == enumType {
 			refValue, _, err := s.emitExpr(expr, objectType)
@@ -24,7 +25,7 @@ func (s *functionState) packedEnumFieldHandleValue(expr ast.Expr, objectType sem
 	}
 	return handleValue, nil
 }
-func (s *functionState) emitRawMemcpy(dstPtr llvmIRValueRef, srcPtr llvmIRValueRef, byteCount uint64, name string) error {
+func (s *functionState) emitRawMemcpy(dstPtr llvm.ValueRef, srcPtr llvm.ValueRef, byteCount uint64, name string) error {
 	if byteCount == 0 {
 		return nil
 	}
@@ -43,11 +44,11 @@ func (s *functionState) emitRawMemcpy(dstPtr llvmIRValueRef, srcPtr llvmIRValueR
 	if err != nil {
 		return err
 	}
-	byteCountValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(byteCount), 0)
-	_ = s.buildCall(memcpyLLVMType, memcpyCallee, []llvmIRValueRef{dstPtr, srcPtr, byteCountValue}, name)
+	byteCountValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(byteCount), 0)
+	_ = s.buildCall(memcpyLLVMType, memcpyCallee, []llvm.ValueRef{dstPtr, srcPtr, byteCountValue}, name)
 	return nil
 }
-func (s *functionState) emitByteOffsetPtr(basePtr llvmIRValueRef, byteOffset uint64, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitByteOffsetPtr(basePtr llvm.ValueRef, byteOffset uint64, name string) (llvm.ValueRef, error) {
 	i8Type := s.g.namedType("u8")
 	i8LLVMType, err := s.g.lowerType(i8Type)
 	if err != nil {
@@ -57,10 +58,10 @@ func (s *functionState) emitByteOffsetPtr(basePtr llvmIRValueRef, byteOffset uin
 	if err != nil {
 		return nil, err
 	}
-	indices := []llvmIRValueRef{llvmConstInt(usizeType, llvmIRUnsignedLongLong(byteOffset), 0)}
-	return llvmBuildGEP2(s.builder, i8LLVMType, basePtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(name)), nil
+	indices := []llvm.ValueRef{llvm.ConstInt(usizeType, llvm.UnsignedLongLong(byteOffset), 0)}
+	return llvm.BuildGEP2(s.builder, i8LLVMType, basePtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(name)), nil
 }
-func (s *functionState) emitPackedSideTableFieldRead(handleValue llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding, fieldType semantic.Type, sideWordOffset uint64, wordCount uint64, origin packedReadOriginKey, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedSideTableFieldRead(handleValue llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding, fieldType semantic.Type, sideWordOffset uint64, wordCount uint64, origin packedReadOriginKey, name string) (llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("packed side-table field read requires packed enum metadata")
 	}
@@ -77,7 +78,7 @@ func (s *functionState) emitPackedSideTableFieldRead(handleValue llvmIRValueRef,
 // emitPackedSideTableFieldReadWithOps is the ops-based core of the side-table read: it assembles the
 // field value from its parallel side column(s) given an already-resolved store ops. Callers that hold
 // a *packedStoreOps directly (the column scan) use it without a packedStoreBinding round-trip.
-func (s *functionState) emitPackedSideTableFieldReadWithOps(ops *packedStoreOps, handleValue llvmIRValueRef, enumType *semantic.EnumType, fieldType semantic.Type, sideWordOffset uint64, wordCount uint64, origin packedReadOriginKey, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedSideTableFieldReadWithOps(ops *packedStoreOps, handleValue llvm.ValueRef, enumType *semantic.EnumType, fieldType semantic.Type, sideWordOffset uint64, wordCount uint64, origin packedReadOriginKey, name string) (llvm.ValueRef, error) {
 	fieldSizeBytes, err := s.g.abiSizeOfType(fieldType)
 	if err != nil {
 		return nil, err
@@ -93,7 +94,7 @@ func (s *functionState) emitPackedSideTableFieldReadWithOps(ops *packedStoreOps,
 	if err != nil {
 		return nil, err
 	}
-	llvmBuildStore(s.builder, llvmConstNull(fieldLLVMType), fieldPtr)
+	llvm.BuildStore(s.builder, llvm.ConstNull(fieldLLVMType), fieldPtr)
 	wordBytes := uint64(s.g.wordBits / 8)
 	if wordBytes == 0 {
 		wordBytes = 8
@@ -103,7 +104,7 @@ func (s *functionState) emitPackedSideTableFieldReadWithOps(ops *packedStoreOps,
 		if err != nil {
 			return nil, err
 		}
-		wordValue, err := ops.loadSideWordAtOrigin(handleValue, llvmConstInt(wordOffsetValue, llvmIRUnsignedLongLong(sideWordOffset+i), 0), origin, name+".word")
+		wordValue, err := ops.loadSideWordAtOrigin(handleValue, llvm.ConstInt(wordOffsetValue, llvm.UnsignedLongLong(sideWordOffset+i), 0), origin, name+".word")
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +112,7 @@ func (s *functionState) emitPackedSideTableFieldReadWithOps(ops *packedStoreOps,
 		if err != nil {
 			return nil, err
 		}
-		llvmBuildStore(s.builder, wordValue, wordPtr)
+		llvm.BuildStore(s.builder, wordValue, wordPtr)
 		dstPtr, err := s.emitByteOffsetPtr(fieldPtr, i*wordBytes, name+".dst")
 		if err != nil {
 			return nil, err

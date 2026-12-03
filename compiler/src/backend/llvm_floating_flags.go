@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 )
 
@@ -40,15 +41,15 @@ func (s *functionState) fpStrict() bool {
 
 // fpRelaxedTier applies the strict, fast-math or fold-reassociation tier to v and reports whether
 // one of them decided the flags; false means the default tier applies.
-func (s *functionState) fpRelaxedTier(v llvmIRValueRef) bool {
+func (s *functionState) fpRelaxedTier(v llvm.ValueRef) bool {
 	switch {
 	case s.fpStrict():
 		return true
 	case s.fnFastMath():
-		llvmSetFPFast(v)
+		llvm.SetFPFast(v)
 		return true
 	case s.reduceReassocScope > 0:
-		llvmSetFPReassoc(v)
+		llvm.SetFPReassoc(v)
 		return true
 	}
 	return false
@@ -56,7 +57,7 @@ func (s *functionState) fpRelaxedTier(v llvmIRValueRef) bool {
 
 // fpMultiply flags an fmul. In the default tier it carries no flags until an enclosing add or
 // subtract in the same expression marks it contractable (fpAddSub).
-func (s *functionState) fpMultiply(v llvmIRValueRef) llvmIRValueRef {
+func (s *functionState) fpMultiply(v llvm.ValueRef) llvm.ValueRef {
 	s.fpRelaxedTier(v)
 	return v
 }
@@ -64,37 +65,37 @@ func (s *functionState) fpMultiply(v llvmIRValueRef) llvmIRValueRef {
 // fpAddSub flags an fadd/fsub. In the default tier, an operand that is a direct float product in the
 // same expression (operandExpressions[i] is `x * y`, parentheses aside, and lowered to an fmul) is
 // marked contractable together with the add, which lets the backend form one fused multiply-add.
-func (s *functionState) fpAddSub(v llvmIRValueRef, operands [2]llvmIRValueRef, operandExpressions [2]ast.Expr) llvmIRValueRef {
+func (s *functionState) fpAddSub(v llvm.ValueRef, operands [2]llvm.ValueRef, operandExpressions [2]ast.Expr) llvm.ValueRef {
 	if s.fpRelaxedTier(v) {
 		return v
 	}
 	contracted := false
 	for index, operand := range operands {
-		if isDirectProductExpression(operandExpressions[index]) && llvmIsFMul(operand) {
-			llvmSetFPContract(operand)
+		if isDirectProductExpression(operandExpressions[index]) && llvm.IsFMul(operand) {
+			llvm.SetFPContract(operand)
 			contracted = true
 		}
 	}
 	if contracted {
-		llvmSetFPContract(v)
+		llvm.SetFPContract(v)
 	}
 	return v
 }
 
 // fpDivide flags an fdiv: reciprocal formation only in the default tier.
-func (s *functionState) fpDivide(v llvmIRValueRef) llvmIRValueRef {
+func (s *functionState) fpDivide(v llvm.ValueRef) llvm.ValueRef {
 	if !s.fpRelaxedTier(v) {
-		llvmSetFPReciprocal(v)
+		llvm.SetFPReciprocal(v)
 	}
 	return v
 }
 
 // fpAugmented flags a compound float assignment like the binary operator it spells: `total += a * b`
 // is one expression, so its product may fuse into the add (clang contracts it too).
-func (s *functionState) fpAugmented(op lexer.TokenKind, result, current, value llvmIRValueRef, valueExpression ast.Expr) {
+func (s *functionState) fpAugmented(op lexer.TokenKind, result, current, value llvm.ValueRef, valueExpression ast.Expr) {
 	switch op {
 	case lexer.TOKEN_PLUSEQ, lexer.TOKEN_MINUSEQ:
-		s.fpAddSub(result, [2]llvmIRValueRef{current, value}, [2]ast.Expr{nil, valueExpression})
+		s.fpAddSub(result, [2]llvm.ValueRef{current, value}, [2]ast.Expr{nil, valueExpression})
 	case lexer.TOKEN_STAREQ:
 		s.fpMultiply(result)
 	case lexer.TOKEN_SLASHEQ:

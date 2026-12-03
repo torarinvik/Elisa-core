@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestValidatedIndexBounds(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	data, err := os.ReadFile("testdata/index_bounds.ll")

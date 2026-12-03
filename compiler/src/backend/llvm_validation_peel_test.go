@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 const validationPeelIR = `
@@ -56,8 +58,8 @@ func TestValidationPeelLoopSafety(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			n := peelSmallValidationLoops(g.module)
-			want := tc.change && tableUnrollSupported()
+			n := llvm.PeelSmallValidationLoops(g.module)
+			want := tc.change && llvm.TableUnrollSupported()
 			if (n != 0) != want {
 				t.Fatalf("peeled %d, want change %v", n, want)
 			}
@@ -87,7 +89,7 @@ func TestValidationPeelCacheIdentity(t *testing.T) {
 }
 
 func TestValidationPeelRuntime(t *testing.T) {
-	if !tableUnrollSupported() {
+	if !llvm.TableUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	clang, err := exec.LookPath("clang")
@@ -99,7 +101,7 @@ func TestValidationPeelRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := peelSmallValidationLoops(g.module); n != 1 {
+	if n := llvm.PeelSmallValidationLoops(g.module); n != 1 {
 		t.Fatalf("peeled %d loops", n)
 	}
 	if err := g.verify(); err != nil {

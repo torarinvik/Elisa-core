@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/parser"
 	"elisacore/src/semantic"
@@ -28,7 +29,7 @@ func TestRetainedGenericFunctionBinderDiskABI(t *testing.T) {
 	a, b := "binder_address_a", ""
 	for i := 0; i < 20; i++ {
 		candidate := fmt.Sprintf("binder_address_b%d", i)
-		if partitionOwner(a, 4) != partitionOwner(candidate, 4) {
+		if llvm.PartitionOwner(a, 4) != llvm.PartitionOwner(candidate, 4) {
 			b = candidate
 			break
 		}

@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,7 @@ func TestOptimizedModuleDiskCacheAcrossProcesses(t *testing.T) {
 		compileInput := func() (*llvmGenerator, error) {
 			return compileLLVMModuleConfigured(result, level, DefaultPackedLoweringProfile(), "", debug, false, func(g *llvmGenerator) {
 				if !debug {
-					discardLLVMValueNames(g.context)
+					llvm.DiscardLLVMValueNames(g.context)
 				}
 			})
 		}

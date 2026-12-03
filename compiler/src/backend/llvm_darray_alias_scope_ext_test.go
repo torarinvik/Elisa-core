@@ -100,12 +100,12 @@ func TestOptimizationAAPipelineIncludesScevAAInBothPaths(t *testing.T) {
 	if !strings.Contains(optimizationAAPipeline, "scev-aa") || !strings.Contains(optimizationAAPipeline, "basic-aa") {
 		t.Fatalf("optimizationAAPipeline lost a required analysis: %q", optimizationAAPipeline)
 	}
-	src, err := os.ReadFile("parallel_emit.c")
+	src, err := os.ReadFile("llvm/parallel_emit.c")
 	if err != nil {
-		t.Fatalf("read parallel_emit.c: %v", err)
+		t.Fatalf("read llvm/parallel_emit.c: %v", err)
 	}
 	if !strings.Contains(string(src), `LLVMPassBuilderOptionsSetAAPipeline(options, "`+optimizationAAPipeline+`")`) {
-		t.Fatalf("parallel_emit.c part_optimize must use the same AA pipeline %q", optimizationAAPipeline)
+		t.Fatalf("llvm/parallel_emit.c part_optimize must use the same AA pipeline %q", optimizationAAPipeline)
 	}
 }
 
@@ -113,12 +113,12 @@ func TestOptimizationInlinerThresholdO3InBothPaths(t *testing.T) {
 	if optimizationInlinerThreshold(OptimizationLevel3) != optimizationInlinerThresholdO3 || optimizationInlinerThreshold(OptimizationLevel2) != 0 {
 		t.Fatalf("inliner threshold must apply at -O3 only")
 	}
-	src, err := os.ReadFile("parallel_emit.c")
+	src, err := os.ReadFile("llvm/parallel_emit.c")
 	if err != nil {
-		t.Fatalf("read parallel_emit.c: %v", err)
+		t.Fatalf("read llvm/parallel_emit.c: %v", err)
 	}
 	want := "LLVMPassBuilderOptionsSetInlinerThreshold(options, " + strconv.Itoa(optimizationInlinerThresholdO3) + ")"
 	if !strings.Contains(string(src), want) {
-		t.Fatalf("parallel_emit.c part_optimize must use the same -O3 inliner threshold (%s)", want)
+		t.Fatalf("llvm/parallel_emit.c part_optimize must use the same -O3 inliner threshold (%s)", want)
 	}
 }

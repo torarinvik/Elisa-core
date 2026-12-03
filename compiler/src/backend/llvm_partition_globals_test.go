@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestPartitionedExportedGlobalAliasDiskEditAndRevert(t *testing.T) {
@@ -132,7 +134,7 @@ func TestPartitionedSourceGlobalDiskEditAndRevert(t *testing.T) {
 	nameInPart := func(prefix string, part int) string {
 		for i := 0; ; i++ {
 			name := fmt.Sprintf("%s%d", prefix, i)
-			if partitionOwner(name, 4) == part {
+			if llvm.PartitionOwner(name, 4) == part {
 				return name
 			}
 		}

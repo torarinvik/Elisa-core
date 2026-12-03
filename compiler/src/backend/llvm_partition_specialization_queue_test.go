@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -30,7 +31,7 @@ func partitionQueueGenericBaseForTypeOwner(t testing.TB, prefix string, parts, o
 		if err != nil {
 			t.Fatal(err)
 		}
-		if partitionOwner(symbol, parts) == owner {
+		if llvm.PartitionOwner(symbol, parts) == owner {
 			return base
 		}
 	}
@@ -58,7 +59,7 @@ func TestPartitionedO0NestedPackedAggregateSpecializationLinksAndRuns(t *testing
 		t.Fatal(err)
 	}
 	relay := partitionQueueOrdinaryNameForOwner(t, "packed_queue_relay", parts, 2)
-	if partitionOwner(outerSymbol, parts) == partitionOwner(relay, parts) {
+	if llvm.PartitionOwner(outerSymbol, parts) == llvm.PartitionOwner(relay, parts) {
 		t.Fatal("fixture requires the generic owner to have no direct caller")
 	}
 	source := fmt.Sprintf(`struct Record[T] layout(packed):
@@ -174,7 +175,7 @@ func partitionQueueOrdinaryNameForOwner(t testing.TB, prefix string, parts, owne
 	t.Helper()
 	for index := 0; index < 10000; index++ {
 		name := fmt.Sprintf("%s_%d", prefix, index)
-		if partitionOwner(name, parts) == owner {
+		if llvm.PartitionOwner(name, parts) == owner {
 			return name
 		}
 	}
@@ -370,7 +371,7 @@ def %s() -> i64:
 	queue := newPartitionSpecializationQueue()
 	part := 1
 	g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
-		g.partBody = func(name string) bool { return partitionOwner(name, parts) == part }
+		g.partBody = func(name string) bool { return llvm.PartitionOwner(name, parts) == part }
 		g.partitionGlobalDeclarationsOnly = part != 0
 		g.partitionSpecializationQueue = queue
 		g.partitionSpecializationParts = parts

@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "push" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -39,7 +40,7 @@ func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	var rowIndexValue llvmIRValueRef
+	var rowIndexValue llvm.ValueRef
 	var rowIndexType semantic.Type
 	for i, name := range storeType.StoreFieldOrder {
 		fieldPtr, darrayType, err := s.emitBuiltinStoreFieldDArrayPtr(storePtr, loweredStoreType, name)
@@ -58,12 +59,12 @@ func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvmIRValu
 		if err != nil {
 			return nil, nil, true, err
 		}
-		currentCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("store."+name+".push.count"))
+		currentCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("store."+name+".push.count"))
 		if i == 0 {
 			rowIndexValue = currentCount
 			rowIndexType = usizeType
 		}
-		neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvmConstInt(usizeLLVMType, 1, 0), "store."+name+".push.needed")
+		neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvm.ConstInt(usizeLLVMType, 1, 0), "store."+name+".push.needed")
 		if err != nil {
 			return nil, nil, true, err
 		}
@@ -74,15 +75,15 @@ func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvmIRValu
 		if err != nil {
 			return nil, nil, true, err
 		}
-		voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-		itemsValue := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("store."+name+".push.items"))
+		voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+		itemsValue := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("store."+name+".push.items"))
 		elemLLVMType, err := s.g.lowerType(darrayType.Elem)
 		if err != nil {
 			return nil, nil, true, err
 		}
-		slotPtr := llvmBuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvmIRValueRef{currentCount}), 1, cStringFree("store."+name+".push.slot"))
-		llvmBuildStore(s.builder, itemValue, slotPtr)
-		llvmBuildStore(s.builder, neededValue, countPtr)
+		slotPtr := llvm.BuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvm.ValueRef{currentCount}), 1, cStringFree("store."+name+".push.slot"))
+		llvm.BuildStore(s.builder, itemValue, slotPtr)
+		llvm.BuildStore(s.builder, neededValue, countPtr)
 	}
 	resultType := builtinStorePushResultType(storeType, s.g.namedType("u32"))
 	if storeType.StoreDecl != nil && storeType.StoreDecl.Soa {
@@ -97,7 +98,7 @@ func (s *functionState) emitBuiltinStorePushCall(expr *ast.CallExpr) (llvmIRValu
 	}
 	return storePtr, resultType, true, nil
 }
-func (s *functionState) emitBuiltinStoreReserveCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStoreReserveCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "reserve" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -143,7 +144,7 @@ func (s *functionState) emitBuiltinStoreReserveCall(expr *ast.CallExpr) (llvmIRV
 	}
 	return storePtr, builtinStoreResultRefType(storeType), true, nil
 }
-func (s *functionState) emitBuiltinStoreClearCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStoreClearCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "clear" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -173,11 +174,11 @@ func (s *functionState) emitBuiltinStoreClearCall(expr *ast.CallExpr) (llvmIRVal
 		if err != nil {
 			return nil, nil, true, err
 		}
-		llvmBuildStore(s.builder, llvmConstInt(usizeLLVMType, 0, 0), countPtr)
+		llvm.BuildStore(s.builder, llvm.ConstInt(usizeLLVMType, 0, 0), countPtr)
 	}
 	return storePtr, builtinStoreResultRefType(storeType), true, nil
 }
-func (s *functionState) emitBuiltinStoreTruncateCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStoreTruncateCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "truncate" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -211,19 +212,19 @@ func (s *functionState) emitBuiltinStoreTruncateCall(expr *ast.CallExpr) (llvmIR
 		if err != nil {
 			return nil, nil, true, err
 		}
-		currentCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("store."+name+".truncate.count"))
-		shouldStore := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), limitValue, currentCount, cStringFree("store."+name+".truncate.lt"))
-		storeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("store."+name+".truncate.store"))
-		mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("store."+name+".truncate.merge"))
-		llvmBuildCondBr(s.builder, shouldStore, storeBB, mergeBB)
-		llvmPositionBuilderAtEnd(s.builder, storeBB)
-		llvmBuildStore(s.builder, limitValue, countPtr)
-		llvmBuildBr(s.builder, mergeBB)
-		llvmPositionBuilderAtEnd(s.builder, mergeBB)
+		currentCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("store."+name+".truncate.count"))
+		shouldStore := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), limitValue, currentCount, cStringFree("store."+name+".truncate.lt"))
+		storeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("store."+name+".truncate.store"))
+		mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("store."+name+".truncate.merge"))
+		llvm.BuildCondBr(s.builder, shouldStore, storeBB, mergeBB)
+		llvm.PositionBuilderAtEnd(s.builder, storeBB)
+		llvm.BuildStore(s.builder, limitValue, countPtr)
+		llvm.BuildBr(s.builder, mergeBB)
+		llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	}
 	return storePtr, builtinStoreResultRefType(storeType), true, nil
 }
-func (s *functionState) emitBuiltinStoreRowsCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStoreRowsCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "rows" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -248,11 +249,11 @@ func (s *functionState) emitBuiltinStoreRowsCall(expr *ast.CallExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	value := llvmGetUndef(rowViewLLVMType)
-	value = llvmBuildInsertValue(s.builder, value, storePtr, 0, cStringFree("store.rows.store"))
+	value := llvm.GetUndef(rowViewLLVMType)
+	value = llvm.BuildInsertValue(s.builder, value, storePtr, 0, cStringFree("store.rows.store"))
 	return value, resultType, true, nil
 }
-func (s *functionState) emitBuiltinStoreRowsFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinStoreRowsFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Field != "rows" || expr.Object == nil {
 		return nil, nil, false, nil
 	}
@@ -273,11 +274,11 @@ func (s *functionState) emitBuiltinStoreRowsFieldExpr(expr *ast.FieldExpr) (llvm
 	if err != nil {
 		return nil, nil, true, err
 	}
-	value := llvmGetUndef(rowViewLLVMType)
-	value = llvmBuildInsertValue(s.builder, value, storePtr, 0, cStringFree("soa.rows.store"))
+	value := llvm.GetUndef(rowViewLLVMType)
+	value = llvm.BuildInsertValue(s.builder, value, storePtr, 0, cStringFree("soa.rows.store"))
 	return value, resultType, true, nil
 }
-func (s *functionState) emitBuiltinSOACountFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinSOACountFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Field != "count" || expr.Object == nil {
 		return nil, nil, false, nil
 	}
@@ -296,7 +297,7 @@ func (s *functionState) emitBuiltinSOACountFieldExpr(expr *ast.FieldExpr) (llvmI
 	}
 	return countValue, s.g.namedType("usize"), true, nil
 }
-func (s *functionState) emitBuiltinSOARowIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinSOARowIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Fallback != nil {
 		return nil, nil, false, nil
 	}
@@ -327,12 +328,12 @@ func (s *functionState) emitBuiltinSOARowIndexExpr(expr *ast.IndexExpr) (llvmIRV
 	if err != nil {
 		return nil, nil, true, err
 	}
-	rowValue := llvmGetUndef(rowLLVMType)
-	rowValue = llvmBuildInsertValue(s.builder, rowValue, storePtr, 0, cStringFree("soa.row.store"))
-	rowValue = llvmBuildInsertValue(s.builder, rowValue, indexValue, 1, cStringFree("soa.row.index"))
+	rowValue := llvm.GetUndef(rowLLVMType)
+	rowValue = llvm.BuildInsertValue(s.builder, rowValue, storePtr, 0, cStringFree("soa.row.store"))
+	rowValue = llvm.BuildInsertValue(s.builder, rowValue, indexValue, 1, cStringFree("soa.row.index"))
 	return rowValue, resultType, true, nil
 }
-func (s *functionState) emitBuiltinSOAValidCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinSOAValidCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "valid" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -362,10 +363,10 @@ func (s *functionState) emitBuiltinSOAValidCall(expr *ast.CallExpr) (llvmIRValue
 	if err != nil {
 		return nil, nil, true, err
 	}
-	value := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), rowValue, countValue, cStringFree("soa.valid"))
+	value := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), rowValue, countValue, cStringFree("soa.valid"))
 	return value, s.g.namedType("bool"), true, nil
 }
-func (s *functionState) emitReadableStoreReceiverPtr(receiver ast.Expr, receiverType semantic.Type, receiverRefType *semantic.RefType) (llvmIRValueRef, error) {
+func (s *functionState) emitReadableStoreReceiverPtr(receiver ast.Expr, receiverType semantic.Type, receiverRefType *semantic.RefType) (llvm.ValueRef, error) {
 	if receiverRefType != nil {
 		ptr, _, err := s.emitExpr(receiver, receiverRefType)
 		return ptr, err
@@ -382,16 +383,16 @@ func (s *functionState) emitReadableStoreReceiverPtr(receiver ast.Expr, receiver
 	if err != nil {
 		return nil, err
 	}
-	llvmBuildStore(s.builder, value, tempAlloca)
+	llvm.BuildStore(s.builder, value, tempAlloca)
 	return tempAlloca, nil
 }
-func (s *functionState) emitBuiltinStoreCountValue(storePtr llvmIRValueRef, storeType *semantic.StructType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitBuiltinStoreCountValue(storePtr llvm.ValueRef, storeType *semantic.StructType, name string) (llvm.ValueRef, error) {
 	if storeType == nil || len(storeType.StoreFieldOrder) == 0 {
 		usizeType, err := s.g.lowerType(s.g.namedType("usize"))
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstInt(usizeType, 0, 0), nil
+		return llvm.ConstInt(usizeType, 0, 0), nil
 	}
 	firstField := storeType.StoreFieldOrder[0]
 	columnPtr, darrayType, err := s.emitBuiltinStoreFieldDArrayPtr(storePtr, storeType, firstField)

@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -11,7 +12,7 @@ import (
 // (semantic.Result.ReassignReclaims proves nothing else references it). It runs after the new value
 // has been computed and before it is stored, so the old header is still in the slot. A darray whose
 // growth arena cannot be resolved here is simply not reclaimed.
-func (s *functionState) emitReassignReclaim(n *ast.AssignStmt, slotPtr llvmIRValueRef, targetType semantic.Type) error {
+func (s *functionState) emitReassignReclaim(n *ast.AssignStmt, slotPtr llvm.ValueRef, targetType semantic.Type) error {
 	darrayType, ok := semantic.StripAggregateStateType(targetType).(*semantic.DArrayType)
 	if !ok || darrayType == nil {
 		return nil
@@ -43,15 +44,15 @@ func (s *functionState) emitReassignReclaim(n *ast.AssignStmt, slotPtr llvmIRVal
 	if err != nil {
 		return err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	oldItems := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("reclaim.old.items"))
-	oldCapacity := llvmBuildLoad2(s.builder, usizeLLVMType, capacityPtr, cStringFree("reclaim.old.capacity"))
-	isNull := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), oldItems, llvmConstPointerNull(voidPtrType), cStringFree("reclaim.old.null"))
-	freeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("reclaim.free"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("reclaim.cont"))
-	llvmBuildCondBr(s.builder, isNull, contBB, freeBB)
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	oldItems := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree("reclaim.old.items"))
+	oldCapacity := llvm.BuildLoad2(s.builder, usizeLLVMType, capacityPtr, cStringFree("reclaim.old.capacity"))
+	isNull := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), oldItems, llvm.ConstPointerNull(voidPtrType), cStringFree("reclaim.old.null"))
+	freeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("reclaim.free"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("reclaim.cont"))
+	llvm.BuildCondBr(s.builder, isNull, contBB, freeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, freeBB)
+	llvm.PositionBuilderAtEnd(s.builder, freeBB)
 	oldBytes, err := s.emitCheckedElemByteCount(oldCapacity, elemSize, "reclaim.old")
 	if err != nil {
 		return err
@@ -70,9 +71,9 @@ func (s *functionState) emitReassignReclaim(n *ast.AssignStmt, slotPtr llvmIRVal
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmType, callee, []llvmIRValueRef{owner.arenaRef, oldItems, oldBytes}, "")
-	llvmBuildBr(s.builder, contBB)
+	s.buildCall(llvmType, callee, []llvm.ValueRef{owner.arenaRef, oldItems, oldBytes}, "")
+	llvm.BuildBr(s.builder, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }

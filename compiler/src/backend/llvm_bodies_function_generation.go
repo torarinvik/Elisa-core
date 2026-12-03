@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func (g *llvmGenerator) defineFunctionBody(decl *ast.FuncDecl, fnType *semantic.FuncType, fnValue llvmIRValueRef) error {
+func (g *llvmGenerator) defineFunctionBody(decl *ast.FuncDecl, fnType *semantic.FuncType, fnValue llvm.ValueRef) error {
 	return g.defineFunctionBodyWithBindings(decl, fnType, fnValue, nil)
 }
 func backendExplicitParamCount(fnType *semantic.FuncType, decl *ast.FuncDecl) int {
@@ -27,15 +28,15 @@ func backendExplicitParamCount(fnType *semantic.FuncType, decl *ast.FuncDecl) in
 	}
 	return len(fnType.Params)
 }
-func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnType *semantic.FuncType, fnValue llvmIRValueRef, typeBindings map[string]semantic.Type) error {
+func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnType *semantic.FuncType, fnValue llvm.ValueRef, typeBindings map[string]semantic.Type) error {
 	if decl == nil || fnType == nil || fnValue == nil {
 		return fmt.Errorf("cannot define function body without declaration, type, and value")
 	}
-	if llvmCountBasicBlocks(fnValue) != 0 {
+	if llvm.CountBasicBlocks(fnValue) != 0 {
 		return nil
 	}
 	if g.bodyDepth == 0 && g.partBody != nil {
-		if llvmGetLinkage(fnValue) == llvmExternalLinkage && !g.partBody(llvmValueName(fnValue)) {
+		if llvm.GetLinkage(fnValue) == llvm.ExternalLinkage && !g.partBody(llvm.ValueName(fnValue)) {
 			return nil
 		}
 	}
@@ -59,13 +60,13 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 	}
 	bodyStatements := g.functionBodyForInputRead(decl, "function-emission")
 
-	builder := llvmCreateBuilderInContext(g.context)
-	defer llvmDisposeBuilder(builder)
+	builder := llvm.CreateBuilderInContext(g.context)
+	defer llvm.DisposeBuilder(builder)
 
 	entryName := cString("entry")
-	defer llvmFree(unsafe.Pointer(entryName))
-	entry := llvmAppendBasicBlockInContext(g.context, fnValue, entryName)
-	llvmPositionBuilderAtEnd(builder, entry)
+	defer llvm.Free(unsafe.Pointer(entryName))
+	entry := llvm.AppendBasicBlockInContext(g.context, fnValue, entryName)
+	llvm.PositionBuilderAtEnd(builder, entry)
 
 	state := &functionState{
 		g:                 g,
@@ -75,7 +76,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 		builder:           builder,
 		typeMap:           typeBindings,
 		adoptedEscapeBody: bodyStatements,
-		mainReturnsStatus: decl.Name == "main" && isVoidType(fnType.Return) && llvmGoString(llvmGetValueName(fnValue)) == "main",
+		mainReturnsStatus: decl.Name == "main" && isVoidType(fnType.Return) && llvm.GoString(llvm.GetValueName(fnValue)) == "main",
 	}
 	// A signature-level `can[Scalar]` grants the whole body; `can Scalar:` blocks nest on top
 	// (see the CanStmt case in emitStmt).
@@ -101,10 +102,10 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 	abiCABI := funcTypeIsCABI(fnType)
 	paramOffset := abiLayout.paramBase()
 	if abiLayout.errorUnionOut {
-		state.resultSlot = llvmGetParam(fnValue, 0)
+		state.resultSlot = llvm.GetParam(fnValue, 0)
 	}
 	if abiLayout.sret {
-		state.resultSlot = llvmGetParam(fnValue, llvmIRUnsigned(abiLayout.sretParamPos()))
+		state.resultSlot = llvm.GetParam(fnValue, llvm.Unsigned(abiLayout.sretParamPos()))
 		state.sretReturn = true
 	}
 
@@ -114,7 +115,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 			return nil
 		}
 		paramType := fnType.Params[typeIndex]
-		paramValue := llvmGetParam(fnValue, llvmIRUnsigned(llvmIndex+paramOffset))
+		paramValue := llvm.GetParam(fnValue, llvm.Unsigned(llvmIndex+paramOffset))
 		// docs/126 D1: a drop-typed parameter was MOVED in, so this frame owns it and
 		// must run its `__drop__` on the way out. Give it a private alloca even in the
 		// memory class, where the binding would otherwise alias the caller's copy —
@@ -134,7 +135,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 					return err
 				}
 			} else {
-				llvmBuildStore(builder, paramValue, alloca)
+				llvm.BuildStore(builder, paramValue, alloca)
 			}
 			state.defineBinding(name, valueBinding{ptr: alloca, typ: paramType, mutable: mutable})
 			if _, err := state.registerDropCleanup(name, alloca, paramType); err != nil {
@@ -153,7 +154,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 		if err != nil {
 			return err
 		}
-		llvmBuildStore(builder, paramValue, alloca)
+		llvm.BuildStore(builder, paramValue, alloca)
 		state.defineBinding(name, valueBinding{ptr: alloca, typ: paramType, mutable: mutable})
 		state.bindPackedStoreValue(paramType, paramValue)
 		state.bindImplicitTreeOwnerParam(name, paramType, alloca, paramValue)
@@ -191,7 +192,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 		arenaType := g.namedType("Arena")
 		base := paramOffset + len(fnType.Params)
 		for j, regionName := range fnType.RegionParams {
-			arenaParam := llvmGetParam(fnValue, llvmIRUnsigned(base+j))
+			arenaParam := llvm.GetParam(fnValue, llvm.Unsigned(base+j))
 			state.regions = append(state.regions, regionBinding{name: regionName, ptr: arenaParam, typ: arenaType, owned: false})
 		}
 	}
@@ -247,10 +248,10 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 				return err
 			}
 			if state.mainReturnsStatus {
-				zero := llvmConstInt(llvmInt32TypeInContext(g.context), 0, 0)
-				llvmBuildRet(builder, zero)
+				zero := llvm.ConstInt(llvm.Int32TypeInContext(g.context), 0, 0)
+				llvm.BuildRet(builder, zero)
 			} else {
-				llvmBuildRetVoid(builder)
+				llvm.BuildRetVoid(builder)
 			}
 		} else if retUnion, ok := fnType.Return.(*semantic.ErrorUnionType); ok && isVoidType(retUnion.Value) {
 			zeroCode, err := state.errorCodeConstant(0)
@@ -264,11 +265,11 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 			if err := state.emitHeapTempCleanup(); err != nil {
 				return err
 			}
-			llvmBuildRet(builder, successValue)
-		} else if block := llvmGetInsertBlock(builder); block != nil && block != llvmGetEntryBasicBlock(fnValue) && !blockReachableFromEntry(fnValue, block) {
+			llvm.BuildRet(builder, successValue)
+		} else if block := llvm.GetInsertBlock(builder); block != nil && block != llvm.GetEntryBasicBlock(fnValue) && !blockReachableFromEntry(fnValue, block) {
 			// Nothing reaches here (the body ends in a `while true` that only leaves by `return`):
 			// the fall-through point is dead code, not a missing return.
-			llvmBuildUnreachable(builder)
+			llvm.BuildUnreachable(builder)
 		} else {
 			return fmt.Errorf("function %s may fall through without returning a value", decl.Name)
 		}
@@ -277,7 +278,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 	state.elideUnusedAutoArenas()
 	return nil
 }
-func (s *functionState) emitFunctionReturn(value llvmIRValueRef, actual semantic.Type) error {
+func (s *functionState) emitFunctionReturn(value llvm.ValueRef, actual semantic.Type) error {
 	if err := s.emitPostconditionChecks(value, actual); err != nil {
 		return err
 	}
@@ -315,14 +316,14 @@ func (s *functionState) emitFunctionReturn(value llvmIRValueRef, actual semantic
 // materializeFunctionReturn coerces the returned value and writes any out-slot (sret or
 // error-union payload) at the current insertion point, returning the terminator to emit
 // once cleanups have run.
-func (s *functionState) materializeFunctionReturn(value llvmIRValueRef, actual semantic.Type) (func(), error) {
+func (s *functionState) materializeFunctionReturn(value llvm.ValueRef, actual semantic.Type) (func(), error) {
 	if retUnion, ok := s.fnType.Return.(*semantic.ErrorUnionType); ok {
 		coerced, err := s.coerceValue(value, actual, retUnion)
 		if err != nil {
 			return nil, err
 		}
 		if isVoidType(retUnion.Value) {
-			return func() { llvmBuildRet(s.builder, coerced) }, nil
+			return func() { llvm.BuildRet(s.builder, coerced) }, nil
 		}
 		if s.resultSlot == nil {
 			return nil, fmt.Errorf("function %s is missing a hidden return slot for %s", s.decl.Name, retUnion.String())
@@ -342,7 +343,7 @@ func (s *functionState) materializeFunctionReturn(value llvmIRValueRef, actual s
 		if err := s.storeValue(s.resultSlot, payload, retUnion.Value, "errunion.ret"); err != nil {
 			return nil, err
 		}
-		return func() { llvmBuildRet(s.builder, errorCode) }, nil
+		return func() { llvm.BuildRet(s.builder, errorCode) }, nil
 	}
 	if isVoidType(s.fnType.Return) {
 		// `return <void-expr>` (e.g. `return void_fn()`): the value expression was
@@ -350,10 +351,10 @@ func (s *functionState) materializeFunctionReturn(value llvmIRValueRef, actual s
 		// terminate with RetVoid — building a value `ret` here yields an invalid
 		// `ret void <badref>` that the module verifier rejects.
 		if s.mainReturnsStatus {
-			zero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
-			return func() { llvmBuildRet(s.builder, zero) }, nil
+			zero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
+			return func() { llvm.BuildRet(s.builder, zero) }, nil
 		}
-		return func() { llvmBuildRetVoid(s.builder) }, nil
+		return func() { llvm.BuildRetVoid(s.builder) }, nil
 	}
 	coerced, err := s.coerceValue(value, actual, s.fnType.Return)
 	if err != nil {
@@ -368,9 +369,9 @@ func (s *functionState) materializeFunctionReturn(value llvmIRValueRef, actual s
 		if err := s.storeValue(s.resultSlot, coerced, s.fnType.Return, "sret.ret"); err != nil {
 			return nil, err
 		}
-		return func() { llvmBuildRetVoid(s.builder) }, nil
+		return func() { llvm.BuildRetVoid(s.builder) }, nil
 	}
-	return func() { llvmBuildRet(s.builder, coerced) }, nil
+	return func() { llvm.BuildRet(s.builder, coerced) }, nil
 }
 func (s *functionState) emitRegionCleanup() error {
 	for i := len(s.regions) - 1; i >= 0; i-- {
@@ -389,7 +390,7 @@ func (s *functionState) emitRegionCleanup() error {
 // only run cleanups registered INSIDE the loop body (indices >= floor); firing an enclosing
 // scope's cleanup (e.g. a function-body region that wraps the loop) on a continue that stays
 // within the loop would free a still-live region — a use-after-free.
-func (s *functionState) pushLoopTargets(breakBB, continueBB llvmIRBlockRef) {
+func (s *functionState) pushLoopTargets(breakBB, continueBB llvm.BlockRef) {
 	s.breakTargets = append(s.breakTargets, breakBB)
 	s.continueTargets = append(s.continueTargets, continueBB)
 	s.loopCleanupFloors = append(s.loopCleanupFloors, len(s.scopedCleanups))

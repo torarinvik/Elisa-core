@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitBitGroupMemberExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBitGroupMemberExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	groupType, ok := s.exprType(expr.Object).(*semantic.BitGroupType)
 	if !ok || groupType == nil {
 		return nil, nil, false, nil
@@ -39,7 +40,7 @@ func (s *functionState) emitBitGroupMemberAssign(target *ast.FieldExpr, valueExp
 		return true, err
 	}
 	backingType := s.g.lowerBitInt(groupType.BackingWidth)
-	current := llvmBuildLoad2(s.builder, backingType, groupPtr, cStringFree(target.Field+".packed.cur"))
+	current := llvm.BuildLoad2(s.builder, backingType, groupPtr, cStringFree(target.Field+".packed.cur"))
 	value, _, err := s.emitExpr(valueExpr, member.Type)
 	if err != nil {
 		return true, err
@@ -48,46 +49,46 @@ func (s *functionState) emitBitGroupMemberAssign(target *ast.FieldExpr, valueExp
 	if err != nil {
 		return true, err
 	}
-	llvmBuildStore(s.builder, updated, groupPtr)
+	llvm.BuildStore(s.builder, updated, groupPtr)
 	return true, nil
 }
 
-func (s *functionState) extractBitGroupMember(backing llvmIRValueRef, group *semantic.BitGroupType, member semantic.BitGroupMember, name string) (llvmIRValueRef, error) {
+func (s *functionState) extractBitGroupMember(backing llvm.ValueRef, group *semantic.BitGroupType, member semantic.BitGroupMember, name string) (llvm.ValueRef, error) {
 	backingType := s.g.lowerBitInt(group.BackingWidth)
 	shifted := backing
 	if member.Offset != 0 {
-		shift := llvmConstInt(backingType, llvmIRUnsignedLongLong(member.Offset), 0)
-		shifted = llvmBuildLShr(s.builder, backing, shift, cStringFree(name+".packed.shift"))
+		shift := llvm.ConstInt(backingType, llvm.UnsignedLongLong(member.Offset), 0)
+		shifted = llvm.BuildLShr(s.builder, backing, shift, cStringFree(name+".packed.shift"))
 	}
-	mask := llvmConstInt(backingType, llvmIRUnsignedLongLong(semantic.BitWidthMaxUnsigned(member.Width)), 0)
-	masked := llvmBuildAnd(s.builder, shifted, mask, cStringFree(name+".packed.mask"))
+	mask := llvm.ConstInt(backingType, llvm.UnsignedLongLong(semantic.BitWidthMaxUnsigned(member.Width)), 0)
+	masked := llvm.BuildAnd(s.builder, shifted, mask, cStringFree(name+".packed.mask"))
 	if group.Kind == semantic.BitGroupBitset {
-		zero := llvmConstInt(backingType, 0, 0)
-		return llvmBuildICmp(s.builder, llvmIntNE, masked, zero, cStringFree(name+".packed.test")), nil
+		zero := llvm.ConstInt(backingType, 0, 0)
+		return llvm.BuildICmp(s.builder, llvm.IntNE, masked, zero, cStringFree(name+".packed.test")), nil
 	}
 	memberLLVMType, err := s.g.lowerType(member.Type)
 	if err != nil {
 		return nil, err
 	}
-	return llvmBuildTrunc(s.builder, masked, memberLLVMType, cStringFree(name+".packed.value")), nil
+	return llvm.BuildTrunc(s.builder, masked, memberLLVMType, cStringFree(name+".packed.value")), nil
 }
 
-func (s *functionState) insertBitGroupMember(current llvmIRValueRef, value llvmIRValueRef, group *semantic.BitGroupType, member semantic.BitGroupMember, name string) (llvmIRValueRef, error) {
+func (s *functionState) insertBitGroupMember(current llvm.ValueRef, value llvm.ValueRef, group *semantic.BitGroupType, member semantic.BitGroupMember, name string) (llvm.ValueRef, error) {
 	backingType := s.g.lowerBitInt(group.BackingWidth)
-	var widened llvmIRValueRef
+	var widened llvm.ValueRef
 	if group.Kind == semantic.BitGroupBitset {
-		widened = llvmBuildZExt(s.builder, value, backingType, cStringFree(name+".packed.bool"))
+		widened = llvm.BuildZExt(s.builder, value, backingType, cStringFree(name+".packed.bool"))
 	} else {
-		widened = llvmBuildZExt(s.builder, value, backingType, cStringFree(name+".packed.extend"))
+		widened = llvm.BuildZExt(s.builder, value, backingType, cStringFree(name+".packed.extend"))
 	}
 	if member.Offset != 0 {
-		shift := llvmConstInt(backingType, llvmIRUnsignedLongLong(member.Offset), 0)
-		widened = llvmBuildShl(s.builder, widened, shift, cStringFree(name+".packed.place"))
+		shift := llvm.ConstInt(backingType, llvm.UnsignedLongLong(member.Offset), 0)
+		widened = llvm.BuildShl(s.builder, widened, shift, cStringFree(name+".packed.place"))
 	}
 	memberMask := semantic.BitWidthMaxUnsigned(member.Width)
 	maskBits := memberMask << member.Offset
-	mask := llvmConstInt(backingType, llvmIRUnsignedLongLong(maskBits), 0)
-	clearMask := llvmConstNot(mask)
-	cleared := llvmBuildAnd(s.builder, current, clearMask, cStringFree(name+".packed.clear"))
-	return llvmBuildOr(s.builder, cleared, llvmBuildAnd(s.builder, widened, mask, cStringFree(name+".packed.limit")), cStringFree(name+".packed.store")), nil
+	mask := llvm.ConstInt(backingType, llvm.UnsignedLongLong(maskBits), 0)
+	clearMask := llvm.ConstNot(mask)
+	cleared := llvm.BuildAnd(s.builder, current, clearMask, cStringFree(name+".packed.clear"))
+	return llvm.BuildOr(s.builder, cleared, llvm.BuildAnd(s.builder, widened, mask, cStringFree(name+".packed.limit")), cStringFree(name+".packed.store")), nil
 }

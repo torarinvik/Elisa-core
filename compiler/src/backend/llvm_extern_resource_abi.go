@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -32,22 +33,22 @@ func externReturnsResource(fn *semantic.FuncType) bool {
 
 // convertExternResourceArgs replaces each resource argument with its handle. Runs before
 // the aggregate/byval and view conversions, one arg per param still.
-func (s *functionState) convertExternResourceArgs(fn *semantic.FuncType, args []llvmIRValueRef) []llvmIRValueRef {
-	var out []llvmIRValueRef
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
+func (s *functionState) convertExternResourceArgs(fn *semantic.FuncType, args []llvm.ValueRef) []llvm.ValueRef {
+	var out []llvm.ValueRef
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
 	for i := 0; i < len(fn.Params) && i < len(args); i++ {
 		byRef, ok := externResourceParam(fn, fn.Params[i])
 		if !ok {
 			continue
 		}
 		if out == nil {
-			out = make([]llvmIRValueRef, len(args))
+			out = make([]llvm.ValueRef, len(args))
 			copy(out, args)
 		}
 		if byRef {
-			out[i] = llvmBuildLoad2(s.builder, ptrType, args[i], cStringFree("extern.resource.handle"))
+			out[i] = llvm.BuildLoad2(s.builder, ptrType, args[i], cStringFree("extern.resource.handle"))
 		} else {
-			out[i] = llvmBuildExtractValue(s.builder, args[i], 0, cStringFree("extern.resource.handle"))
+			out[i] = llvm.BuildExtractValue(s.builder, args[i], 0, cStringFree("extern.resource.handle"))
 		}
 	}
 	if out == nil {
@@ -57,11 +58,11 @@ func (s *functionState) convertExternResourceArgs(fn *semantic.FuncType, args []
 }
 
 // emitResourceFromHandle wraps a native handle into the resource struct.
-func (s *functionState) emitResourceFromHandle(handle llvmIRValueRef, resource semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitResourceFromHandle(handle llvm.ValueRef, resource semantic.Type) (llvm.ValueRef, error) {
 	structType, err := s.g.lowerType(resource)
 	if err != nil {
 		return nil, err
 	}
-	value := llvmGetUndef(structType)
-	return llvmBuildInsertValue(s.builder, value, handle, 0, cStringFree("extern.resource.wrap")), nil
+	value := llvm.GetUndef(structType)
+	return llvm.BuildInsertValue(s.builder, value, handle, 0, cStringFree("extern.resource.wrap")), nil
 }

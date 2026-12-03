@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok || ident.Name != "arena_da_from_view" {
 		return nil, nil, false, nil
@@ -57,8 +58,8 @@ func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	viewData := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree("view.materialize.src.data"))
-	viewLen := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree("view.materialize.src.len"))
+	viewData := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree("view.materialize.src.data"))
+	viewLen := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree("view.materialize.src.len"))
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
@@ -76,14 +77,14 @@ func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zeroBytes := llvmConstInt(usizeLLVMType, 0, 0)
-	zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), byteCount, zeroBytes, cStringFree("view.materialize.bytes.zero"))
-	entryBlock := llvmGetInsertBlock(s.builder)
-	allocBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.materialize.alloc"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.materialize.merge"))
-	llvmBuildCondBr(s.builder, zeroCond, mergeBB, allocBB)
+	zeroBytes := llvm.ConstInt(usizeLLVMType, 0, 0)
+	zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), byteCount, zeroBytes, cStringFree("view.materialize.bytes.zero"))
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	allocBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.materialize.alloc"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.materialize.merge"))
+	llvm.BuildCondBr(s.builder, zeroCond, mergeBB, allocBB)
 
-	llvmPositionBuilderAtEnd(s.builder, allocBB)
+	llvm.PositionBuilderAtEnd(s.builder, allocBB)
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	if _, ok := resultType.(*semantic.DArrayType); !ok {
@@ -100,7 +101,7 @@ func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{arenaValue, byteCount}, "view.materialize.alloc")
+	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaValue, byteCount}, "view.materialize.alloc")
 	if hasSmallExactMaterializeCount {
 		if exactMaterializeCount != 0 {
 			elemType, ok := runtimeIndexedElemType(viewType)
@@ -119,13 +120,13 @@ func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (ll
 			dstScopeName := domainName + ".dst"
 			srcScopeName := domainName + ".src"
 			for i := uint64(0); i < exactMaterializeCount; i++ {
-				indexValue := llvmConstInt(indexLLVMType, llvmIRUnsignedLongLong(i), 0)
-				indices := []llvmIRValueRef{indexValue}
-				srcPtr := llvmBuildGEP2(s.builder, elemLLVMType, viewData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.materialize.src.elem.ptr"))
-				elemValue := llvmBuildLoad2(s.builder, elemLLVMType, srcPtr, cStringFree("view.materialize.elem"))
+				indexValue := llvm.ConstInt(indexLLVMType, llvm.UnsignedLongLong(i), 0)
+				indices := []llvm.ValueRef{indexValue}
+				srcPtr := llvm.BuildGEP2(s.builder, elemLLVMType, viewData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.materialize.src.elem.ptr"))
+				elemValue := llvm.BuildLoad2(s.builder, elemLLVMType, srcPtr, cStringFree("view.materialize.elem"))
 				s.attachAliasScopeMetadataWithNames(elemValue, domainName, srcScopeName, []string{dstScopeName})
-				dstPtr := llvmBuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.materialize.dst.elem.ptr"))
-				store := llvmBuildStore(s.builder, elemValue, dstPtr)
+				dstPtr := llvm.BuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.materialize.dst.elem.ptr"))
+				store := llvm.BuildStore(s.builder, elemValue, dstPtr)
 				s.attachAliasScopeMetadataWithNames(store, domainName, dstScopeName, []string{srcScopeName})
 			}
 		}
@@ -142,26 +143,26 @@ func (s *functionState) emitSpecializedArenaFromViewCall(expr *ast.CallExpr) (ll
 		if err != nil {
 			return nil, nil, true, err
 		}
-		memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvmIRValueRef{allocPtr, viewData, byteCount}, "view.materialize.memcpy")
-		s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(1), "noalias")
-		s.addCallSiteEnumAttribute(memcpyCall, llvmIRUnsigned(2), "noalias")
+		memcpyCall := s.buildCall(memcpyLLVMType, memcpyCallee, []llvm.ValueRef{allocPtr, viewData, byteCount}, "view.materialize.memcpy")
+		s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(1), "noalias")
+		s.addCallSiteEnumAttribute(memcpyCall, llvm.Unsigned(2), "noalias")
 	}
 
-	materialized := llvmGetUndef(llvmResultType)
-	materialized = llvmBuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree("view.materialize.items"))
-	materialized = llvmBuildInsertValue(s.builder, materialized, viewLen, 1, cStringFree("view.materialize.count"))
-	materialized = llvmBuildInsertValue(s.builder, materialized, viewLen, 2, cStringFree("view.materialize.capacity"))
-	allocEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	materialized := llvm.GetUndef(llvmResultType)
+	materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree("view.materialize.items"))
+	materialized = llvm.BuildInsertValue(s.builder, materialized, viewLen, 1, cStringFree("view.materialize.count"))
+	materialized = llvm.BuildInsertValue(s.builder, materialized, viewLen, 2, cStringFree("view.materialize.capacity"))
+	allocEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, llvmResultType, cStringFree("view.materialize.result"))
-	values := []llvmIRValueRef{zeroResult, materialized}
-	blocks := []llvmIRBlockRef{entryBlock, allocEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, llvmResultType, cStringFree("view.materialize.result"))
+	values := []llvm.ValueRef{zeroResult, materialized}
+	blocks := []llvm.BlockRef{entryBlock, allocEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, true, nil
 }
-func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok || ident.Name != "arena_da_fill" {
 		return nil, nil, false, nil
@@ -212,7 +213,7 @@ func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	dstData := llvmBuildExtractValue(s.builder, dstValue, 0, cStringFree("view.fill.dst.data"))
+	dstData := llvm.BuildExtractValue(s.builder, dstValue, 0, cStringFree("view.fill.dst.data"))
 	if hasSmallExactFillCount {
 		if exactFillCount == 0 {
 			return nil, resultType, true, nil
@@ -226,23 +227,23 @@ func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (ll
 			return nil, nil, true, err
 		}
 		for i := uint64(0); i < exactFillCount; i++ {
-			indexValue := llvmConstInt(usizeType, llvmIRUnsignedLongLong(i), 0)
-			indices := []llvmIRValueRef{indexValue}
-			elemPtr := llvmBuildGEP2(s.builder, elemLLVMType, dstData, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("view.fill.elem.ptr"))
-			llvmBuildStore(s.builder, typedFillValue, elemPtr)
+			indexValue := llvm.ConstInt(usizeType, llvm.UnsignedLongLong(i), 0)
+			indices := []llvm.ValueRef{indexValue}
+			elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, dstData, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("view.fill.elem.ptr"))
+			llvm.BuildStore(s.builder, typedFillValue, elemPtr)
 		}
 		return nil, resultType, true, nil
 	}
-	var fillValue llvmIRValueRef
+	var fillValue llvm.ValueRef
 	if constByte {
-		fillValue = llvmConstInt(llvmInt32TypeInContext(s.g.context), llvmIRUnsignedLongLong(fillByte), 0)
+		fillValue = llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), llvm.UnsignedLongLong(fillByte), 0)
 	} else {
 		fillValue, err = s.coerceValue(typedFillValue, fillType, s.g.namedType("i32"))
 		if err != nil {
 			return nil, nil, true, err
 		}
 	}
-	dstLen := llvmBuildExtractValue(s.builder, dstValue, 1, cStringFree("view.fill.dst.len"))
+	dstLen := llvm.BuildExtractValue(s.builder, dstValue, 1, cStringFree("view.fill.dst.len"))
 	usizeType, err := s.g.lowerBuiltin("usize")
 	if err != nil {
 		return nil, nil, true, err
@@ -251,14 +252,14 @@ func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	dstBytes := llvmBuildMul(s.builder, dstLen, llvmConstInt(usizeType, llvmIRUnsignedLongLong(fillElemSize), 0), cStringFree("view.fill.dst.bytes"))
-	zeroBytes := llvmConstInt(usizeType, 0, 0)
-	zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), dstBytes, zeroBytes, cStringFree("view.fill.bytes.zero"))
-	fillBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.fill.fast"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.fill.merge"))
-	llvmBuildCondBr(s.builder, zeroCond, mergeBB, fillBB)
+	dstBytes := llvm.BuildMul(s.builder, dstLen, llvm.ConstInt(usizeType, llvm.UnsignedLongLong(fillElemSize), 0), cStringFree("view.fill.dst.bytes"))
+	zeroBytes := llvm.ConstInt(usizeType, 0, 0)
+	zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), dstBytes, zeroBytes, cStringFree("view.fill.bytes.zero"))
+	fillBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.fill.fast"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("view.fill.merge"))
+	llvm.BuildCondBr(s.builder, zeroCond, mergeBB, fillBB)
 
-	llvmPositionBuilderAtEnd(s.builder, fillBB)
+	llvm.PositionBuilderAtEnd(s.builder, fillBB)
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	// libc declares memset's byte value as C int, which is i32 on every supported
@@ -278,9 +279,9 @@ func (s *functionState) emitSpecializedArenaViewFillCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	_ = s.buildCall(memsetLLVMType, memsetCallee, []llvmIRValueRef{dstData, fillValue, dstBytes}, "view.fill.memset")
-	llvmBuildBr(s.builder, mergeBB)
+	_ = s.buildCall(memsetLLVMType, memsetCallee, []llvm.ValueRef{dstData, fillValue, dstBytes}, "view.fill.memset")
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	return nil, resultType, true, nil
 }

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const privateBitUpdateIR = `target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
@@ -80,7 +82,7 @@ func TestPrivateBitUpdateExclusions(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			if got := predicatePrivateBitUpdates(g.module); got != tc.want {
+			if got := llvm.PredicatePrivateBitUpdates(g.module); got != tc.want {
 				t.Fatalf("changed %d, want %d", got, tc.want)
 			}
 			if err := g.verify(); err != nil {
@@ -93,7 +95,7 @@ func TestPrivateBitUpdateExclusions(t *testing.T) {
 			if tc.want == 1 && (!strings.Contains(after, "freeze i16") || strings.Contains(after, "switch i64 %bit")) {
 				t.Fatal("missing predication or freeze")
 			}
-			if predicatePrivateBitUpdates(g.module) != 0 || g.printModule() != after {
+			if llvm.PredicatePrivateBitUpdates(g.module) != 0 || g.printModule() != after {
 				t.Fatal("not idempotent")
 			}
 		})
@@ -120,7 +122,7 @@ func TestPrivateBitUpdateRuntime(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if predicatePrivateBitUpdates(g.module) != 1 {
+			if llvm.PredicatePrivateBitUpdates(g.module) != 1 {
 				t.Fatal("not predicated")
 			}
 			dir := t.TempDir()

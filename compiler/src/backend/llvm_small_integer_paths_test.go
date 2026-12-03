@@ -5,10 +5,12 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestConstantPathTableRequiresBoundedPureIntegerPaths(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `
@@ -77,7 +79,7 @@ invalid:
 }
 
 func TestZeroProductBypassRequiresEquivalentReturn(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `
@@ -129,7 +131,7 @@ join:
 }
 
 func TestLiteralDivisorSpecializationRequiresDirectConstantCalls(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `
@@ -197,7 +199,7 @@ entry:
 }
 
 func TestBoundedQuotientSumRequiresUpperBoundAndZeroSeed(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `

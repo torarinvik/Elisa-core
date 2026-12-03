@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -28,22 +29,22 @@ func (s *functionState) emitStringMatch(stmt *ast.MatchStmt) error {
 	if err != nil {
 		return err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
 	allTerminated := true
 	for i, arm := range stmt.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(stmt.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
 		if err := s.emitStringMatchPatternTest(arm.Pattern, actualValue, stmt.Value, actualType, bodyBB, nextBB); err != nil {
 			return err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -56,25 +57,25 @@ func (s *functionState) emitStringMatch(stmt *ast.MatchStmt) error {
 		s.popScope()
 		if !s.currentBlockTerminated() {
 			allTerminated = false
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(stmt.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if allTerminated && hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	}
 	return nil
 }

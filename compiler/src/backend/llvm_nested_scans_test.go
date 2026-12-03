@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const nestedScanIR = `define i64 @scan(ptr %a, ptr %b, i64 %n, i64 %outer, i64 %stop) nounwind {
@@ -71,7 +73,7 @@ func TestNestedScanUnrollAndExclusions(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if got := unrollNestedScans(g.module); got != tc.want {
+			if got := llvm.UnrollNestedScans(g.module); got != tc.want {
 				t.Fatalf("unrolled %d loops, want %d", got, tc.want)
 			}
 			if err := g.verify(); err != nil {
@@ -79,7 +81,7 @@ func TestNestedScanUnrollAndExclusions(t *testing.T) {
 			}
 			if tc.want == 1 {
 				before := g.printModule()
-				if got := unrollNestedScans(g.module); got != 0 || before != g.printModule() {
+				if got := llvm.UnrollNestedScans(g.module); got != 0 || before != g.printModule() {
 					t.Fatalf("second application changed module: %d", got)
 				}
 			}
@@ -100,7 +102,7 @@ func TestNestedScanUnrollRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if got := unrollNestedScans(g.module); got != 1 {
+	if got := llvm.UnrollNestedScans(g.module); got != 1 {
 		t.Fatalf("unrolled %d loops", got)
 	}
 	if err := g.verify(); err != nil {

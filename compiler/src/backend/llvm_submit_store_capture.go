@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -20,7 +21,7 @@ import (
 //
 // The stores are the submitting scope's own (its implicit parameter, or its active region store):
 // the same values a direct call `worker(arg)` here would pass.
-func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || callIdentName(expr) != "pool_submit1" || len(expr.Args) != 3 {
 		return nil, nil, false, nil
 	}
@@ -83,7 +84,7 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 		if _, exists := s.g.structTypes[capDecl.Name]; exists {
 			return nil, nil, true, errPartitionDeclined
 		}
-		if llvmGetTypeByName2(s.g.context, cStringFree(capDecl.Name)) != nil {
+		if llvm.GetTypeByName2(s.g.context, cStringFree(capDecl.Name)) != nil {
 			return nil, nil, true, errPartitionDeclined
 		}
 	}
@@ -106,11 +107,11 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 	s.g.functions[thunkName] = thunkFn
 	s.g.setDefinedFunctionLinkage(thunkName, thunkFn, thunkType)
 	if partitionExperiment {
-		llvmSetLinkage(thunkFn, llvmPrivateLinkage)
+		llvm.SetLinkage(thunkFn, llvm.PrivateLinkage)
 		if s.g.partLocalHelpers == nil {
 			s.g.partLocalHelpers = make(map[string]bool)
 		}
-		s.g.partLocalHelpers[llvmValueName(thunkFn)] = true
+		s.g.partLocalHelpers[llvm.ValueName(thunkFn)] = true
 	}
 	capParam := prefix + "_cap"
 	field := func(name string, t semantic.Type) ast.Expr {
@@ -174,8 +175,8 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 	if err != nil {
 		return nil, nil, true, err
 	}
-	capValue := llvmGetUndef(capLLVMType)
-	capValue = llvmBuildInsertValue(s.builder, capValue, argValue, 0, cStringFree("submit.capture.arg"))
+	capValue := llvm.GetUndef(capLLVMType)
+	capValue = llvm.BuildInsertValue(s.builder, capValue, argValue, 0, cStringFree("submit.capture.arg"))
 	for k, name := range names {
 		storeType := fields[storeFields[k]].Type
 		// A scope that carries the store itself passes its own parameter; any other scope
@@ -194,9 +195,9 @@ func (s *functionState) emitStoreCapturingSubmitCall(expr *ast.CallExpr) (llvmIR
 		if err != nil {
 			return nil, nil, true, err
 		}
-		capValue = llvmBuildInsertValue(s.builder, capValue, storeValue, llvmIRUnsigned(k+1), cStringFree("submit.capture.store"))
+		capValue = llvm.BuildInsertValue(s.builder, capValue, storeValue, llvm.Unsigned(k+1), cStringFree("submit.capture.store"))
 	}
-	task := s.buildCall(submitLLVMType, submit, []llvmIRValueRef{poolValue, thunkFn, capValue}, "submit.capture")
+	task := s.buildCall(submitLLVMType, submit, []llvm.ValueRef{poolValue, thunkFn, capValue}, "submit.capture")
 	if returnsNothing {
 		return s.taskHandleAs(task, submitType.Return, s.exprType(expr))
 	}

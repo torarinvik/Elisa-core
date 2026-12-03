@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -22,14 +23,14 @@ func TestMemoizedPartitionBodyMatchesUncachedOwnership(t *testing.T) {
 		previouslyDefined := make(map[string]bool)
 		for i := 0; i < 200; i++ {
 			name := fmt.Sprintf("partitioned_symbol_%d", i)
-			if partitionOwner(name, parts) == part && i%3 == 0 {
+			if llvm.PartitionOwner(name, parts) == part && i%3 == 0 {
 				previouslyDefined[name] = true
 			}
 		}
 		ownsBody := memoizedPartitionBody(part, parts, previouslyDefined)
 		for i := 0; i < 200; i++ {
 			name := fmt.Sprintf("partitioned_symbol_%d", i)
-			want := partitionOwner(name, parts) == part && !previouslyDefined[name]
+			want := llvm.PartitionOwner(name, parts) == part && !previouslyDefined[name]
 			if got := ownsBody(name); got != want {
 				t.Fatalf("part %d, %q: memoized owner = %v, want %v", part, name, got, want)
 			}
@@ -45,7 +46,7 @@ func TestPartitionOwnerMatchesFNV1a64(t *testing.T) {
 		hash := fnv.New64a()
 		_, _ = hash.Write([]byte(name))
 		for _, parts := range []int{1, 2, 3, 7, 96} {
-			if got, want := partitionOwner(name, parts), int(hash.Sum64()%uint64(parts)); got != want {
+			if got, want := llvm.PartitionOwner(name, parts), int(hash.Sum64()%uint64(parts)); got != want {
 				t.Fatalf("partitionOwner(%q, %d) = %d, want %d", name, parts, got, want)
 			}
 		}
@@ -106,7 +107,7 @@ func partitionIRModuleTextForWorklistTest(t *testing.T, result *semantic.Result,
 	t.Helper()
 	shared := newSharedCodegenLookups(result)
 	g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
-		g.partBody = func(name string) bool { return partitionOwner(name, parts) == part }
+		g.partBody = func(name string) bool { return llvm.PartitionOwner(name, parts) == part }
 		g.partitionGlobalDeclarationsOnly = part != 0
 		g.sharedResult = true
 		if useWorklist {
@@ -118,7 +119,7 @@ func partitionIRModuleTextForWorklistTest(t *testing.T, result *semantic.Result,
 		t.Fatalf("compile partition %d: %v", part, err)
 	}
 	defer g.dispose()
-	if !finishPartitionModule(g.module, part, parts, "worklist-equivalence-test") {
+	if !llvm.FinishPartitionModule(g.module, part, parts, "worklist-equivalence-test") {
 		t.Fatalf("partition %d declined module finalization", part)
 	}
 	return g.printModule()

@@ -2,31 +2,18 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/Analysis.h>
-#include <llvm-c/BitWriter.h>
-#include <llvm-c/Core.h>
-#include <llvm-c/TargetMachine.h>
-#include "parallel_emit.h"
-
-extern void elisacorePruneObjectDeclarations(LLVMModuleRef m);
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
-	"unsafe"
 )
 
 // Partitioned IR generation for incremental object builds.
@@ -46,28 +33,13 @@ import (
 
 var partitionIRNanos, partitionDefs, partitionOwned, partitionGenNanos, partitionBitcodeNanos, partitionNativeNanos, partitionNativeCount atomic.Int64
 
-func llvmValueName(v C.LLVMValueRef) string {
-	var n C.size_t
-	p := C.LLVMGetValueName2(v, &n)
-	return C.GoStringN(p, C.int(n))
-}
-
-func partitionOwner(name string, parts int) int {
-	hash := uint64(14695981039346656037)
-	for i := 0; i < len(name); i++ {
-		hash ^= uint64(name[i])
-		hash *= 1099511628211
-	}
-	return int(hash % uint64(parts))
-}
-
 func memoizedPartitionBody(part, parts int, previouslyDefined map[string]bool) func(string) bool {
 	owners := make(map[string]bool)
 	return func(name string) bool {
 		if owned, ok := owners[name]; ok {
 			return owned
 		}
-		owned := partitionOwner(name, parts) == part && !previouslyDefined[name]
+		owned := llvm.PartitionOwner(name, parts) == part && !previouslyDefined[name]
 		owners[name] = owned
 		return owned
 	}
@@ -120,7 +92,7 @@ func partitionIRFunctionOwner(result *semantic.Result, symbols map[ast.Node]*sem
 	if !ok || resolved == nil || resolved.Node != decl || strings.TrimSpace(resolved.LinkName) != "" {
 		return 0, false
 	}
-	return partitionOwner(sym.Name, parts), true
+	return llvm.PartitionOwner(sym.Name, parts), true
 }
 
 func partitionIRDeclBranch(decls []ast.Decl, result *semantic.Result, symbols map[ast.Node]*semantic.Symbol, sameNameExports map[string]struct{}, parts int, view irCodegenReadView) [][]ast.Decl {
@@ -194,84 +166,6 @@ func appendPartitionIRDecl(worklists [][]ast.Decl, decl ast.Decl, result *semant
 		appendEverywhere(decl)
 	}
 }
-
-// finishPartitionModule gives the partition's definitions their final
-// linkage. It reports false when a symbol's identity cannot be matched across
-// partitions; the caller then uses the module-split path.
-func finishPartitionModule(m C.LLVMModuleRef, part, parts int, unit string, localHelpers ...map[string]bool) bool {
-	for f := C.LLVMGetFirstFunction(m); f != nil; f = C.LLVMGetNextFunction(f) {
-		if C.LLVMIsDeclaration(f) != 0 {
-			continue
-		}
-		switch C.LLVMGetLinkage(f) {
-		case C.LLVMExternalLinkage:
-			if partitionOwner(llvmValueName(f), parts) != part {
-				C.LLVMSetLinkage(f, C.LLVMWeakODRLinkage)
-			}
-		case C.LLVMPrivateLinkage, C.LLVMInternalLinkage:
-			// Only helpers explicitly generated in this module are local.
-			if len(localHelpers) != 0 && localHelpers[0][llvmValueName(f)] {
-				continue
-			}
-			if !shareLocalDefinition(f, unit) {
-				return false
-			}
-		}
-	}
-	for g := C.LLVMGetFirstGlobal(m); g != nil; g = C.LLVMGetNextGlobal(g) {
-		if C.LLVMIsDeclaration(g) != 0 {
-			continue
-		}
-		switch C.LLVMGetLinkage(g) {
-		case C.LLVMExternalLinkage:
-			if part != 0 {
-				C.LLVMSetLinkage(g, C.LLVMWeakODRLinkage)
-			}
-		case C.LLVMPrivateLinkage, C.LLVMInternalLinkage:
-			if C.LLVMGetUnnamedAddress(g) == C.LLVMGlobalUnnamedAddr {
-				continue // address-insignificant: a private copy per partition is equivalent
-			}
-			if !shareLocalDefinition(g, unit) {
-				return false
-			}
-		}
-	}
-	// The cache key is the module's bitcode, so it must not depend on what
-	// other partitions do: drop declarations this partition does not use and
-	// name its private constants by their order here, not by the generator's
-	// program-wide counter.
-	C.elisacorePruneObjectDeclarations(m)
-	ordinal := 0
-	for g := C.LLVMGetFirstGlobal(m); g != nil; g = C.LLVMGetNextGlobal(g) {
-		if C.LLVMGetLinkage(g) == C.LLVMPrivateLinkage && C.LLVMGetUnnamedAddress(g) == C.LLVMGlobalUnnamedAddr {
-			name := fmt.Sprintf("elisa.p.%d", ordinal)
-			cname := C.CString(name)
-			C.LLVMSetValueName2(g, cname, C.size_t(len(name)))
-			C.free(unsafe.Pointer(cname))
-			ordinal++
-		}
-	}
-	return true
-}
-
-// shareLocalDefinition turns a module-local definition every partition may
-// emit into one symbol the linker merges, so its address is the same from
-// every partition. Its name must come from the source, not from LLVM's
-// collision suffixes, or two partitions could disagree on it.
-func shareLocalDefinition(v C.LLVMValueRef, unit string) bool {
-	name := llvmValueName(v)
-	if name == "" || numericNameSuffix.MatchString(name) {
-		return false
-	}
-	shared := C.CString("elisa.unit." + unit + "." + name)
-	C.LLVMSetValueName2(v, shared, C.size_t(len("elisa.unit."+unit+"."+name)))
-	C.free(unsafe.Pointer(shared))
-	C.LLVMSetLinkage(v, C.LLVMWeakODRLinkage)
-	C.LLVMSetVisibility(v, C.LLVMHiddenVisibility)
-	return true
-}
-
-var numericNameSuffix = regexp.MustCompile(`\.[0-9]+$`)
 
 func partitionedIREnabled() bool { return os.Getenv("ELISACORE_PARALLEL_IR") != "0" }
 

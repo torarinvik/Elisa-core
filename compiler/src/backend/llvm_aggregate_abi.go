@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -97,7 +98,7 @@ type funcAbiLayout struct {
 	errorUnionOut  bool
 	externErrorRet cAbiRetPlan
 	sret           bool
-	sretType       llvmIRTypeRef
+	sretType       llvm.TypeRef
 }
 
 func (l funcAbiLayout) paramBase() int {
@@ -134,7 +135,7 @@ func (g *llvmGenerator) computeFuncAbiLayout(fn *semantic.FuncType) (funcAbiLayo
 		if err != nil {
 			return layout, err
 		}
-		if llvmGetTypeKind(statusType) == llvmStructTypeKind {
+		if llvm.GetTypeKind(statusType) == llvm.StructTypeKind {
 			plan, err := g.cAbiClassifyAggregateRet(statusType)
 			if err != nil {
 				return layout, err
@@ -157,7 +158,7 @@ func (g *llvmGenerator) computeFuncAbiLayout(fn *semantic.FuncType) (funcAbiLayo
 
 // applyAggregateAbiAttrs adds the sret/byval type attributes implied by the
 // function type to a freshly-created LLVM function value.
-func (g *llvmGenerator) applyAggregateAbiAttrs(fn llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) applyAggregateAbiAttrs(fn llvm.ValueRef, fnType *semantic.FuncType) {
 	if fn == nil || fnType == nil {
 		return
 	}
@@ -167,7 +168,7 @@ func (g *llvmGenerator) applyAggregateAbiAttrs(fn llvmIRValueRef, fnType *semant
 	}
 	if layout.sret {
 		// sret attribute index = sretParamPos + 1.
-		g.addFuncTypeAttr(fn, llvmIRUnsigned(layout.sretParamPos()+1), "sret", layout.sretType)
+		g.addFuncTypeAttr(fn, llvm.Unsigned(layout.sretParamPos()+1), "sret", layout.sretType)
 	}
 	// noalias on the eligible mutable-ref subset is independent of the byval ABI
 	// lowering below, so apply it first (it must hold on arm64, where byval is skipped).
@@ -196,11 +197,11 @@ func (g *llvmGenerator) applyAggregateAbiAttrs(fn llvmIRValueRef, fnType *semant
 // pointers to (memcpy-filled) stack temporaries, so they can be passed byval.
 // Returns the (possibly rewritten) args and a map of arg-index -> aggregate
 // LLVM type for the args that became byval pointers.
-func (s *functionState) convertByvalArgs(funcType *semantic.FuncType, args []llvmIRValueRef) ([]llvmIRValueRef, map[int]llvmIRTypeRef, error) {
-	out := make([]llvmIRValueRef, len(args))
+func (s *functionState) convertByvalArgs(funcType *semantic.FuncType, args []llvm.ValueRef) ([]llvm.ValueRef, map[int]llvm.TypeRef, error) {
+	out := make([]llvm.ValueRef, len(args))
 	copy(out, args)
 	cabi := funcTypeIsCABI(funcType)
-	var byval map[int]llvmIRTypeRef
+	var byval map[int]llvm.TypeRef
 	for i := 0; i < len(funcType.Params) && i < len(args); i++ {
 		if !s.g.aggregateIsMemoryClassABI(funcType.Params[i], cabi) {
 			continue
@@ -218,7 +219,7 @@ func (s *functionState) convertByvalArgs(funcType *semantic.FuncType, args []llv
 		}
 		out[i] = tmp
 		if byval == nil {
-			byval = map[int]llvmIRTypeRef{}
+			byval = map[int]llvm.TypeRef{}
 		}
 		byval[i] = ty
 	}
@@ -236,21 +237,21 @@ func semanticTypeIsAggregate(t semantic.Type) bool {
 }
 
 // LLVM attribute index helpers: index 0 is the return value, params are 1-based.
-func llvmParamAttrIndex(llvmParamPos int) llvmIRUnsigned {
-	return llvmIRUnsigned(llvmParamPos + 1)
+func llvmParamAttrIndex(llvmParamPos int) llvm.Unsigned {
+	return llvm.Unsigned(llvmParamPos + 1)
 }
 
-func (g *llvmGenerator) addFuncByvalAttr(fn llvmIRValueRef, llvmParamPos int, ty llvmIRTypeRef) {
+func (g *llvmGenerator) addFuncByvalAttr(fn llvm.ValueRef, llvmParamPos int, ty llvm.TypeRef) {
 	g.addFuncTypeAttr(fn, llvmParamAttrIndex(llvmParamPos), "byval", ty)
 }
 
-func (g *llvmGenerator) addFuncEnumAttr(fn llvmIRValueRef, llvmParamPos int, name string) {
+func (g *llvmGenerator) addFuncEnumAttr(fn llvm.ValueRef, llvmParamPos int, name string) {
 	if fn == nil {
 		return
 	}
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	llvmAddFuncEnumAttr(fn, llvmParamAttrIndex(llvmParamPos), g.context, nameC, llvmIRSize(len(name)))
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	llvm.AddFuncEnumAttr(fn, llvmParamAttrIndex(llvmParamPos), g.context, nameC, llvm.Size(len(name)))
 }
 
 // pointeeEligibleForNoalias reports whether a `mutable T&` parameter whose pointee
@@ -278,7 +279,7 @@ func pointeeEligibleForNoalias(elem semantic.Type) bool {
 // Soundness rests on the aliasing checker rejecting two live mutable scalar references to
 // the same storage. Darray refs are excluded because internal forwarding can preserve the
 // same darray across nested calls.
-func (g *llvmGenerator) applyMutableRefNoaliasAttrs(fn llvmIRValueRef, fnType *semantic.FuncType, base int) {
+func (g *llvmGenerator) applyMutableRefNoaliasAttrs(fn llvm.ValueRef, fnType *semantic.FuncType, base int) {
 	if fn == nil || fnType == nil || !g.noaliasMutableRefs {
 		return
 	}
@@ -300,33 +301,33 @@ func (g *llvmGenerator) applyMutableRefNoaliasAttrs(fn llvmIRValueRef, fnType *s
 	}
 }
 
-func (g *llvmGenerator) addFuncSretAttr(fn llvmIRValueRef, ty llvmIRTypeRef) {
+func (g *llvmGenerator) addFuncSretAttr(fn llvm.ValueRef, ty llvm.TypeRef) {
 	// sret applies to the (prepended) first parameter, attribute index 1.
 	g.addFuncTypeAttr(fn, 1, "sret", ty)
 }
 
-func (g *llvmGenerator) addFuncTypeAttr(fn llvmIRValueRef, index llvmIRUnsigned, name string, ty llvmIRTypeRef) {
+func (g *llvmGenerator) addFuncTypeAttr(fn llvm.ValueRef, index llvm.Unsigned, name string, ty llvm.TypeRef) {
 	if fn == nil || ty == nil {
 		return
 	}
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	llvmAddFuncTypeAttr(fn, index, g.context, nameC, llvmIRSize(len(name)), ty)
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	llvm.AddFuncTypeAttr(fn, index, g.context, nameC, llvm.Size(len(name)), ty)
 }
 
-func (s *functionState) addCallByvalAttr(call llvmIRValueRef, llvmParamPos int, ty llvmIRTypeRef) {
+func (s *functionState) addCallByvalAttr(call llvm.ValueRef, llvmParamPos int, ty llvm.TypeRef) {
 	s.addCallTypeAttr(call, llvmParamAttrIndex(llvmParamPos), "byval", ty)
 }
 
-func (s *functionState) addCallSretAttr(call llvmIRValueRef, ty llvmIRTypeRef) {
+func (s *functionState) addCallSretAttr(call llvm.ValueRef, ty llvm.TypeRef) {
 	s.addCallTypeAttr(call, 1, "sret", ty)
 }
 
-func (s *functionState) addCallTypeAttr(call llvmIRValueRef, index llvmIRUnsigned, name string, ty llvmIRTypeRef) {
+func (s *functionState) addCallTypeAttr(call llvm.ValueRef, index llvm.Unsigned, name string, ty llvm.TypeRef) {
 	if call == nil || ty == nil || s == nil || s.g == nil {
 		return
 	}
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	llvmAddCallTypeAttr(call, index, s.g.context, nameC, llvmIRSize(len(name)), ty)
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	llvm.AddCallTypeAttr(call, index, s.g.context, nameC, llvm.Size(len(name)), ty)
 }

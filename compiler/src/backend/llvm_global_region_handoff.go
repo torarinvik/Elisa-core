@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -57,7 +58,7 @@ func (g *llvmGenerator) globalHandoffShape(t semantic.Type, active map[semantic.
 
 // Replacing a global value preserves one previous backing generation for
 // aliases into the old value. Clone before publishing the new descriptor.
-func (s *functionState) emitGlobalRegionHandoff(target ast.Expr, ptr, value llvmIRValueRef, typ semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitGlobalRegionHandoff(target ast.Expr, ptr, value llvm.ValueRef, typ semantic.Type) (llvm.ValueRef, error) {
 	ident, ok := stripTreeAllocOwnerExpr(target).(*ast.Ident)
 	if !ok {
 		return value, nil
@@ -77,27 +78,27 @@ func (s *functionState) emitGlobalRegionHandoff(target ast.Expr, ptr, value llvm
 	if err != nil {
 		return nil, err
 	}
-	name := llvmGoString(llvmGetValueName(ptr))
-	slot := func(suffix string, slotType llvmIRTypeRef) llvmIRValueRef {
+	name := llvm.GoString(llvm.GetValueName(ptr))
+	slot := func(suffix string, slotType llvm.TypeRef) llvm.ValueRef {
 		slotName := cStringFree(name + suffix)
-		if existing := llvmGetNamedGlobal(s.g.module, slotName); existing != nil {
+		if existing := llvm.GetNamedGlobal(s.g.module, slotName); existing != nil {
 			return existing
 		}
-		global := llvmAddGlobal(s.g.module, slotType, slotName)
-		llvmSetInitializer(global, llvmConstNull(slotType))
-		linkage := llvmIRLinkage(llvmWeakAnyLinkage)
-		if llvmGetLinkage(ptr) == llvmInternalLinkage {
-			linkage = llvmInternalLinkage
+		global := llvm.AddGlobal(s.g.module, slotType, slotName)
+		llvm.SetInitializer(global, llvm.ConstNull(slotType))
+		linkage := llvm.Linkage(llvm.WeakAnyLinkage)
+		if llvm.GetLinkage(ptr) == llvm.InternalLinkage {
+			linkage = llvm.InternalLinkage
 		}
-		llvmSetLinkage(global, linkage)
+		llvm.SetLinkage(global, linkage)
 		return global
 	}
 	first := slot(".handoff.0", arenaLLVMType)
 	second := slot(".handoff.1", arenaLLVMType)
-	generationType := llvmInt1TypeInContext(s.g.context)
+	generationType := llvm.Int1TypeInContext(s.g.context)
 	generation := slot(".handoff.generation", generationType)
-	current := llvmBuildLoad2(s.builder, generationType, generation, cStringFree("handoff.current"))
-	spare := llvmBuildSelect(s.builder, current, first, second, cStringFree("handoff.spare"))
+	current := llvm.BuildLoad2(s.builder, generationType, generation, cStringFree("handoff.current"))
+	spare := llvm.BuildSelect(s.builder, current, first, second, cStringFree("handoff.spare"))
 	scratch, err := s.createEntryAllocaZeroed("handoff.scratch", arenaType)
 	if err != nil {
 		return nil, err
@@ -116,7 +117,7 @@ func (s *functionState) emitGlobalRegionHandoff(target ast.Expr, ptr, value llvm
 	if err := s.emitArenaAdopt(spare, scratch, arenaType); err != nil {
 		return nil, err
 	}
-	next := llvmBuildXor(s.builder, current, llvmConstInt(generationType, 1, 0), cStringFree("handoff.next"))
-	llvmBuildStore(s.builder, next, generation)
+	next := llvm.BuildXor(s.builder, current, llvm.ConstInt(generationType, 1, 0), cStringFree("handoff.next"))
+	llvm.BuildStore(s.builder, next, generation)
 	return cloned, nil
 }

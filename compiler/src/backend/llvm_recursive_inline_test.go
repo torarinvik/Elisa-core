@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const recursiveInlineIR = `target triple = "arm64-apple-darwin"
@@ -63,7 +65,7 @@ func TestSmallRecursiveInlineExclusions(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			if n := inlineSmallRecursion(g.module); n != tc.want {
+			if n := llvm.InlineSmallRecursion(g.module); n != tc.want {
 				t.Fatalf("expanded %d, want %d", n, tc.want)
 			}
 			if err := g.verify(); err != nil {
@@ -73,7 +75,7 @@ func TestSmallRecursiveInlineExclusions(t *testing.T) {
 			if tc.want == 0 && before != after {
 				t.Fatal("declined transform changed IR")
 			}
-			if n := inlineSmallRecursion(g.module); n != 0 || g.printModule() != after {
+			if n := llvm.InlineSmallRecursion(g.module); n != 0 || g.printModule() != after {
 				t.Fatal("not idempotent")
 			}
 		})
@@ -97,7 +99,7 @@ func TestSmallRecursiveInlineRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if inlineSmallRecursion(g.module) != 1 {
+	if llvm.InlineSmallRecursion(g.module) != 1 {
 		t.Fatal("not expanded")
 	}
 	dir := t.TempDir()

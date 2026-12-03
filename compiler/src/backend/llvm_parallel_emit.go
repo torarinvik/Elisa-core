@@ -2,23 +2,6 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/Target.h>
-#include "parallel_emit.h"
-
-static LLVMBool elisacorePartInitNativeTarget(void) { return LLVMInitializeNativeTarget(); }
-static LLVMBool elisacorePartInitNativeAsmPrinter(void) { return LLVMInitializeNativeAsmPrinter() || LLVMInitializeNativeAsmParser(); }
-static void elisacorePartInitAllTargets(void) {
-	LLVMInitializeAllTargetInfos();
-	LLVMInitializeAllTargets();
-	LLVMInitializeAllTargetMCs();
-	LLVMInitializeAllAsmPrinters();
-	LLVMInitializeAllAsmParsers();
-}
-*/
-import "C"
-
 import (
 	"bytes"
 	"context"
@@ -31,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unsafe"
+
+	"elisacore/src/backend/llvm"
 )
 
 type partitionWorkerFailure struct {
@@ -167,16 +152,16 @@ func RunPartitionWorkerIfRequested() {
 		fmt.Fprintln(os.Stderr, "elisac partition worker: malformed worker environment")
 		os.Exit(2)
 	}
-	if C.elisacorePartInitNativeTarget() != 0 || C.elisacorePartInitNativeAsmPrinter() != 0 {
+	if llvm.PartInitNativeTarget() != 0 || llvm.PartInitNativeAsmPrinter() != 0 {
 		fmt.Fprintln(os.Stderr, "elisac partition worker: failed to initialize native LLVM target")
 		os.Exit(1)
 	}
-	C.elisacorePartInitAllTargets()
-	C.elisacoreConfigureSelectiveScheduler()
+	llvm.PartInitAllTargets()
+	llvm.ConfigureSelectiveScheduler()
 	strs := []string{partWorkerBitcodeEnv, partWorkerPipelineEnv, partWorkerTripleEnv, partWorkerCPUEnv, partWorkerFeaturesEnv, partWorkerOutputEnv}
-	cs := make([]*C.char, len(strs))
+	cs := make([]*llvm.Char, len(strs))
 	for i, name := range strs {
-		cs[i] = C.CString(os.Getenv(name))
+		cs[i] = llvm.CString(os.Getenv(name))
 	}
 	if encoded := os.Getenv(partWorkerFragmentsEnv); encoded != "" {
 		var request nativeFragmentRequest
@@ -185,11 +170,11 @@ func RunPartitionWorkerIfRequested() {
 			os.Exit(2)
 		}
 		optimized := filepath.Join(filepath.Dir(os.Getenv(partWorkerOutputEnv)), "optimized.bc")
-		cpath := C.CString(optimized)
-		var message *C.char
-		if C.elisacoreOptimizePartitionToBitcode(cs[0], C.int(jobs), C.int(part), cs[1], C.longlong(importWeight), cs[2], cs[3], cs[4], cpath, &message) == 0 {
+		cpath := llvm.CString(optimized)
+		var message *llvm.Char
+		if llvm.OptimizePartitionToBitcode(cs[0], llvm.Int(jobs), llvm.Int(part), cs[1], llvm.LongLong(importWeight), cs[2], cs[3], cs[4], cpath, &message) == 0 {
 			if message != nil {
-				fmt.Fprintln(os.Stderr, C.GoString(message))
+				fmt.Fprintln(os.Stderr, llvm.GoString(message))
 			}
 			os.Exit(1)
 		}
@@ -207,12 +192,12 @@ func RunPartitionWorkerIfRequested() {
 		}
 		os.Exit(0)
 	}
-	var errMessage *C.char
-	ok := C.elisacorePartitionWorker(cs[0], C.int(jobs), C.int(part), cs[1], C.longlong(importWeight), cs[2], cs[3], cs[4], cs[5], &errMessage)
+	var errMessage *llvm.Char
+	ok := llvm.PartitionWorker(cs[0], llvm.Int(jobs), llvm.Int(part), cs[1], llvm.LongLong(importWeight), cs[2], cs[3], cs[4], cs[5], &errMessage)
 	if ok == 0 {
 		text := "unknown error"
 		if errMessage != nil {
-			text = C.GoString(errMessage)
+			text = llvm.GoString(errMessage)
 		}
 		fmt.Fprintf(os.Stderr, "elisac partition worker %d: %s\n", part, text)
 		os.Exit(1)
@@ -221,7 +206,7 @@ func RunPartitionWorkerIfRequested() {
 }
 
 // emitObjectParallel writes the module to outputPath with `jobs` worker processes (see
-// parallel_emit.c), each running `pipeline` (when non-empty) on its partition before
+// llvm/parallel_emit.c), each running `pipeline` (when non-empty) on its partition before
 // code generation. It reports false, with no error, when the module is too small to
 // partition and the caller should use the serial path.
 func (g *llvmGenerator) emitObjectParallel(outputPath string, jobs int, pipeline string, importWeight int64) (bool, error) {
@@ -246,18 +231,18 @@ func (g *llvmGenerator) emitObjectParallel(outputPath string, jobs int, pipeline
 			_ = os.Remove(p)
 		}
 	}()
-	bitcodeC := C.CString(bitcodePath)
-	status := C.elisacorePartitionPrepare(g.module, C.int(jobs), C.longlong(parallelEmitMinWeight), bitcodeC)
-	C.free(unsafe.Pointer(bitcodeC))
+	bitcodeC := llvm.CString(bitcodePath)
+	status := llvm.PartitionPrepare(g.module, llvm.Int(jobs), llvm.LongLong(parallelEmitMinWeight), bitcodeC)
+	llvm.Free(unsafe.Pointer(bitcodeC))
 	if status == 0 {
 		return false, nil
 	}
 	if status < 0 {
 		return true, fmt.Errorf("failed to write partition bitcode %s", bitcodePath)
 	}
-	triple := C.LLVMGetTargetMachineTriple(g.targetMachine)
-	cpu := C.LLVMGetTargetMachineCPU(g.targetMachine)
-	features := C.LLVMGetTargetMachineFeatureString(g.targetMachine)
+	triple := llvm.GetTargetMachineTriple(g.targetMachine)
+	cpu := llvm.GetTargetMachineCPU(g.targetMachine)
+	features := llvm.GetTargetMachineFeatureString(g.targetMachine)
 	baseEnv := append(os.Environ(),
 		partWorkerEnv+"=1",
 		partWorkerBitcodeEnv+"="+bitcodePath,
@@ -265,13 +250,13 @@ func (g *llvmGenerator) emitObjectParallel(outputPath string, jobs int, pipeline
 		partWorkerPipelineEnv+"="+pipeline,
 		"ELISACORE_PART_CODEGEN_MODE="+strconv.Itoa(machineCodegenMode(g.optLevel)),
 		partWorkerImportEnv+"="+strconv.FormatInt(importWeight, 10),
-		partWorkerTripleEnv+"="+C.GoString(triple),
-		partWorkerCPUEnv+"="+C.GoString(cpu),
-		partWorkerFeaturesEnv+"="+C.GoString(features),
+		partWorkerTripleEnv+"="+llvm.GoString(triple),
+		partWorkerCPUEnv+"="+llvm.GoString(cpu),
+		partWorkerFeaturesEnv+"="+llvm.GoString(features),
 	)
-	C.LLVMDisposeMessage(triple)
-	C.LLVMDisposeMessage(cpu)
-	C.LLVMDisposeMessage(features)
+	llvm.DisposeMessage(triple)
+	llvm.DisposeMessage(cpu)
+	llvm.DisposeMessage(features)
 
 	outputs := make([]bytes.Buffer, jobs)
 	failure := runPartitionWorkers(context.Background(), jobs, func(ctx context.Context, k int) *exec.Cmd {

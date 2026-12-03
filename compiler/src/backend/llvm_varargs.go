@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -19,7 +20,7 @@ import (
 // path would produce an unresolved `va_arg` symbol at link time. The generic
 // return type supplies the exact ABI type selected by the source program while
 // the storage argument remains the opaque pointer produced by va_start.
-func (s *functionState) emitVaArgCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitVaArgCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || s == nil || s.g == nil {
 		return nil, nil, true, fmt.Errorf("va_arg requires an active function context")
 	}
@@ -49,8 +50,8 @@ func (s *functionState) emitVaArgCall(expr *ast.CallExpr) (llvmIRValueRef, seman
 		return nil, nil, true, fmt.Errorf("va_arg result type %s: %w", resultType, err)
 	}
 	nameC := cString("va_arg")
-	defer llvmFree(unsafe.Pointer(nameC))
-	value := llvmBuildVAArg(s.builder, storage, llvmResultType, nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	value := llvm.BuildVAArg(s.builder, storage, llvmResultType, nameC)
 	if value == nil {
 		return nil, nil, true, fmt.Errorf("LLVM failed to build va_arg for result type %s", resultType)
 	}
@@ -62,7 +63,7 @@ func (s *functionState) emitVaArgCall(expr *ast.CallExpr) (llvmIRValueRef, seman
 // address space, so declaring it as an ordinary extern or relying on the
 // generic @intrinsic spelling can manufacture a wrongly mangled symbol. Resolve
 // the intrinsic explicitly and call the declaration LLVM gives us.
-func (s *functionState) emitVaCopyCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitVaCopyCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || s == nil || s.g == nil {
 		return nil, nil, true, fmt.Errorf("va_copy requires an active function context")
 	}
@@ -85,20 +86,20 @@ func (s *functionState) emitVaCopyCall(expr *ast.CallExpr) (llvmIRValueRef, sema
 		return nil, nil, true, fmt.Errorf("va_copy storage expression emitted no value")
 	}
 	intrinsicName := cStringFree("llvm.va_copy")
-	intrinsicID := llvmLookupIntrinsicID(intrinsicName, llvmIRSize(len("llvm.va_copy")))
+	intrinsicID := llvm.LookupIntrinsicID(intrinsicName, llvm.Size(len("llvm.va_copy")))
 	if intrinsicID == 0 {
 		return nil, nil, true, fmt.Errorf("unknown LLVM intrinsic llvm.va_copy")
 	}
-	intrinsic := llvmGetIntrinsicDeclaration(s.g.module, intrinsicID, llvmTypeSlicePtr([]llvmIRTypeRef{llvmTypeOf(destination)}), 1)
+	intrinsic := llvm.GetIntrinsicDeclaration(s.g.module, intrinsicID, llvmTypeSlicePtr([]llvm.TypeRef{llvm.TypeOf(destination)}), 1)
 	if intrinsic == nil {
 		return nil, nil, true, fmt.Errorf("LLVM failed to declare llvm.va_copy")
 	}
-	args := []llvmIRValueRef{destination, source}
+	args := []llvm.ValueRef{destination, source}
 	// LLVM still dereferences the name for a void call, so use a non-nil empty
 	// C string rather than cStringFree("") (which intentionally returns nil).
 	emptyName := cString("")
-	defer llvmFree(unsafe.Pointer(emptyName))
-	call := llvmBuildCall2(s.builder, llvmGlobalGetValueType(intrinsic), intrinsic, llvmValueSlicePtr(args), 2, emptyName)
+	defer llvm.Free(unsafe.Pointer(emptyName))
+	call := llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(intrinsic), intrinsic, llvmValueSlicePtr(args), 2, emptyName)
 	if call == nil {
 		return nil, nil, true, fmt.Errorf("LLVM failed to build llvm.va_copy")
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -24,7 +25,7 @@ func assertPartitionSubmitSafetyMode(t *testing.T, result *semantic.Result, want
 	work := partitionIRDeclarationWorklists(result, shared.symbolsByNode, 2)
 	for part := range 2 {
 		g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
-			g.partBody = func(name string) bool { return partitionOwner(name, 2) == part }
+			g.partBody = func(name string) bool { return llvm.PartitionOwner(name, 2) == part }
 			g.partSynthNS = fmt.Sprintf("test.submit.%d.", part)
 			g.partitionModuleDecls = work[part]
 			g.hasPartitionModuleDecls = true
@@ -100,7 +101,7 @@ func TestExperimentalSubmitGenericCannotBeInterposed(t *testing.T) {
 		work := partitionIRDeclarationWorklists(result, shared.symbolsByNode, 2)
 		for part := 0; part < 2 && symbol == ""; part++ {
 			g, e := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
-				g.partBody = func(name string) bool { return partitionOwner(name, 2) == part }
+				g.partBody = func(name string) bool { return llvm.PartitionOwner(name, 2) == part }
 				g.partSynthNS = fmt.Sprintf("elisa.partition.%x.%d.", unit, part)
 				g.partitionModuleDecls = work[part]
 				g.hasPartitionModuleDecls = true

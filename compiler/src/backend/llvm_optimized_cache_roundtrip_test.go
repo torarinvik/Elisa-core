@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 // The reader may drop intrinsic progress attributes. The cache must restore
@@ -86,7 +88,7 @@ func TestOptimizedModuleDiskCacheRejectsMismatchedIRDigest(t *testing.T) {
 	session := NewIncrementalObjectSession(2, 32<<20)
 	session.EnableDiskCache(t.TempDir(), "digest-regression", 64<<20)
 	build := func() *llvmGenerator {
-		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { discardLLVMValueNames(g.context) })
+		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { llvm.DiscardLLVMValueNames(g.context) })
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"strconv"
@@ -197,7 +198,7 @@ func (s *functionState) collectIndexMergeGroups(expr ast.Expr) []*indexMergeGrou
 
 // emitExprWithMergedIndexChecks applies consecutive-index check merging to a pure expression with
 // at least one index group. handled=false leaves emission to the ordinary path.
-func (s *functionState) emitExprWithMergedIndexChecks(expr ast.Expr, expected semantic.Type) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitExprWithMergedIndexChecks(expr ast.Expr, expected semantic.Type) (llvm.ValueRef, semantic.Type, bool, error) {
 	if s == nil || s.g == nil || s.g.result == nil || s.builder == nil || s.fnValue == nil || s.indexMergeDepth > 0 || s.g.forceBoundsCheck {
 		return nil, nil, false, nil
 	}
@@ -220,11 +221,11 @@ func (s *functionState) emitExprWithMergedIndexChecks(expr ast.Expr, expected se
 	if err != nil {
 		return nil, nil, true, err
 	}
-	var allOK llvmIRValueRef
+	var allOK llvm.ValueRef
 	for _, g := range groups {
 		objType := s.exprType(g.object)
 		container := indexMergeContainerType(objType)
-		var containerPtr llvmIRValueRef
+		var containerPtr llvm.ValueRef
 		if _, isRef := objType.(*semantic.RefType); isRef {
 			containerPtr, _, err = s.emitExpr(g.object, nil)
 		} else {
@@ -241,25 +242,25 @@ func (s *functionState) emitExprWithMergedIndexChecks(expr ast.Expr, expected se
 		if err != nil {
 			return nil, nil, true, err
 		}
-		k := llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(g.maxOff), 0)
+		k := llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(g.maxOff), 0)
 		// base + c < count for every c in 0..K  <=>  K < count and base < count - K (no overflow).
-		roomy := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGT), count, k, cStringFree("merge.room"))
-		limit := llvmBuildSub(s.builder, count, k, cStringFree("merge.limit"))
-		inRange := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), base, limit, cStringFree("merge.in_range"))
-		ok := llvmBuildAnd(s.builder, roomy, inRange, cStringFree("merge.ok"))
+		roomy := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGT), count, k, cStringFree("merge.room"))
+		limit := llvm.BuildSub(s.builder, count, k, cStringFree("merge.limit"))
+		inRange := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), base, limit, cStringFree("merge.in_range"))
+		ok := llvm.BuildAnd(s.builder, roomy, inRange, cStringFree("merge.ok"))
 		if allOK == nil {
 			allOK = ok
 		} else {
-			allOK = llvmBuildAnd(s.builder, allOK, ok, cStringFree("merge.ok"))
+			allOK = llvm.BuildAnd(s.builder, allOK, ok, cStringFree("merge.ok"))
 		}
 	}
-	fastBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.fast"))
-	slowBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.slow"))
-	joinBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.join"))
-	br := llvmBuildCondBr(s.builder, allOK, fastBB, slowBB)
-	llvmSetLikelyBranchWeights(s.g.context, br, 2000, 1)
+	fastBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.fast"))
+	slowBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.slow"))
+	joinBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("merge.join"))
+	br := llvm.BuildCondBr(s.builder, allOK, fastBB, slowBB)
+	llvm.SetLikelyBranchWeights(s.g.context, br, 2000, 1)
 
-	llvmPositionBuilderAtEnd(s.builder, fastBB)
+	llvm.PositionBuilderAtEnd(s.builder, fastBB)
 	prevGuarded := s.mergedIndexGuarded
 	s.mergedIndexGuarded = map[*ast.IndexExpr]bool{}
 	for _, g := range groups {
@@ -272,29 +273,29 @@ func (s *functionState) emitExprWithMergedIndexChecks(expr ast.Expr, expected se
 	if err != nil {
 		return nil, nil, true, err
 	}
-	fastEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, joinBB)
+	fastEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, joinBB)
 
-	llvmPositionBuilderAtEnd(s.builder, slowBB)
+	llvm.PositionBuilderAtEnd(s.builder, slowBB)
 	slowValue, _, err := s.emitExpr(expr, expected)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	slowEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, joinBB)
+	slowEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, joinBB)
 
-	llvmPositionBuilderAtEnd(s.builder, joinBB)
+	llvm.PositionBuilderAtEnd(s.builder, joinBB)
 	if fastValue == nil || slowValue == nil {
 		return fastValue, fastType, true, nil
 	}
-	valueType := llvmTypeOf(fastValue)
-	if llvmGetTypeKind(valueType) == llvmVoidTypeKind || llvmTypeOf(slowValue) != valueType {
+	valueType := llvm.TypeOf(fastValue)
+	if llvm.GetTypeKind(valueType) == llvm.VoidTypeKind || llvm.TypeOf(slowValue) != valueType {
 		return nil, nil, true, errIndexMergeShape
 	}
-	phi := llvmBuildPhi(s.builder, valueType, cStringFree("merge.value"))
-	incomingValues := []llvmIRValueRef{fastValue, slowValue}
-	incomingBlocks := []llvmIRBlockRef{fastEnd, slowEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), &incomingBlocks[0], 2)
+	phi := llvm.BuildPhi(s.builder, valueType, cStringFree("merge.value"))
+	incomingValues := []llvm.ValueRef{fastValue, slowValue}
+	incomingBlocks := []llvm.BlockRef{fastEnd, slowEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), &incomingBlocks[0], 2)
 	return phi, fastType, true, nil
 }
 
@@ -307,8 +308,8 @@ func (indexMergeShapeError) Error() string {
 var errIndexMergeShape error = indexMergeShapeError{}
 
 func proveIndexBounds(g *llvmGenerator) int {
-	return int(llvmValidatedIndexBounds(g.module))
+	return int(llvm.ValidatedIndexBounds(g.module))
 }
 func optimizeIndexBounds(g *llvmGenerator) int {
-	return int(llvmOptimizeIndexBounds(g.module, g.targetMachine))
+	return int(llvm.OptimizeIndexBounds(g.module, g.targetMachine))
 }

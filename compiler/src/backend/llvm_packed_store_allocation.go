@@ -3,11 +3,12 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSizeValue llvmIRValueRef, hasTail bool, fixedTagValue llvmIRValueRef, name string) (llvmIRValueRef, llvmIRValueRef, llvmIRValueRef, error) {
+func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSizeValue llvm.ValueRef, hasTail bool, fixedTagValue llvm.ValueRef, name string) (llvm.ValueRef, llvm.ValueRef, llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, nil, nil, fmt.Errorf("missing packed enum storage metadata")
 	}
@@ -30,10 +31,10 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 			return nil, nil, nil, fmt.Errorf("missing builtin PackedStoreIndexAllocResult type for packed enum allocation")
 		}
 		allocHelperName := "ctx_packed_store_alloc_fixed_tagged_index_result"
-		allocArgs := []llvmIRValueRef{arenaValue, stateValue, fixedTagValue}
+		allocArgs := []llvm.ValueRef{arenaValue, stateValue, fixedTagValue}
 		if hasTail {
 			allocHelperName = "ctx_packed_store_alloc_index_result"
-			allocArgs = []llvmIRValueRef{arenaValue, totalSizeValue, stateValue}
+			allocArgs = []llvm.ValueRef{arenaValue, totalSizeValue, stateValue}
 		}
 		allocHelperType := ops.cachedRuntimeHelperType(allocHelperName, func() *semantic.FuncType {
 			params := []semantic.Type{ops.arenaRefType(), ops.voidRefType(), ops.s.g.namedType("u32")}
@@ -51,8 +52,8 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 			return nil, nil, nil, err
 		}
 		allocResult := ops.s.buildCall(allocLLVMFnType, allocCallee, allocArgs, "packed.index.alloc")
-		allocPtr := llvmBuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.alloc.ptr"))
-		indexValue := llvmBuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.alloc.index"))
+		allocPtr := llvm.BuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.alloc.ptr"))
+		indexValue := llvm.BuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.alloc.index"))
 		enumValue, err := ops.s.coerceValue(indexValue, ops.s.g.namedType("u32"), enumType)
 		if err != nil {
 			return nil, nil, nil, err
@@ -72,10 +73,10 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 			return nil, nil, nil, fmt.Errorf("missing builtin PackedStoreIndexAllocResult type for variant-sparse packed enum allocation")
 		}
 		allocHelperName := "ctx_packed_store_alloc_fixed_tagged_variant_sparse_result"
-		allocArgs := []llvmIRValueRef{arenaValue, stateValue, fixedTagValue}
+		allocArgs := []llvm.ValueRef{arenaValue, stateValue, fixedTagValue}
 		if hasTail {
 			allocHelperName = "ctx_packed_store_alloc_tagged_variant_sparse_result"
-			allocArgs = []llvmIRValueRef{arenaValue, totalSizeValue, stateValue, fixedTagValue}
+			allocArgs = []llvm.ValueRef{arenaValue, totalSizeValue, stateValue, fixedTagValue}
 		}
 		allocHelperType := ops.cachedRuntimeHelperType(allocHelperName, func() *semantic.FuncType {
 			params := []semantic.Type{ops.arenaRefType(), ops.voidRefType(), ops.s.g.namedType("u32")}
@@ -93,8 +94,8 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 			return nil, nil, nil, err
 		}
 		allocResult := ops.s.buildCall(allocLLVMFnType, allocCallee, allocArgs, "packed.variant_sparse.alloc")
-		allocPtr := llvmBuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.alloc.ptr"))
-		indexValue := llvmBuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.alloc.index"))
+		allocPtr := llvm.BuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.alloc.ptr"))
+		indexValue := llvm.BuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.alloc.index"))
 		if err := ops.s.emitHandleOverflowGuard(enumType, indexValue); err != nil {
 			return nil, nil, nil, err
 		}
@@ -133,9 +134,9 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		allocResult := ops.s.buildCall(allocLLVMFnType, allocCallee, []llvmIRValueRef{arenaValue, stateValue}, "packed.aos.alloc")
-		allocPtr := llvmBuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.aos.alloc.ptr"))
-		indexValue := llvmBuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.aos.alloc.index"))
+		allocResult := ops.s.buildCall(allocLLVMFnType, allocCallee, []llvm.ValueRef{arenaValue, stateValue}, "packed.aos.alloc")
+		allocPtr := llvm.BuildExtractValue(ops.s.builder, allocResult, 0, cStringFree("packed.aos.alloc.ptr"))
+		indexValue := llvm.BuildExtractValue(ops.s.builder, allocResult, 1, cStringFree("packed.aos.alloc.index"))
 		if enumType.HandleIsPointer() {
 			// docs/82 `handle: ptr`: the handle is the record address itself (the AoS chunk
 			// store never relocates, so the address is stable for the store's lifetime).
@@ -143,7 +144,7 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			handleValue := llvmBuildPtrToInt(ops.s.builder, allocPtr, handleType, cStringFree("packed.aos.alloc.handle"))
+			handleValue := llvm.BuildPtrToInt(ops.s.builder, allocPtr, handleType, cStringFree("packed.aos.alloc.handle"))
 			return allocPtr, handleValue, rowSizeValue, nil
 		}
 		if err := ops.s.emitHandleOverflowGuard(enumType, indexValue); err != nil {
@@ -164,7 +165,7 @@ func (ops *packedStoreOps) allocateStorage(enumType *semantic.EnumType, totalSiz
 // index reaches the width's null sentinel would silently truncate into a wrong (or null) handle —
 // so it traps at the allocation site instead, the same discipline as reserve_commit exhaustion.
 // Default-width (u32) and wider stores emit nothing: the runtime index can never exceed them.
-func (s *functionState) emitHandleOverflowGuard(enumType *semantic.EnumType, indexValue llvmIRValueRef) error {
+func (s *functionState) emitHandleOverflowGuard(enumType *semantic.EnumType, indexValue llvm.ValueRef) error {
 	if enumType == nil {
 		return nil
 	}
@@ -173,20 +174,20 @@ func (s *functionState) emitHandleOverflowGuard(enumType *semantic.EnumType, ind
 	if bits >= 32 {
 		return nil
 	}
-	sentinel := llvmConstInt(llvmTypeOf(indexValue), llvmIRUnsignedLongLong(root.NullSentinelValue()), 0)
-	fits := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, sentinel, cStringFree("handle.fits"))
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("handle.ok"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("handle.overflow"))
-	llvmBuildCondBr(s.builder, fits, okBB, failBB)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	sentinel := llvm.ConstInt(llvm.TypeOf(indexValue), llvm.UnsignedLongLong(root.NullSentinelValue()), 0)
+	fits := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, sentinel, cStringFree("handle.fits"))
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("handle.ok"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("handle.overflow"))
+	llvm.BuildCondBr(s.builder, fits, okBB, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if err := s.emitTrapUnreachable("handle.overflow.trap"); err != nil {
 		return err
 	}
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	return nil
 }
 
-func (ops *packedStoreOps) recordTag(tagValue llvmIRValueRef, _ string) error {
+func (ops *packedStoreOps) recordTag(tagValue llvm.ValueRef, _ string) error {
 	arenaValue, err := ops.arenaValue("packed.arena")
 	if err != nil {
 		return err
@@ -207,10 +208,10 @@ func (ops *packedStoreOps) recordTag(tagValue llvmIRValueRef, _ string) error {
 	if err != nil {
 		return err
 	}
-	ops.s.buildCall(recordLLVMType, recordCallee, []llvmIRValueRef{arenaValue, tagValue, stateValue}, "")
+	ops.s.buildCall(recordLLVMType, recordCallee, []llvm.ValueRef{arenaValue, tagValue, stateValue}, "")
 	return nil
 }
-func (ops *packedStoreOps) recordPrefixWords(rowPtr llvmIRValueRef, _ string) error {
+func (ops *packedStoreOps) recordPrefixWords(rowPtr llvm.ValueRef, _ string) error {
 	if ops == nil || ops.s == nil || ops.s.g == nil || ops.s.g.packedLoweringForStore(ops.storeType) != packedEnumABIIndexSOA {
 		return nil
 	}
@@ -233,10 +234,10 @@ func (ops *packedStoreOps) recordPrefixWords(rowPtr llvmIRValueRef, _ string) er
 	if err != nil {
 		return err
 	}
-	ops.s.buildCall(recordLLVMType, recordCallee, []llvmIRValueRef{arenaValue, rowPtr, stateValue}, "")
+	ops.s.buildCall(recordLLVMType, recordCallee, []llvm.ValueRef{arenaValue, rowPtr, stateValue}, "")
 	return nil
 }
-func (ops *packedStoreOps) recordSideWords(wordsPtr llvmIRValueRef, handleValue llvmIRValueRef, _ string) error {
+func (ops *packedStoreOps) recordSideWords(wordsPtr llvm.ValueRef, handleValue llvm.ValueRef, _ string) error {
 	if ops == nil || ops.s == nil || ops.s.g == nil || ops.storeType == nil || ops.storeType.Enum == nil {
 		return nil
 	}
@@ -275,6 +276,6 @@ func (ops *packedStoreOps) recordSideWords(wordsPtr llvmIRValueRef, handleValue 
 	if err != nil {
 		return err
 	}
-	ops.s.buildCall(recordLLVMType, recordCallee, []llvmIRValueRef{arenaValue, wordsPtr, stateValue, indexValue}, "")
+	ops.s.buildCall(recordLLVMType, recordCallee, []llvm.ValueRef{arenaValue, wordsPtr, stateValue, indexValue}, "")
 	return nil
 }

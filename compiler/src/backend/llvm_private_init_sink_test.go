@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const privateInitSinkIR = `target triple = "aarch64-apple-macosx15.0.0"
@@ -63,7 +65,7 @@ func TestSinkPrivateInitializationPreservesEarlyReturnAndPHIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if changed := sinkPrivateInitializations(g.module); changed != 1 {
+	if changed := llvm.SinkPrivateInitializations(g.module); changed != 1 {
 		t.Fatalf("sink changed %d initializations, want only the nonvolatile probe", changed)
 	}
 	if err := g.verify(); err != nil {

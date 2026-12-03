@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitMembershipPointerCompareValueAndExpr(leftValue llvmIRValueRef, leftType semantic.Type, rightExpr ast.Expr, rightType semantic.Type, resultType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitMembershipPointerCompareValueAndExpr(leftValue llvm.ValueRef, leftType semantic.Type, rightExpr ast.Expr, rightType semantic.Type, resultType semantic.Type) (llvm.ValueRef, bool, error) {
 	leftPointerish := isPointerLikeType(leftType) || semantic.IsNullType(leftType)
 	rightPointerish := isPointerLikeType(rightType) || semantic.IsNullType(rightType)
 	if !leftPointerish || !rightPointerish {
@@ -24,16 +25,16 @@ func (s *functionState) emitMembershipPointerCompareValueAndExpr(leftValue llvmI
 	if err != nil {
 		return nil, true, err
 	}
-	cmp := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), coercedLeft, rightValue, cStringFree("membership.ptr.eq"))
+	cmp := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), coercedLeft, rightValue, cStringFree("membership.ptr.eq"))
 	return cmp, resultType != nil, nil
 }
-func (s *functionState) emitMembershipOptionalCompareValueAndExpr(leftValue llvmIRValueRef, leftType semantic.Type, rightExpr ast.Expr, rightType semantic.Type, resultType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitMembershipOptionalCompareValueAndExpr(leftValue llvm.ValueRef, leftType semantic.Type, rightExpr ast.Expr, rightType semantic.Type, resultType semantic.Type) (llvm.ValueRef, bool, error) {
 	if leftOptional, ok := leftType.(*semantic.OptionalType); ok && semantic.IsNullType(rightType) {
 		presentValue, err := s.extractOptionalPresent(leftValue, leftOptional)
 		if err != nil {
 			return nil, true, err
 		}
-		return llvmBuildNot(s.builder, presentValue, cStringFree("membership.optional.isnull")), resultType != nil, nil
+		return llvm.BuildNot(s.builder, presentValue, cStringFree("membership.optional.isnull")), resultType != nil, nil
 	}
 	if rightOptional, ok := rightType.(*semantic.OptionalType); ok && semantic.IsNullType(leftType) {
 		rightValue, _, err := s.emitExpr(rightExpr, rightOptional)
@@ -44,14 +45,14 @@ func (s *functionState) emitMembershipOptionalCompareValueAndExpr(leftValue llvm
 		if err != nil {
 			return nil, true, err
 		}
-		return llvmBuildNot(s.builder, presentValue, cStringFree("membership.optional.isnull")), resultType != nil, nil
+		return llvm.BuildNot(s.builder, presentValue, cStringFree("membership.optional.isnull")), resultType != nil, nil
 	}
 	return nil, false, nil
 }
-func (s *functionState) emitRuntimeStringCompareValues(op lexer.TokenKind, leftValue llvmIRValueRef, leftType semantic.Type, rightExpr ast.Expr, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvmIRValueRef, error) {
+func (s *functionState) emitRuntimeStringCompareValues(op lexer.TokenKind, leftValue llvm.ValueRef, leftType semantic.Type, rightExpr ast.Expr, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvm.ValueRef, error) {
 	var (
-		firstValue  llvmIRValueRef
-		secondValue llvmIRValueRef
+		firstValue  llvm.ValueRef
+		secondValue llvm.ValueRef
 		err         error
 	)
 	if swap {
@@ -87,19 +88,19 @@ func (s *functionState) emitRuntimeStringCompareValues(op lexer.TokenKind, leftV
 	if err != nil {
 		return nil, err
 	}
-	call := s.buildCall(llvmFnType, callee, []llvmIRValueRef{firstValue, secondValue}, "membership.strcmp")
+	call := s.buildCall(llvmFnType, callee, []llvm.ValueRef{firstValue, secondValue}, "membership.strcmp")
 	helperLLVMType, err := s.g.lowerType(helperReturn)
 	if err != nil {
 		return nil, err
 	}
-	zero := llvmConstInt(helperLLVMType, 0, 0)
-	pred := llvmIRIntPredicate(llvmIntNE)
+	zero := llvm.ConstInt(helperLLVMType, 0, 0)
+	pred := llvm.IntPredicate(llvm.IntNE)
 	if op == lexer.TOKEN_BANGEQ {
-		pred = llvmIRIntPredicate(llvmIntEQ)
+		pred = llvm.IntPredicate(llvm.IntEQ)
 	}
-	return llvmBuildICmp(s.builder, pred, call, zero, cStringFree("membership.strcmp.eq")), nil
+	return llvm.BuildICmp(s.builder, pred, call, zero, cStringFree("membership.strcmp.eq")), nil
 }
-func (s *functionState) emitIsExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIsExpr(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	// docs/85 §2: `subject is Law` was desugared by analysis into the call `Law(subject)`; emit it.
 	if s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnLawIsCallsMap() {
 		if call := s.g.semanticReadView().ValueLawIsCalls(expr); call != nil {
@@ -110,10 +111,10 @@ func (s *functionState) emitIsExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semant
 	if len(targets) == 0 {
 		return nil, nil, fmt.Errorf("is expression is missing a target")
 	}
-	var combined llvmIRValueRef
+	var combined llvm.ValueRef
 	for i, target := range targets {
 		var (
-			value llvmIRValueRef
+			value llvm.ValueRef
 			err   error
 		)
 		if pattern, ok := s.structIsTargetPattern(target); ok {
@@ -134,7 +135,7 @@ func (s *functionState) emitIsExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semant
 			combined = value
 			continue
 		}
-		combined = llvmBuildOr(s.builder, combined, value, cStringFree("istest.or"))
+		combined = llvm.BuildOr(s.builder, combined, value, cStringFree("istest.or"))
 	}
 	return combined, s.g.namedType("bool"), nil
 }

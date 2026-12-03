@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"reflect"
@@ -100,7 +101,7 @@ func (s *functionState) emitScopedArenaStmt(n *ast.RegionStmt) error {
 // after arena_da_reserve's power-of-two growth is at most nextPow2(N) <= 2N elements, so the
 // reservation is sized to 2*N*sizeof(elem) bytes plus headroom (in uintptr slots). reserve_commit
 // commits pages lazily, so over-reserving costs only virtual address space.
-func (s *functionState) emitReserveCommitStackInit(arenaPtr llvmIRValueRef, arenaType semantic.Type, boundExpr ast.Expr, elemType semantic.Type) error {
+func (s *functionState) emitReserveCommitStackInit(arenaPtr llvm.ValueRef, arenaType semantic.Type, boundExpr ast.Expr, elemType semantic.Type) error {
 	if boundExpr == nil || elemType == nil {
 		return fmt.Errorf("reserve_commit stack missing bound or element type")
 	}
@@ -120,20 +121,20 @@ func (s *functionState) emitReserveCommitStackInit(arenaPtr llvmIRValueRef, aren
 	if elemBytes == 0 {
 		elemBytes = 1
 	}
-	twoN, err := s.emitCheckedUSizeMul(nValue, llvmConstInt(usizeLLVM, 2, 0), "rc.2n")
+	twoN, err := s.emitCheckedUSizeMul(nValue, llvm.ConstInt(usizeLLVM, 2, 0), "rc.2n")
 	if err != nil {
 		return err
 	}
-	bytes, err := s.emitCheckedUSizeMul(twoN, llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(elemBytes), 0), "rc.bytes")
+	bytes, err := s.emitCheckedUSizeMul(twoN, llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(elemBytes), 0), "rc.bytes")
 	if err != nil {
 		return err
 	}
-	bytes, err = s.emitCheckedUSizeAdd(bytes, llvmConstInt(usizeLLVM, 4096, 0), "rc.bytes.headroom")
+	bytes, err = s.emitCheckedUSizeAdd(bytes, llvm.ConstInt(usizeLLVM, 4096, 0), "rc.bytes.headroom")
 	if err != nil {
 		return err
 	}
-	slots := llvmBuildUDiv(s.builder, bytes, llvmConstInt(usizeLLVM, 8, 0), cStringFree("rc.slots"))
-	slots, err = s.emitCheckedUSizeAdd(slots, llvmConstInt(usizeLLVM, 8, 0), "rc.slots.pad")
+	slots := llvm.BuildUDiv(s.builder, bytes, llvm.ConstInt(usizeLLVM, 8, 0), cStringFree("rc.slots"))
+	slots, err = s.emitCheckedUSizeAdd(slots, llvm.ConstInt(usizeLLVM, 8, 0), "rc.slots.pad")
 	if err != nil {
 		return err
 	}
@@ -145,7 +146,7 @@ func (s *functionState) emitReserveCommitStackInit(arenaPtr llvmIRValueRef, aren
 // arena_alloc reserves the default contiguous range on first allocation (ARENA_DEFAULT_RESERVE_
 // COMMIT_SLOTS), so an empty or never-grown region costs nothing — not even an mmap. The base is
 // still stable (one contiguous reservation, grows in place) and overflow still panics.
-func (s *functionState) emitDefaultReserveCommitStackInit(arenaPtr llvmIRValueRef, arenaType semantic.Type) error {
+func (s *functionState) emitDefaultReserveCommitStackInit(arenaPtr llvm.ValueRef, arenaType semantic.Type) error {
 	arenaLLVMType, err := s.g.lowerType(arenaType)
 	if err != nil {
 		return err
@@ -155,8 +156,8 @@ func (s *functionState) emitDefaultReserveCommitStackInit(arenaPtr llvmIRValueRe
 	if err != nil {
 		return err
 	}
-	strategyPtr := llvmBuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 3, cStringFree("region.strategy.lazy"))
-	llvmBuildStore(s.builder, llvmConstInt(intLLVM, 2 /* ARENA_STRATEGY_RESERVE_COMMIT */, 0), strategyPtr)
+	strategyPtr := llvm.BuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 3, cStringFree("region.strategy.lazy"))
+	llvm.BuildStore(s.builder, llvm.ConstInt(intLLVM, 2 /* ARENA_STRATEGY_RESERVE_COMMIT */, 0), strategyPtr)
 	return nil
 }
 
@@ -182,10 +183,10 @@ func (s *functionState) emitRegionExtraStacksWithAssignment(n *ast.RegionStmt, l
 	if arenaType == nil {
 		return noop, fmt.Errorf("missing builtin Arena type for region %s", n.Name)
 	}
-	allocaByStack := map[int]llvmIRValueRef{}
+	allocaByStack := map[int]llvm.ValueRef{}
 	for k := 1; k < asn.StackCount; k++ {
 		name := fmt.Sprintf("%s#%d", n.Name, k)
-		var alloca llvmIRValueRef
+		var alloca llvm.ValueRef
 		var err error
 		if loopReset {
 			alloca, err = s.createEntryAllocaZeroed(name, arenaType)
@@ -264,10 +265,10 @@ func (s *functionState) emitRegionExtraStacksWithAssignment(n *ast.RegionStmt, l
 	// rather than joining it; the exit restores that entry, so the enclosing arenas still wait
 	// for the enclosing statement.
 	if s.earlyFreeByOffset == nil {
-		s.earlyFreeByOffset = map[int][]llvmIRValueRef{}
+		s.earlyFreeByOffset = map[int][]llvm.ValueRef{}
 	}
 	type prevFree struct {
-		value []llvmIRValueRef
+		value []llvm.ValueRef
 		had   bool
 	}
 	savedFree := map[int]prevFree{}

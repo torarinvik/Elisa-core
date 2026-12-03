@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -476,9 +477,9 @@ func sameBackendPatternBindingTypeMap(left, right map[string]semantic.Type) bool
 	return true
 }
 
-func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern, actualValue llvmIRValueRef, actualType semantic.Type, actualExpr ast.Expr, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) error {
+func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern, actualValue llvm.ValueRef, actualType semantic.Type, actualExpr ast.Expr, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
 	if pattern == nil || actualType == nil {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return nil
 	}
 	if actualExpr == nil {
@@ -490,10 +491,10 @@ func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern
 		}
 		if bindPattern.Name != "" && bindPattern.Name != "_" {
 			if binding, ok := s.lookupBinding(bindPattern.Name); ok && binding.ptr != nil {
-				llvmBuildStore(s.builder, actualValue, binding.ptr)
+				llvm.BuildStore(s.builder, actualValue, binding.ptr)
 			}
 		}
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return nil
 	}
 	if handled, err := s.emitCountMatchPatternTest(pattern, actualValue, actualType, actualExpr, successBB, failureBB); handled || err != nil {
@@ -511,15 +512,15 @@ func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern
 			}
 		}
 		if len(matchedIndexes) == 0 {
-			llvmBuildBr(s.builder, successBB)
+			llvm.BuildBr(s.builder, successBB)
 			return nil
 		}
 		for i, fieldIndex := range matchedIndexes {
 			arg := orderedArgs[fieldIndex]
-			fieldValue := llvmBuildExtractValue(s.builder, actualValue, llvmIRUnsigned(fields[fieldIndex].Index), cStringFree("cond.struct.field"))
+			fieldValue := llvm.BuildExtractValue(s.builder, actualValue, llvm.Unsigned(fields[fieldIndex].Index), cStringFree("cond.struct.field"))
 			nextSuccess := successBB
 			if i != len(matchedIndexes)-1 {
-				nextSuccess = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.struct.next"))
+				nextSuccess = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.struct.next"))
 			}
 			fieldExpr := ast.Expr(nil)
 			if actualExpr != nil {
@@ -529,7 +530,7 @@ func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern
 				return err
 			}
 			if i != len(matchedIndexes)-1 {
-				llvmPositionBuilderAtEnd(s.builder, nextSuccess)
+				llvm.PositionBuilderAtEnd(s.builder, nextSuccess)
 			}
 		}
 		return nil

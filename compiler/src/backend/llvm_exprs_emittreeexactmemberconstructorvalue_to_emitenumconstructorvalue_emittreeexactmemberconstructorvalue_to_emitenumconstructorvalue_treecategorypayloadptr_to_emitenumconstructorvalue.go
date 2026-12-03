@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitEnumConstructorValue(callExpr *ast.CallExpr, enumType *semantic.EnumType, variant *semantic.EnumVariant, args []ast.Expr, argNames []string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitEnumConstructorValue(callExpr *ast.CallExpr, enumType *semantic.EnumType, variant *semantic.EnumVariant, args []ast.Expr, argNames []string) (llvm.ValueRef, semantic.Type, error) {
 	if enumType == nil || variant == nil {
 		return nil, nil, fmt.Errorf("missing enum constructor metadata")
 	}
@@ -41,8 +42,8 @@ func (s *functionState) emitEnumConstructorValue(callExpr *ast.CallExpr, enumTyp
 	if err != nil {
 		return nil, nil, err
 	}
-	tagPtr := llvmBuildStructGEP2(s.builder, enumLLVMType, enumPtr, 0, cStringFree("enum.tag.ptr"))
-	llvmBuildStore(s.builder, tagValue, tagPtr)
+	tagPtr := llvm.BuildStructGEP2(s.builder, enumLLVMType, enumPtr, 0, cStringFree("enum.tag.ptr"))
+	llvm.BuildStore(s.builder, tagValue, tagPtr)
 	if len(variant.Payload) > 0 {
 		payloadPtr, err := s.enumPayloadPtr(enumPtr, enumType)
 		if err != nil {
@@ -63,15 +64,15 @@ func (s *functionState) emitEnumConstructorValue(callExpr *ast.CallExpr, enumTyp
 					return nil, nil, err
 				}
 			}
-			if !llvmValueIsZeroConstant(argValue) {
-				llvmBuildStore(s.builder, argValue, payloadPtr)
+			if !llvm.ValueIsZeroConstant(argValue) {
+				llvm.BuildStore(s.builder, argValue, payloadPtr)
 			}
 		} else {
 			payloadType, err := s.g.lowerEnumVariantPayloadType(variant)
 			if err != nil {
 				return nil, nil, err
 			}
-			aggregate := llvmGetUndef(payloadType)
+			aggregate := llvm.GetUndef(payloadType)
 			allZero := true
 			for i, payload := range variant.Payload {
 				argValue, _, err := s.emitExpr(orderedArgs[i], payload)
@@ -89,22 +90,22 @@ func (s *functionState) emitEnumConstructorValue(callExpr *ast.CallExpr, enumTyp
 				// An insertvalue with a mismatched operand type only fails much later, at module
 				// verification, with no source context. Catch it here and name the enum, variant,
 				// field, and both types so the miscompile is diagnosable.
-				if expectedField := llvmStructGetTypeAtIndex(payloadType, llvmIRUnsigned(i)); llvmTypeOf(argValue) != expectedField {
+				if expectedField := llvm.StructGetTypeAtIndex(payloadType, llvm.Unsigned(i)); llvm.TypeOf(argValue) != expectedField {
 					fieldName := ""
 					if i < len(variant.PayloadNames) {
 						fieldName = variant.PayloadNames[i]
 					}
-					gotStr := llvmTypeString(llvmTypeOf(argValue))
-					wantStr := llvmTypeString(expectedField)
+					gotStr := llvm.TypeString(llvm.TypeOf(argValue))
+					wantStr := llvm.TypeString(expectedField)
 					return nil, nil, fmt.Errorf("enum constructor %s.%s payload field %d (%s: %s): argument lowers to LLVM type %s but the payload slot expects %s", enumType.Name, variant.Name, i, fieldName, payload, gotStr, wantStr)
 				}
-				if !llvmValueIsZeroConstant(argValue) {
+				if !llvm.ValueIsZeroConstant(argValue) {
 					allZero = false
 				}
-				aggregate = llvmBuildInsertValue(s.builder, aggregate, argValue, llvmIRUnsigned(i), cStringFree("enum.payload.ins"))
+				aggregate = llvm.BuildInsertValue(s.builder, aggregate, argValue, llvm.Unsigned(i), cStringFree("enum.payload.ins"))
 			}
 			if !allZero {
-				llvmBuildStore(s.builder, aggregate, payloadPtr)
+				llvm.BuildStore(s.builder, aggregate, payloadPtr)
 			}
 		}
 	}

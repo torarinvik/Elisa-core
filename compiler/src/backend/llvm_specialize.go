@@ -4,13 +4,14 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"reflect"
 	"sort"
 )
 
-func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *semantic.FuncType, typeBindings map[string]semantic.Type) (llvmIRValueRef, *semantic.FuncType, error) {
+func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *semantic.FuncType, typeBindings map[string]semantic.Type) (llvm.ValueRef, *semantic.FuncType, error) {
 	if decl == nil || base == nil {
 		return nil, nil, fmt.Errorf("generic specialization requires a function declaration and type")
 	}
@@ -71,15 +72,15 @@ func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *sema
 		}
 	}
 	if existing, ok := g.functions[specializedName]; ok {
-		if localCapture && !g.partLocalHelpers[llvmValueName(existing)] {
+		if localCapture && !g.partLocalHelpers[llvm.ValueName(existing)] {
 			return nil, nil, errPartitionDeclined
 		}
 		if queueSpecialization {
-			if g.partLocalHelpers[llvmValueName(existing)] {
+			if g.partLocalHelpers[llvm.ValueName(existing)] {
 				return nil, nil, errPartitionDeclined
 			}
 			if g.partBody == nil || g.partBody(specializedName) {
-				if llvmCountBasicBlocks(existing) == 0 {
+				if llvm.CountBasicBlocks(existing) == 0 {
 					if err := g.defineFunctionBodyWithBindings(decl, specializedType, existing, typeBindings); err != nil {
 						return nil, nil, err
 					}
@@ -89,7 +90,7 @@ func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *sema
 		}
 		return existing, specializedType, nil
 	}
-	if localCapture && llvmGetNamedFunction(g.module, cStringFree(specializedName)) != nil {
+	if localCapture && llvm.GetNamedFunction(g.module, cStringFree(specializedName)) != nil {
 		return nil, nil, errPartitionDeclined
 	}
 	fnValue, err := g.addFunction(specializedName, specializedType)
@@ -98,11 +99,11 @@ func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *sema
 	}
 	g.setDefinedFunctionLinkage(specializedName, fnValue, specializedType)
 	if localCapture {
-		llvmSetLinkage(fnValue, llvmPrivateLinkage)
+		llvm.SetLinkage(fnValue, llvm.PrivateLinkage)
 		if g.partLocalHelpers == nil {
 			g.partLocalHelpers = make(map[string]bool)
 		}
-		g.partLocalHelpers[llvmValueName(fnValue)] = true
+		g.partLocalHelpers[llvm.ValueName(fnValue)] = true
 	}
 	g.functions[specializedName] = fnValue
 	if queueSpecialization && g.partBody != nil && !g.partBody(specializedName) {
@@ -123,7 +124,7 @@ func (g *llvmGenerator) ensureSpecializedFunction(decl *ast.FuncDecl, base *sema
 // ensureSpecializedFunction: mangle a per-binding name, specialize the signature, and emit
 // the body with the bindings in scope so references to T resolve. Returns the specialized
 // symbol name so callers can declare/call it.
-func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *semantic.FuncType, implTypeParams []string, owner *semantic.StaticImpl, methodName string, typeBindings map[string]semantic.Type) (llvmIRValueRef, string, *semantic.FuncType, error) {
+func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *semantic.FuncType, implTypeParams []string, owner *semantic.StaticImpl, methodName string, typeBindings map[string]semantic.Type) (llvm.ValueRef, string, *semantic.FuncType, error) {
 	if decl == nil || base == nil {
 		return nil, "", nil, fmt.Errorf("impl-method specialization requires a function declaration and type")
 	}
@@ -184,15 +185,15 @@ func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *se
 		}
 	}
 	if existing, ok := g.functions[specializedName]; ok {
-		if localCapture && !g.partLocalHelpers[llvmValueName(existing)] {
+		if localCapture && !g.partLocalHelpers[llvm.ValueName(existing)] {
 			return nil, "", nil, errPartitionDeclined
 		}
 		if queueSpecialization {
-			if g.partLocalHelpers[llvmValueName(existing)] {
+			if g.partLocalHelpers[llvm.ValueName(existing)] {
 				return nil, "", nil, errPartitionDeclined
 			}
 			if g.partBody == nil || g.partBody(specializedName) {
-				if llvmCountBasicBlocks(existing) == 0 {
+				if llvm.CountBasicBlocks(existing) == 0 {
 					if err := g.defineFunctionBodyWithBindings(decl, specializedType, existing, typeBindings); err != nil {
 						return nil, "", nil, err
 					}
@@ -202,7 +203,7 @@ func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *se
 		}
 		return existing, specializedName, specializedType, nil
 	}
-	if localCapture && llvmGetNamedFunction(g.module, cStringFree(specializedName)) != nil {
+	if localCapture && llvm.GetNamedFunction(g.module, cStringFree(specializedName)) != nil {
 		return nil, "", nil, errPartitionDeclined
 	}
 	fnValue, err := g.addFunction(specializedName, specializedType)
@@ -211,11 +212,11 @@ func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *se
 	}
 	g.setDefinedFunctionLinkage(specializedName, fnValue, specializedType)
 	if localCapture {
-		llvmSetLinkage(fnValue, llvmPrivateLinkage)
+		llvm.SetLinkage(fnValue, llvm.PrivateLinkage)
 		if g.partLocalHelpers == nil {
 			g.partLocalHelpers = make(map[string]bool)
 		}
-		g.partLocalHelpers[llvmValueName(fnValue)] = true
+		g.partLocalHelpers[llvm.ValueName(fnValue)] = true
 	}
 	g.functions[specializedName] = fnValue
 	if queueSpecialization && g.partBody != nil && !g.partBody(specializedName) {
@@ -230,7 +231,7 @@ func (g *llvmGenerator) ensureSpecializedImplMethod(decl *ast.FuncDecl, base *se
 	return fnValue, specializedName, specializedType, nil
 }
 
-func (g *llvmGenerator) ensureSpecializedExternFunction(decl *ast.ExternFuncDecl, base *semantic.FuncType, typeBindings map[string]semantic.Type) (llvmIRValueRef, *semantic.FuncType, error) {
+func (g *llvmGenerator) ensureSpecializedExternFunction(decl *ast.ExternFuncDecl, base *semantic.FuncType, typeBindings map[string]semantic.Type) (llvm.ValueRef, *semantic.FuncType, error) {
 	if decl == nil || base == nil {
 		return nil, nil, fmt.Errorf("generic extern specialization requires a function declaration and type")
 	}

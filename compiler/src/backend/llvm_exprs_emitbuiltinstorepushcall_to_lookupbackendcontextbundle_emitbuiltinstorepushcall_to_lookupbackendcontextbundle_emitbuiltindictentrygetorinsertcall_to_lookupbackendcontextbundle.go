@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitBuiltinDictEntryGetOrInsertCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDictEntryGetOrInsertCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "get_or_insert" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -36,7 +37,7 @@ func (s *functionState) emitBuiltinDictEntryGetOrInsertCall(expr *ast.CallExpr) 
 		}
 		owner.arenaRef = arenaRef
 	}
-	var entryPtr llvmIRValueRef
+	var entryPtr llvm.ValueRef
 	var err error
 	if receiverRefType != nil {
 		entryPtr, _, err = s.emitExpr(fieldExpr.Object, receiverRefType)
@@ -65,34 +66,34 @@ func (s *functionState) emitBuiltinDictEntryGetOrInsertCall(expr *ast.CallExpr) 
 	if err != nil {
 		return nil, nil, true, err
 	}
-	var dictValue, keyValue, cachedValue llvmIRValueRef
-	var valuePtrPtr llvmIRValueRef
+	var dictValue, keyValue, cachedValue llvm.ValueRef
+	var valuePtrPtr llvm.ValueRef
 	if entryPtr != nil {
-		dictPtr := llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 0, cStringFree("dict.entry.get_or_insert.dict.ptr"))
-		keyPtr := llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 1, cStringFree("dict.entry.get_or_insert.key.ptr"))
-		valuePtrPtr = llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 2, cStringFree("dict.entry.get_or_insert.value.ptr"))
-		dictValue = llvmBuildLoad2(s.builder, dictRefLLVMType, dictPtr, cStringFree("dict.entry.get_or_insert.dict"))
-		keyValue = llvmBuildLoad2(s.builder, keyLLVMType, keyPtr, cStringFree("dict.entry.get_or_insert.key"))
-		cachedValue = llvmBuildLoad2(s.builder, valueRefLLVMType, valuePtrPtr, cStringFree("dict.entry.get_or_insert.cached"))
+		dictPtr := llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 0, cStringFree("dict.entry.get_or_insert.dict.ptr"))
+		keyPtr := llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 1, cStringFree("dict.entry.get_or_insert.key.ptr"))
+		valuePtrPtr = llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 2, cStringFree("dict.entry.get_or_insert.value.ptr"))
+		dictValue = llvm.BuildLoad2(s.builder, dictRefLLVMType, dictPtr, cStringFree("dict.entry.get_or_insert.dict"))
+		keyValue = llvm.BuildLoad2(s.builder, keyLLVMType, keyPtr, cStringFree("dict.entry.get_or_insert.key"))
+		cachedValue = llvm.BuildLoad2(s.builder, valueRefLLVMType, valuePtrPtr, cStringFree("dict.entry.get_or_insert.cached"))
 	} else {
 		entryValue, err := s.emitBuiltinDictEntryValue(fieldExpr.Object, entryType, receiverRefType)
 		if err != nil {
 			return nil, nil, true, err
 		}
-		dictValue = llvmBuildExtractValue(s.builder, entryValue, 0, cStringFree("dict.entry.get_or_insert.dict"))
-		keyValue = llvmBuildExtractValue(s.builder, entryValue, 1, cStringFree("dict.entry.get_or_insert.key"))
-		cachedValue = llvmBuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.get_or_insert.cached"))
+		dictValue = llvm.BuildExtractValue(s.builder, entryValue, 0, cStringFree("dict.entry.get_or_insert.dict"))
+		keyValue = llvm.BuildExtractValue(s.builder, entryValue, 1, cStringFree("dict.entry.get_or_insert.key"))
+		cachedValue = llvm.BuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.get_or_insert.cached"))
 	}
-	nullValue := llvmConstNull(valueRefLLVMType)
-	hasCached := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), cachedValue, nullValue, cStringFree("dict.entry.get_or_insert.has"))
-	nonNullBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.nonnull"))
-	insertBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.insert"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.merge"))
-	llvmBuildCondBr(s.builder, hasCached, nonNullBB, insertBB)
-	llvmPositionBuilderAtEnd(s.builder, nonNullBB)
-	llvmBuildBr(s.builder, mergeBB)
-	nonNullEnd := llvmGetInsertBlock(s.builder)
-	llvmPositionBuilderAtEnd(s.builder, insertBB)
+	nullValue := llvm.ConstNull(valueRefLLVMType)
+	hasCached := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), cachedValue, nullValue, cStringFree("dict.entry.get_or_insert.has"))
+	nonNullBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.nonnull"))
+	insertBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.insert"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.get_or_insert.merge"))
+	llvm.BuildCondBr(s.builder, hasCached, nonNullBB, insertBB)
+	llvm.PositionBuilderAtEnd(s.builder, nonNullBB)
+	llvm.BuildBr(s.builder, mergeBB)
+	nonNullEnd := llvm.GetInsertBlock(s.builder)
+	llvm.PositionBuilderAtEnd(s.builder, insertBB)
 	insertedArg, _, err := s.emitExpr(expr.Args[0], entryType.Dict.Value)
 	if err != nil {
 		return nil, nil, true, err
@@ -105,18 +106,18 @@ func (s *functionState) emitBuiltinDictEntryGetOrInsertCall(expr *ast.CallExpr) 
 	if err != nil {
 		return nil, nil, true, err
 	}
-	insertedValue := s.buildCall(getOrInsertLLVMType, getOrInsertCallee, []llvmIRValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, "dict.entry.get_or_insert.result")
+	insertedValue := s.buildCall(getOrInsertLLVMType, getOrInsertCallee, []llvm.ValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, "dict.entry.get_or_insert.result")
 	if valuePtrPtr != nil {
-		llvmBuildStore(s.builder, insertedValue, valuePtrPtr)
+		llvm.BuildStore(s.builder, insertedValue, valuePtrPtr)
 	}
-	llvmBuildBr(s.builder, mergeBB)
-	insertEnd := llvmGetInsertBlock(s.builder)
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, valueRefLLVMType, cStringFree("dict.entry.get_or_insert.phi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr([]llvmIRValueRef{cachedValue, insertedValue}), llvmBlockSlicePtr([]llvmIRBlockRef{nonNullEnd, insertEnd}), 2)
+	llvm.BuildBr(s.builder, mergeBB)
+	insertEnd := llvm.GetInsertBlock(s.builder)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, valueRefLLVMType, cStringFree("dict.entry.get_or_insert.phi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr([]llvm.ValueRef{cachedValue, insertedValue}), llvmBlockSlicePtr([]llvm.BlockRef{nonNullEnd, insertEnd}), 2)
 	return phi, valueRefType, true, nil
 }
-func (s *functionState) emitBuiltinDictEntryFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDictEntryFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Object == nil {
 		return nil, nil, false, nil
 	}
@@ -135,12 +136,12 @@ func (s *functionState) emitBuiltinDictEntryFieldExpr(expr *ast.FieldExpr) (llvm
 	}
 	switch expr.Field {
 	case "value":
-		value := llvmBuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.value"))
+		value := llvm.BuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.value"))
 		return value, valueRefType, true, nil
 	case "found":
-		value := llvmBuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.found.value"))
-		nullValue := llvmConstNull(valueRefLLVMType)
-		found := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), value, nullValue, cStringFree("dict.entry.found"))
+		value := llvm.BuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.found.value"))
+		nullValue := llvm.ConstNull(valueRefLLVMType)
+		found := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), value, nullValue, cStringFree("dict.entry.found"))
 		return found, s.g.namedType("bool"), true, nil
 	default:
 		return nil, nil, false, nil
@@ -160,7 +161,7 @@ func backendStructLikeValueType(t semantic.Type) bool {
 	return false
 }
 
-func (s *functionState) emitCallArg(arg ast.Expr, expected semantic.Type, fnType *semantic.FuncType, index int) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitCallArg(arg ast.Expr, expected semantic.Type, fnType *semantic.FuncType, index int) (llvm.ValueRef, semantic.Type, error) {
 	// A region-polymorphic callee's hidden __region_auto argument normally comes
 	// from the caller's visible region binding. While a synthesized auto region
 	// emits a non-escaping region-carrying local initializer, however, the current
@@ -215,7 +216,7 @@ func (s *functionState) emitCallArg(arg ast.Expr, expected semantic.Type, fnType
 	return s.emitExpr(arg, expected)
 }
 
-func (s *functionState) regionPolyImplicitArgForActiveInitializer(expected semantic.Type, fnType *semantic.FuncType, index int) (llvmIRValueRef, bool, error) {
+func (s *functionState) regionPolyImplicitArgForActiveInitializer(expected semantic.Type, fnType *semantic.FuncType, index int) (llvm.ValueRef, bool, error) {
 	if s == nil || fnType == nil || index < 0 {
 		return nil, false, nil
 	}

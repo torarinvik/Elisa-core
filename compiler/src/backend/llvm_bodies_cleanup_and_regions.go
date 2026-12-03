@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -38,7 +39,7 @@ func (s *functionState) emitLockStmt(stmt *ast.LockStmt) error {
 	s.pushScope()
 	defer s.popScope()
 	s.defineBinding(stmt.GuardName, valueBinding{ptr: guardAlloca, typ: guardType})
-	llvmBuildStore(s.builder, guardValue, guardAlloca)
+	llvm.BuildStore(s.builder, guardValue, guardAlloca)
 	guard := scopedCleanupBinding{kind: scopedCleanupLockGuard, name: stmt.GuardName, ptr: guardAlloca, typ: guardType}
 	s.registerScopedCleanup(guard)
 	return s.emitBlockInCurrentScope(stmt.Body)
@@ -51,17 +52,17 @@ func (s *functionState) emitConditionalMutexUnlock(guard scopedCleanupBinding) e
 	if err != nil {
 		return err
 	}
-	handleValue := llvmBuildExtractValue(s.builder, guardValue, 0, cStringFree("lock.guard.handle"))
+	handleValue := llvm.BuildExtractValue(s.builder, guardValue, 0, cStringFree("lock.guard.handle"))
 	nullHandleType, err := s.g.lowerType(&semantic.RefType{Elem: s.g.namedType("void"), State: semantic.RefStateNullable, Storage: semantic.RefStorageAny, ExplicitStorage: true})
 	if err != nil {
 		return err
 	}
-	isNull := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), handleValue, llvmConstNull(nullHandleType), cStringFree("lock.guard.null"))
-	unlockBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("lock.unlock"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("lock.after"))
-	llvmBuildCondBr(s.builder, isNull, contBB, unlockBB)
+	isNull := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), handleValue, llvm.ConstNull(nullHandleType), cStringFree("lock.guard.null"))
+	unlockBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("lock.unlock"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("lock.after"))
+	llvm.BuildCondBr(s.builder, isNull, contBB, unlockBB)
 
-	llvmPositionBuilderAtEnd(s.builder, unlockBB)
+	llvm.PositionBuilderAtEnd(s.builder, unlockBB)
 	unlockCall := &ast.CallExpr{
 		Func: &ast.Ident{Name: "mutex_unlock"},
 		Args: []ast.Expr{&ast.MoveExpr{Operand: &ast.Ident{Name: guard.name}}},
@@ -70,10 +71,10 @@ func (s *functionState) emitConditionalMutexUnlock(guard scopedCleanupBinding) e
 		return err
 	}
 	if !s.currentBlockTerminated() {
-		llvmBuildBr(s.builder, contBB)
+		llvm.BuildBr(s.builder, contBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }
 func (s *functionState) emitConditionalPoolShutdown(pool scopedCleanupBinding) error {
@@ -84,17 +85,17 @@ func (s *functionState) emitConditionalPoolShutdown(pool scopedCleanupBinding) e
 	if err != nil {
 		return err
 	}
-	handleValue := llvmBuildExtractValue(s.builder, poolValue, 0, cStringFree("pool.handle"))
+	handleValue := llvm.BuildExtractValue(s.builder, poolValue, 0, cStringFree("pool.handle"))
 	nullHandleType, err := s.g.lowerType(&semantic.RefType{Elem: s.g.namedType("void"), State: semantic.RefStateNullable, Storage: semantic.RefStorageAny, ExplicitStorage: true})
 	if err != nil {
 		return err
 	}
-	isNull := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), handleValue, llvmConstNull(nullHandleType), cStringFree("pool.handle.null"))
-	shutdownBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pool.shutdown"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pool.after"))
-	llvmBuildCondBr(s.builder, isNull, contBB, shutdownBB)
+	isNull := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), handleValue, llvm.ConstNull(nullHandleType), cStringFree("pool.handle.null"))
+	shutdownBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pool.shutdown"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pool.after"))
+	llvm.BuildCondBr(s.builder, isNull, contBB, shutdownBB)
 
-	llvmPositionBuilderAtEnd(s.builder, shutdownBB)
+	llvm.PositionBuilderAtEnd(s.builder, shutdownBB)
 	if err := s.emitPoolShutdown(pool.ptr, pool.typ); err != nil {
 		return err
 	}
@@ -102,15 +103,15 @@ func (s *functionState) emitConditionalPoolShutdown(pool scopedCleanupBinding) e
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, zero, pool.ptr)
+	llvm.BuildStore(s.builder, zero, pool.ptr)
 	if !s.currentBlockTerminated() {
-		llvmBuildBr(s.builder, contBB)
+		llvm.BuildBr(s.builder, contBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }
-func (s *functionState) emitPoolShutdown(poolPtr llvmIRValueRef, poolType semantic.Type) error {
+func (s *functionState) emitPoolShutdown(poolPtr llvm.ValueRef, poolType semantic.Type) error {
 	poolRefType := &semantic.RefType{Elem: poolType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	helperName := s.poolScopeFunction("pool_scope_close", "pool_shutdown")
 	helperType := &semantic.FuncType{Name: helperName, Params: []semantic.Type{poolRefType}, Return: s.g.namedType("void")}
@@ -122,7 +123,7 @@ func (s *functionState) emitPoolShutdown(poolPtr llvmIRValueRef, poolType semant
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmFnType, callee, []llvmIRValueRef{poolPtr}, "")
+	s.buildCall(llvmFnType, callee, []llvm.ValueRef{poolPtr}, "")
 	return nil
 }
 
@@ -142,9 +143,9 @@ func regionStrategyTag(allocator string) int {
 		return 0 // ARENA_STRATEGY_CHAINED ("" or "chained")
 	}
 }
-func (s *functionState) emitRegionInit(arenaPtr llvmIRValueRef, arenaType semantic.Type, capacityExpr ast.Expr, allocator string) error {
+func (s *functionState) emitRegionInit(arenaPtr llvm.ValueRef, arenaType semantic.Type, capacityExpr ast.Expr, allocator string) error {
 	capacityType := s.g.namedType("usize")
-	var capacityValue llvmIRValueRef
+	var capacityValue llvm.ValueRef
 	if capacityExpr != nil {
 		value, _, err := s.emitExpr(capacityExpr, capacityType)
 		if err != nil {
@@ -156,7 +157,7 @@ func (s *functionState) emitRegionInit(arenaPtr llvmIRValueRef, arenaType semant
 		if err != nil {
 			return err
 		}
-		capacityValue = llvmConstInt(usizeLLVMType, 8*1024, 0)
+		capacityValue = llvm.ConstInt(usizeLLVMType, 8*1024, 0)
 	}
 	return s.emitRegionInitValue(arenaPtr, arenaType, capacityValue, regionStrategyTag(allocator))
 }
@@ -164,7 +165,7 @@ func (s *functionState) emitRegionInit(arenaPtr llvmIRValueRef, arenaType semant
 // emitRegionInitValue eagerly initializes a region's first block from a precomputed slot capacity
 // and strategy tag (used for inferred reserve_commit stacks, where the capacity is a derived value
 // rather than a surface expression).
-func (s *functionState) emitRegionInitValue(arenaPtr llvmIRValueRef, arenaType semantic.Type, capacityValue llvmIRValueRef, strategyTag int) error {
+func (s *functionState) emitRegionInitValue(arenaPtr llvm.ValueRef, arenaType semantic.Type, capacityValue llvm.ValueRef, strategyTag int) error {
 	capacityType := s.g.namedType("usize")
 	regionType := s.g.namedType("Region")
 	if regionType == nil {
@@ -183,7 +184,7 @@ func (s *functionState) emitRegionInitValue(arenaPtr llvmIRValueRef, arenaType s
 	if lerr != nil {
 		return lerr
 	}
-	strategyConst := llvmConstInt(intLLVMType, llvmIRUnsignedLongLong(strategyTag), 0)
+	strategyConst := llvm.ConstInt(intLLVMType, llvm.UnsignedLongLong(strategyTag), 0)
 	helperType := &semantic.FuncType{Name: "new_region_backend", Params: []semantic.Type{capacityType, intType}, Return: regionRefType}
 	callee, cerr := s.g.ensureFunctionDeclared("new_region_backend", helperType)
 	if cerr != nil {
@@ -193,15 +194,15 @@ func (s *functionState) emitRegionInitValue(arenaPtr llvmIRValueRef, arenaType s
 	if ferr != nil {
 		return ferr
 	}
-	regionValue := s.buildCall(llvmFnType, callee, []llvmIRValueRef{capacityValue, strategyConst}, "region.init")
+	regionValue := s.buildCall(llvmFnType, callee, []llvm.ValueRef{capacityValue, strategyConst}, "region.init")
 	if strategyTag != 0 {
-		strategyPtr := llvmBuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 3, cStringFree("region.strategy"))
-		llvmBuildStore(s.builder, strategyConst, strategyPtr)
+		strategyPtr := llvm.BuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 3, cStringFree("region.strategy"))
+		llvm.BuildStore(s.builder, strategyConst, strategyPtr)
 	}
-	beginPtr := llvmBuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 0, cStringFree("region.begin"))
-	endPtr := llvmBuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 1, cStringFree("region.end"))
-	llvmBuildStore(s.builder, regionValue, beginPtr)
-	llvmBuildStore(s.builder, regionValue, endPtr)
+	beginPtr := llvm.BuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 0, cStringFree("region.begin"))
+	endPtr := llvm.BuildStructGEP2(s.builder, arenaLLVMType, arenaPtr, 1, cStringFree("region.end"))
+	llvm.BuildStore(s.builder, regionValue, beginPtr)
+	llvm.BuildStore(s.builder, regionValue, endPtr)
 	if err := s.emitRegionProfileCreate(arenaPtr, regionValue, capacityValue); err != nil {
 		return err
 	}
@@ -212,7 +213,7 @@ func (s *functionState) emitRegionInitValue(arenaPtr llvmIRValueRef, arenaType s
 // obtains during initialization. Lazy arenas already report this from arena_alloc;
 // explicit regions bypass that path, so omitting this call loses their lifecycle
 // entirely from the profiler stream.
-func (s *functionState) emitRegionProfileCreate(arenaPtr llvmIRValueRef, regionValue llvmIRValueRef, capacityValue llvmIRValueRef) error {
+func (s *functionState) emitRegionProfileCreate(arenaPtr llvm.ValueRef, regionValue llvm.ValueRef, capacityValue llvm.ValueRef) error {
 	u32Type := s.g.namedType("u32")
 	uintptrType := s.g.namedType("uintptr")
 	usizeType := s.g.namedType("usize")
@@ -248,25 +249,25 @@ func (s *functionState) emitRegionProfileCreate(arenaPtr llvmIRValueRef, regionV
 	if err != nil {
 		return err
 	}
-	capacityBytes := llvmBuildMul(
+	capacityBytes := llvm.BuildMul(
 		s.builder,
 		capacityValue,
-		llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(s.g.wordBits/8), 0),
+		llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(s.g.wordBits/8), 0),
 		cStringFree("profile.region.bytes"),
 	)
-	args := []llvmIRValueRef{
-		llvmConstInt(u32LLVMType, llvmIRUnsignedLongLong(profileAllocationRegionCreate), 0),
-		llvmBuildPtrToInt(s.builder, regionValue, uintptrLLVMType, cStringFree("profile.region.address")),
+	args := []llvm.ValueRef{
+		llvm.ConstInt(u32LLVMType, llvm.UnsignedLongLong(profileAllocationRegionCreate), 0),
+		llvm.BuildPtrToInt(s.builder, regionValue, uintptrLLVMType, cStringFree("profile.region.address")),
 		capacityBytes,
-		llvmConstInt(uintptrLLVMType, 0, 0),
-		llvmConstInt(usizeLLVMType, 0, 0),
-		llvmBuildPtrToInt(s.builder, arenaPtr, uintptrLLVMType, cStringFree("profile.arena.address")),
-		llvmConstInt(usizeLLVMType, 0, 0),
+		llvm.ConstInt(uintptrLLVMType, 0, 0),
+		llvm.ConstInt(usizeLLVMType, 0, 0),
+		llvm.BuildPtrToInt(s.builder, arenaPtr, uintptrLLVMType, cStringFree("profile.arena.address")),
+		llvm.ConstInt(usizeLLVMType, 0, 0),
 	}
 	s.buildCall(llvmFnType, callee, args, "")
 	return nil
 }
-func (s *functionState) emitArenaFree(arenaPtr llvmIRValueRef, arenaType semantic.Type) error {
+func (s *functionState) emitArenaFree(arenaPtr llvm.ValueRef, arenaType semantic.Type) error {
 	arenaRefType := &semantic.RefType{Elem: arenaType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	helperType := &semantic.FuncType{Name: "arena_free", Params: []semantic.Type{arenaRefType}, Return: s.g.namedType("void")}
 	callee, err := s.g.ensureFunctionDeclared("arena_free", helperType)
@@ -277,10 +278,10 @@ func (s *functionState) emitArenaFree(arenaPtr llvmIRValueRef, arenaType semanti
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaPtr}, "")
+	s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaPtr}, "")
 	return nil
 }
-func (s *functionState) emitArenaSnapshot(arenaPtr llvmIRValueRef, arenaType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitArenaSnapshot(arenaPtr llvm.ValueRef, arenaType semantic.Type) (llvm.ValueRef, error) {
 	markType := s.g.namedType("ArenaMark")
 	if markType == nil {
 		return nil, fmt.Errorf("missing builtin ArenaMark type for region checkpoints")
@@ -295,9 +296,9 @@ func (s *functionState) emitArenaSnapshot(arenaPtr llvmIRValueRef, arenaType sem
 	if err != nil {
 		return nil, err
 	}
-	return s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaPtr}, "region.mark"), nil
+	return s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaPtr}, "region.mark"), nil
 }
-func (s *functionState) emitArenaRewind(arenaPtr llvmIRValueRef, arenaType semantic.Type, markValue llvmIRValueRef, markType semantic.Type) error {
+func (s *functionState) emitArenaRewind(arenaPtr llvm.ValueRef, arenaType semantic.Type, markValue llvm.ValueRef, markType semantic.Type) error {
 	arenaRefType := &semantic.RefType{Elem: arenaType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	helperType := &semantic.FuncType{Name: "arena_rewind", Params: []semantic.Type{arenaRefType, markType}, Return: s.g.namedType("void")}
 	callee, err := s.g.ensureFunctionDeclared("arena_rewind", helperType)
@@ -308,10 +309,10 @@ func (s *functionState) emitArenaRewind(arenaPtr llvmIRValueRef, arenaType seman
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaPtr, markValue}, "")
+	s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaPtr, markValue}, "")
 	return nil
 }
-func (s *functionState) emitArenaReset(arenaPtr llvmIRValueRef, arenaType semantic.Type) error {
+func (s *functionState) emitArenaReset(arenaPtr llvm.ValueRef, arenaType semantic.Type) error {
 	arenaRefType := &semantic.RefType{Elem: arenaType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	helperType := &semantic.FuncType{Name: "arena_reset", Params: []semantic.Type{arenaRefType}, Return: s.g.namedType("void")}
 	callee, err := s.g.ensureFunctionDeclared("arena_reset", helperType)
@@ -322,10 +323,10 @@ func (s *functionState) emitArenaReset(arenaPtr llvmIRValueRef, arenaType semant
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmFnType, callee, []llvmIRValueRef{arenaPtr}, "")
+	s.buildCall(llvmFnType, callee, []llvm.ValueRef{arenaPtr}, "")
 	return nil
 }
-func (s *functionState) emitArenaAdopt(parentPtr llvmIRValueRef, childPtr llvmIRValueRef, arenaType semantic.Type) error {
+func (s *functionState) emitArenaAdopt(parentPtr llvm.ValueRef, childPtr llvm.ValueRef, arenaType semantic.Type) error {
 	arenaRefType := &semantic.RefType{Elem: arenaType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	helperType := &semantic.FuncType{Name: "arena_adopt", Params: []semantic.Type{arenaRefType, arenaRefType}, Return: s.g.namedType("void")}
 	callee, err := s.g.ensureFunctionDeclared("arena_adopt", helperType)
@@ -336,10 +337,10 @@ func (s *functionState) emitArenaAdopt(parentPtr llvmIRValueRef, childPtr llvmIR
 	if err != nil {
 		return err
 	}
-	s.buildCall(llvmFnType, callee, []llvmIRValueRef{parentPtr, childPtr}, "")
+	s.buildCall(llvmFnType, callee, []llvm.ValueRef{parentPtr, childPtr}, "")
 	return nil
 }
-func (s *functionState) attachBranchHintMetadata(branch llvmIRValueRef, hint ast.BranchHint) {
+func (s *functionState) attachBranchHintMetadata(branch llvm.ValueRef, hint ast.BranchHint) {
 	if s == nil || s.g == nil || branch == nil || hint == ast.BranchHintNone {
 		return
 	}
@@ -348,10 +349,10 @@ func (s *functionState) attachBranchHintMetadata(branch llvmIRValueRef, hint ast
 	if hint == ast.BranchHintUnlikely {
 		trueWeight, falseWeight = falseWeight, trueWeight
 	}
-	llvmSetBranchWeights(branch, s.g.context, llvmIRUnsigned(trueWeight), llvmIRUnsigned(falseWeight))
+	llvm.SetBranchWeights(branch, s.g.context, llvm.Unsigned(trueWeight), llvm.Unsigned(falseWeight))
 }
-func (s *functionState) buildCondBrWithHint(condValue llvmIRValueRef, trueBB llvmIRBlockRef, falseBB llvmIRBlockRef, hint ast.BranchHint) {
-	branch := llvmBuildCondBr(s.builder, condValue, trueBB, falseBB)
+func (s *functionState) buildCondBrWithHint(condValue llvm.ValueRef, trueBB llvm.BlockRef, falseBB llvm.BlockRef, hint ast.BranchHint) {
+	branch := llvm.BuildCondBr(s.builder, condValue, trueBB, falseBB)
 	s.attachBranchHintMetadata(branch, hint)
 }
 func backendConditionOptionalBindType(valueType semantic.Type) (semantic.Type, bool) {

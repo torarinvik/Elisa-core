@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const splitHalfAddProbeSource = `@inline(never)
@@ -71,7 +73,7 @@ func TestSplitHalfUnsignedAddCanonicalization(t *testing.T) {
 		t.Fatalf("compile raw LLVM module: %v", err)
 	}
 	defer g.dispose()
-	if rewrites := canonicalizeSplitHalfUnsignedAdds(g.module); rewrites != 2 {
+	if rewrites := llvm.CanonicalizeSplitHalfUnsignedAdds(g.module); rewrites != 2 {
 		t.Fatalf("canonicalizer rewrote %d roots, want the general and constant-operand helpers", rewrites)
 	}
 	if err := g.verify(); err != nil {
@@ -201,7 +203,7 @@ func TestSplitHalfRawLLVMMatcherSafetyBoundaries(t *testing.T) {
 				t.Fatalf("parse raw matcher fixture: %v\n%s", err, ir)
 			}
 			defer g.dispose()
-			got := canonicalizeSplitHalfUnsignedAdds(g.module)
+			got := llvm.CanonicalizeSplitHalfUnsignedAdds(g.module)
 			if test.wantFold && got != 1 {
 				t.Fatalf("rewrote %d roots, want one", got)
 			}
@@ -235,7 +237,7 @@ func BenchmarkSplitHalfMatcherManyNonmatchingORs(b *testing.B) {
 	defer g.dispose()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if rewrites := canonicalizeSplitHalfUnsignedAdds(g.module); rewrites != 0 {
+		if rewrites := llvm.CanonicalizeSplitHalfUnsignedAdds(g.module); rewrites != 0 {
 			b.Fatalf("rewrote %d ordinary ORs", rewrites)
 		}
 	}
@@ -272,7 +274,7 @@ func TestOptimizedModuleDiskCacheMissesAcrossSplitAddPolicies(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compile split-add cache module: %v", err)
 		}
-		discardLLVMValueNames(g.context)
+		llvm.DiscardLLVMValueNames(g.context)
 		g.emitDebugInfo = debugPolicy
 		if err := g.ensureTargetMachine(); err != nil {
 			g.dispose()

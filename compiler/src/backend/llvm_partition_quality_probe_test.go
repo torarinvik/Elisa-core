@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 // Optional diagnostic: compares code quality, not just identical exit status.
@@ -28,7 +30,7 @@ func TestPartitionInliningQualityProbe(t *testing.T) {
 	leaf := ""
 	for i := 0; i < 100; i++ {
 		candidate := fmt.Sprintf("quality_leaf%d", i)
-		if partitionOwner(candidate, 4) != partitionOwner("fold", 4) {
+		if llvm.PartitionOwner(candidate, 4) != llvm.PartitionOwner("fold", 4) {
 			leaf = candidate
 			break
 		}

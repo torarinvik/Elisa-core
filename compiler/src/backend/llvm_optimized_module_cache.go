@@ -2,21 +2,6 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/BitReader.h>
-#include <llvm-c/BitWriter.h>
-#include <llvm-c/Core.h>
-#include "parallel_emit.h"
-#include <llvm-c/TargetMachine.h>
-LLVMMemoryBufferRef elisacoreWriteOptimizedBitcodePreservingUses(LLVMModuleRef module);
-int elisacoreRestoreOptimizedIntrinsicProgress(LLVMModuleRef module);
-static LLVMMemoryBufferRef elisacoreOptimizedCacheBuffer(const char *data, size_t size) {
- return LLVMCreateMemoryBufferWithMemoryRangeCopy(data, size, "optimized-cache");
-}
-*/
-import "C"
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -25,6 +10,8 @@ import (
 	"os"
 	"time"
 	"unsafe"
+
+	"elisacore/src/backend/llvm"
 )
 
 // optimizeObjectModule caches the complete O-level pipeline, before native
@@ -48,36 +35,36 @@ func (s *IncrementalObjectSession) optimizeObjectModule(g *llvmGenerator, level 
 		return g, g.optimizeModule(level)
 	}
 	start := time.Now()
-	input := C.LLVMWriteBitcodeToMemoryBuffer(g.module)
+	input := llvm.WriteBitcodeToMemoryBuffer(g.module)
 	if input == nil {
 		return g, g.optimizeModule(level)
 	}
-	defer C.LLVMDisposeMemoryBuffer(input)
-	size := uint64(C.LLVMGetBufferSize(input))
+	defer llvm.DisposeMemoryBuffer(input)
+	size := uint64(llvm.GetBufferSize(input))
 	if size > uint64(s.disk.maxBytes) || size > uint64(^uint(0)>>1) {
 		return g, g.optimizeModule(level)
 	}
-	bytes := unsafe.Slice((*byte)(unsafe.Pointer(C.LLVMGetBufferStart(input))), int(size))
-	triple := C.LLVMGetTargetMachineTriple(g.targetMachine)
-	cpu := C.LLVMGetTargetMachineCPU(g.targetMachine)
-	features := C.LLVMGetTargetMachineFeatureString(g.targetMachine)
-	defer C.LLVMDisposeMessage(triple)
-	defer C.LLVMDisposeMessage(cpu)
-	defer C.LLVMDisposeMessage(features)
-	key := optimizedModuleCacheKey(g, level, C.GoString(triple), C.GoString(cpu), C.GoString(features))
+	bytes := unsafe.Slice((*byte)(unsafe.Pointer(llvm.GetBufferStart(input))), int(size))
+	triple := llvm.GetTargetMachineTriple(g.targetMachine)
+	cpu := llvm.GetTargetMachineCPU(g.targetMachine)
+	features := llvm.GetTargetMachineFeatureString(g.targetMachine)
+	defer llvm.DisposeMessage(triple)
+	defer llvm.DisposeMessage(cpu)
+	defer llvm.DisposeMessage(features)
+	key := optimizedModuleCacheKey(g, level, llvm.GoString(triple), llvm.GoString(cpu), llvm.GoString(features))
 	data, expectedDigest, validEnvelope := decodeOptimizedModuleEnvelope(s.disk.load(bytes, key))
 	if validEnvelope {
-		context := C.LLVMContextCreate()
-		buffer := C.elisacoreOptimizedCacheBuffer((*C.char)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
-		var module C.LLVMModuleRef
-		status := C.LLVMParseBitcodeInContext2(context, buffer, &module)
-		C.LLVMDisposeMemoryBuffer(buffer)
-		if status == 0 && C.elisacoreRestoreOptimizedIntrinsicProgress(module) != 0 {
+		context := llvm.ContextCreate()
+		buffer := llvm.OptimizedCacheBuffer((*llvm.Char)(unsafe.Pointer(unsafe.SliceData(data))), llvm.Size(len(data)))
+		var module llvm.ModuleRef
+		status := llvm.ParseBitcodeInContext2(context, buffer, &module)
+		llvm.DisposeMemoryBuffer(buffer)
+		if status == 0 && llvm.RestoreOptimizedIntrinsicProgress(module) != 0 {
 			// The bitcode reader uses the buffer name as ModuleID; preserve the
 			// original lowering identity rather than exposing the cache filename.
-			var nameSize C.size_t
-			name := C.LLVMGetModuleIdentifier(g.module, &nameSize)
-			C.LLVMSetModuleIdentifier(module, name, nameSize)
+			var nameSize llvm.Size
+			name := llvm.GetModuleIdentifier(g.module, &nameSize)
+			llvm.SetModuleIdentifier(module, name, nameSize)
 			cached := &llvmGenerator{context: context, module: module, result: g.result, optLevel: g.optLevel, requestedTargetTriple: g.requestedTargetTriple, optimizedForCodegen: true, emitDebugInfo: g.emitDebugInfo, emitTrace: g.emitTrace}
 			if err := cached.ensureTargetMachine(); err == nil {
 				if err := cached.verify(); err == nil && sha256.Sum256([]byte(cached.printModule())) == expectedDigest {
@@ -92,20 +79,20 @@ func (s *IncrementalObjectSession) optimizeObjectModule(g *llvmGenerator, level 
 			cached.dispose()
 		} else {
 			if module != nil {
-				C.LLVMDisposeModule(module)
+				llvm.DisposeModule(module)
 			}
-			C.LLVMContextDispose(context)
+			llvm.ContextDispose(context)
 		}
 	}
 	if err := g.optimizeModule(level); err != nil {
 		return g, err
 	}
-	optimized := C.elisacoreWriteOptimizedBitcodePreservingUses(g.module)
+	optimized := llvm.WriteOptimizedBitcodePreservingUses(g.module)
 	if optimized != nil {
-		defer C.LLVMDisposeMemoryBuffer(optimized)
-		n := uint64(C.LLVMGetBufferSize(optimized))
+		defer llvm.DisposeMemoryBuffer(optimized)
+		n := uint64(llvm.GetBufferSize(optimized))
 		if n <= uint64(s.disk.maxBytes) && n <= uint64(^uint(0)>>1) {
-			data := unsafe.Slice((*byte)(unsafe.Pointer(C.LLVMGetBufferStart(optimized))), int(n))
+			data := unsafe.Slice((*byte)(unsafe.Pointer(llvm.GetBufferStart(optimized))), int(n))
 			// LLVM's reader may normalize intrinsic declarations and alter IR
 			// attributes. Parsing and verification alone do not prove that the
 			// cached module is the one the optimizer actually produced.
@@ -125,9 +112,9 @@ func optimizedModuleCacheKey(g *llvmGenerator, level OptimizationLevel, triple, 
 		"optimized-module-v12-validation-layout-v1",
 		int(level), triple, cpu, features,
 		optimizationBasePipeline(level),
-		map[string]int{"upper-bound-unroll": upperBoundUnrollLimit()},
+		map[string]int{"upper-bound-unroll": llvm.UpperBoundUnrollLimit()},
 		optimizationAAPipeline, optimizationInlinerThreshold(level), optimizationUnrollThresholdO3,
-		C.ELISACORE_LATE_O3_PIPELINE,
+		llvm.LateO3Pipeline,
 		"constant-table-range-v2-late", "constant-table-unroll-v1", "zero-forward-v1", "split-half-u64-add-v1", "little-endian-byte-pack-load-v1",
 		!g.emitDebugInfo, g.emitDebugInfo, g.emitTrace,
 	}
@@ -169,31 +156,31 @@ func optimizedModuleRoundTripExact(g *llvmGenerator, data []byte) ([sha256.Size]
 	if g == nil || g.module == nil || len(data) == 0 {
 		return [sha256.Size]byte{}, false
 	}
-	context := C.LLVMContextCreate()
+	context := llvm.ContextCreate()
 	if context == nil {
 		return [sha256.Size]byte{}, false
 	}
-	defer C.LLVMContextDispose(context)
-	buffer := C.elisacoreOptimizedCacheBuffer((*C.char)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
+	defer llvm.ContextDispose(context)
+	buffer := llvm.OptimizedCacheBuffer((*llvm.Char)(unsafe.Pointer(unsafe.SliceData(data))), llvm.Size(len(data)))
 	if buffer == nil {
 		return [sha256.Size]byte{}, false
 	}
-	var module C.LLVMModuleRef
-	status := C.LLVMParseBitcodeInContext2(context, buffer, &module)
-	C.LLVMDisposeMemoryBuffer(buffer)
+	var module llvm.ModuleRef
+	status := llvm.ParseBitcodeInContext2(context, buffer, &module)
+	llvm.DisposeMemoryBuffer(buffer)
 	if status != 0 || module == nil {
 		if module != nil {
-			C.LLVMDisposeModule(module)
+			llvm.DisposeModule(module)
 		}
 		return [sha256.Size]byte{}, false
 	}
-	defer C.LLVMDisposeModule(module)
-	if C.elisacoreRestoreOptimizedIntrinsicProgress(module) == 0 {
+	defer llvm.DisposeModule(module)
+	if llvm.RestoreOptimizedIntrinsicProgress(module) == 0 {
 		return [sha256.Size]byte{}, false
 	}
-	var nameSize C.size_t
-	name := C.LLVMGetModuleIdentifier(g.module, &nameSize)
-	C.LLVMSetModuleIdentifier(module, name, nameSize)
+	var nameSize llvm.Size
+	name := llvm.GetModuleIdentifier(g.module, &nameSize)
+	llvm.SetModuleIdentifier(module, name, nameSize)
 	original := g.printModule()
 	if original != (&llvmGenerator{module: module}).printModule() {
 		return [sha256.Size]byte{}, false
@@ -207,16 +194,16 @@ func optimizedModulePreservedBitcodeRoundTripExact(g *llvmGenerator) (bool, erro
 	if g == nil || g.module == nil {
 		return false, fmt.Errorf("missing LLVM module")
 	}
-	bitcode := C.elisacoreWriteOptimizedBitcodePreservingUses(g.module)
+	bitcode := llvm.WriteOptimizedBitcodePreservingUses(g.module)
 	if bitcode == nil {
 		return false, fmt.Errorf("failed to write optimized bitcode")
 	}
-	defer C.LLVMDisposeMemoryBuffer(bitcode)
-	size := uint64(C.LLVMGetBufferSize(bitcode))
+	defer llvm.DisposeMemoryBuffer(bitcode)
+	size := uint64(llvm.GetBufferSize(bitcode))
 	if size == 0 || size > uint64(^uint(0)>>1) {
 		return false, fmt.Errorf("invalid optimized bitcode size: %d", size)
 	}
-	data := unsafe.Slice((*byte)(unsafe.Pointer(C.LLVMGetBufferStart(bitcode))), int(size))
+	data := unsafe.Slice((*byte)(unsafe.Pointer(llvm.GetBufferStart(bitcode))), int(size))
 	_, exact := optimizedModuleRoundTripExact(g, data)
 	return exact, nil
 }

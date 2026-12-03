@@ -2,14 +2,6 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/BitReader.h>
-#include <llvm-c/BitWriter.h>
-#include "parallel_emit.h"
-*/
-import "C"
-
 import (
 	"context"
 	"crypto/sha256"
@@ -20,6 +12,8 @@ import (
 	"path/filepath"
 	"time"
 	"unsafe"
+
+	"elisacore/src/backend/llvm"
 )
 
 // Eight fragments reduce native re-emission for small edits without the extra
@@ -65,42 +59,42 @@ func (s *IncrementalObjectSession) nativeFragmentMergeKey() (string, error) {
 // This runs only in the isolated optimizer worker, after the entire unit has
 // passed the unchanged optimization pipeline. Symbol ownership is stable across
 // edits; exact fragment bitcode and target settings remain the cache authority.
-func emitNativeFragments(input, output string, request nativeFragmentRequest, triple, cpu, features *C.char) (stats nativeFragmentStats, err error) {
-	ctx := C.LLVMContextCreate()
-	defer C.LLVMContextDispose(ctx)
-	var buffer C.LLVMMemoryBufferRef
-	var message *C.char
-	path := C.CString(input)
-	defer C.free(unsafe.Pointer(path))
-	if C.LLVMCreateMemoryBufferWithContentsOfFile(path, &buffer, &message) != 0 {
+func emitNativeFragments(input, output string, request nativeFragmentRequest, triple, cpu, features *llvm.Char) (stats nativeFragmentStats, err error) {
+	ctx := llvm.ContextCreate()
+	defer llvm.ContextDispose(ctx)
+	var buffer llvm.MemoryBufferRef
+	var message *llvm.Char
+	path := llvm.CString(input)
+	defer llvm.Free(unsafe.Pointer(path))
+	if llvm.CreateMemoryBufferWithContentsOfFile(path, &buffer, &message) != 0 {
 		if message != nil {
-			defer C.LLVMDisposeMessage(message)
-			return stats, fmt.Errorf("read optimized bitcode: %s", C.GoString(message))
+			defer llvm.DisposeMessage(message)
+			return stats, fmt.Errorf("read optimized bitcode: %s", llvm.GoString(message))
 		}
 		return stats, fmt.Errorf("read optimized bitcode")
 	}
-	defer C.LLVMDisposeMemoryBuffer(buffer)
-	var module C.LLVMModuleRef
-	if C.LLVMParseBitcodeInContext2(ctx, buffer, &module) != 0 {
+	defer llvm.DisposeMemoryBuffer(buffer)
+	var module llvm.ModuleRef
+	if llvm.ParseBitcodeInContext2(ctx, buffer, &module) != 0 {
 		return stats, fmt.Errorf("parse optimized bitcode")
 	}
-	defer C.LLVMDisposeModule(module)
-	emit := func(m C.LLVMModuleRef) ([]byte, error) {
-		var object C.LLVMMemoryBufferRef
-		var msg *C.char
-		if C.elisacoreEmitPartitionObject(m, triple, cpu, features, C.int(request.CodegenMode), &object, &msg) == 0 {
+	defer llvm.DisposeModule(module)
+	emit := func(m llvm.ModuleRef) ([]byte, error) {
+		var object llvm.MemoryBufferRef
+		var msg *llvm.Char
+		if llvm.EmitPartitionObject(m, triple, cpu, features, llvm.Int(request.CodegenMode), &object, &msg) == 0 {
 			if msg != nil {
-				defer C.free(unsafe.Pointer(msg))
-				return nil, fmt.Errorf("native fragment: %s", C.GoString(msg))
+				defer llvm.Free(unsafe.Pointer(msg))
+				return nil, fmt.Errorf("native fragment: %s", llvm.GoString(msg))
 			}
 			return nil, fmt.Errorf("native fragment emission failed")
 		}
-		defer C.LLVMDisposeMemoryBuffer(object)
-		size := uint64(C.LLVMGetBufferSize(object))
+		defer llvm.DisposeMemoryBuffer(object)
+		size := uint64(llvm.GetBufferSize(object))
 		if size > 1<<31-1 {
 			return nil, fmt.Errorf("native fragment exceeds buffer limit")
 		}
-		return C.GoBytes(unsafe.Pointer(C.LLVMGetBufferStart(object)), C.int(size)), nil
+		return llvm.GoBytes(unsafe.Pointer(llvm.GetBufferStart(object)), llvm.Int(size)), nil
 	}
 	fallback := func() (nativeFragmentStats, error) {
 		stats.Declined = true
@@ -110,26 +104,26 @@ func emitNativeFragments(input, output string, request nativeFragmentRequest, tr
 		}
 		return stats, os.WriteFile(output, data, 0600)
 	}
-	var count C.size_t
-	owners := C.elisacoreNativeFragmentOwners(module, nativeFragmentCount, &count)
+	var count llvm.Size
+	owners := llvm.NativeFragmentOwners(module, nativeFragmentCount, &count)
 	if owners == nil {
 		return fallback()
 	}
-	defer C.free(unsafe.Pointer(owners))
-	namespace := C.CString(request.Namespace)
-	defer C.free(unsafe.Pointer(namespace))
+	defer llvm.Free(unsafe.Pointer(owners))
+	namespace := llvm.CString(request.Namespace)
+	defer llvm.Free(unsafe.Pointer(namespace))
 	// Prepare every clone before publishing anything or invoking native emission.
 	// A conservative clone decline can then fall back to the untouched whole unit.
-	modules := make([]C.LLVMModuleRef, nativeFragmentCount)
+	modules := make([]llvm.ModuleRef, nativeFragmentCount)
 	defer func() {
 		for _, m := range modules {
 			if m != nil {
-				C.LLVMDisposeModule(m)
+				llvm.DisposeModule(m)
 			}
 		}
 	}()
 	for part := range modules {
-		modules[part] = C.elisacoreCloneObjectPartitionPrechecked(module, nativeFragmentCount, C.int(part), namespace, owners, count)
+		modules[part] = llvm.CloneObjectPartitionPrechecked(module, nativeFragmentCount, llvm.Int(part), namespace, owners, count)
 		if modules[part] == nil {
 			return fallback()
 		}
@@ -143,29 +137,29 @@ func emitNativeFragments(input, output string, request nativeFragmentRequest, tr
 	defer os.RemoveAll(dir)
 	objects := make([]string, nativeFragmentCount)
 	for part, m := range modules {
-		bitcode := C.LLVMWriteBitcodeToMemoryBuffer(m)
+		bitcode := llvm.WriteBitcodeToMemoryBuffer(m)
 		if bitcode == nil {
 			return stats, fmt.Errorf("serialize native fragment %d", part)
 		}
-		size := uint64(C.LLVMGetBufferSize(bitcode))
+		size := uint64(llvm.GetBufferSize(bitcode))
 		if size > 1<<31-1 {
-			C.LLVMDisposeMemoryBuffer(bitcode)
+			llvm.DisposeMemoryBuffer(bitcode)
 			return stats, fmt.Errorf("native fragment input exceeds buffer limit")
 		}
-		bytes := unsafe.Slice((*byte)(unsafe.Pointer(C.LLVMGetBufferStart(bitcode))), int(size))
+		bytes := unsafe.Slice((*byte)(unsafe.Pointer(llvm.GetBufferStart(bitcode))), int(size))
 		object := disk.load(bytes, string(config))
 		if object != nil {
 			stats.Reused++
 		} else {
 			object, e = emit(m)
 			if e != nil {
-				C.LLVMDisposeMemoryBuffer(bitcode)
+				llvm.DisposeMemoryBuffer(bitcode)
 				return stats, e
 			}
 			stats.Emitted++
 			disk.store(string(bytes), string(config), object)
 		}
-		C.LLVMDisposeMemoryBuffer(bitcode)
+		llvm.DisposeMemoryBuffer(bitcode)
 		objects[part] = filepath.Join(dir, fmt.Sprintf("%d.o", part))
 		if e = os.WriteFile(objects[part], object, 0600); e != nil {
 			return stats, e

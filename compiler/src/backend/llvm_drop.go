@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -42,7 +43,7 @@ func (s *functionState) isOwnDropReceiver(paramType semantic.Type) bool {
 // registerDropCleanup arms the destructor for a freshly declared drop-typed local.
 // Returns false when the type has no `__drop__`, in which case nothing is emitted and
 // the caller's code path is byte-for-byte what it was before this feature.
-func (s *functionState) registerDropCleanup(name string, alloca llvmIRValueRef, declType semantic.Type) (bool, error) {
+func (s *functionState) registerDropCleanup(name string, alloca llvm.ValueRef, declType semantic.Type) (bool, error) {
 	hook := semantic.DropHookSymbol(declType)
 	if hook == "" {
 		return false, nil
@@ -63,7 +64,7 @@ func (s *functionState) registerDropCleanup(name string, alloca llvmIRValueRef, 
 		return false, err
 	}
 	// The value is live from here: arm the flag at the declaration point itself.
-	llvmBuildStore(s.builder, llvmConstInt(llvmBool, 1, 0), flag)
+	llvm.BuildStore(s.builder, llvm.ConstInt(llvmBool, 1, 0), flag)
 	s.registerScopedCleanup(scopedCleanupBinding{
 		kind:     scopedCleanupDrop,
 		name:     name,
@@ -87,7 +88,7 @@ func (s *functionState) clearDropLiveFlag(binding scopedCleanupBinding) error {
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, llvmConstInt(llvmBool, 0, 0), binding.flagPtr)
+	llvm.BuildStore(s.builder, llvm.ConstInt(llvmBool, 0, 0), binding.flagPtr)
 	return nil
 }
 
@@ -106,13 +107,13 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 	if err != nil {
 		return err
 	}
-	live := llvmBuildLoad2(s.builder, llvmBool, binding.flagPtr, cStringFree("drop.live"))
-	isLive := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), live, llvmConstInt(llvmBool, 0, 0), cStringFree("drop.islive"))
-	dropBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drop.run"))
-	contBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drop.after"))
-	llvmBuildCondBr(s.builder, isLive, dropBB, contBB)
+	live := llvm.BuildLoad2(s.builder, llvmBool, binding.flagPtr, cStringFree("drop.live"))
+	isLive := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), live, llvm.ConstInt(llvmBool, 0, 0), cStringFree("drop.islive"))
+	dropBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drop.run"))
+	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drop.after"))
+	llvm.BuildCondBr(s.builder, isLive, dropBB, contBB)
 
-	llvmPositionBuilderAtEnd(s.builder, dropBB)
+	llvm.PositionBuilderAtEnd(s.builder, dropBB)
 	// Synthesize the call through the ordinary expression emitter so the destructor gets
 	// the same ABI, byval and sret handling as any hand-written call. The `move` also
 	// routes through emitMovedValue, which zeroes the slot and clears this very flag —
@@ -125,9 +126,9 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 		return err
 	}
 	if !s.currentBlockTerminated() {
-		llvmBuildBr(s.builder, contBB)
+		llvm.BuildBr(s.builder, contBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, contBB)
+	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }

@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -30,7 +31,7 @@ func (s *functionState) nodeTableFillTypeArgs(expr *ast.CallExpr) (*semantic.Enu
 	}
 	return enumType, elemType, nil
 }
-func (s *functionState) emitNodeKeyIndexValue(expr ast.Expr) (llvmIRValueRef, *semantic.EnumType, bool, error) {
+func (s *functionState) emitNodeKeyIndexValue(expr ast.Expr) (llvm.ValueRef, *semantic.EnumType, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -50,9 +51,9 @@ func (s *functionState) emitNodeKeyIndexValue(expr ast.Expr) (llvmIRValueRef, *s
 		}
 		value = loaded
 	}
-	return llvmBuildExtractValue(s.builder, value, 0, cStringFree("nodekey.index")), enumType, true, nil
+	return llvm.BuildExtractValue(s.builder, value, 0, cStringFree("nodekey.index")), enumType, true, nil
 }
-func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if callIdentName(expr) != "dense_key" {
 		return nil, nil, false, nil
 	}
@@ -74,7 +75,7 @@ func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvmIRValueR
 	if storeType == nil || storeType.Enum == nil {
 		return nil, nil, true, fmt.Errorf("dense_key requires frozen packed-store metadata")
 	}
-	var handleValue llvmIRValueRef
+	var handleValue llvm.ValueRef
 	actualNodeType := s.exprType(expr.Args[0])
 	sourceEnum, ok := denseKeySourceEnumType(actualNodeType)
 	if !ok || sourceEnum == nil {
@@ -85,7 +86,7 @@ func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvmIRValueR
 		if err != nil {
 			return nil, nil, true, err
 		}
-		handleValue = llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree("nodekey.view.handle"))
+		handleValue = llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree("nodekey.view.handle"))
 	} else {
 		var actualType semantic.Type
 		handleValue, actualType, err = s.emitExpr(expr.Args[0], actualNodeType)
@@ -99,7 +100,7 @@ func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvmIRValueR
 			}
 		}
 	}
-	var indexValue llvmIRValueRef
+	var indexValue llvm.ValueRef
 	switch s.g.packedModeForEnum(sourceEnum) {
 	case packedEnumABIIndexSOA, packedEnumABIVariantSparse, packedEnumABIAoS:
 		indexValue, err = s.coerceValue(handleValue, sourceEnum, s.g.namedType("u32"))
@@ -109,11 +110,11 @@ func (s *functionState) emitDenseKeyHelperCall(expr *ast.CallExpr) (llvmIRValueR
 	default:
 		return nil, nil, true, fmt.Errorf("unsupported packed enum ABI mode %d", s.g.packedModeForEnum(sourceEnum))
 	}
-	resultValue := llvmGetUndef(resultLLVMType)
-	resultValue = llvmBuildInsertValue(s.builder, resultValue, indexValue, 0, cStringFree("nodekey.index.insert"))
+	resultValue := llvm.GetUndef(resultLLVMType)
+	resultValue = llvm.BuildInsertValue(s.builder, resultValue, indexValue, 0, cStringFree("nodekey.index.insert"))
 	return resultValue, resultType, true, nil
 }
-func (s *functionState) emitNodeTableFillHelperCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitNodeTableFillHelperCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if callSpecializedIdentName(expr) != "node_table_fill" {
 		return nil, nil, false, nil
 	}
@@ -148,14 +149,14 @@ func (s *functionState) emitNodeTableFillHelperCall(expr *ast.CallExpr) (llvmIRV
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zeroCount := llvmConstInt(usizeLLVMType, 0, 0)
-	entryBlock := llvmGetInsertBlock(s.builder)
-	allocBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("node.table.alloc"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("node.table.merge"))
-	isZero := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), countValue, zeroCount, cStringFree("node.table.count.zero"))
-	llvmBuildCondBr(s.builder, isZero, mergeBB, allocBB)
+	zeroCount := llvm.ConstInt(usizeLLVMType, 0, 0)
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	allocBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("node.table.alloc"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("node.table.merge"))
+	isZero := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), countValue, zeroCount, cStringFree("node.table.count.zero"))
+	llvm.BuildCondBr(s.builder, isZero, mergeBB, allocBB)
 
-	llvmPositionBuilderAtEnd(s.builder, allocBB)
+	llvm.PositionBuilderAtEnd(s.builder, allocBB)
 	arenaPtr, _, err := s.emitAddressOrTemp(expr.Args[0])
 	if err != nil {
 		return nil, nil, true, err
@@ -183,15 +184,15 @@ func (s *functionState) emitNodeTableFillHelperCall(expr *ast.CallExpr) (llvmIRV
 	if err != nil {
 		return nil, nil, true, err
 	}
-	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{arenaPtr, byteCount}, "node.table.alloc.ptr")
+	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaPtr, byteCount}, "node.table.alloc.ptr")
 	viewType := &semantic.ViewType{Elem: elemType, SurfaceName: "view"}
 	viewLLVMType, err := s.g.lowerType(viewType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	viewValue := llvmGetUndef(viewLLVMType)
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, allocPtr, 0, cStringFree("node.table.view.data"))
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, countValue, 1, cStringFree("node.table.view.len"))
+	viewValue := llvm.GetUndef(viewLLVMType)
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, allocPtr, 0, cStringFree("node.table.view.data"))
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, countValue, 1, cStringFree("node.table.view.len"))
 	initValue, actualInitType, err := s.emitExpr(expr.Args[2], elemType)
 	if err != nil {
 		return nil, nil, true, err
@@ -211,27 +212,27 @@ func (s *functionState) emitNodeTableFillHelperCall(expr *ast.CallExpr) (llvmIRV
 	if err != nil {
 		return nil, nil, true, err
 	}
-	_ = s.buildCall(fillLLVMType, fillCallee, []llvmIRValueRef{viewValue, initValue}, "")
-	materialized := llvmGetUndef(resultLLVMType)
-	materialized = llvmBuildInsertValue(s.builder, materialized, viewValue, 0, cStringFree("node.table.values.insert"))
-	allocEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	_ = s.buildCall(fillLLVMType, fillCallee, []llvm.ValueRef{viewValue, initValue}, "")
+	materialized := llvm.GetUndef(resultLLVMType)
+	materialized = llvm.BuildInsertValue(s.builder, materialized, viewValue, 0, cStringFree("node.table.values.insert"))
+	allocEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	zeroResult := llvmConstNull(resultLLVMType)
-	phi := llvmBuildPhi(s.builder, resultLLVMType, cStringFree("node.table.result"))
-	values := []llvmIRValueRef{zeroResult, materialized}
-	blocks := []llvmIRBlockRef{entryBlock, allocEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	zeroResult := llvm.ConstNull(resultLLVMType)
+	phi := llvm.BuildPhi(s.builder, resultLLVMType, cStringFree("node.table.result"))
+	values := []llvm.ValueRef{zeroResult, materialized}
+	blocks := []llvm.BlockRef{entryBlock, allocEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, true, nil
 }
-func (s *functionState) emitResolvedCall(callee llvmIRValueRef, funcType *semantic.FuncType, direct bool, args []llvmIRValueRef, regionArenaArgs []llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitResolvedCall(callee llvm.ValueRef, funcType *semantic.FuncType, direct bool, args []llvm.ValueRef, regionArenaArgs []llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	// ABI lowering may rewrite args. Preserve the source argument values only
 	// for native extern calls whose postconditions will actually be checked.
 	if !s.externEnsureChecksEnabled(funcType) {
 		return s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs)
 	}
-	elisaArgs := append([]llvmIRValueRef(nil), args...)
+	elisaArgs := append([]llvm.ValueRef(nil), args...)
 	value, valueType, err := s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs)
 	if err != nil {
 		return nil, nil, err
@@ -242,7 +243,7 @@ func (s *functionState) emitResolvedCall(callee llvmIRValueRef, funcType *semant
 	return value, valueType, nil
 }
 
-func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *semantic.FuncType, direct bool, args []llvmIRValueRef, regionArenaArgs []llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *semantic.FuncType, direct bool, args []llvm.ValueRef, regionArenaArgs []llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	if funcType == nil {
 		return nil, nil, fmt.Errorf("call target does not have a function type")
 	}
@@ -277,7 +278,7 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 	// applyByvalCallAttrs tags the byval pointer arguments on a built call. On
 	// arm64 the memory-class arg convention is a plain indirect pointer, so the
 	// attribute is suppressed there (the pointer-to-copy is still passed).
-	applyByvalCallAttrs := func(call llvmIRValueRef) {
+	applyByvalCallAttrs := func(call llvm.ValueRef) {
 		if !s.g.aggregateArgUsesByval(funcTypeIsCABI(funcType)) {
 			return
 		}
@@ -291,18 +292,18 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 		if err != nil {
 			return nil, nil, err
 		}
-		callArgs := make([]llvmIRValueRef, 0, len(args)+layout.paramBase())
+		callArgs := make([]llvm.ValueRef, 0, len(args)+layout.paramBase())
 		statusPlan := layout.externErrorRet
-		var statusSlot llvmIRValueRef
+		var statusSlot llvm.ValueRef
 		callName := "calltmp"
 		if statusPlan.sret {
-			statusSlot = llvmBuildAlloca(s.builder, statusPlan.llvmType, cStringFree("call.error.sret"))
+			statusSlot = llvm.BuildAlloca(s.builder, statusPlan.llvmType, cStringFree("call.error.sret"))
 			callArgs = append(callArgs, statusSlot)
 			callName = ""
 		}
 		callArgs = append(callArgs, resultSlot)
 		callArgs = append(callArgs, args...)
-		var call llvmIRValueRef
+		var call llvm.ValueRef
 		if direct || statusPlan.llvmType != nil {
 			call = s.buildTypedCall(llvmFnType, callee, callArgs, callName, funcType)
 		} else {
@@ -315,12 +316,12 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 		status := call
 		if statusPlan.sret {
 			s.addCallSretAttr(call, statusPlan.llvmType)
-			status = llvmBuildLoad2(s.builder, statusPlan.llvmType, statusSlot, cStringFree("call.error"))
+			status = llvm.BuildLoad2(s.builder, statusPlan.llvmType, statusSlot, cStringFree("call.error"))
 		} else if statusPlan.direct && statusPlan.retType != statusPlan.llvmType {
-			bytes := max(llvmABISizeOfType(s.g.targetData, statusPlan.retType), llvmABISizeOfType(s.g.targetData, statusPlan.llvmType))
+			bytes := max(llvm.ABISizeOfType(s.g.targetData, statusPlan.retType), llvm.ABISizeOfType(s.g.targetData, statusPlan.llvmType))
 			slot := s.g.cAbiSlot(s.builder, uint64(bytes), "call.error.slot")
-			llvmBuildStore(s.builder, call, slot)
-			status = llvmBuildLoad2(s.builder, statusPlan.llvmType, slot, cStringFree("call.error"))
+			llvm.BuildStore(s.builder, call, slot)
+			status = llvm.BuildLoad2(s.builder, statusPlan.llvmType, slot, cStringFree("call.error"))
 		}
 		unionValue, err := s.buildErrorUnionValueFromPointer(retUnion, status, resultSlot)
 		if err != nil {
@@ -336,10 +337,10 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 		if err != nil {
 			return nil, nil, err
 		}
-		callArgs := make([]llvmIRValueRef, 0, len(args)+1)
+		callArgs := make([]llvm.ValueRef, 0, len(args)+1)
 		callArgs = append(callArgs, resultSlot)
 		callArgs = append(callArgs, args...)
-		var call llvmIRValueRef
+		var call llvm.ValueRef
 		if direct {
 			call = s.buildTypedCall(llvmFnType, callee, callArgs, "", funcType)
 		} else {
@@ -361,7 +362,7 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 	if !isVoidType(funcType.Return) {
 		callName = "calltmp"
 	}
-	var call llvmIRValueRef
+	var call llvm.ValueRef
 	if direct {
 		call = s.buildTypedCall(llvmFnType, callee, args, callName, funcType)
 	} else {
@@ -389,7 +390,7 @@ func (s *functionState) emitResolvedCallInner(callee llvmIRValueRef, funcType *s
 	}
 	return call, funcType.Return, nil
 }
-func (s *functionState) emitSafeFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSafeFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Object == nil {
 		return nil, nil, fmt.Errorf("optional field access requires a receiver")
 	}
@@ -402,19 +403,19 @@ func (s *functionState) emitSafeFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	presentBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.present"))
-	noneBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.none"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.merge"))
-	llvmBuildCondBr(s.builder, presentValue, presentBB, noneBB)
+	presentBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.present"))
+	noneBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.none"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.field.merge"))
+	llvm.BuildCondBr(s.builder, presentValue, presentBB, noneBB)
 
 	var (
-		someValue  llvmIRValueRef
-		noneValue  llvmIRValueRef
-		presentEnd llvmIRBlockRef
-		noneEnd    llvmIRBlockRef
+		someValue  llvm.ValueRef
+		noneValue  llvm.ValueRef
+		presentEnd llvm.BlockRef
+		noneEnd    llvm.BlockRef
 	)
 
-	llvmPositionBuilderAtEnd(s.builder, presentBB)
+	llvm.PositionBuilderAtEnd(s.builder, presentBB)
 	payloadValue, payloadType, err := s.emitFieldValueFromObjectValue(receiverValue, receiverType, expr.Field, "safe.field")
 	if err != nil {
 		return nil, nil, err
@@ -427,25 +428,25 @@ func (s *functionState) emitSafeFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	presentEnd = llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	presentEnd = llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, noneBB)
+	llvm.PositionBuilderAtEnd(s.builder, noneBB)
 	noneValue, err = s.buildOptionalNone(optionalType)
 	if err != nil {
 		return nil, nil, err
 	}
-	noneEnd = llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	noneEnd = llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	resultLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, resultLLVMType, cStringFree("valuephi"))
-	values := []llvmIRValueRef{someValue, noneValue}
-	blocks := []llvmIRBlockRef{presentEnd, noneEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	phi := llvm.BuildPhi(s.builder, resultLLVMType, cStringFree("valuephi"))
+	values := []llvm.ValueRef{someValue, noneValue}
+	blocks := []llvm.BlockRef{presentEnd, noneEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, nil
 }

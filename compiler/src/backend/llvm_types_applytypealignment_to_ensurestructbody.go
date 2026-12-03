@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -12,14 +13,14 @@ import (
 // AoS slot-narrowing path: records at a narrowed (e.g. 12-byte) stride are only slot-aligned, so
 // stores/loads of 8-byte payload fields must be told their pointer is slot-aligned (align 4) rather
 // than letting LLVM assume the value type's natural 8-byte alignment.
-func (g *llvmGenerator) setInstrAlignment(value llvmIRValueRef, bytes uint64) {
+func (g *llvmGenerator) setInstrAlignment(value llvm.ValueRef, bytes uint64) {
 	if g == nil || value == nil || bytes == 0 {
 		return
 	}
-	llvmSetAlignment(value, llvmIRUnsigned(bytes))
+	llvm.SetAlignment(value, llvm.Unsigned(bytes))
 }
 
-func (g *llvmGenerator) applyTypeAlignment(value llvmIRValueRef, t semantic.Type) {
+func (g *llvmGenerator) applyTypeAlignment(value llvm.ValueRef, t semantic.Type) {
 	if g == nil || value == nil {
 		return
 	}
@@ -27,9 +28,9 @@ func (g *llvmGenerator) applyTypeAlignment(value llvmIRValueRef, t semantic.Type
 	if !ok || alignment == 0 {
 		return
 	}
-	llvmSetAlignment(value, llvmIRUnsigned(alignment))
+	llvm.SetAlignment(value, llvm.Unsigned(alignment))
 }
-func (g *llvmGenerator) lowerFunctionType(fn *semantic.FuncType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerFunctionType(fn *semantic.FuncType) (llvm.TypeRef, error) {
 	return g.lowerFunctionTypeInternal(fn, false)
 }
 
@@ -38,14 +39,14 @@ func (g *llvmGenerator) lowerFunctionType(fn *semantic.FuncType) (llvmIRTypeRef,
 // Elisa callers, but the externally visible C entry point must return an i32 status.
 // Keeping this override at the declaration boundary preserves the language type while
 // making the process exit status deterministic.
-func (g *llvmGenerator) lowerFunctionTypeForSymbol(name string, fn *semantic.FuncType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerFunctionTypeForSymbol(name string, fn *semantic.FuncType) (llvm.TypeRef, error) {
 	if name == "main" && fn != nil && isVoidType(fn.Return) {
 		return g.lowerFunctionTypeInternal(fn, true)
 	}
 	return g.lowerFunctionType(fn)
 }
 
-func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entryStatus bool) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entryStatus bool) (llvm.TypeRef, error) {
 	if g == nil || fn == nil {
 		return nil, fmt.Errorf("missing function type for LLVM lowering")
 	}
@@ -63,11 +64,11 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 	// See externOptionalABI.
 	_, nicheOptionalReturn := externNicheOptionalPayload(fn, fn.Return)
 	if nicheOptionalReturn {
-		returnType = llvmPointerTypeInContext(g.context, 0)
+		returnType = llvm.PointerTypeInContext(g.context, 0)
 	}
 	// An `extern resource` crosses as its bare handle (llvm_extern_resource_abi.go).
 	if externReturnsResource(fn) {
-		returnType = llvmPointerTypeInContext(g.context, 0)
+		returnType = llvm.PointerTypeInContext(g.context, 0)
 	}
 	layout, err := g.computeFuncAbiLayout(fn)
 	if err != nil {
@@ -79,14 +80,14 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 		returnType = layout.externErrorRet.retType
 	}
 	if sretReturn {
-		returnType = llvmVoidTypeInContext(g.context)
+		returnType = llvm.VoidTypeInContext(g.context)
 	}
 	if entryStatus {
-		returnType = llvmInt32TypeInContext(g.context)
+		returnType = llvm.Int32TypeInContext(g.context)
 	}
-	params := make([]llvmIRTypeRef, 0, len(fn.Params)+1)
+	params := make([]llvm.TypeRef, 0, len(fn.Params)+1)
 	if layout.externErrorRet.sret {
-		params = append(params, llvmPointerTypeInContext(g.context, 0))
+		params = append(params, llvm.PointerTypeInContext(g.context, 0))
 	}
 	if unionType, ok := nonVoidErrorUnion(fn.Return); ok {
 		outParamType, err := g.lowerErrorUnionOutParamType(unionType)
@@ -96,7 +97,7 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 		params = append(params, outParamType)
 	}
 	if sretReturn && !layout.externErrorRet.sret {
-		params = append(params, llvmPointerTypeInContext(g.context, 0))
+		params = append(params, llvm.PointerTypeInContext(g.context, 0))
 	}
 	// A C-ABI extern's C parameter order may differ from its semantic one: each `view[T]`
 	// is (ptr, len), placed adjacently or where `@bounds` says (llvm_extern_view_abi.go).
@@ -108,21 +109,21 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 		for _, part := range parts {
 			switch part.Part {
 			case semantic.CParamViewPtr:
-				params = append(params, llvmPointerTypeInContext(g.context, 0))
+				params = append(params, llvm.PointerTypeInContext(g.context, 0))
 			case semantic.CParamViewLen:
 				params = append(params, lengthType)
 			default:
 				param := fn.Params[part.Param]
 				if _, ok := externNicheOptionalPayload(fn, param); ok {
-					params = append(params, llvmPointerTypeInContext(g.context, 0))
+					params = append(params, llvm.PointerTypeInContext(g.context, 0))
 					continue
 				}
 				if _, ok := externResourceParam(fn, param); ok {
-					params = append(params, llvmPointerTypeInContext(g.context, 0))
+					params = append(params, llvm.PointerTypeInContext(g.context, 0))
 					continue
 				}
 				if g.aggregateIsMemoryClassABI(param, cabi) {
-					params = append(params, llvmPointerTypeInContext(g.context, 0))
+					params = append(params, llvm.PointerTypeInContext(g.context, 0))
 					continue
 				}
 				paramType, err := g.lowerType(param)
@@ -140,16 +141,16 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 		}
 		if _, ok := externNicheOptionalPayload(fn, param); ok {
 			// `T?` at a C boundary is the bare nullable pointer; see externOptionalABI.
-			params = append(params, llvmPointerTypeInContext(g.context, 0))
+			params = append(params, llvm.PointerTypeInContext(g.context, 0))
 			continue
 		}
 		if _, ok := externResourceParam(fn, param); ok {
-			params = append(params, llvmPointerTypeInContext(g.context, 0))
+			params = append(params, llvm.PointerTypeInContext(g.context, 0))
 			continue
 		}
 		if g.aggregateIsMemoryClassABI(param, cabi) {
 			// Memory-class params are passed by pointer (byval / indirect).
-			params = append(params, llvmPointerTypeInContext(g.context, 0))
+			params = append(params, llvm.PointerTypeInContext(g.context, 0))
 			continue
 		}
 		paramType, err := g.lowerType(param)
@@ -163,40 +164,40 @@ func (g *llvmGenerator) lowerFunctionTypeInternal(fn *semantic.FuncType, entrySt
 	// reads these into its region environment; callers pass the bound region's
 	// arena. Inert for every existing function (none declare region params).
 	for range fn.RegionParams {
-		params = append(params, llvmPointerTypeInContext(g.context, 0))
+		params = append(params, llvm.PointerTypeInContext(g.context, 0))
 	}
-	lowered := llvmFunctionType(returnType, llvmTypeSlicePtr(params), llvmIRUnsigned(len(params)), boolToLLVMBool(fn.Variadic))
+	lowered := llvm.FunctionType(returnType, llvmTypeSlicePtr(params), llvm.Unsigned(len(params)), boolToLLVMBool(fn.Variadic))
 	if !entryStatus {
 		g.functionTypes[fn] = lowered
 	}
 	return lowered, nil
 }
-func (g *llvmGenerator) lowerFunctionReturnType(t semantic.Type) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerFunctionReturnType(t semantic.Type) (llvm.TypeRef, error) {
 	if unionType, ok := nonVoidErrorUnion(t); ok {
 		return g.lowerType(unionType.Errors)
 	}
 	return g.lowerType(t)
 }
-func (g *llvmGenerator) lowerErrorUnionOutParamType(unionType *semantic.ErrorUnionType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerErrorUnionOutParamType(unionType *semantic.ErrorUnionType) (llvm.TypeRef, error) {
 	if unionType == nil || isVoidType(unionType.Value) {
 		return nil, fmt.Errorf("missing value-carrying error union metadata")
 	}
 	if _, err := g.lowerType(unionType.Value); err != nil {
 		return nil, err
 	}
-	return llvmPointerTypeInContext(g.context, 0), nil
+	return llvm.PointerTypeInContext(g.context, 0), nil
 }
-func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) lowerType(t semantic.Type) (llvm.TypeRef, error) {
 	if t == nil {
-		return llvmVoidTypeInContext(g.context), nil
+		return llvm.VoidTypeInContext(g.context), nil
 	}
 	switch tt := t.(type) {
 	case *semantic.InvalidType:
-		return llvmVoidTypeInContext(g.context), nil
+		return llvm.VoidTypeInContext(g.context), nil
 	case *semantic.NeverType:
-		return llvmVoidTypeInContext(g.context), nil
+		return llvm.VoidTypeInContext(g.context), nil
 	case *semantic.NullType:
-		return llvmPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	case *semantic.BuiltinType:
 		return g.lowerBuiltin(tt.Name)
 	case *semantic.BitIntType:
@@ -233,7 +234,7 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 		}
 		return g.ensureOptionalType(tt)
 	case *semantic.TupleType:
-		fields := make([]llvmIRTypeRef, 0, len(tt.Fields))
+		fields := make([]llvm.TypeRef, 0, len(tt.Fields))
 		for _, field := range tt.Fields {
 			fieldType, err := g.lowerType(field.Type)
 			if err != nil {
@@ -241,13 +242,13 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 			}
 			fields = append(fields, fieldType)
 		}
-		return llvmStructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0), nil
+		return llvm.StructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0), nil
 	case *semantic.BitGroupType:
 		return g.lowerBitInt(tt.BackingWidth), nil
 	case *semantic.TypeParamType:
-		return llvmPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	case *semantic.RefType:
-		return llvmPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	case *semantic.PackedEnumStoreType:
 		return g.lowerPackedEnumStoreType(tt)
 	case *semantic.PackedVariantViewType:
@@ -258,7 +259,7 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 			return nil, err
 		}
 		if tt.HasConstSize {
-			return llvmArrayType2(elemType, llvmIRUint64(tt.ConstSize)), nil
+			return llvm.ArrayType2(elemType, llvm.Uint64(tt.ConstSize)), nil
 		}
 		return nil, fmt.Errorf("array type %s is missing a compile-time constant size", tt.String())
 	case *semantic.DArrayType:
@@ -266,19 +267,19 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 	case *semantic.ViewType:
 		return g.ensureRuntimeDynArrayView()
 	case *semantic.StoreRowsViewType:
-		storePtrType := llvmPointerTypeInContext(g.context, 0)
-		fields := []llvmIRTypeRef{storePtrType}
-		return llvmStructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0), nil
+		storePtrType := llvm.PointerTypeInContext(g.context, 0)
+		fields := []llvm.TypeRef{storePtrType}
+		return llvm.StructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0), nil
 	case *semantic.StoreRowViewType:
 		usizeType, err := g.lowerType(g.namedType("usize"))
 		if err != nil {
 			return nil, err
 		}
-		storePtrType := llvmPointerTypeInContext(g.context, 0)
-		fields := []llvmIRTypeRef{storePtrType, usizeType}
-		return llvmStructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0), nil
+		storePtrType := llvm.PointerTypeInContext(g.context, 0)
+		fields := []llvm.TypeRef{storePtrType, usizeType}
+		return llvm.StructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0), nil
 	case *semantic.CStrType:
-		return llvmPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	case *semantic.DictType:
 		base, ok := g.lookupNamedType("DynDict")
 		if !ok {
@@ -304,8 +305,8 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 		if err != nil {
 			return nil, err
 		}
-		fields := []llvmIRTypeRef{dictRefType, keyType, valueRefType}
-		return llvmStructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0), nil
+		fields := []llvm.TypeRef{dictRefType, keyType, valueRefType}
+		return llvm.StructTypeInContext(g.context, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0), nil
 	case *semantic.SViewType:
 		st, ok := g.lookupStructType("StringView")
 		if !ok {
@@ -347,18 +348,18 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvmIRTypeRef, error) {
 	case *semantic.GenericInstanceType:
 		return g.ensureGenericInstanceStruct(tt)
 	case *semantic.FuncType:
-		return llvmPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	default:
 		return nil, fmt.Errorf("unsupported semantic type %T", t)
 	}
 }
 
-func (g *llvmGenerator) lowerBitInt(width int) llvmIRTypeRef {
+func (g *llvmGenerator) lowerBitInt(width int) llvm.TypeRef {
 	if width < 1 {
 		width = 1
 	}
 	if width > 64 {
 		width = 64
 	}
-	return llvmIntTypeInContext(g.context, llvmIRUnsigned(width))
+	return llvm.IntTypeInContext(g.context, llvm.Unsigned(width))
 }

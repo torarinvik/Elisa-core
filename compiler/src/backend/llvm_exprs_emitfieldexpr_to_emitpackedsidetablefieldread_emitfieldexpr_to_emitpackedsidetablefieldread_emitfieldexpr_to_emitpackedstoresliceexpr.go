@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -11,7 +12,7 @@ import (
 // emitConstStringLenExpr lowers `.len` on a compile-time string — the only `.len` a `u8&` receiver
 // has (the analyzer's constStringLenField rejects every receiver that does not const-evaluate to a
 // string) — to its byte length. A `u8&` carries no length, so nothing is computed at runtime.
-func (s *functionState) emitConstStringLenExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitConstStringLenExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Field != "len" {
 		return nil, nil, false, nil
 	}
@@ -44,7 +45,7 @@ func (s *functionState) nameIsRuntimeBinding(name string) bool {
 	return ok
 }
 
-func (s *functionState) emitFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, error) {
 	if value, fieldType, handled, err := s.emitStaticInterfaceMethodExpr(expr); handled {
 		return value, fieldType, err
 	}
@@ -109,10 +110,10 @@ func (s *functionState) emitFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, sema
 	if pointerLike {
 		return nil, nil, fmt.Errorf("field %s requires an addressable object (base %T: %v)", expr.Field, expr.Object, addressErr)
 	}
-	value := llvmBuildExtractValue(s.builder, objValue, llvmIRUnsigned(index), cStringFree(expr.Field))
+	value := llvm.BuildExtractValue(s.builder, objValue, llvm.Unsigned(index), cStringFree(expr.Field))
 	return value, fieldType, nil
 }
-func (s *functionState) emitPackedStoreCountExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedStoreCountExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Field != "count" {
 		return nil, nil, false, nil
 	}
@@ -129,10 +130,10 @@ func (s *functionState) emitPackedStoreCountExpr(expr *ast.FieldExpr) (llvmIRVal
 	}
 	return value, s.g.namedType("usize"), true, nil
 }
-func (s *functionState) emitPackedStoreCountValue(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreCountValue(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvm.ValueRef, error) {
 	return (&packedStoreOps{s: s, storeValue: storeValue, storeType: storeType}).storeCount(name)
 }
-func (s *functionState) emitPackedStoreTagsExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedStoreTagsExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || expr.Field != "tags" {
 		return nil, nil, false, nil
 	}
@@ -155,11 +156,11 @@ func (s *functionState) emitPackedStoreTagsExpr(expr *ast.FieldExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zeroValue := llvmConstInt(zeroType, 0, 0)
+	zeroValue := llvm.ConstInt(zeroType, 0, 0)
 	value, actualType, err := ops.storeTagsView(zeroValue, totalValue, resultType, "packed.store.tags")
 	return value, actualType, true, err
 }
-func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	name, hasName := packedVariantViewName(expr.Object)
 	binding, ok := s.lookupPackedVariantView(name)
 	if !ok {
@@ -210,7 +211,7 @@ func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llv
 			value, err := s.emitPackedSideTableFieldRead(binding.handle, binding.typ.Enum, &binding.store, fieldType, layout.SideWordOffset, layout.WordCount, origin, "packed.view.common.side")
 			return value, fieldType, true, err
 		}
-		if (binding.ptr == nil || (binding.ptrBlock != nil && binding.ptrBlock != llvmGetInsertBlock(s.builder))) && binding.handle != nil && binding.store.typ != nil {
+		if (binding.ptr == nil || (binding.ptrBlock != nil && binding.ptrBlock != llvm.GetInsertBlock(s.builder))) && binding.handle != nil && binding.store.typ != nil {
 			binding.ptr = nil // stale cross-block decode: recompute in the current block
 			ops, ok := s.packedStoreOpsFromBinding(&binding.store)
 			if ok && ops.canDirectWordRead() {
@@ -231,7 +232,7 @@ func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llv
 				return nil, nil, true, err
 			}
 			binding.ptr = decodedPtr
-			binding.ptrBlock = llvmGetInsertBlock(s.builder)
+			binding.ptrBlock = llvm.GetInsertBlock(s.builder)
 			if hasName {
 				s.updatePackedVariantViewDecodedPtr(name, decodedPtr)
 			}
@@ -240,14 +241,14 @@ func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llv
 		if err != nil {
 			return nil, nil, true, err
 		}
-		fieldPtr := llvmBuildStructGEP2(s.builder, containerType, binding.ptr, llvmIRUnsigned(layout.RowFieldIndex), cStringFree("view.common.field"))
+		fieldPtr := llvm.BuildStructGEP2(s.builder, containerType, binding.ptr, llvm.Unsigned(layout.RowFieldIndex), cStringFree("view.common.field"))
 		value, err := s.loadValue(fieldPtr, fieldType, expr.Field)
 		return value, fieldType, true, err
 	}
 	if cachedValue, ok := binding.payloadValues.lookup(expr.Field); ok && cachedValue != nil {
 		return cachedValue, field.Type, true, nil
 	}
-	if (binding.ptr == nil || (binding.ptrBlock != nil && binding.ptrBlock != llvmGetInsertBlock(s.builder))) && binding.handle != nil && binding.store.typ != nil {
+	if (binding.ptr == nil || (binding.ptrBlock != nil && binding.ptrBlock != llvm.GetInsertBlock(s.builder))) && binding.handle != nil && binding.store.typ != nil {
 		binding.ptr = nil // stale cross-block decode: recompute in the current block
 		ops, ok := s.packedStoreOpsFromBinding(&binding.store)
 		if ok && ops.canDirectWordRead() {
@@ -268,7 +269,7 @@ func (s *functionState) emitPackedVariantViewFieldExpr(expr *ast.FieldExpr) (llv
 			return nil, nil, true, err
 		}
 		binding.ptr = decodedPtr
-		binding.ptrBlock = llvmGetInsertBlock(s.builder)
+		binding.ptrBlock = llvm.GetInsertBlock(s.builder)
 		if hasName {
 			s.updatePackedVariantViewDecodedPtr(name, decodedPtr)
 		}
@@ -322,7 +323,7 @@ func packedVariantViewName(expr ast.Expr) (string, bool) {
 		return "", false
 	}
 }
-func (s *functionState) emitPackedCommonFieldExpr(expr *ast.FieldExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedCommonFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	objectType := s.exprType(expr.Object)
 	if objectType == nil {
 		return nil, nil, false, nil
@@ -426,7 +427,7 @@ func (s *functionState) emitPackedCommonFieldExpr(expr *ast.FieldExpr) (llvmIRVa
 	}
 	return coerced, fieldType, true, nil
 }
-func (s *functionState) emitPackedStoreValueAtDenseKey(ops *packedStoreOps, keyIndex llvmIRValueRef, name string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitPackedStoreValueAtDenseKey(ops *packedStoreOps, keyIndex llvm.ValueRef, name string) (llvm.ValueRef, semantic.Type, error) {
 	if ops == nil || ops.storeType == nil || ops.storeType.Enum == nil {
 		return nil, nil, fmt.Errorf("dense-key packed store read requires store metadata")
 	}
@@ -441,7 +442,7 @@ func (s *functionState) emitPackedStoreValueAtDenseKey(ops *packedStoreOps, keyI
 		return nil, nil, fmt.Errorf("unsupported packed enum ABI mode %d", s.g.packedModeForEnum(ops.storeType.Enum))
 	}
 }
-func (s *functionState) emitPackedStoreIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedStoreIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -466,7 +467,7 @@ func (s *functionState) emitPackedStoreIndexExpr(expr *ast.IndexExpr) (llvmIRVal
 	value, actualType, err := ops.storeValueAt(indexValue, "packed.store.index")
 	return value, actualType, true, err
 }
-func (s *functionState) emitPackedStoreSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitPackedStoreSliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}

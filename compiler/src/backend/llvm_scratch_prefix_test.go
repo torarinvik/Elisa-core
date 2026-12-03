@@ -5,6 +5,8 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const scratchPrefixIR = `target datalayout = "e-p:64:64-i64:64-n8:16:32:64-S128"
@@ -35,7 +37,7 @@ exit:
 `
 
 func TestScratchPrefixElisionAndSafetyControls(t *testing.T) {
-	if !scratchPrefixSupported() {
+	if !llvm.ScratchPrefixSupported() {
 		t.Skip("requires LLVM 23 or newer")
 	}
 	cases := []struct {
@@ -66,7 +68,7 @@ func TestScratchPrefixElisionAndSafetyControls(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := g.printModule()
-			if n := elideScratchPrefixInitializers(g.module); uint(n) != tc.removed {
+			if n := llvm.ElideScratchPrefixInitializers(g.module); uint(n) != tc.removed {
 				t.Fatalf("removed %d initializers, want %d", n, tc.removed)
 			}
 			if err := g.verify(); err != nil {
@@ -77,7 +79,7 @@ func TestScratchPrefixElisionAndSafetyControls(t *testing.T) {
 				t.Fatal("rejected intrinsic input was modified")
 			}
 			if tc.removed != 0 {
-				if n := elideScratchPrefixInitializers(g.module); n != 0 {
+				if n := llvm.ElideScratchPrefixInitializers(g.module); n != 0 {
 					t.Fatalf("second pass removed %d", n)
 				}
 				if g.printModule() != after {

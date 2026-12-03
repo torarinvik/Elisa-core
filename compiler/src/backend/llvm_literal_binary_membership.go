@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -53,14 +54,14 @@ func (s *functionState) listLiteralTargetDArrayType(expr *ast.ListLitExpr, expec
 	}
 	return actualDArray, nil
 }
-func (s *functionState) emitStackTempZeroed(t semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitStackTempZeroed(t semantic.Type, name string) (llvm.ValueRef, error) {
 	zero, err := s.zeroValue(t)
 	if err != nil {
 		return nil, err
 	}
 	return s.emitStackTempValue(zero, t, name)
 }
-func (s *functionState) emitStackTempValue(value llvmIRValueRef, t semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitStackTempValue(value llvm.ValueRef, t semantic.Type, name string) (llvm.ValueRef, error) {
 	alloca, err := s.createTempStorage(name, t)
 	if err != nil {
 		return nil, err
@@ -74,22 +75,22 @@ func (s *functionState) emitStackTempValue(value llvmIRValueRef, t semantic.Type
 	}
 	return alloca, nil
 }
-func (s *functionState) emitBoolLiteral(expr *ast.BoolLit) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBoolLiteral(expr *ast.BoolLit) (llvm.ValueRef, semantic.Type, error) {
 	llvmType, err := s.g.lowerBuiltin("bool")
 	if err != nil {
 		return nil, nil, err
 	}
-	var raw llvmIRUnsignedLongLong
+	var raw llvm.UnsignedLongLong
 	if expr.Value {
 		raw = 1
 	}
-	return llvmConstInt(llvmType, raw, 0), s.g.namedType("bool"), nil
+	return llvm.ConstInt(llvmType, raw, 0), s.g.namedType("bool"), nil
 }
-func (s *functionState) emitNullLiteral() (llvmIRValueRef, semantic.Type, error) {
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
-	return llvmConstNull(ptrType), &semantic.NullType{}, nil
+func (s *functionState) emitNullLiteral() (llvm.ValueRef, semantic.Type, error) {
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+	return llvm.ConstNull(ptrType), &semantic.NullType{}, nil
 }
-func (s *functionState) emitBinaryExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitBinaryExpr(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr.LoweredCall != nil {
 		return s.emitExpr(expr.LoweredCall, nil)
 	}
@@ -168,63 +169,63 @@ func (s *functionState) emitBinaryExpr(expr *ast.BinaryExpr) (llvmIRValueRef, se
 	switch expr.Op {
 	case lexer.TOKEN_PLUS:
 		if isFloatType(operandType) {
-			return s.fpAddSub(llvmBuildFAdd(s.builder, left, right, cStringFree("addtmp")), [2]llvmIRValueRef{left, right}, [2]ast.Expr{expr.Left, expr.Right}), resultType, nil
+			return s.fpAddSub(llvm.BuildFAdd(s.builder, left, right, cStringFree("addtmp")), [2]llvm.ValueRef{left, right}, [2]ast.Expr{expr.Left, expr.Right}), resultType, nil
 		}
-		return llvmBuildAdd(s.builder, left, right, cStringFree("addtmp")), resultType, nil
+		return llvm.BuildAdd(s.builder, left, right, cStringFree("addtmp")), resultType, nil
 	case lexer.TOKEN_MINUS:
 		if isFloatType(operandType) {
-			return s.fpAddSub(llvmBuildFSub(s.builder, left, right, cStringFree("subtmp")), [2]llvmIRValueRef{left, right}, [2]ast.Expr{expr.Left, expr.Right}), resultType, nil
+			return s.fpAddSub(llvm.BuildFSub(s.builder, left, right, cStringFree("subtmp")), [2]llvm.ValueRef{left, right}, [2]ast.Expr{expr.Left, expr.Right}), resultType, nil
 		}
-		return llvmBuildSub(s.builder, left, right, cStringFree("subtmp")), resultType, nil
+		return llvm.BuildSub(s.builder, left, right, cStringFree("subtmp")), resultType, nil
 	case lexer.TOKEN_STAR:
 		if isFloatType(operandType) {
-			return s.fpMultiply(llvmBuildFMul(s.builder, left, right, cStringFree("multmp"))), resultType, nil
+			return s.fpMultiply(llvm.BuildFMul(s.builder, left, right, cStringFree("multmp"))), resultType, nil
 		}
-		return llvmBuildMul(s.builder, left, right, cStringFree("multmp")), resultType, nil
+		return llvm.BuildMul(s.builder, left, right, cStringFree("multmp")), resultType, nil
 	case lexer.TOKEN_SLASH:
 		if isFloatType(operandType) {
-			return s.fpDivide(llvmBuildFDiv(s.builder, left, right, cStringFree("divtmp"))), resultType, nil
+			return s.fpDivide(llvm.BuildFDiv(s.builder, left, right, cStringFree("divtmp"))), resultType, nil
 		}
 		if isSignedIntegerType(operandType) {
-			return llvmBuildSDiv(s.builder, left, right, cStringFree("divtmp")), resultType, nil
+			return llvm.BuildSDiv(s.builder, left, right, cStringFree("divtmp")), resultType, nil
 		}
-		return llvmBuildUDiv(s.builder, left, right, cStringFree("divtmp")), resultType, nil
+		return llvm.BuildUDiv(s.builder, left, right, cStringFree("divtmp")), resultType, nil
 	case lexer.TOKEN_PERCENT:
 		if isSignedIntegerType(operandType) {
-			return llvmBuildSRem(s.builder, left, right, cStringFree("remtmp")), resultType, nil
+			return llvm.BuildSRem(s.builder, left, right, cStringFree("remtmp")), resultType, nil
 		}
-		return llvmBuildURem(s.builder, left, right, cStringFree("remtmp")), resultType, nil
+		return llvm.BuildURem(s.builder, left, right, cStringFree("remtmp")), resultType, nil
 	case lexer.TOKEN_PIPE:
-		return llvmBuildOr(s.builder, left, right, cStringFree("ortmp")), resultType, nil
+		return llvm.BuildOr(s.builder, left, right, cStringFree("ortmp")), resultType, nil
 	case lexer.TOKEN_CARET:
-		return llvmBuildXor(s.builder, left, right, cStringFree("xortmp")), resultType, nil
+		return llvm.BuildXor(s.builder, left, right, cStringFree("xortmp")), resultType, nil
 	case lexer.TOKEN_AMPERSAND:
-		return llvmBuildAnd(s.builder, left, right, cStringFree("andtmp")), resultType, nil
+		return llvm.BuildAnd(s.builder, left, right, cStringFree("andtmp")), resultType, nil
 	case lexer.TOKEN_LSHIFT:
-		return llvmBuildShl(s.builder, left, right, cStringFree("shltmp")), resultType, nil
+		return llvm.BuildShl(s.builder, left, right, cStringFree("shltmp")), resultType, nil
 	case lexer.TOKEN_RSHIFT:
 		if isSignedIntegerType(operandType) {
-			return llvmBuildAShr(s.builder, left, right, cStringFree("shrtmp")), resultType, nil
+			return llvm.BuildAShr(s.builder, left, right, cStringFree("shrtmp")), resultType, nil
 		}
-		return llvmBuildLShr(s.builder, left, right, cStringFree("shrtmp")), resultType, nil
+		return llvm.BuildLShr(s.builder, left, right, cStringFree("shrtmp")), resultType, nil
 	case lexer.TOKEN_EQEQ, lexer.TOKEN_BANGEQ, lexer.TOKEN_LT, lexer.TOKEN_GT, lexer.TOKEN_LTEQ, lexer.TOKEN_GTEQ:
 		if isFloatType(operandType) {
 			pred, err := llvmFloatPredicate(expr.Op)
 			if err != nil {
 				return nil, nil, err
 			}
-			return llvmBuildFCmp(s.builder, pred, left, right, cStringFree("cmptmp")), resultType, nil
+			return llvm.BuildFCmp(s.builder, pred, left, right, cStringFree("cmptmp")), resultType, nil
 		}
 		pred, err := llvmIntPredicate(expr.Op, operandType)
 		if err != nil {
 			return nil, nil, err
 		}
-		return llvmBuildICmp(s.builder, pred, left, right, cStringFree("cmptmp")), resultType, nil
+		return llvm.BuildICmp(s.builder, pred, left, right, cStringFree("cmptmp")), resultType, nil
 	default:
 		return nil, nil, fmt.Errorf("unsupported binary operator %s", lexer.TokenName(expr.Op))
 	}
 }
-func (s *functionState) emitMembershipExpr(expr *ast.BinaryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitMembershipExpr(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	if setType, _, ok := builtinSetReceiverType(s.exprType(expr.Right)); ok && setType != nil {
 		setValue, setType, err := s.emitBuiltinSetReceiverValue(expr.Right, s.exprType(expr.Right))
 		if err != nil {
@@ -242,7 +243,7 @@ func (s *functionState) emitMembershipExpr(expr *ast.BinaryExpr) (llvmIRValueRef
 		if err != nil {
 			return nil, nil, err
 		}
-		value := s.buildCall(llvmType, callee, []llvmIRValueRef{setValue, leftValue}, "set.in")
+		value := s.buildCall(llvmType, callee, []llvm.ValueRef{setValue, leftValue}, "set.in")
 		return value, s.g.namedType("bool"), nil
 	}
 	list, ok := s.membershipCandidateList(expr.Right)
@@ -250,39 +251,39 @@ func (s *functionState) emitMembershipExpr(expr *ast.BinaryExpr) (llvmIRValueRef
 		return nil, nil, fmt.Errorf("membership operator requires a list literal or tokenset on the right-hand side")
 	}
 	resultType := s.g.namedType("bool")
-	boolLLVMType := llvmInt1TypeInContext(s.g.context)
+	boolLLVMType := llvm.Int1TypeInContext(s.g.context)
 	if len(list.Elems) == 0 {
-		return llvmConstInt(boolLLVMType, 0, 0), resultType, nil
+		return llvm.ConstInt(boolLLVMType, 0, 0), resultType, nil
 	}
 	leftType := s.exprType(expr.Left)
 	leftValue, _, err := s.emitExpr(expr.Left, leftType)
 	if err != nil {
 		return nil, nil, err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("membership.merge"))
-	incomingValues := make([]llvmIRValueRef, 0, len(list.Elems))
-	incomingBlocks := make([]llvmIRBlockRef, 0, len(list.Elems))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("membership.merge"))
+	incomingValues := make([]llvm.ValueRef, 0, len(list.Elems))
+	incomingBlocks := make([]llvm.BlockRef, 0, len(list.Elems))
 	for i, elem := range list.Elems {
-		currentBlock := llvmGetInsertBlock(s.builder)
+		currentBlock := llvm.GetInsertBlock(s.builder)
 		cmp, err := s.emitMembershipCompareValueAndExpr(leftValue, leftType, elem)
 		if err != nil {
 			return nil, nil, err
 		}
 		if i == len(list.Elems)-1 {
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 			incomingValues = append(incomingValues, cmp)
 			incomingBlocks = append(incomingBlocks, currentBlock)
 			break
 		}
-		nextBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(fmt.Sprintf("membership.next.%d", i)))
-		llvmBuildCondBr(s.builder, cmp, mergeBB, nextBB)
-		incomingValues = append(incomingValues, llvmConstInt(boolLLVMType, 1, 0))
+		nextBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(fmt.Sprintf("membership.next.%d", i)))
+		llvm.BuildCondBr(s.builder, cmp, mergeBB, nextBB)
+		incomingValues = append(incomingValues, llvm.ConstInt(boolLLVMType, 1, 0))
 		incomingBlocks = append(incomingBlocks, currentBlock)
-		llvmPositionBuilderAtEnd(s.builder, nextBB)
+		llvm.PositionBuilderAtEnd(s.builder, nextBB)
 	}
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, boolLLVMType, cStringFree("membership.result"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, boolLLVMType, cStringFree("membership.result"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }
 func (s *functionState) membershipCandidateList(expr ast.Expr) (*ast.ListLitExpr, bool) {
@@ -355,7 +356,7 @@ func (s *functionState) backendCharsetRef(name string) *ast.CharsetDecl {
 	ref, _ := sym.Node.(*ast.CharsetDecl)
 	return ref
 }
-func (s *functionState) emitMembershipCompareValueAndExpr(leftValue llvmIRValueRef, leftType semantic.Type, rightExpr ast.Expr) (llvmIRValueRef, error) {
+func (s *functionState) emitMembershipCompareValueAndExpr(leftValue llvm.ValueRef, leftType semantic.Type, rightExpr ast.Expr) (llvm.ValueRef, error) {
 	if rangeExpr, ok := rightExpr.(*ast.MembershipRangeExpr); ok {
 		return s.emitMembershipRangeCompareValueAndExpr(leftValue, leftType, rangeExpr)
 	}
@@ -384,12 +385,12 @@ func (s *functionState) emitMembershipCompareValueAndExpr(leftValue llvmIRValueR
 		return cmp, err
 	}
 	if isFloatType(operandType) {
-		return llvmBuildFCmp(s.builder, llvmRealOEQ, coercedLeft, rightValue, cStringFree("membership.eq")), nil
+		return llvm.BuildFCmp(s.builder, llvm.RealOEQ, coercedLeft, rightValue, cStringFree("membership.eq")), nil
 	}
-	return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), coercedLeft, rightValue, cStringFree("membership.eq")), nil
+	return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), coercedLeft, rightValue, cStringFree("membership.eq")), nil
 }
 
-func (s *functionState) emitMembershipRangeCompareValueAndExpr(leftValue llvmIRValueRef, leftType semantic.Type, rangeExpr *ast.MembershipRangeExpr) (llvmIRValueRef, error) {
+func (s *functionState) emitMembershipRangeCompareValueAndExpr(leftValue llvm.ValueRef, leftType semantic.Type, rangeExpr *ast.MembershipRangeExpr) (llvm.ValueRef, error) {
 	if rangeExpr == nil {
 		return nil, fmt.Errorf("membership range expression is nil")
 	}
@@ -421,9 +422,9 @@ func (s *functionState) emitMembershipRangeCompareValueAndExpr(leftValue llvmIRV
 	if err != nil {
 		return nil, err
 	}
-	lower := llvmBuildICmp(s.builder, lowerPred, coercedLeft, startValue, cStringFree("membership.range.lower"))
-	upper := llvmBuildICmp(s.builder, upperPred, coercedLeft, endValue, cStringFree("membership.range.upper"))
-	return llvmBuildAnd(s.builder, lower, upper, cStringFree("membership.range")), nil
+	lower := llvm.BuildICmp(s.builder, lowerPred, coercedLeft, startValue, cStringFree("membership.range.lower"))
+	upper := llvm.BuildICmp(s.builder, upperPred, coercedLeft, endValue, cStringFree("membership.range.upper"))
+	return llvm.BuildAnd(s.builder, lower, upper, cStringFree("membership.range")), nil
 }
 
 // fpAllowContract marks a floating-point instruction as contraction-allowed so the backend may fuse

@@ -7,11 +7,12 @@ import (
 	"strings"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
 type sequenceRewriteCodegenContext struct {
-	outPtr  llvmIRValueRef
+	outPtr  llvm.ValueRef
 	outType *semantic.DArrayType
 }
 
@@ -64,7 +65,7 @@ func (s *functionState) resolveSequenceRewriteArmInfoBackend(elemType semantic.T
 	return sequenceRewriteArmInfoBackend{}, fmt.Errorf("sequence rewrite arms currently support only `_` or a bare element binding name")
 }
 
-func (s *functionState) emitSequenceRewriteEmitExpr(expr *ast.EmitExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSequenceRewriteEmitExpr(expr *ast.EmitExpr) (llvm.ValueRef, semantic.Type, error) {
 	if s.currentSequenceRewrite == nil || s.currentSequenceRewrite.outType == nil {
 		return nil, nil, fmt.Errorf("emit is only allowed inside sequence rewrite arms")
 	}
@@ -101,7 +102,7 @@ func (s *functionState) emitSequenceRewriteEmitExpr(expr *ast.EmitExpr) (llvmIRV
 	return nil, voidType, nil
 }
 
-func (s *functionState) emitSequenceRewriteAppend(outPtr llvmIRValueRef, outType *semantic.DArrayType, itemValue llvmIRValueRef, name string) error {
+func (s *functionState) emitSequenceRewriteAppend(outPtr llvm.ValueRef, outType *semantic.DArrayType, itemValue llvm.ValueRef, name string) error {
 	if outPtr == nil || outType == nil {
 		return fmt.Errorf("missing sequence rewrite output")
 	}
@@ -127,8 +128,8 @@ func (s *functionState) emitSequenceRewriteAppend(outPtr llvmIRValueRef, outType
 	if err != nil {
 		return err
 	}
-	currentCount := llvmBuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree(name+".count"))
-	neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvmConstInt(usizeLLVMType, 1, 0), name+".needed")
+	currentCount := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree(name+".count"))
+	neededValue, err := s.emitCheckedUSizeAdd(currentCount, llvm.ConstInt(usizeLLVMType, 1, 0), name+".needed")
 	if err != nil {
 		return err
 	}
@@ -139,19 +140,19 @@ func (s *functionState) emitSequenceRewriteAppend(outPtr llvmIRValueRef, outType
 	if err != nil {
 		return err
 	}
-	voidPtrType := llvmPointerTypeInContext(s.g.context, 0)
-	itemsValue := llvmBuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree(name+".items"))
+	voidPtrType := llvm.PointerTypeInContext(s.g.context, 0)
+	itemsValue := llvm.BuildLoad2(s.builder, voidPtrType, itemsPtr, cStringFree(name+".items"))
 	elemLLVMType, err := s.g.lowerType(outType.Elem)
 	if err != nil {
 		return err
 	}
-	slotPtr := llvmBuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvmIRValueRef{currentCount}), 1, cStringFree(name+".slot"))
-	llvmBuildStore(s.builder, itemValue, slotPtr)
-	llvmBuildStore(s.builder, neededValue, countPtr)
+	slotPtr := llvm.BuildGEP2(s.builder, elemLLVMType, itemsValue, llvmValueSlicePtr([]llvm.ValueRef{currentCount}), 1, cStringFree(name+".slot"))
+	llvm.BuildStore(s.builder, itemValue, slotPtr)
+	llvm.BuildStore(s.builder, neededValue, countPtr)
 	return nil
 }
 
-func (s *functionState) emitSequenceRewriteAppendView(outPtr llvmIRValueRef, outType *semantic.DArrayType, viewValue llvmIRValueRef, viewType *semantic.ViewType, name string) error {
+func (s *functionState) emitSequenceRewriteAppendView(outPtr llvm.ValueRef, outType *semantic.DArrayType, viewValue llvm.ValueRef, viewType *semantic.ViewType, name string) error {
 	if outPtr == nil || outType == nil || viewType == nil {
 		return fmt.Errorf("missing sequence rewrite output")
 	}
@@ -164,33 +165,33 @@ func (s *functionState) emitSequenceRewriteAppendView(outPtr llvmIRValueRef, out
 	if err != nil {
 		return err
 	}
-	dataValue := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data"))
-	lenValue := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree(name+".len"))
-	indexPtr := llvmBuildAlloca(s.builder, usizeLLVMType, cStringFree(name+".index"))
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	one := llvmConstInt(usizeLLVMType, 1, 0)
-	llvmBuildStore(s.builder, zero, indexPtr)
-	loopBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".loop"))
-	bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".body"))
-	doneBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".done"))
-	llvmBuildBr(s.builder, loopBB)
+	dataValue := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data"))
+	lenValue := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree(name+".len"))
+	indexPtr := llvm.BuildAlloca(s.builder, usizeLLVMType, cStringFree(name+".index"))
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	one := llvm.ConstInt(usizeLLVMType, 1, 0)
+	llvm.BuildStore(s.builder, zero, indexPtr)
+	loopBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".loop"))
+	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".body"))
+	doneBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".done"))
+	llvm.BuildBr(s.builder, loopBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopBB)
-	indexValue := llvmBuildLoad2(s.builder, usizeLLVMType, indexPtr, cStringFree(name+".index.load"))
-	condValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, lenValue, cStringFree(name+".cond"))
-	llvmBuildCondBr(s.builder, condValue, bodyBB, doneBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopBB)
+	indexValue := llvm.BuildLoad2(s.builder, usizeLLVMType, indexPtr, cStringFree(name+".index.load"))
+	condValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, lenValue, cStringFree(name+".cond"))
+	llvm.BuildCondBr(s.builder, condValue, bodyBB, doneBB)
 
-	llvmPositionBuilderAtEnd(s.builder, bodyBB)
-	elemPtr := llvmBuildGEP2(s.builder, elemLLVMType, dataValue, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree(name+".elem.ptr"))
-	elemValue := llvmBuildLoad2(s.builder, elemLLVMType, elemPtr, cStringFree(name+".elem"))
+	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
+	elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, dataValue, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(name+".elem.ptr"))
+	elemValue := llvm.BuildLoad2(s.builder, elemLLVMType, elemPtr, cStringFree(name+".elem"))
 	if err := s.emitSequenceRewriteAppend(outPtr, outType, elemValue, name); err != nil {
 		return err
 	}
-	nextValue := llvmBuildAdd(s.builder, indexValue, one, cStringFree(name+".next"))
-	llvmBuildStore(s.builder, nextValue, indexPtr)
-	llvmBuildBr(s.builder, loopBB)
+	nextValue := llvm.BuildAdd(s.builder, indexValue, one, cStringFree(name+".next"))
+	llvm.BuildStore(s.builder, nextValue, indexPtr)
+	llvm.BuildBr(s.builder, loopBB)
 
-	llvmPositionBuilderAtEnd(s.builder, doneBB)
+	llvm.PositionBuilderAtEnd(s.builder, doneBB)
 	return nil
 }
 
@@ -212,14 +213,14 @@ func (s *functionState) emitSequenceRewriteArmBody(body []ast.Stmt) error {
 	return s.emitScopeCleanups(scope)
 }
 
-func (s *functionState) emitSequenceRewriteArms(elemValue llvmIRValueRef, elemType semantic.Type, arms []ast.VisitArm, outPtr llvmIRValueRef, outType *semantic.DArrayType, name string) error {
-	endBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".end"))
+func (s *functionState) emitSequenceRewriteArms(elemValue llvm.ValueRef, elemType semantic.Type, arms []ast.VisitArm, outPtr llvm.ValueRef, outType *semantic.DArrayType, name string) error {
+	endBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".end"))
 	for index, arm := range arms {
 		armInfo, err := s.resolveSequenceRewriteArmInfoBackend(elemType, arm)
 		if err != nil {
 			return err
 		}
-		var nextBB llvmIRBlockRef
+		var nextBB llvm.BlockRef
 		_ = nextBB
 		s.pushScope()
 		if armInfo.bindName != "" && armInfo.bindType != nil {
@@ -229,17 +230,17 @@ func (s *functionState) emitSequenceRewriteArms(elemValue llvmIRValueRef, elemTy
 			}
 		}
 		if arm.Guard != nil {
-			bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".guard.body"))
+			bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".guard.body"))
 			if nextBB == nil {
-				nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".guard.next"))
+				nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".guard.next"))
 			}
 			guardValue, _, err := s.emitExpr(arm.Guard, s.g.namedType("bool"))
 			if err != nil {
 				s.popScope()
 				return err
 			}
-			llvmBuildCondBr(s.builder, guardValue, bodyBB, nextBB)
-			llvmPositionBuilderAtEnd(s.builder, bodyBB)
+			llvm.BuildCondBr(s.builder, guardValue, bodyBB, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		}
 		saved := s.currentSequenceRewrite
 		s.currentSequenceRewrite = &sequenceRewriteCodegenContext{outPtr: outPtr, outType: outType}
@@ -250,27 +251,27 @@ func (s *functionState) emitSequenceRewriteArms(elemValue llvmIRValueRef, elemTy
 			return err
 		}
 		if !s.currentBlockTerminated() {
-			llvmBuildBr(s.builder, endBB)
+			llvm.BuildBr(s.builder, endBB)
 		}
 		s.popScope()
 		if armInfo.alwaysMatches && arm.Guard == nil {
 			break
 		}
 		if nextBB != nil {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 			if index == len(arms)-1 {
-				llvmBuildBr(s.builder, endBB)
+				llvm.BuildBr(s.builder, endBB)
 			}
 		}
 	}
 	if !s.currentBlockTerminated() {
-		llvmBuildBr(s.builder, endBB)
+		llvm.BuildBr(s.builder, endBB)
 	}
-	llvmPositionBuilderAtEnd(s.builder, endBB)
+	llvm.PositionBuilderAtEnd(s.builder, endBB)
 	return nil
 }
 
-func (s *functionState) emitSequenceRewriteExpr(expr *ast.FoldExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSequenceRewriteExpr(expr *ast.FoldExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil {
 		return nil, nil, fmt.Errorf("missing sequence rewrite expression")
 	}
@@ -300,7 +301,7 @@ func (s *functionState) emitSequenceRewriteExpr(expr *ast.FoldExpr) (llvmIRValue
 	if err != nil {
 		return nil, nil, err
 	}
-	llvmBuildStore(s.builder, zeroOut, outPtr)
+	llvm.BuildStore(s.builder, zeroOut, outPtr)
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
@@ -315,39 +316,39 @@ func (s *functionState) emitSequenceRewriteExpr(expr *ast.FoldExpr) (llvmIRValue
 	// aggregate unchanged, and storing it through a 16-byte `view` slot overflows the
 	// adjacent stack slot (clobbering, e.g., the `alloc` arena pointer) at -O0. The
 	// data/len fields are read straight out of sourceViewValue, so the spill was dead.
-	dataValue := llvmBuildExtractValue(s.builder, sourceViewValue, 0, cStringFree("sequence.rewrite.data"))
-	lenValue := llvmBuildExtractValue(s.builder, sourceViewValue, 1, cStringFree("sequence.rewrite.len"))
-	indexPtr := llvmBuildAlloca(s.builder, usizeLLVMType, cStringFree("sequence.rewrite.index"))
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	one := llvmConstInt(usizeLLVMType, 1, 0)
-	llvmBuildStore(s.builder, zero, indexPtr)
-	loopBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.loop"))
-	bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.body"))
-	endBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.done"))
-	llvmBuildBr(s.builder, loopBB)
+	dataValue := llvm.BuildExtractValue(s.builder, sourceViewValue, 0, cStringFree("sequence.rewrite.data"))
+	lenValue := llvm.BuildExtractValue(s.builder, sourceViewValue, 1, cStringFree("sequence.rewrite.len"))
+	indexPtr := llvm.BuildAlloca(s.builder, usizeLLVMType, cStringFree("sequence.rewrite.index"))
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	one := llvm.ConstInt(usizeLLVMType, 1, 0)
+	llvm.BuildStore(s.builder, zero, indexPtr)
+	loopBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.loop"))
+	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.body"))
+	endBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("sequence.rewrite.done"))
+	llvm.BuildBr(s.builder, loopBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopBB)
-	indexValue := llvmBuildLoad2(s.builder, usizeLLVMType, indexPtr, cStringFree("sequence.rewrite.index.load"))
-	condValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, lenValue, cStringFree("sequence.rewrite.cond"))
-	llvmBuildCondBr(s.builder, condValue, bodyBB, endBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopBB)
+	indexValue := llvm.BuildLoad2(s.builder, usizeLLVMType, indexPtr, cStringFree("sequence.rewrite.index.load"))
+	condValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, lenValue, cStringFree("sequence.rewrite.cond"))
+	llvm.BuildCondBr(s.builder, condValue, bodyBB, endBB)
 
-	llvmPositionBuilderAtEnd(s.builder, bodyBB)
-	elemPtr := llvmBuildGEP2(s.builder, elemLLVMType, dataValue, llvmValueSlicePtr([]llvmIRValueRef{indexValue}), 1, cStringFree("sequence.rewrite.elem.ptr"))
-	elemValue := llvmBuildLoad2(s.builder, elemLLVMType, elemPtr, cStringFree("sequence.rewrite.elem"))
+	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
+	elemPtr := llvm.BuildGEP2(s.builder, elemLLVMType, dataValue, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree("sequence.rewrite.elem.ptr"))
+	elemValue := llvm.BuildLoad2(s.builder, elemLLVMType, elemPtr, cStringFree("sequence.rewrite.elem"))
 	if err := s.emitSequenceRewriteArms(elemValue, sourceElemType, expr.Arms, outPtr, resultType, "sequence.rewrite.arm"); err != nil {
 		return nil, nil, err
 	}
 	if !s.currentBlockTerminated() {
-		nextValue := llvmBuildAdd(s.builder, indexValue, one, cStringFree("sequence.rewrite.next"))
-		llvmBuildStore(s.builder, nextValue, indexPtr)
-		llvmBuildBr(s.builder, loopBB)
+		nextValue := llvm.BuildAdd(s.builder, indexValue, one, cStringFree("sequence.rewrite.next"))
+		llvm.BuildStore(s.builder, nextValue, indexPtr)
+		llvm.BuildBr(s.builder, loopBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, endBB)
+	llvm.PositionBuilderAtEnd(s.builder, endBB)
 	resultLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, err
 	}
-	resultValue := llvmBuildLoad2(s.builder, resultLLVMType, outPtr, cStringFree("sequence.rewrite.result"))
+	resultValue := llvm.BuildLoad2(s.builder, resultLLVMType, outPtr, cStringFree("sequence.rewrite.result"))
 	return resultValue, resultType, nil
 }

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestZeroForwardSafety(t *testing.T) {
@@ -19,7 +21,7 @@ func TestZeroForwardSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := forwardZeroedLoads(g.module); n != 4 {
+	if n := llvm.ForwardZeroedLoads(g.module); n != 4 {
 		t.Fatalf("forwarded %d loads, want 4", n)
 	}
 	if err := g.verify(); err != nil {
@@ -63,7 +65,7 @@ func TestZeroForwardDeclinesMissingLayoutAndScanBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := forwardZeroedLoads(g.module); n != 0 {
+	if n := llvm.ForwardZeroedLoads(g.module); n != 0 {
 		t.Errorf("missing data layout forwarded %d", n)
 	}
 	g.dispose()
@@ -84,7 +86,7 @@ define i64 @long_scan(i64 %x) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := forwardZeroedLoads(g.module); n != 0 {
+	if n := llvm.ForwardZeroedLoads(g.module); n != 0 {
 		t.Errorf("scan limit forwarded %d", n)
 	}
 }
@@ -122,7 +124,7 @@ define i64 @long_geps() {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := forwardZeroedLoads(g.module); n != 2 {
+	if n := llvm.ForwardZeroedLoads(g.module); n != 2 {
 		t.Fatalf("wide constants and long GEP chain forwarded %d loads, want 2", n)
 	}
 	if !strings.Contains(splitHalfAddFunctionBody(g.printModule(), "long_geps"), "load i64") {
@@ -149,7 +151,7 @@ define i64 @truncated_index() {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := forwardZeroedLoads(g.module); n != 0 {
+	if n := llvm.ForwardZeroedLoads(g.module); n != 0 {
 		t.Fatalf("truncated GEP index forwarded %d loads", n)
 	}
 	if err := g.verify(); err != nil {

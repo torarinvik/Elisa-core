@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 // This fixture deliberately uses a synchronous pool: pool_submit1 invokes the
@@ -21,7 +23,7 @@ func partitionSubmitRuntimeSource() string {
 	names := [2]string{}
 	for i := 0; names[0] == "" || names[1] == ""; i++ {
 		name := fmt.Sprintf("submit_caller%d", i)
-		part := partitionOwner(name, 2)
+		part := llvm.PartitionOwner(name, 2)
 		if names[part] == "" {
 			names[part] = name
 		}

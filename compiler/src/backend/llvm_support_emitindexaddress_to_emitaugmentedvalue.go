@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -113,7 +114,7 @@ func (g *llvmGenerator) provenIndexPositionsFor(view *semantic.Result) map[lexer
 // a genuine user `arr[i]` access (vs compiler-internal carrier reads): only such
 // accesses receive the debug-mode bounds watchdog, so debug verification stays
 // at the user-operation boundary and never instruments internal machinery.
-func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, readOnly ...bool) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, readOnly ...bool) (llvm.ValueRef, semantic.Type, error) {
 	if expr != nil && expr.Fallback != nil {
 		return nil, nil, fmt.Errorf("safe index fallback is not addressable")
 	}
@@ -133,7 +134,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 	s.pendingDisjointScope = s.disjointScopeForObject(expr.Object)
 	// guaranteed: a proof, static check, or dominating trapping guard puts the index in range.
 	guaranteed := s.indexBoundsProven(expr)
-	zero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
+	zero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
 	switch t := objType.(type) {
 	case *semantic.ArrayType:
 		object := expr.Object
@@ -174,7 +175,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 		if err != nil {
 			return nil, nil, err
 		}
-		ptr := s.buildIndexAddress(arrayLLVMType, arrayPtr, []llvmIRValueRef{zero, indexValue}, guaranteed)
+		ptr := s.buildIndexAddress(arrayLLVMType, arrayPtr, []llvm.ValueRef{zero, indexValue}, guaranteed)
 		return ptr, t.Elem, nil
 	case *semantic.DArrayType:
 		containerPtr, _, err := s.emitAddressOrTemp(expr.Object)
@@ -194,7 +195,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 		}
 		s.markComprehensionElementPtr(expr.Object, ptr)
 		if guaranteed {
-			llvmSetIsInBounds(ptr, 1)
+			llvm.SetIsInBounds(ptr, 1)
 		}
 		return ptr, elemType, nil
 	case *semantic.ViewType:
@@ -214,7 +215,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 			return nil, nil, err
 		}
 		if guaranteed {
-			llvmSetIsInBounds(ptr, 1)
+			llvm.SetIsInBounds(ptr, 1)
 		}
 		return ptr, elemType, nil
 	case *semantic.RefType:
@@ -239,7 +240,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 			if err != nil {
 				return nil, nil, err
 			}
-			ptr := s.buildIndexAddress(arrayLLVMType, basePtr, []llvmIRValueRef{zero, indexValue}, guaranteed)
+			ptr := s.buildIndexAddress(arrayLLVMType, basePtr, []llvm.ValueRef{zero, indexValue}, guaranteed)
 			return ptr, arrayElem.Elem, nil
 		}
 		if elemType, ok := runtimeIndexedElemType(t.Elem); ok {
@@ -256,7 +257,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 			}
 			s.markComprehensionElementPtr(expr.Object, ptr)
 			if guaranteed {
-				llvmSetIsInBounds(ptr, 1)
+				llvm.SetIsInBounds(ptr, 1)
 			}
 			return ptr, elemType, nil
 		}
@@ -264,7 +265,7 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 		if err != nil {
 			return nil, nil, err
 		}
-		ptr := s.buildIndexAddress(elemLLVMType, basePtr, []llvmIRValueRef{indexValue}, guaranteed)
+		ptr := s.buildIndexAddress(elemLLVMType, basePtr, []llvm.ValueRef{indexValue}, guaranteed)
 		return ptr, t.Elem, nil
 	default:
 		return nil, nil, fmt.Errorf("indexing is not implemented for %s", objType.String())
@@ -273,15 +274,15 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 
 // buildIndexAddress builds an element's address, in bounds when the bounds are
 // guaranteed. An address into a global at a constant index folds into a constant
-// expression, whose flags cannot change once it is built (see llvmSetIsInBounds).
-func (s *functionState) buildIndexAddress(typ llvmIRTypeRef, base llvmIRValueRef, indices []llvmIRValueRef, inBounds bool) llvmIRValueRef {
+// expression, whose flags cannot change once it is built (see llvm.SetIsInBounds).
+func (s *functionState) buildIndexAddress(typ llvm.TypeRef, base llvm.ValueRef, indices []llvm.ValueRef, inBounds bool) llvm.ValueRef {
 	if inBounds {
-		return llvmBuildInBoundsGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
+		return llvm.BuildInBoundsGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("idx.ptr"))
 	}
-	return llvmBuildGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
+	return llvm.BuildGEP2(s.builder, typ, base, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("idx.ptr"))
 }
 
-func (s *functionState) emitRuntimeIndexedAddress(containerPtr llvmIRValueRef, containerType semantic.Type, elemType semantic.Type, indexValue llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimeIndexedAddress(containerPtr llvm.ValueRef, containerType semantic.Type, elemType semantic.Type, indexValue llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	containerLLVMType, err := s.g.lowerType(containerType)
 	if err != nil {
 		return nil, nil, err
@@ -306,7 +307,7 @@ func (s *functionState) emitRuntimeIndexedAddress(containerPtr llvmIRValueRef, c
 // is guaranteed: the analyzer proved it, the constant index is statically in range, or a trapping
 // guard was just emitted and dominates the insertion point. Only then may the element GEP carry
 // `inbounds`; an access with no guarantee (no countable bound) must stay a plain GEP.
-func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, containerPtr llvmIRValueRef, containerType semantic.Type, indexValue llvmIRValueRef) (guaranteed bool, err error) {
+func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, containerPtr llvm.ValueRef, containerType semantic.Type, indexValue llvm.ValueRef) (guaranteed bool, err error) {
 	if s == nil || s.g == nil {
 		return false, nil
 	}
@@ -322,7 +323,7 @@ func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, container
 	if expr != nil && s.mergedIndexGuarded[expr] {
 		return true, nil
 	}
-	var countValue llvmIRValueRef
+	var countValue llvm.ValueRef
 	switch t := containerType.(type) {
 	case *semantic.DArrayType, *semantic.ViewType:
 		cv, err := s.emitContainerCountValue(containerPtr, containerType, "wd.count")
@@ -342,7 +343,7 @@ func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, container
 		if err != nil {
 			return false, err
 		}
-		countValue = llvmConstInt(usizeLLVM, llvmIRUnsignedLongLong(t.ConstSize), 0)
+		countValue = llvm.ConstInt(usizeLLVM, llvm.UnsignedLongLong(t.ConstSize), 0)
 	default:
 		return false, nil
 	}
@@ -351,18 +352,18 @@ func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, container
 	// no verification value (a constant index has no runtime variability to catch) and splits the
 	// basic block, which defeats per-block read CSE at repeated indexed accesses (e.g.
 	// `a[0].f + a[0].f`). Elide it for the provably-in-bounds constant case.
-	if llvmConstIndexInBounds(indexValue, countValue) != 0 {
+	if llvm.ConstIndexInBounds(indexValue, countValue) != 0 {
 		return true, nil
 	}
-	guardedFrom := llvmGetInsertBlock(s.builder)
-	inBounds := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, countValue, cStringFree("wd.in_bounds"))
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("wd.ok"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("wd.fail"))
-	llvmBuildCondBr(s.builder, inBounds, okBB, failBB)
+	guardedFrom := llvm.GetInsertBlock(s.builder)
+	inBounds := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, countValue, cStringFree("wd.in_bounds"))
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("wd.ok"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("wd.fail"))
+	llvm.BuildCondBr(s.builder, inBounds, okBB, failBB)
 	// wd.ok is a straight-line continuation of the guarded block (wd.fail always traps), so record it
 	// for read-cache block canonicalization (see straightLineBlockParent).
 	s.recordStraightLineBlock(okBB, guardedFrom)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	// When -ftrace is also on, record the offending index and the container count into
 	// the trace ring just before trapping, so the fault dump shows the exact values
 	// (e.g. `oob.index = 4294967295`, `oob.count = 1712`) at the right site.
@@ -375,23 +376,23 @@ func (s *functionState) emitDebugIndexBoundsGuard(expr *ast.IndexExpr, container
 	if err := s.emitTrapUnreachable("wd.trap"); err != nil {
 		return false, err
 	}
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	return true, nil
 }
-func (s *functionState) emitRuntimePointerIndexedAddress(containerPtr llvmIRValueRef, lowerContainer func() (llvmIRTypeRef, error), elemType semantic.Type, indexValue llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimePointerIndexedAddress(containerPtr llvm.ValueRef, lowerContainer func() (llvm.TypeRef, error), elemType semantic.Type, indexValue llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	containerLLVMType, err := lowerContainer()
 	if err != nil {
 		return nil, nil, err
 	}
 	return s.emitRuntimePointerIndexedAddressWithType(containerPtr, containerLLVMType, elemType, indexValue)
 }
-func (s *functionState) emitRuntimePointerIndexedAddressWithType(containerPtr llvmIRValueRef, containerLLVMType llvmIRTypeRef, elemType semantic.Type, indexValue llvmIRValueRef) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimePointerIndexedAddressWithType(containerPtr llvm.ValueRef, containerLLVMType llvm.TypeRef, elemType semantic.Type, indexValue llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	// docs/84 Increment 3b: consume the staged per-param disjoint scope exactly once and
 	// clear it, so a later non-index caller of this function (iter loops, node tables) can
 	// never pick up a stale scope from a previous indexing site.
 	disjointScope := s.pendingDisjointScope
 	s.pendingDisjointScope = nil
-	dataFieldPtr := llvmBuildStructGEP2(s.builder, containerLLVMType, containerPtr, 0, cStringFree("idx.data.ptr"))
+	dataFieldPtr := llvm.BuildStructGEP2(s.builder, containerLLVMType, containerPtr, 0, cStringFree("idx.data.ptr"))
 	dataPtr, err := s.loadValue(dataFieldPtr, &semantic.RefType{Elem: elemType, State: semantic.RefStateNullable, Storage: semantic.RefStorageAny}, "idx.data")
 	if err != nil {
 		return nil, nil, err
@@ -400,8 +401,8 @@ func (s *functionState) emitRuntimePointerIndexedAddressWithType(containerPtr ll
 	if err != nil {
 		return nil, nil, err
 	}
-	indices := []llvmIRValueRef{indexValue}
-	ptr := llvmBuildGEP2(s.builder, elemLLVMType, dataPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("idx.ptr"))
+	indices := []llvm.ValueRef{indexValue}
+	ptr := llvm.BuildGEP2(s.builder, elemLLVMType, dataPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("idx.ptr"))
 	// The data-pointer load reads header memory; every "elt"-tagged access is a scalar leaf
 	// that can never be header memory, so the hdr tag is sound for any element type.
 	s.tagDarrayHeaderLoad(dataPtr)
@@ -421,7 +422,7 @@ func (s *functionState) emitRuntimePointerIndexedAddressWithType(containerPtr ll
 		// both the base-pointer-hoist and cross-param NoAlias claims.
 		if disjointScope != nil {
 			if s.disjointElementPtrs == nil {
-				s.disjointElementPtrs = map[llvmIRValueRef]*disjointParamScope{}
+				s.disjointElementPtrs = map[llvm.ValueRef]*disjointParamScope{}
 			}
 			s.disjointElementPtrs[ptr] = disjointScope
 		}

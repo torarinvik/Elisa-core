@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const guardedReductionIR = `target triple = "arm64-apple-darwin"
@@ -36,7 +38,7 @@ exit:
 `
 
 func TestGuardedReductionUnroll(t *testing.T) {
-	if runtime.GOARCH != "arm64" || !boundedDivisionUnrollSupported() {
+	if runtime.GOARCH != "arm64" || !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("AArch64 optimization")
 	}
 	cases := map[string]struct {
@@ -59,7 +61,7 @@ func TestGuardedReductionUnroll(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			got := unrollGuardedReductionsForTest(g.module)
+			got := llvm.UnrollGuardedReductionsForTest(g.module)
 			if got != c.want {
 				t.Fatalf("got %d transformations; want %d", got, c.want)
 			}

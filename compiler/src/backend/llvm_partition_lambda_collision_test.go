@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestPartitionedDistinctLambdaBodies(t *testing.T) {
@@ -21,7 +23,7 @@ func TestPartitionedDistinctLambdaBodies(t *testing.T) {
 	names := [2]string{}
 	for n := 0; names[0] == "" || names[1] == ""; n++ {
 		candidate := fmt.Sprintf("worker%d", n)
-		p := partitionOwner(candidate, 2)
+		p := llvm.PartitionOwner(candidate, 2)
 		if names[p] == "" {
 			names[p] = candidate
 		}
@@ -76,7 +78,7 @@ func TestPartitionedGenericLambdaAcrossPartitions(t *testing.T) {
 	names := [2]string{}
 	for n := 0; names[0] == "" || names[1] == ""; n++ {
 		candidate := fmt.Sprintf("caller%d", n)
-		p := partitionOwner(candidate, 2)
+		p := llvm.PartitionOwner(candidate, 2)
 		if names[p] == "" {
 			names[p] = candidate
 		}
@@ -149,7 +151,7 @@ def visit(owner: Arena) -> int can[Pool.Create, Pool.Shutdown, Pool.Submit, Pool
 		t.Fatal(err)
 	}
 	unit := sha256.Sum256([]byte(abs))
-	part := partitionOwner("visit", 2)
+	part := llvm.PartitionOwner("visit", 2)
 	func() {
 		result.BeginSharedCodegen()
 		defer result.EndSharedCodegen()
@@ -157,7 +159,7 @@ def visit(owner: Arena) -> int can[Pool.Create, Pool.Shutdown, Pool.Submit, Pool
 		worklists := partitionIRDeclarationWorklists(result, shared.symbolsByNode, 2)
 		g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
 			g.partSynthNS = fmt.Sprintf("elisa.partition.%x.%d.", unit, part)
-			g.partBody = func(name string) bool { return partitionOwner(name, 2) == part }
+			g.partBody = func(name string) bool { return llvm.PartitionOwner(name, 2) == part }
 			g.partitionGlobalDeclarationsOnly = part != 0
 			g.sharedResult = true
 			g.partitionModuleDecls = worklists[part]
@@ -201,7 +203,7 @@ def visit(owner: Arena) -> int can[Pool.Create, Pool.Shutdown, Pool.Submit, Pool
 		}
 		assertPrivateDefinition(workerName)
 		assertPrivateDefinition(submitName)
-		if !finishPartitionModule(g.module, part, 2, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
+		if !llvm.FinishPartitionModule(g.module, part, 2, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
 			t.Fatal("partition finalization declined parallel worker helpers")
 		}
 		if err := g.verify(); err != nil {
@@ -354,7 +356,7 @@ def main() -> i64:
 	worklists := partitionIRDeclarationWorklists(result, shared.symbolsByNode, 2)
 	var unit, target [32]byte
 	var members []string
-	part := partitionOwner("main", 2)
+	part := llvm.PartitionOwner("main", 2)
 	_, err := session.buildIRPartition(result, LLVMObjectEmitOptions{OptLevel: OptimizationLevel0}, part, 2, true, "test", unit, target, worklists[part], &members, shared)
 	if !errors.Is(err, errPartitionDeclined) {
 		t.Fatalf("submit worker must decline partitioning, got %v", err)
@@ -364,7 +366,7 @@ def main() -> i64:
 func TestPartitionedLambdaDoesNotReuseUserLinkName(t *testing.T) {
 	t.Setenv("ELISACORE_PARALLEL_IR", "1")
 	worker := "worker0"
-	part := partitionOwner(worker, 2)
+	part := llvm.PartitionOwner(worker, 2)
 	var filename, helper string
 	for i := 0; i < 1000; i++ {
 		filename = fmt.Sprintf("lambda_user_collision_%d.elisa", i)
@@ -374,7 +376,7 @@ func TestPartitionedLambdaDoesNotReuseUserLinkName(t *testing.T) {
 		}
 		unit := sha256.Sum256([]byte(abs))
 		helper = fmt.Sprintf("elisa.partition.%x.%d.lambda_0", unit, part)
-		if partitionOwner(helper, 2) == part {
+		if llvm.PartitionOwner(helper, 2) == part {
 			break
 		}
 	}
@@ -426,11 +428,11 @@ func TestPartitionLambdaHelperRemainsPrivate(t *testing.T) {
 	result.BeginSharedCodegen()
 	defer result.EndSharedCodegen()
 	const parts = 2
-	part := partitionOwner("worker", parts)
+	part := llvm.PartitionOwner("worker", parts)
 	unit := sha256.Sum256([]byte("lambda-private-test"))
 	shared := newSharedCodegenLookups(result)
 	g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
-		g.partBody = func(name string) bool { return partitionOwner(name, parts) == part }
+		g.partBody = func(name string) bool { return llvm.PartitionOwner(name, parts) == part }
 		g.partSynthNS = fmt.Sprintf("elisa.partition.%x.%d.", unit, part)
 		g.sharedResult = true
 	}, shared)
@@ -438,7 +440,7 @@ func TestPartitionLambdaHelperRemainsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if !finishPartitionModule(g.module, part, parts, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
+	if !llvm.FinishPartitionModule(g.module, part, parts, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
 		t.Fatal("partition unexpectedly declined")
 	}
 	ir := g.printModule()
@@ -452,7 +454,7 @@ func TestPartitionedGenericReturningLambda(t *testing.T) {
 	names := [2]string{}
 	for n := 0; names[0] == "" || names[1] == ""; n++ {
 		candidate := fmt.Sprintf("returncaller%d", n)
-		p := partitionOwner(candidate, 2)
+		p := llvm.PartitionOwner(candidate, 2)
 		if names[p] == "" {
 			names[p] = candidate
 		}
@@ -504,7 +506,7 @@ func TestPartitionedLambdaCannotBeInterposedByForeignObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit := sha256.Sum256([]byte(abs))
-	part := partitionOwner("worker", 2)
+	part := llvm.PartitionOwner("worker", 2)
 	helper := fmt.Sprintf("elisa.partition.%x.%d.lambda_0", unit, part)
 	source := `def worker(n: i64) -> i64:
     f: fn(i64) -> i64 = fn(x: i64) => x + 1

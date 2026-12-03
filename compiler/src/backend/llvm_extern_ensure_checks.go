@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -27,7 +28,7 @@ func (s *functionState) externEnsureChecksEnabled(fn *semantic.FuncType) bool {
 	return !isUnion
 }
 
-func (s *functionState) emitExternEnsureChecks(fn *semantic.FuncType, args []llvmIRValueRef, result llvmIRValueRef, resultType semantic.Type) error {
+func (s *functionState) emitExternEnsureChecks(fn *semantic.FuncType, args []llvm.ValueRef, result llvm.ValueRef, resultType semantic.Type) error {
 	if !s.externEnsureChecksEnabled(fn) {
 		return nil
 	}
@@ -41,7 +42,7 @@ func (s *functionState) emitExternEnsureChecks(fn *semantic.FuncType, args []llv
 		if err != nil {
 			return err
 		}
-		llvmBuildStore(s.builder, args[i], alloca)
+		llvm.BuildStore(s.builder, args[i], alloca)
 		s.defineBinding(name, valueBinding{ptr: alloca, typ: fn.Params[i], mutable: false})
 	}
 	if result != nil && resultType != nil && !isVoidType(resultType) {
@@ -49,7 +50,7 @@ func (s *functionState) emitExternEnsureChecks(fn *semantic.FuncType, args []llv
 		if err != nil {
 			return err
 		}
-		llvmBuildStore(s.builder, result, alloca)
+		llvm.BuildStore(s.builder, result, alloca)
 		s.defineBinding("result", valueBinding{ptr: alloca, typ: resultType, mutable: false})
 	}
 	for _, cond := range fn.ExternEnsureValues {

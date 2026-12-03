@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -33,14 +34,14 @@ func externNicheOptionalPayload(fn *semantic.FuncType, t semantic.Type) (semanti
 // convertExternOptionalArgs rewrites each optional argument that crosses as a niche
 // pointer, leaving every other argument as it was. Returns a new slice rather than
 // editing the caller's, matching convertByvalArgs.
-func (s *functionState) convertExternOptionalArgs(fn *semantic.FuncType, args []llvmIRValueRef) []llvmIRValueRef {
-	var out []llvmIRValueRef
+func (s *functionState) convertExternOptionalArgs(fn *semantic.FuncType, args []llvm.ValueRef) []llvm.ValueRef {
+	var out []llvm.ValueRef
 	for i := 0; i < len(fn.Params) && i < len(args); i++ {
 		if _, ok := externNicheOptionalPayload(fn, fn.Params[i]); !ok {
 			continue
 		}
 		if out == nil {
-			out = make([]llvmIRValueRef, len(args))
+			out = make([]llvm.ValueRef, len(args))
 			copy(out, args)
 		}
 		out[i] = s.emitExternOptionalToNiche(args[i])
@@ -53,25 +54,25 @@ func (s *functionState) convertExternOptionalArgs(fn *semantic.FuncType, args []
 
 // emitExternOptionalToNiche lowers an Elisa optional argument to the bare pointer the C
 // callee expects: the payload when present, null when absent.
-func (s *functionState) emitExternOptionalToNiche(value llvmIRValueRef) llvmIRValueRef {
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
-	present := llvmBuildExtractValue(s.builder, value, 0, cStringFree("extern.opt.arg.present"))
-	payload := llvmBuildExtractValue(s.builder, value, 1, cStringFree("extern.opt.arg.payload"))
+func (s *functionState) emitExternOptionalToNiche(value llvm.ValueRef) llvm.ValueRef {
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+	present := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("extern.opt.arg.present"))
+	payload := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("extern.opt.arg.payload"))
 	// select, not a branch: both operands are already materialized values.
-	return llvmBuildSelect(s.builder, present, payload, llvmConstNull(ptrType), cStringFree("extern.opt.arg.niche"))
+	return llvm.BuildSelect(s.builder, present, payload, llvm.ConstNull(ptrType), cStringFree("extern.opt.arg.niche"))
 }
 
 // emitExternOptionalFromNiche rebuilds an Elisa optional from the bare pointer a C
 // function returned: absent when null, present carrying the pointer otherwise.
-func (s *functionState) emitExternOptionalFromNiche(ptr llvmIRValueRef, optional semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitExternOptionalFromNiche(ptr llvm.ValueRef, optional semantic.Type) (llvm.ValueRef, error) {
 	optionalType, err := s.g.lowerType(optional)
 	if err != nil {
 		return nil, err
 	}
-	ptrType := llvmPointerTypeInContext(s.g.context, 0)
-	present := llvmBuildICmp(s.builder, llvmIntNE, ptr, llvmConstNull(ptrType), cStringFree("extern.opt.present"))
-	result := llvmGetUndef(optionalType)
-	result = llvmBuildInsertValue(s.builder, result, present, 0, cStringFree("extern.opt.tag"))
+	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+	present := llvm.BuildICmp(s.builder, llvm.IntNE, ptr, llvm.ConstNull(ptrType), cStringFree("extern.opt.present"))
+	result := llvm.GetUndef(optionalType)
+	result = llvm.BuildInsertValue(s.builder, result, present, 0, cStringFree("extern.opt.tag"))
 	payload := ptr
 	if opt, ok := optional.(*semantic.OptionalType); ok && semantic.IsResourceStructType(opt.Value) {
 		// The payload is the resource STRUCT; wrap the handle (llvm_extern_resource_abi.go).
@@ -81,6 +82,6 @@ func (s *functionState) emitExternOptionalFromNiche(ptr llvmIRValueRef, optional
 		}
 		payload = wrapped
 	}
-	result = llvmBuildInsertValue(s.builder, result, payload, 1, cStringFree("extern.opt.val"))
+	result = llvm.BuildInsertValue(s.builder, result, payload, 1, cStringFree("extern.opt.val"))
 	return result, nil
 }

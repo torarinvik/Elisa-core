@@ -12,10 +12,12 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestLoadedLLVMDescriptorIdentity(t *testing.T) {
-	path, dev, ino, err := llvmLoadedImage()
+	path, dev, ino, err := llvm.LoadedImage()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +26,7 @@ func TestLoadedLLVMDescriptorIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	if !llvmFileIsLoadedImage(file) {
+	if !llvm.FileIsLoadedImage(file) {
 		t.Fatal("loader did not recognize its opened LLVM image")
 	}
 	info, err := file.Stat()
@@ -33,7 +35,7 @@ func TestLoadedLLVMDescriptorIdentity(t *testing.T) {
 	}
 	expected := info.Sys().(*syscall.Stat_t)
 	// Force the fallback even on filesystems whose map and stat devices agree.
-	actualDev, actualIno, err := llvmMappedFileIdentity(path, dev^1, ino)
+	actualDev, actualIno, err := llvm.MappedFileIdentity(path, dev^1, ino)
 	if err != nil || actualDev != uint64(expected.Dev) || actualIno != expected.Ino {
 		t.Fatalf("descriptor identity: %x/%d, %v", actualDev, actualIno, err)
 	}
@@ -56,10 +58,10 @@ func TestLoadedLLVMDescriptorIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer copied.Close()
-	if llvmFileIsLoadedImage(copied) {
+	if llvm.FileIsLoadedImage(copied) {
 		t.Fatal("accepted an unmapped copy of LLVM")
 	}
-	if _, _, err := llvmMappedFileIdentity(copyPath, dev, ino); err == nil {
+	if _, _, err := llvm.MappedFileIdentity(copyPath, dev, ino); err == nil {
 		t.Fatal("accepted replacement inode as the mapped image")
 	}
 }
@@ -72,7 +74,7 @@ func TestLoadedLLVMOriginalPathReplacement(t *testing.T) {
 		t.Skip("C compiler unavailable")
 	}
 	dir := t.TempDir()
-	raw, err := os.ReadFile("llvm_library_identity_linux.go")
+	raw, err := os.ReadFile("llvm/library_identity_linux.go")
 	if err != nil {
 		t.Fatal(err)
 	}

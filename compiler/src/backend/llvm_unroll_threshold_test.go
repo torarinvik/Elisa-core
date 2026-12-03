@@ -124,12 +124,12 @@ func TestO3UnrollThresholdFullyUnrollsSmallConstantTripLoop(t *testing.T) {
 }
 
 func TestO3UnrollThresholdInBothPaths(t *testing.T) {
-	src, err := os.ReadFile("parallel_emit.c")
+	src, err := os.ReadFile("llvm/parallel_emit.c")
 	if err != nil {
-		t.Fatalf("read parallel_emit.c: %v", err)
+		t.Fatalf("read llvm/parallel_emit.c: %v", err)
 	}
 	want := "elisacoreEnsureO3UnrollThreshold(" + strconv.Itoa(optimizationUnrollThresholdO3) + ")"
 	if !strings.Contains(string(src), want) {
-		t.Fatalf("parallel_emit.c part_optimize must install the same -O3 unroll budget (%s)", want)
+		t.Fatalf("llvm/parallel_emit.c part_optimize must install the same -O3 unroll budget (%s)", want)
 	}
 }

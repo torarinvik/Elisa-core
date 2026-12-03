@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 // The production-configured generic submit module has changed predecessor
@@ -21,7 +23,7 @@ func TestOptimizedModuleDiskCachePreservesUseListOrder(t *testing.T) {
 		result := parseAndAnalyzeBackendTest(t, "uselist.elisa", partitionSubmitGenericRuntimeSource())
 		session := NewIncrementalObjectSession(2, 32<<20)
 		session.EnableDiskCache(filepath.Join(root, "cache"), "uselist-regression", 64<<20)
-		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { discardLLVMValueNames(g.context) })
+		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { llvm.DiscardLLVMValueNames(g.context) })
 		if err != nil {
 			t.Fatal(err)
 		}

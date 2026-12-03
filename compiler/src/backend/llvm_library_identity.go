@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+
+	"elisacore/src/backend/llvm"
 )
 
 // The dynamic loader can continue executing a previously mapped library after
@@ -30,7 +32,7 @@ type pinnedLLVMLibrary struct {
 var llvmLibrary, llvmLibraryError = pinLLVMLibrary()
 
 func pinLLVMLibrary() (*pinnedLLVMLibrary, error) {
-	path, dev, ino, err := llvmLoadedImage()
+	path, dev, ino, err := llvm.LoadedImage()
 	if err != nil {
 		return nil, err
 	}

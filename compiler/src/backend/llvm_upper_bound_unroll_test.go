@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const upperBoundUnrollIR = `define i64 @bounded(ptr %a, i64 noundef %n) {
@@ -97,7 +99,7 @@ func TestUpperBoundUnrollRetainsExactTripOptimization(t *testing.T) {
 
 func TestUpperBoundUnrollPolicyInCacheKey(t *testing.T) {
 	key := optimizedModuleCacheKey(&llvmGenerator{}, OptimizationLevel3, "aarch64-unknown-linux-gnu", "generic", "")
-	expected := fmt.Sprintf("\"upper-bound-unroll\":%d", upperBoundUnrollLimit())
+	expected := fmt.Sprintf("\"upper-bound-unroll\":%d", llvm.UpperBoundUnrollLimit())
 	if !strings.Contains(key, expected) {
 		t.Fatalf("cache key omits policy %s: %s", expected, key)
 	}

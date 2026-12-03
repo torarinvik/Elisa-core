@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -35,7 +36,7 @@ func llvmVisibleGlobalNames(namespace string, name string) []string {
 	return []string{namespace + "." + name, name}
 }
 
-func (g *llvmGenerator) defineGlobal(name string, decl *ast.GlobalDecl, typ semantic.Type, global llvmIRValueRef) error {
+func (g *llvmGenerator) defineGlobal(name string, decl *ast.GlobalDecl, typ semantic.Type, global llvm.ValueRef) error {
 	if decl == nil || global == nil {
 		return nil
 	}
@@ -46,29 +47,29 @@ func (g *llvmGenerator) defineGlobal(name string, decl *ast.GlobalDecl, typ sema
 	// default runtime object and by a program that includes a runtime fragment
 	// directly. Weak linkage dedupes them to one definition at link time.
 	if strings.HasPrefix(name, "__elisa_") {
-		llvmSetLinkage(global, llvmWeakAnyLinkage)
+		llvm.SetLinkage(global, llvm.WeakAnyLinkage)
 	}
 	if decl.Value == nil {
 		zero, err := g.constZero(typ)
 		if err != nil {
 			return err
 		}
-		llvmSetInitializer(global, zero)
+		llvm.SetInitializer(global, zero)
 		return nil
 	}
 	value, err := g.constExprValueInNamespace(decl.Value, typ, llvmNamespaceFromName(name))
 	if err != nil {
 		return err
 	}
-	llvmSetInitializer(global, value)
+	llvm.SetInitializer(global, value)
 	return nil
 }
 
-func (g *llvmGenerator) constExprValue(expr ast.Expr, expected semantic.Type) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constExprValue(expr ast.Expr, expected semantic.Type) (llvm.ValueRef, error) {
 	return g.constExprValueInNamespace(expr, expected, "")
 }
 
-func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semantic.Type, namespace string) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semantic.Type, namespace string) (llvm.ValueRef, error) {
 	actual := expected
 	if actual == nil {
 		actual = g.exprType(expr)
@@ -92,7 +93,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstInt(llvmType, llvmIRUnsignedLongLong(value), boolToLLVMBool(value < 0)), nil
+		return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(value), boolToLLVMBool(value < 0)), nil
 	case *ast.FloatLit:
 		llvmType, err := g.lowerType(actual)
 		if err != nil {
@@ -102,23 +103,23 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstReal(llvmType, llvmIRDouble(value)), nil
+		return llvm.ConstReal(llvmType, llvm.Double(value)), nil
 	case *ast.BoolLit:
 		llvmType, err := g.lowerBuiltin("bool")
 		if err != nil {
 			return nil, err
 		}
-		var raw llvmIRUnsignedLongLong
+		var raw llvm.UnsignedLongLong
 		if n.Value {
 			raw = 1
 		}
-		return llvmConstInt(llvmType, raw, 0), nil
+		return llvm.ConstInt(llvmType, raw, 0), nil
 	case *ast.NullLit:
 		llvmType, err := g.lowerType(expected)
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstNull(llvmType), nil
+		return llvm.ConstNull(llvmType), nil
 	case *ast.ZeroedLit:
 		return g.constZero(expected)
 	case *ast.StringLit:
@@ -132,7 +133,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 		if !ok {
 			return nil, fmt.Errorf("failed to parse char literal %q", n.Value)
 		}
-		return llvmConstInt(llvmType, llvmIRUnsignedLongLong(value), 0), nil
+		return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(value), 0), nil
 	case *ast.Ident:
 		for _, candidate := range llvmVisibleGlobalNames(namespace, n.Name) {
 			if value, ok := g.constValue(candidate); ok {
@@ -222,7 +223,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 		if err != nil {
 			return nil, err
 		}
-		values := make([]llvmIRValueRef, 0, len(fields))
+		values := make([]llvm.ValueRef, 0, len(fields))
 		args := n.LoweredArgs()
 		for i, arg := range args {
 			if i >= len(fields) {
@@ -237,7 +238,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 			}
 			values = append(values, fieldValue)
 		}
-		return llvmConstNamedStruct(llvmType, llvmValueSlicePtr(values), llvmIRUnsigned(len(values))), nil
+		return llvm.ConstNamedStruct(llvmType, llvmValueSlicePtr(values), llvm.Unsigned(len(values))), nil
 	case *ast.ListLitExpr:
 		literalType := expected
 		if literalType == nil {
@@ -254,7 +255,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 		if err != nil {
 			return nil, err
 		}
-		values := make([]llvmIRValueRef, 0, len(n.Elems))
+		values := make([]llvm.ValueRef, 0, len(n.Elems))
 		for _, elem := range n.Elems {
 			elemValue, err := g.constExprValueInNamespace(elem, fixedArray.Elem, namespace)
 			if err != nil {
@@ -262,7 +263,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 			}
 			values = append(values, elemValue)
 		}
-		return llvmConstArray2(elemLLVMType, llvmValueSlicePtr(values), llvmIRUint64(len(values))), nil
+		return llvm.ConstArray2(elemLLVMType, llvmValueSlicePtr(values), llvm.Uint64(len(values))), nil
 	case *ast.CastExpr:
 		if value, ok := g.evalConstExpr(expr); ok {
 			coercedType := expected
@@ -280,10 +281,10 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 			return nil, err
 		}
 		if isNumericCastType(g.exprType(n.Operand)) && isPointerLikeType(expected) {
-			return llvmConstIntToPtr(inner, targetType), nil
+			return llvm.ConstIntToPtr(inner, targetType), nil
 		}
 		if isPointerLikeType(g.exprType(n.Operand)) && isNumericCastType(expected) {
-			return llvmConstPtrToInt(inner, targetType), nil
+			return llvm.ConstPtrToInt(inner, targetType), nil
 		}
 		return inner, nil
 	case *ast.ParenExpr:
@@ -305,7 +306,7 @@ func (g *llvmGenerator) constExprValueInNamespace(expr ast.Expr, expected semant
 	}
 }
 
-func (g *llvmGenerator) constEnumFieldExprValue(expr *ast.FieldExpr, expected semantic.Type) (llvmIRValueRef, bool, error) {
+func (g *llvmGenerator) constEnumFieldExprValue(expr *ast.FieldExpr, expected semantic.Type) (llvm.ValueRef, bool, error) {
 	constEnumType, ok := semantic.StripAggregateStateType(expected).(*semantic.ConstEnumType)
 	if !ok || constEnumType == nil {
 		return nil, false, nil
@@ -324,7 +325,7 @@ func (g *llvmGenerator) constEnumFieldExprValue(expr *ast.FieldExpr, expected se
 		if err != nil {
 			return nil, false, err
 		}
-		return llvmConstInt(llvmType, llvmIRUnsignedLongLong(member.Value), boolToLLVMBool(member.Value < 0)), true, nil
+		return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(member.Value), boolToLLVMBool(member.Value < 0)), true, nil
 	}
 	return nil, false, nil
 }
@@ -464,42 +465,42 @@ func constAggregateIndexedArrayType(t semantic.Type) (*semantic.ArrayType, bool)
 	return nil, false
 }
 
-func (g *llvmGenerator) constZero(t semantic.Type) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constZero(t semantic.Type) (llvm.ValueRef, error) {
 	llvmType, err := g.lowerType(t)
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstNull(llvmType), nil
+	return llvm.ConstNull(llvmType), nil
 }
 
-func (g *llvmGenerator) constGlobalStringPtr(value string) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constGlobalStringPtr(value string) (llvm.ValueRef, error) {
 	bytes := append([]byte(value), 0)
-	arrayType := llvmArrayType2(llvmInt8TypeInContext(g.context), llvmIRUint64(len(bytes)))
-	data := llvmCBytes(bytes)
-	defer llvmFree(data)
+	arrayType := llvm.ArrayType2(llvm.Int8TypeInContext(g.context), llvm.Uint64(len(bytes)))
+	data := llvm.CBytes(bytes)
+	defer llvm.Free(data)
 	// `bytes` already includes the trailing NUL and `arrayType` is sized to len(bytes),
 	// so the constant data array must also span len(bytes) (DontNullTerminate=1, since the
 	// NUL is already present). Using len(bytes)-1 produced a [len-1 x i8] initializer for a
 	// [len x i8] global — an off-by-one that the verifier rejects (notably for "" -> [0 x i8]
 	// vs [1 x i8]).
-	initializer := llvmConstStringInContext(g.context, (*llvmIRChar)(data), llvmIRUnsigned(len(bytes)), 1)
+	initializer := llvm.ConstStringInContext(g.context, (*llvm.Char)(data), llvm.Unsigned(len(bytes)), 1)
 	name := cString(".str")
-	defer llvmFree(unsafe.Pointer(name))
-	global := llvmAddGlobal(g.module, arrayType, name)
-	llvmSetLinkage(global, llvmPrivateLinkage)
-	llvmSetGlobalConstant(global, 1)
-	llvmSetUnnamedAddress(global, llvmGlobalUnnamedAddr)
-	llvmSetInitializer(global, initializer)
-	zero32 := llvmConstInt(llvmInt32TypeInContext(g.context), 0, 0)
-	indices := []llvmIRValueRef{zero32, zero32}
-	return llvmConstInBoundsGEP2(arrayType, global, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices))), nil
+	defer llvm.Free(unsafe.Pointer(name))
+	global := llvm.AddGlobal(g.module, arrayType, name)
+	llvm.SetLinkage(global, llvm.PrivateLinkage)
+	llvm.SetGlobalConstant(global, 1)
+	llvm.SetUnnamedAddress(global, llvm.GlobalUnnamedAddr)
+	llvm.SetInitializer(global, initializer)
+	zero32 := llvm.ConstInt(llvm.Int32TypeInContext(g.context), 0, 0)
+	indices := []llvm.ValueRef{zero32, zero32}
+	return llvm.ConstInBoundsGEP2(arrayType, global, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices))), nil
 }
 
 // constStringLiteralValue lowers a string literal in a constant initializer. A `u8&`/cstr target
 // takes the bare pointer; an sview target (`global gk: sview = ""`) needs the two-field
 // StringView {data, len} value, exactly as emitStringLiteral builds it in a function body --
 // handing LLVM the bare pointer made the initializer type disagree with the global's.
-func (g *llvmGenerator) constStringLiteralValue(value string, expected semantic.Type) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constStringLiteralValue(value string, expected semantic.Type) (llvm.ValueRef, error) {
 	data, err := g.constGlobalStringPtr(value)
 	if err != nil {
 		return nil, err
@@ -518,34 +519,34 @@ func (g *llvmGenerator) constStringLiteralValue(value string, expected semantic.
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRValueRef{data, llvmConstInt(i64Type, llvmIRUnsignedLongLong(len(value)), 0)}
-	return llvmConstNamedStruct(viewType, llvmValueSlicePtr(fields), llvmIRUnsigned(len(fields))), nil
+	fields := []llvm.ValueRef{data, llvm.ConstInt(i64Type, llvm.UnsignedLongLong(len(value)), 0)}
+	return llvm.ConstNamedStruct(viewType, llvmValueSlicePtr(fields), llvm.Unsigned(len(fields))), nil
 }
 
-func (g *llvmGenerator) constValueAsLLVM(value semantic.ConstValue, expected semantic.Type) (llvmIRValueRef, error) {
+func (g *llvmGenerator) constValueAsLLVM(value semantic.ConstValue, expected semantic.Type) (llvm.ValueRef, error) {
 	switch value.Kind {
 	case semantic.ConstInt:
 		llvmType, err := g.lowerType(expected)
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstInt(llvmType, llvmIRUnsignedLongLong(value.Int), boolToLLVMBool(value.Int < 0)), nil
+		return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(value.Int), boolToLLVMBool(value.Int < 0)), nil
 	case semantic.ConstFloat:
 		llvmType, err := g.lowerType(expected)
 		if err != nil {
 			return nil, err
 		}
-		return llvmConstReal(llvmType, llvmIRDouble(value.Float)), nil
+		return llvm.ConstReal(llvmType, llvm.Double(value.Float)), nil
 	case semantic.ConstBool:
 		llvmType, err := g.lowerBuiltin("bool")
 		if err != nil {
 			return nil, err
 		}
-		var raw llvmIRUnsignedLongLong
+		var raw llvm.UnsignedLongLong
 		if value.Bool {
 			raw = 1
 		}
-		return llvmConstInt(llvmType, raw, 0), nil
+		return llvm.ConstInt(llvmType, raw, 0), nil
 	case semantic.ConstString:
 		return g.constStringLiteralValue(value.String, expected)
 	default:

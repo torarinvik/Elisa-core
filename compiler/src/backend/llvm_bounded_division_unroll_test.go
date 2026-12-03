@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"elisacore/src/backend/llvm"
 )
 
 const boundedDivisionLoopIR = `
@@ -32,7 +34,7 @@ invalid:
 `
 
 func TestBoundedDivisionUnroll(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	g, err := parseLLVMIRForSplitHalfTest(boundedDivisionLoopIR)
@@ -56,7 +58,7 @@ func TestBoundedDivisionUnroll(t *testing.T) {
 }
 
 func TestBoundedDivisionUnrollExclusions(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	cases := map[string]string{
@@ -91,7 +93,7 @@ func TestBoundedDivisionUnrollExclusions(t *testing.T) {
 }
 
 func TestBoundedDivisionUnrollRuntime(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	var clang string
@@ -151,7 +153,7 @@ int main(void) {
 }
 
 func TestJoinedSignedQuotientRequiresNonnegativeShiftInput(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `
@@ -208,7 +210,7 @@ invalid:
 }
 
 func TestMaskedSingleBitFoldRequiresMaskWithoutSignBit(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `

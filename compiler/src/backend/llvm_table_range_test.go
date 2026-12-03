@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestConstantTableRangeSafety(t *testing.T) {
@@ -57,7 +59,7 @@ define i64 @atomic_load(i64 %i) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := inferConstantTableRanges(g.module); n != 1 {
+	if n := llvm.InferConstantTableRanges(g.module); n != 1 {
 		t.Fatalf("annotated %d loads, want 1", n)
 	}
 	if err := g.verify(); err != nil {
@@ -72,7 +74,7 @@ define i64 @atomic_load(i64 %i) {
 			t.Errorf("%s received range metadata", name)
 		}
 	}
-	if n := inferConstantTableRanges(g.module); n != 0 {
+	if n := llvm.InferConstantTableRanges(g.module); n != 0 {
 		t.Fatalf("repeated pass changed %d loads", n)
 	}
 }
@@ -145,7 +147,7 @@ define i64 @good_load(i64 %i) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if n := inferConstantTableRanges(g.module); n != tc.want {
+			if n := llvm.InferConstantTableRanges(g.module); n != tc.want {
 				t.Fatalf("annotated %d, want %d", n, tc.want)
 			}
 			if strings.Contains(splitHalfAddFunctionBody(g.printModule(), "large_load"), "!range") {
@@ -193,7 +195,7 @@ exit:
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := inferConstantTableRanges(g.module); n != 1 {
+	if n := llvm.InferConstantTableRanges(g.module); n != 1 {
 		t.Fatalf("annotated %d loads, want 1", n)
 	}
 	if err := g.verify(); err != nil {
@@ -230,7 +232,7 @@ define i64 @large(i64 %i) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if n := inferConstantTableRanges(g.module); n != 0 {
+	if n := llvm.InferConstantTableRanges(g.module); n != 0 {
 		t.Fatalf("partially scanned function annotated %d loads", n)
 	}
 	if strings.Contains(splitHalfAddFunctionBody(g.printModule(), "large"), "!range") {

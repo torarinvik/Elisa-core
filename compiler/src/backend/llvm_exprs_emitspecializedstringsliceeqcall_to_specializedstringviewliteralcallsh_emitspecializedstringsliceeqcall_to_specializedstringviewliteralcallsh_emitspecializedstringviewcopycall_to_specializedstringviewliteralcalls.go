@@ -4,10 +4,11 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
-func (s *functionState) emitSpecializedStringViewCopyCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedStringViewCopyCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok || (ident.Name != "string_view_copy" && ident.Name != "ctx_string_from_view") {
 		return nil, nil, false, nil
@@ -32,15 +33,15 @@ func (s *functionState) emitSpecializedStringViewCopyCall(expr *ast.CallExpr) (l
 	if err != nil {
 		return nil, nil, true, err
 	}
-	viewData := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree("svcopy.data"))
-	viewLen := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree("svcopy.len"))
+	viewData := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree("svcopy.data"))
+	viewLen := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree("svcopy.len"))
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return nil, nil, true, err
 	}
 	if exactLen, ok := constOptimizationExtentSize(viewFacts.Extent); ok {
-		lenValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(exactLen), 0)
+		lenValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(exactLen), 0)
 		if exactLen <= 8 {
 			dataValue := viewData
 			if exactLen == 0 {
@@ -49,37 +50,37 @@ func (s *functionState) emitSpecializedStringViewCopyCall(expr *ast.CallExpr) (l
 			value, err := s.emitInternSmallStringCall(dataValue, lenValue, "svcopy.small")
 			return value, resultType, true, err
 		}
-		largeLen := llvmConstInt(llvmInt64TypeInContext(s.g.context), llvmIRUnsignedLongLong(exactLen), 0)
+		largeLen := llvm.ConstInt(llvm.Int64TypeInContext(s.g.context), llvm.UnsignedLongLong(exactLen), 0)
 		value, err := s.emitDirectStringViewCopyLarge(viewData, largeLen)
 		return value, resultType, true, err
 	}
 
-	i64LLVMType := llvmInt64TypeInContext(s.g.context)
-	zeroLen := llvmConstInt(i64LLVMType, 0, 0)
-	eightLen := llvmConstInt(i64LLVMType, 8, 0)
-	zeroCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntSLE), viewLen, zeroLen, cStringFree("svcopy.len.zero"))
-	positiveBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.positive"))
-	zeroBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.zero"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.merge"))
-	entryBlock := llvmGetInsertBlock(s.builder)
-	llvmBuildCondBr(s.builder, zeroCond, zeroBB, positiveBB)
+	i64LLVMType := llvm.Int64TypeInContext(s.g.context)
+	zeroLen := llvm.ConstInt(i64LLVMType, 0, 0)
+	eightLen := llvm.ConstInt(i64LLVMType, 8, 0)
+	zeroCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntSLE), viewLen, zeroLen, cStringFree("svcopy.len.zero"))
+	positiveBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.positive"))
+	zeroBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.zero"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.merge"))
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	llvm.BuildCondBr(s.builder, zeroCond, zeroBB, positiveBB)
 
-	llvmPositionBuilderAtEnd(s.builder, zeroBB)
+	llvm.PositionBuilderAtEnd(s.builder, zeroBB)
 	emptyPtr := s.emitGlobalCStringLiteral("", "svcopy.empty")
-	zeroSmall, err := s.emitInternSmallStringCall(emptyPtr, llvmConstInt(usizeLLVMType, 0, 0), "svcopy.zero.small")
+	zeroSmall, err := s.emitInternSmallStringCall(emptyPtr, llvm.ConstInt(usizeLLVMType, 0, 0), "svcopy.zero.small")
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zeroEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	zeroEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, positiveBB)
-	smallCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntSLE), viewLen, eightLen, cStringFree("svcopy.len.small"))
-	smallBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.small"))
-	largeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.large"))
-	llvmBuildCondBr(s.builder, smallCond, smallBB, largeBB)
+	llvm.PositionBuilderAtEnd(s.builder, positiveBB)
+	smallCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntSLE), viewLen, eightLen, cStringFree("svcopy.len.small"))
+	smallBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.small"))
+	largeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("svcopy.large"))
+	llvm.BuildCondBr(s.builder, smallCond, smallBB, largeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, smallBB)
+	llvm.PositionBuilderAtEnd(s.builder, smallBB)
 	viewLenUsize, err := s.coerceValue(viewLen, s.g.namedType("i64"), usizeType)
 	if err != nil {
 		return nil, nil, true, err
@@ -88,30 +89,30 @@ func (s *functionState) emitSpecializedStringViewCopyCall(expr *ast.CallExpr) (l
 	if err != nil {
 		return nil, nil, true, err
 	}
-	smallEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	smallEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, largeBB)
+	llvm.PositionBuilderAtEnd(s.builder, largeBB)
 	largeValue, err := s.emitDirectStringViewCopyLarge(viewData, viewLen)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	largeEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	largeEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	llvmResultType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	phi := llvmBuildPhi(s.builder, llvmResultType, cStringFree("svcopy.result"))
-	values := []llvmIRValueRef{zeroSmall, smallValue, largeValue}
-	blocks := []llvmIRBlockRef{zeroEnd, smallEnd, largeEnd}
+	phi := llvm.BuildPhi(s.builder, llvmResultType, cStringFree("svcopy.result"))
+	values := []llvm.ValueRef{zeroSmall, smallValue, largeValue}
+	blocks := []llvm.BlockRef{zeroEnd, smallEnd, largeEnd}
 	_ = entryBlock
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, true, nil
 }
-func (s *functionState) emitSpecializedStringViewLiteralCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedStringViewLiteralCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	ident, ok := expr.Func.(*ast.Ident)
 	if !ok {
 		return nil, nil, false, nil
@@ -146,7 +147,7 @@ func (s *functionState) emitSpecializedStringViewLiteralCall(expr *ast.CallExpr)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	return llvmBuildZExt(s.builder, cmp, intLLVMType, cStringFree("svlit.eq.int")), intType, true, nil
+	return llvm.BuildZExt(s.builder, cmp, intLLVMType, cStringFree("svlit.eq.int")), intType, true, nil
 }
 func (s *functionState) specializedStringViewLiteralCallShape(funcName string) (int, int, bool, bool) {
 	if funcName == "string_view_eq" || funcName == "ctx_string_view_eq" {

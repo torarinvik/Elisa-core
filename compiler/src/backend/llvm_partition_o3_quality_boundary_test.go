@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"maps"
@@ -49,10 +50,10 @@ func partitionO3QualityBoundaryResult(t *testing.T, source, leaf string) *semant
 	if weight := partitionImportWeight(leafDecl); weight <= 64 {
 		t.Fatalf("counterexample leaf AST weight=%d, want above import cap 64", weight)
 	}
-	if partitionOwner("main", partitionO3QualityParts) == partitionOwner(leaf, partitionO3QualityParts) {
+	if llvm.PartitionOwner("main", partitionO3QualityParts) == llvm.PartitionOwner(leaf, partitionO3QualityParts) {
 		t.Fatalf("counterexample caller %q and leaf %q share a partition", "main", leaf)
 	}
-	t.Logf("leaf import weight=%d; main owner=%d, leaf owner=%d", partitionImportWeight(leafDecl), partitionOwner("main", partitionO3QualityParts), partitionOwner(leaf, partitionO3QualityParts))
+	t.Logf("leaf import weight=%d; main owner=%d, leaf owner=%d", partitionImportWeight(leafDecl), llvm.PartitionOwner("main", partitionO3QualityParts), llvm.PartitionOwner(leaf, partitionO3QualityParts))
 	return result
 }
 
@@ -62,9 +63,9 @@ func TestExplicitPartitionO3ImportBoundaryRetainsCrossOwnerCall(t *testing.T) {
 	t.Setenv("ELISACORE_IR_IMPORTS", "1")
 	source, leaf := partitionO3QualityBoundarySource()
 	result := partitionO3QualityBoundaryResult(t, source, leaf)
-	callerOwner := partitionOwner("main", partitionO3QualityParts)
+	callerOwner := llvm.PartitionOwner("main", partitionO3QualityParts)
 	partitionIR := partitionO3QualityIR(t, result, OptimizationLevel3, "main", partitionO3QualityParts, func(g *llvmGenerator) {
-		g.partBody = func(name string) bool { return partitionOwner(name, partitionO3QualityParts) == callerOwner }
+		g.partBody = func(name string) bool { return llvm.PartitionOwner(name, partitionO3QualityParts) == callerOwner }
 	})
 	mainBody, ok := partitionQualityFunctionBody(partitionIR, "main")
 	if !ok {
@@ -290,7 +291,7 @@ func partitionO3QualityIR(t *testing.T, result *semantic.Result, optLevel Optimi
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if configure != nil && g.partBody != nil && !finishPartitionModule(g.module, partitionOwner(caller, parts), parts, "o3-quality-boundary") {
+	if configure != nil && g.partBody != nil && !llvm.FinishPartitionModule(g.module, llvm.PartitionOwner(caller, parts), parts, "o3-quality-boundary") {
 		t.Fatal("partition module was declined")
 	}
 	if err := g.ensureTargetMachine(); err != nil {

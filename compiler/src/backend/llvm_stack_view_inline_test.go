@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/backend/llvmnative/stackviews"
 	"fmt"
 	"strings"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestStackViewInliningRequiresLocalArraysAndLiteralFlag(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	var source strings.Builder
@@ -69,7 +70,7 @@ entry:
 }
 
 func TestSeparateStorageRequiresDisjointViewsAtEveryCall(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `

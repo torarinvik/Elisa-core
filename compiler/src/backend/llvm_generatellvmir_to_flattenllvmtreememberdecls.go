@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -236,15 +237,15 @@ type llvmGenerator struct {
 	provenIndexSpansSize   int
 	provenIndexSpansResult *semantic.Result
 	// panicReportFn is the module's outlined panic reporter (llvm_panic_report.go), created lazily.
-	panicReportFn             llvmIRValueRef
+	panicReportFn             llvm.ValueRef
 	sameNameWrapperDecisions  map[*semantic.ExportedFunc]bool
 	result                    *semantic.Result
 	optLevel                  OptimizationLevel
-	context                   llvmIRContextRef
-	module                    llvmIRModuleRef
-	targetMachine             llvmIRTargetMachineRef
-	targetData                llvmIRTargetDataRef
-	targetTriple              *llvmIRChar
+	context                   llvm.ContextRef
+	module                    llvm.ModuleRef
+	targetMachine             llvm.TargetMachineRef
+	targetData                llvm.TargetDataRef
+	targetTriple              *llvm.Char
 	targetTripleOwnedByLLVM   bool
 	requestedTargetTriple     string
 	optimizedForCodegen       bool
@@ -253,17 +254,17 @@ type llvmGenerator struct {
 	packedEnumABI             packedEnumABIMode
 	symbolsByNode             map[ast.Node]*semantic.Symbol
 	easmLayoutNames           map[string]bool
-	structTypes               map[string]llvmIRTypeRef
+	structTypes               map[string]llvm.TypeRef
 	structBodies              map[string]bool
-	functionTypes             map[*semantic.FuncType]llvmIRTypeRef
+	functionTypes             map[*semantic.FuncType]llvm.TypeRef
 	runtimeHelperTypes        map[string]*semantic.FuncType
 	packedViewTypes           map[*semantic.EnumVariant]*semantic.PackedVariantViewType
-	packedVariantPayloadTypes map[*semantic.EnumVariant]llvmIRTypeRef
+	packedVariantPayloadTypes map[*semantic.EnumVariant]llvm.TypeRef
 	commonFieldLayouts        map[packedEnumCommonFieldLayoutCacheKey]*packedEnumCommonFieldLayout
 	specializedFuncTypes      map[string]*semantic.FuncType
 	genericSymbolKeys         map[string]string
-	functions                 map[string]llvmIRValueRef
-	globals                   map[string]llvmIRValueRef
+	functions                 map[string]llvm.ValueRef
+	globals                   map[string]llvm.ValueRef
 	constEvalScopes           []map[string]semantic.ConstValue
 	staticCallDepth           int
 	noteTypeInProgress        map[typeMemoKey]bool
@@ -327,7 +328,7 @@ func newLLVMGenerator(result *semantic.Result, shared ...*sharedCodegenLookups) 
 	if activeFile == nil || !newIRCodegenReadView(result, nil).HasGlobalScope() {
 		return nil, fmt.Errorf("backend requires a semantic result with file and global scope")
 	}
-	ctx := llvmContextCreate()
+	ctx := llvm.ContextCreate()
 	// LLVM's module identifier is not semantic source metadata.  Keeping the
 	// caller's absolute path here made object code depend on whether the same
 	// source was invoked as `src/file.elisa` or `/abs/.../src/file.elisa` on
@@ -340,8 +341,8 @@ func newLLVMGenerator(result *semantic.Result, shared ...*sharedCodegenLookups) 
 		moduleID = "module.elisa"
 	}
 	moduleName := cString(moduleID)
-	defer llvmFree(unsafe.Pointer(moduleName))
-	mod := llvmModuleCreateWithNameInContext(moduleName, ctx)
+	defer llvm.Free(unsafe.Pointer(moduleName))
+	mod := llvm.ModuleCreateWithNameInContext(moduleName, ctx)
 	g := &llvmGenerator{
 		result:                    result,
 		context:                   ctx,
@@ -349,16 +350,16 @@ func newLLVMGenerator(result *semantic.Result, shared ...*sharedCodegenLookups) 
 		packedProfile:             DefaultPackedLoweringProfile(),
 		packedEnumABI:             packedEnumABIVariantSparse,
 		symbolsByNode:             map[ast.Node]*semantic.Symbol{},
-		structTypes:               map[string]llvmIRTypeRef{},
+		structTypes:               map[string]llvm.TypeRef{},
 		structBodies:              map[string]bool{},
-		functionTypes:             map[*semantic.FuncType]llvmIRTypeRef{},
+		functionTypes:             map[*semantic.FuncType]llvm.TypeRef{},
 		runtimeHelperTypes:        map[string]*semantic.FuncType{},
 		packedViewTypes:           map[*semantic.EnumVariant]*semantic.PackedVariantViewType{},
-		packedVariantPayloadTypes: map[*semantic.EnumVariant]llvmIRTypeRef{},
+		packedVariantPayloadTypes: map[*semantic.EnumVariant]llvm.TypeRef{},
 		commonFieldLayouts:        map[packedEnumCommonFieldLayoutCacheKey]*packedEnumCommonFieldLayout{},
 		specializedFuncTypes:      map[string]*semantic.FuncType{},
-		functions:                 map[string]llvmIRValueRef{},
-		globals:                   map[string]llvmIRValueRef{},
+		functions:                 map[string]llvm.ValueRef{},
+		globals:                   map[string]llvm.ValueRef{},
 		noteTypeInProgress:        map[typeMemoKey]bool{},
 		noteTypeDone:              map[typeMemoKey]bool{},
 		wordBits:                  int(unsafe.Sizeof(uintptr(0)) * 8),
@@ -419,23 +420,23 @@ func (g *llvmGenerator) dispose() {
 		g.di = nil
 	}
 	if g.targetData != nil {
-		llvmDisposeTargetData(g.targetData)
+		llvm.DisposeTargetData(g.targetData)
 	}
 	if g.targetMachine != nil {
-		llvmDisposeTargetMachine(g.targetMachine)
+		llvm.DisposeTargetMachine(g.targetMachine)
 	}
 	if g.targetTriple != nil {
 		if g.targetTripleOwnedByLLVM {
-			llvmDisposeMessage(g.targetTriple)
+			llvm.DisposeMessage(g.targetTriple)
 		} else {
-			llvmFree(unsafe.Pointer(g.targetTriple))
+			llvm.Free(unsafe.Pointer(g.targetTriple))
 		}
 	}
 	if g.module != nil {
-		llvmDisposeModule(g.module)
+		llvm.DisposeModule(g.module)
 	}
 	if g.context != nil {
-		llvmContextDispose(g.context)
+		llvm.ContextDispose(g.context)
 	}
 	if g.transientCStringLifetime {
 		endModuleCStringLifetime()
@@ -463,10 +464,10 @@ func (g *llvmGenerator) disposeInBackground(scope *llvmDisposalScope) {
 	}
 	scope.schedule(func() {
 		if module != nil {
-			llvmDisposeModule(module)
+			llvm.DisposeModule(module)
 		}
 		if context != nil {
-			llvmContextDispose(context)
+			llvm.ContextDispose(context)
 		}
 		if retainCStringLifetime {
 			endModuleCStringLifetime()

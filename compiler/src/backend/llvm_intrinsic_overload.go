@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -17,7 +18,7 @@ import (
 // distinct types of the signature in order of appearance (return first), and the
 // first prefix whose LLVMIntrinsicGetType equals the lowered extern type wins.
 // ok=false leaves the caller's fixed per-name table in charge.
-func (g *llvmGenerator) resolveIntrinsicOverloadTypes(id llvmIRUnsigned, fn *semantic.FuncType) ([]llvmIRTypeRef, bool, error) {
+func (g *llvmGenerator) resolveIntrinsicOverloadTypes(id llvm.Unsigned, fn *semantic.FuncType) ([]llvm.TypeRef, bool, error) {
 	if fn == nil {
 		return nil, false, nil
 	}
@@ -30,7 +31,7 @@ func (g *llvmGenerator) resolveIntrinsicOverloadTypes(id llvmIRUnsigned, fn *sem
 		signature = append(signature, fn.Return)
 	}
 	signature = append(signature, fn.Params...)
-	var distinct []llvmIRTypeRef
+	var distinct []llvm.TypeRef
 	for _, t := range signature {
 		if t == nil {
 			continue
@@ -39,7 +40,7 @@ func (g *llvmGenerator) resolveIntrinsicOverloadTypes(id llvmIRUnsigned, fn *sem
 		if err != nil {
 			return nil, false, err
 		}
-		if lowered == llvmVoidTypeInContext(g.context) {
+		if lowered == llvm.VoidTypeInContext(g.context) {
 			continue
 		}
 		seen := false
@@ -55,88 +56,88 @@ func (g *llvmGenerator) resolveIntrinsicOverloadTypes(id llvmIRUnsigned, fn *sem
 	}
 	for k := 1; k <= len(distinct); k++ {
 		candidate := distinct[:k]
-		got := llvmIntrinsicGetType(g.context, id, llvmTypeSlicePtr(candidate), llvmIRSize(len(candidate)))
+		got := llvm.IntrinsicGetType(g.context, id, llvmTypeSlicePtr(candidate), llvm.Size(len(candidate)))
 		if got == want {
-			return append([]llvmIRTypeRef(nil), candidate...), true, nil
+			return append([]llvm.TypeRef(nil), candidate...), true, nil
 		}
 	}
 	return nil, false, nil
 }
 
-func (g *llvmGenerator) elisaBuiltinIntrinsicFunction(name string) (llvmIRValueRef, bool) {
+func (g *llvmGenerator) elisaBuiltinIntrinsicFunction(name string) (llvm.ValueRef, bool) {
 	name = strings.TrimSpace(name)
 	if !semantic.IsElisaBuiltinIntrinsic(name) {
 		return nil, false
 	}
-	nameC := llvmCString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	if existing := llvmGetNamedFunction(g.module, nameC); existing != nil {
+	nameC := llvm.CString(name)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	if existing := llvm.GetNamedFunction(g.module, nameC); existing != nil {
 		return existing, true
 	}
 	switch name {
 	case "elisa.mul_hi.u64":
-		i64 := llvmInt64TypeInContext(g.context)
-		i128 := llvmInt128TypeInContext(g.context)
-		params := []llvmIRTypeRef{i64, i64}
-		fnType := llvmFunctionType(i64, llvmTypeSlicePtr(params), 2, 0)
-		fn := llvmAddFunction(g.module, nameC, fnType)
-		llvmSetLinkage(fn, llvmInternalLinkage)
+		i64 := llvm.Int64TypeInContext(g.context)
+		i128 := llvm.Int128TypeInContext(g.context)
+		params := []llvm.TypeRef{i64, i64}
+		fnType := llvm.FunctionType(i64, llvmTypeSlicePtr(params), 2, 0)
+		fn := llvm.AddFunction(g.module, nameC, fnType)
+		llvm.SetLinkage(fn, llvm.InternalLinkage)
 		attr := "alwaysinline"
-		attrC := llvmCString(attr)
-		llvmAddAlwaysInlineAttr(g.context, fn, attrC, llvmIRSize(len(attr)))
-		llvmFree(unsafe.Pointer(attrC))
-		builder := llvmCreateBuilderInContext(g.context)
-		defer llvmDisposeBuilder(builder)
-		entry := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
-		llvmPositionBuilderAtEnd(builder, entry)
-		left := llvmBuildZExt(builder, llvmGetParam(fn, 0), i128, cStringFree("a"))
-		right := llvmBuildZExt(builder, llvmGetParam(fn, 1), i128, cStringFree("b"))
-		product := llvmBuildNUWMul(builder, left, right, cStringFree("p"))
-		high := llvmBuildLShr(builder, product, llvmConstInt(i128, 64, 0), cStringFree("hi"))
-		llvmBuildRet(builder, llvmBuildTrunc(builder, high, i64, cStringFree("r")))
+		attrC := llvm.CString(attr)
+		llvm.AddAlwaysInlineAttr(g.context, fn, attrC, llvm.Size(len(attr)))
+		llvm.Free(unsafe.Pointer(attrC))
+		builder := llvm.CreateBuilderInContext(g.context)
+		defer llvm.DisposeBuilder(builder)
+		entry := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
+		llvm.PositionBuilderAtEnd(builder, entry)
+		left := llvm.BuildZExt(builder, llvm.GetParam(fn, 0), i128, cStringFree("a"))
+		right := llvm.BuildZExt(builder, llvm.GetParam(fn, 1), i128, cStringFree("b"))
+		product := llvm.BuildNUWMul(builder, left, right, cStringFree("p"))
+		high := llvm.BuildLShr(builder, product, llvm.ConstInt(i128, 64, 0), cStringFree("hi"))
+		llvm.BuildRet(builder, llvm.BuildTrunc(builder, high, i64, cStringFree("r")))
 		return fn, true
 	case "elisa.div_wide.u64":
-		i64 := llvmInt64TypeInContext(g.context)
-		i128 := llvmInt128TypeInContext(g.context)
-		params := []llvmIRTypeRef{i64, i64, i64}
-		fnType := llvmFunctionType(i64, llvmTypeSlicePtr(params), 3, 0)
-		fn := llvmAddFunction(g.module, nameC, fnType)
-		llvmSetLinkage(fn, llvmInternalLinkage)
+		i64 := llvm.Int64TypeInContext(g.context)
+		i128 := llvm.Int128TypeInContext(g.context)
+		params := []llvm.TypeRef{i64, i64, i64}
+		fnType := llvm.FunctionType(i64, llvmTypeSlicePtr(params), 3, 0)
+		fn := llvm.AddFunction(g.module, nameC, fnType)
+		llvm.SetLinkage(fn, llvm.InternalLinkage)
 		attr := "alwaysinline"
-		attrC := llvmCString(attr)
-		llvmAddAlwaysInlineAttr(g.context, fn, attrC, llvmIRSize(len(attr)))
-		llvmFree(unsafe.Pointer(attrC))
-		builder := llvmCreateBuilderInContext(g.context)
-		defer llvmDisposeBuilder(builder)
-		entry := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
-		llvmPositionBuilderAtEnd(builder, entry)
-		high := llvmBuildZExt(builder, llvmGetParam(fn, 0), i128, cStringFree("hi"))
-		low := llvmBuildZExt(builder, llvmGetParam(fn, 1), i128, cStringFree("lo"))
-		divisor := llvmBuildZExt(builder, llvmGetParam(fn, 2), i128, cStringFree("d"))
-		joined := llvmBuildOr(builder, llvmBuildShl(builder, high, llvmConstInt(i128, 64, 0), cStringFree("hs")), low, cStringFree("n"))
-		quotient := llvmBuildUDiv(builder, joined, divisor, cStringFree("q"))
-		llvmBuildRet(builder, llvmBuildTrunc(builder, quotient, i64, cStringFree("r")))
+		attrC := llvm.CString(attr)
+		llvm.AddAlwaysInlineAttr(g.context, fn, attrC, llvm.Size(len(attr)))
+		llvm.Free(unsafe.Pointer(attrC))
+		builder := llvm.CreateBuilderInContext(g.context)
+		defer llvm.DisposeBuilder(builder)
+		entry := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
+		llvm.PositionBuilderAtEnd(builder, entry)
+		high := llvm.BuildZExt(builder, llvm.GetParam(fn, 0), i128, cStringFree("hi"))
+		low := llvm.BuildZExt(builder, llvm.GetParam(fn, 1), i128, cStringFree("lo"))
+		divisor := llvm.BuildZExt(builder, llvm.GetParam(fn, 2), i128, cStringFree("d"))
+		joined := llvm.BuildOr(builder, llvm.BuildShl(builder, high, llvm.ConstInt(i128, 64, 0), cStringFree("hs")), low, cStringFree("n"))
+		quotient := llvm.BuildUDiv(builder, joined, divisor, cStringFree("q"))
+		llvm.BuildRet(builder, llvm.BuildTrunc(builder, quotient, i64, cStringFree("r")))
 		return fn, true
 	case "elisa.f64_to_bits", "elisa.f64_from_bits":
-		i64 := llvmInt64TypeInContext(g.context)
-		f64 := llvmDoubleTypeInContext(g.context)
+		i64 := llvm.Int64TypeInContext(g.context)
+		f64 := llvm.DoubleTypeInContext(g.context)
 		from, to := f64, i64
 		if name == "elisa.f64_from_bits" {
 			from, to = i64, f64
 		}
-		params := []llvmIRTypeRef{from}
-		fnType := llvmFunctionType(to, llvmTypeSlicePtr(params), 1, 0)
-		fn := llvmAddFunction(g.module, nameC, fnType)
-		llvmSetLinkage(fn, llvmInternalLinkage)
+		params := []llvm.TypeRef{from}
+		fnType := llvm.FunctionType(to, llvmTypeSlicePtr(params), 1, 0)
+		fn := llvm.AddFunction(g.module, nameC, fnType)
+		llvm.SetLinkage(fn, llvm.InternalLinkage)
 		attr := "alwaysinline"
-		attrC := llvmCString(attr)
-		llvmAddAlwaysInlineAttr(g.context, fn, attrC, llvmIRSize(len(attr)))
-		llvmFree(unsafe.Pointer(attrC))
-		builder := llvmCreateBuilderInContext(g.context)
-		defer llvmDisposeBuilder(builder)
-		entry := llvmAppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
-		llvmPositionBuilderAtEnd(builder, entry)
-		llvmBuildRet(builder, llvmBuildBitCast(builder, llvmGetParam(fn, 0), to, cStringFree("bits")))
+		attrC := llvm.CString(attr)
+		llvm.AddAlwaysInlineAttr(g.context, fn, attrC, llvm.Size(len(attr)))
+		llvm.Free(unsafe.Pointer(attrC))
+		builder := llvm.CreateBuilderInContext(g.context)
+		defer llvm.DisposeBuilder(builder)
+		entry := llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("entry"))
+		llvm.PositionBuilderAtEnd(builder, entry)
+		llvm.BuildRet(builder, llvm.BuildBitCast(builder, llvm.GetParam(fn, 0), to, cStringFree("bits")))
 		return fn, true
 	}
 	return nil, false

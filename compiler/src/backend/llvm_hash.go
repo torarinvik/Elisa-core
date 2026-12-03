@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -15,7 +16,7 @@ import (
 // (ctx_hash_cstr → FNV-1a); every fixed-size scalar key (integer/bool/char/const enum) is
 // zero-extended to u64 and finalized (ctx_hash_u64 → splitmix64). String views use
 // length-aware ctx_hash_sview; all hash functions return u64.
-func (s *functionState) emitHashBuiltinCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitHashBuiltinCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil || callIdentName(expr) != "ctx_hash_value" {
 		return nil, nil, false, nil
 	}
@@ -42,7 +43,7 @@ func (s *functionState) emitHashBuiltinCall(expr *ast.CallExpr) (llvmIRValueRef,
 		if err != nil {
 			return nil, nil, true, err
 		}
-		value, resultType, err := s.emitResolvedCall(callee, fnType, true, []llvmIRValueRef{argValue}, nil)
+		value, resultType, err := s.emitResolvedCall(callee, fnType, true, []llvm.ValueRef{argValue}, nil)
 		return value, resultType, true, err
 	}
 
@@ -63,19 +64,19 @@ func (s *functionState) emitHashBuiltinCall(expr *ast.CallExpr) (llvmIRValueRef,
 				return nil, nil, true, err
 			}
 		}
-		return s.buildCall(llvmType, callee, []llvmIRValueRef{coerced}, "hash.cstr"), u64Type, true, nil
+		return s.buildCall(llvmType, callee, []llvm.ValueRef{coerced}, "hash.cstr"), u64Type, true, nil
 	}
 
 	// Fixed-size scalar key (integer / bool / char / const enum): zero-extend the value to u64
 	// and run the integer finalizer. Equal keys of a given concrete type always extend
 	// identically, so the hash is well-defined.
-	if llvmGetTypeKind(llvmTypeOf(argValue)) != llvmIntegerTypeKind {
+	if llvm.GetTypeKind(llvm.TypeOf(argValue)) != llvm.IntegerTypeKind {
 		return nil, nil, true, fmt.Errorf("ctx_hash_value: unsupported non-integer scalar key type %s", argType.String())
 	}
-	i64LLVM := llvmInt64TypeInContext(s.g.context)
+	i64LLVM := llvm.Int64TypeInContext(s.g.context)
 	extended := argValue
-	if llvmGetIntTypeWidth(llvmTypeOf(argValue)) < 64 {
-		extended = llvmBuildZExt(s.builder, argValue, i64LLVM, cStringFree("hash.zext"))
+	if llvm.GetIntTypeWidth(llvm.TypeOf(argValue)) < 64 {
+		extended = llvm.BuildZExt(s.builder, argValue, i64LLVM, cStringFree("hash.zext"))
 	}
 	callee, fnType, err := s.ensureRuntimeFunction("ctx_hash_u64", nil)
 	if err != nil {
@@ -85,14 +86,14 @@ func (s *functionState) emitHashBuiltinCall(expr *ast.CallExpr) (llvmIRValueRef,
 	if err != nil {
 		return nil, nil, true, err
 	}
-	return s.buildCall(llvmType, callee, []llvmIRValueRef{extended}, "hash.u64"), u64Type, true, nil
+	return s.buildCall(llvmType, callee, []llvm.ValueRef{extended}, "hash.u64"), u64Type, true, nil
 }
 
 // emitDictLiteralExpr lowers a `{k1: v1, k2: v2, ...}` dict literal: a zeroed (empty) dict is
 // materialized on the stack and each pair is inserted via the panic-on-OOM put helper, sourcing
 // the arena from the active region scope (the auto-region inference supplies one for a bare
 // literal). The populated dict value is returned. Mirrors the synthetic `dict.put` lowering.
-func (s *functionState) emitDictLiteralExpr(expr *ast.ListLitExpr, dictType *semantic.DictType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitDictLiteralExpr(expr *ast.ListLitExpr, dictType *semantic.DictType) (llvm.ValueRef, semantic.Type, error) {
 	dictPtr, err := s.createEntryAllocaZeroed("dictlit", dictType)
 	if err != nil {
 		return nil, nil, err
@@ -128,16 +129,16 @@ func (s *functionState) emitDictLiteralExpr(expr *ast.ListLitExpr, dictType *sem
 		if err != nil {
 			return nil, nil, err
 		}
-		s.buildCall(putLLVM, putCallee, []llvmIRValueRef{owner.arenaRef, dictPtr, keyValue, valueValue}, "dictlit.put")
+		s.buildCall(putLLVM, putCallee, []llvm.ValueRef{owner.arenaRef, dictPtr, keyValue, valueValue}, "dictlit.put")
 	}
 	dictLLVM, err := s.g.lowerType(dictType)
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmBuildLoad2(s.builder, dictLLVM, dictPtr, cStringFree("dictlit.value")), dictType, nil
+	return llvm.BuildLoad2(s.builder, dictLLVM, dictPtr, cStringFree("dictlit.value")), dictType, nil
 }
 
-func (s *functionState) emitSetLiteralExpr(expr *ast.ListLitExpr, setType *semantic.SetType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSetLiteralExpr(expr *ast.ListLitExpr, setType *semantic.SetType) (llvm.ValueRef, semantic.Type, error) {
 	setPtr, err := s.createEntryAllocaZeroed("setlit", setType)
 	if err != nil {
 		return nil, nil, err
@@ -169,11 +170,11 @@ func (s *functionState) emitSetLiteralExpr(expr *ast.ListLitExpr, setType *seman
 		if err != nil {
 			return nil, nil, err
 		}
-		s.buildCall(addLLVM, addCallee, []llvmIRValueRef{owner.arenaRef, setPtr, elemValue}, "setlit.add")
+		s.buildCall(addLLVM, addCallee, []llvm.ValueRef{owner.arenaRef, setPtr, elemValue}, "setlit.add")
 	}
 	setLLVM, err := s.g.lowerType(setType)
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmBuildLoad2(s.builder, setLLVM, setPtr, cStringFree("setlit.value")), setType, nil
+	return llvm.BuildLoad2(s.builder, setLLVM, setPtr, cStringFree("setlit.value")), setType, nil
 }

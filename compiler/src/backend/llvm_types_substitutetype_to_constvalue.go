@@ -5,6 +5,7 @@ package backend
 import (
 	"crypto/sha256"
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"encoding/hex"
 	"fmt"
@@ -382,36 +383,36 @@ func sanitizeIdentifier(s string) string {
 	}
 	return value
 }
-func boolToLLVMBool(v bool) llvmIRBool {
+func boolToLLVMBool(v bool) llvm.Bool {
 	if v {
 		return 1
 	}
 	return 0
 }
-func cString(s string) *llvmIRChar {
-	return llvmCString(s)
+func cString(s string) *llvm.Char {
+	return llvm.CString(s)
 }
-func llvmTypeSlicePtr(types []llvmIRTypeRef) *llvmIRTypeRef {
+func llvmTypeSlicePtr(types []llvm.TypeRef) *llvm.TypeRef {
 	if len(types) == 0 {
 		return nil
 	}
-	return (*llvmIRTypeRef)(unsafe.Pointer(&types[0]))
+	return (*llvm.TypeRef)(unsafe.Pointer(&types[0]))
 }
 func declIsExternVar(decl ast.Decl) bool {
 	_, ok := decl.(*ast.ExternVarDecl)
 	return ok
 }
-func llvmValueSlicePtr(values []llvmIRValueRef) *llvmIRValueRef {
+func llvmValueSlicePtr(values []llvm.ValueRef) *llvm.ValueRef {
 	if len(values) == 0 {
 		return nil
 	}
-	return (*llvmIRValueRef)(unsafe.Pointer(&values[0]))
+	return (*llvm.ValueRef)(unsafe.Pointer(&values[0]))
 }
-func llvmBlockSlicePtr(blocks []llvmIRBlockRef) *llvmIRBlockRef {
+func llvmBlockSlicePtr(blocks []llvm.BlockRef) *llvm.BlockRef {
 	if len(blocks) == 0 {
 		return nil
 	}
-	return (*llvmIRBlockRef)(unsafe.Pointer(&blocks[0]))
+	return (*llvm.BlockRef)(unsafe.Pointer(&blocks[0]))
 }
 func (g *llvmGenerator) exprType(expr ast.Expr) semantic.Type {
 	if g.result == nil || expr == nil {

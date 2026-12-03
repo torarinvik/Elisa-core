@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
 )
 
-func (s *functionState) emitTupleExpr(expr *ast.TupleExpr, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitTupleExpr(expr *ast.TupleExpr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	tupleType, ok := semantic.StripAggregateStateType(s.exprType(expr)).(*semantic.TupleType)
 	if !ok || tupleType == nil {
 		return nil, nil, fmt.Errorf("tuple expression requires a tuple type, got %s", s.exprType(expr))
@@ -26,7 +27,7 @@ func (s *functionState) emitTupleExpr(expr *ast.TupleExpr, expected semantic.Typ
 	if err != nil {
 		return nil, nil, err
 	}
-	value := llvmGetUndef(llvmType)
+	value := llvm.GetUndef(llvmType)
 	for i, elem := range expr.Elems {
 		if i >= len(tupleType.Fields) {
 			break
@@ -35,7 +36,7 @@ func (s *functionState) emitTupleExpr(expr *ast.TupleExpr, expected semantic.Typ
 		if err != nil {
 			return nil, nil, err
 		}
-		value = llvmBuildInsertValue(s.builder, value, elemValue, llvmIRUnsigned(i), cStringFree("tuple.ins"))
+		value = llvm.BuildInsertValue(s.builder, value, elemValue, llvm.Unsigned(i), cStringFree("tuple.ins"))
 	}
 	return value, tupleType, nil
 }

@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitStringCompareOperandValue(e ast.Expr, valueType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitStringCompareOperandValue(e ast.Expr, valueType semantic.Type) (llvm.ValueRef, error) {
 	if ref, ok := s.exprType(e).(*semantic.RefType); ok {
 		if _, ok := ref.Elem.(*semantic.SViewType); ok {
 			ptr, _, err := s.emitExpr(e, s.exprType(e))
@@ -23,7 +24,7 @@ func (s *functionState) emitStringCompareOperandValue(e ast.Expr, valueType sema
 	return value, err
 }
 
-func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvm.ValueRef, semantic.Type, error) {
 	firstExpr := expr.Left
 	secondExpr := expr.Right
 	if swap {
@@ -36,7 +37,7 @@ func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helpe
 				return nil, nil, err
 			}
 			if expr.Op == lexer.TOKEN_BANGEQ {
-				cmp = llvmBuildNot(s.builder, cmp, cStringFree("cstrlit.eq.not"))
+				cmp = llvm.BuildNot(s.builder, cmp, cStringFree("cstrlit.eq.not"))
 			}
 			return cmp, s.g.namedType("bool"), nil
 		}
@@ -46,7 +47,7 @@ func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helpe
 				return nil, nil, err
 			}
 			if expr.Op == lexer.TOKEN_BANGEQ {
-				cmp = llvmBuildNot(s.builder, cmp, cStringFree("cstrlit.eq.not"))
+				cmp = llvm.BuildNot(s.builder, cmp, cStringFree("cstrlit.eq.not"))
 			}
 			return cmp, s.g.namedType("bool"), nil
 		}
@@ -58,7 +59,7 @@ func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helpe
 				return nil, nil, err
 			}
 			if expr.Op == lexer.TOKEN_BANGEQ {
-				cmp = llvmBuildNot(s.builder, cmp, cStringFree("strcmp.lit.not"))
+				cmp = llvm.BuildNot(s.builder, cmp, cStringFree("strcmp.lit.not"))
 			}
 			return cmp, s.g.namedType("bool"), nil
 		}
@@ -97,21 +98,21 @@ func (s *functionState) emitRuntimeStringCompareExpr(expr *ast.BinaryExpr, helpe
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []llvmIRValueRef{firstValue, secondValue}
+	args := []llvm.ValueRef{firstValue, secondValue}
 	call := s.buildCall(llvmFnType, callee, args, "streqtmp")
 	helperLLVMType, err := s.g.lowerType(helperReturn)
 	if err != nil {
 		return nil, nil, err
 	}
-	zero := llvmConstInt(helperLLVMType, 0, 0)
-	pred := llvmIRIntPredicate(llvmIntNE)
+	zero := llvm.ConstInt(helperLLVMType, 0, 0)
+	pred := llvm.IntPredicate(llvm.IntNE)
 	if expr.Op == lexer.TOKEN_BANGEQ {
-		pred = llvmIRIntPredicate(llvmIntEQ)
+		pred = llvm.IntPredicate(llvm.IntEQ)
 	}
-	cmp := llvmBuildICmp(s.builder, pred, call, zero, cStringFree("strcmp"))
+	cmp := llvm.BuildICmp(s.builder, pred, call, zero, cStringFree("strcmp"))
 	return cmp, s.g.namedType("bool"), nil
 }
-func (s *functionState) emitSameExtentRuntimeStringCompareExpr(op lexer.TokenKind, firstExpr ast.Expr, firstType semantic.Type, secondExpr ast.Expr, secondType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitSameExtentRuntimeStringCompareExpr(op lexer.TokenKind, firstExpr ast.Expr, firstType semantic.Type, secondExpr ast.Expr, secondType semantic.Type) (llvm.ValueRef, bool, error) {
 	if s == nil || s.g == nil || s.g.result == nil || !s.g.semanticReadView().ExprsHaveSameExtent(firstExpr, secondExpr) {
 		return nil, false, nil
 	}
@@ -146,11 +147,11 @@ func (s *functionState) emitSameExtentRuntimeStringCompareExpr(op lexer.TokenKin
 		return nil, true, err
 	}
 	if op == lexer.TOKEN_BANGEQ {
-		cmp = llvmBuildNot(s.builder, cmp, cStringFree("streq.memcmp.not"))
+		cmp = llvm.BuildNot(s.builder, cmp, cStringFree("streq.memcmp.not"))
 	}
 	return cmp, true, nil
 }
-func (s *functionState) emitDisjointRuntimeStringCompareExpr(op lexer.TokenKind, firstExpr ast.Expr, firstType semantic.Type, secondExpr ast.Expr, secondType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitDisjointRuntimeStringCompareExpr(op lexer.TokenKind, firstExpr ast.Expr, firstType semantic.Type, secondExpr ast.Expr, secondType semantic.Type) (llvm.ValueRef, bool, error) {
 	if s == nil || s.g == nil || s.g.result == nil || !s.g.semanticReadView().ExprsAreDisjoint(firstExpr, secondExpr) {
 		return nil, false, nil
 	}
@@ -177,37 +178,37 @@ func (s *functionState) emitDisjointRuntimeStringCompareExpr(op lexer.TokenKind,
 	if err != nil {
 		return nil, true, err
 	}
-	lenEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), firstCoercedLen, secondCoercedLen, cStringFree("streq.disjoint.len.eq"))
-	entryBlock := llvmGetInsertBlock(s.builder)
-	memcmpBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("streq.disjoint.memcmp"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("streq.disjoint.merge"))
-	llvmBuildCondBr(s.builder, lenEqual, memcmpBB, mergeBB)
+	lenEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), firstCoercedLen, secondCoercedLen, cStringFree("streq.disjoint.len.eq"))
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	memcmpBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("streq.disjoint.memcmp"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("streq.disjoint.merge"))
+	llvm.BuildCondBr(s.builder, lenEqual, memcmpBB, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, memcmpBB)
+	llvm.PositionBuilderAtEnd(s.builder, memcmpBB)
 	cmp, err := s.emitMemcmpEqualValue(firstData, secondData, firstCoercedLen, "streq.disjoint.memcmp", true)
 	if err != nil {
 		return nil, true, err
 	}
 	if op == lexer.TOKEN_BANGEQ {
-		cmp = llvmBuildNot(s.builder, cmp, cStringFree("streq.disjoint.memcmp.not"))
+		cmp = llvm.BuildNot(s.builder, cmp, cStringFree("streq.disjoint.memcmp.not"))
 	}
-	memcmpEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	memcmpEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	boolType := llvmInt1TypeInContext(s.g.context)
-	phi := llvmBuildPhi(s.builder, boolType, cStringFree("streq.disjoint.result"))
-	fallbackRaw := llvmIRUnsignedLongLong(0)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	boolType := llvm.Int1TypeInContext(s.g.context)
+	phi := llvm.BuildPhi(s.builder, boolType, cStringFree("streq.disjoint.result"))
+	fallbackRaw := llvm.UnsignedLongLong(0)
 	if op == lexer.TOKEN_BANGEQ {
 		fallbackRaw = 1
 	}
-	fallback := llvmConstInt(boolType, fallbackRaw, 0)
-	values := []llvmIRValueRef{fallback, cmp}
-	blocks := []llvmIRBlockRef{entryBlock, memcmpEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	fallback := llvm.ConstInt(boolType, fallbackRaw, 0)
+	values := []llvm.ValueRef{fallback, cmp}
+	blocks := []llvm.BlockRef{entryBlock, memcmpEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, true, nil
 }
-func (s *functionState) emitRuntimeStringCompareOperand(expr ast.Expr, exprType semantic.Type) (llvmIRValueRef, llvmIRValueRef, semantic.Type, runtimeStringCompareKind, error) {
+func (s *functionState) emitRuntimeStringCompareOperand(expr ast.Expr, exprType semantic.Type) (llvm.ValueRef, llvm.ValueRef, semantic.Type, runtimeStringCompareKind, error) {
 	kind := classifyRuntimeStringCompareKind(exprType)
 	if kind == runtimeStringCompareNone {
 		return nil, nil, nil, kind, nil
@@ -219,8 +220,8 @@ func (s *functionState) emitRuntimeStringCompareOperand(expr ast.Expr, exprType 
 	switch kind {
 	case runtimeStringCompareView:
 		lenType := s.g.namedType("i64")
-		data := llvmBuildExtractValue(s.builder, value, 0, cStringFree("streq.view.data"))
-		length := llvmBuildExtractValue(s.builder, value, 1, cStringFree("streq.view.len"))
+		data := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("streq.view.data"))
+		length := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("streq.view.len"))
 		return data, length, lenType, kind, nil
 	case runtimeStringCompareCStr:
 		lenType := s.g.namedType("i64")
@@ -235,7 +236,7 @@ func (s *functionState) emitRuntimeStringCompareOperand(expr ast.Expr, exprType 
 		return nil, nil, nil, kind, nil
 	}
 }
-func (s *functionState) emitRuntimeStringLengthValue(stringValue llvmIRValueRef, stringType semantic.Type, resultType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitRuntimeStringLengthValue(stringValue llvm.ValueRef, stringType semantic.Type, resultType semantic.Type, name string) (llvm.ValueRef, error) {
 	helperType := &semantic.FuncType{
 		Name:   "ctx_strlen",
 		Params: []semantic.Type{stringType},
@@ -249,9 +250,9 @@ func (s *functionState) emitRuntimeStringLengthValue(stringValue llvmIRValueRef,
 	if err != nil {
 		return nil, err
 	}
-	return s.buildCall(llvmFnType, callee, []llvmIRValueRef{stringValue}, name), nil
+	return s.buildCall(llvmFnType, callee, []llvm.ValueRef{stringValue}, name), nil
 }
-func (s *functionState) emitSpecializedRuntimeCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitSpecializedRuntimeCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if value, actualType, handled, err := s.emitSpecializedStringViewLiteralCall(expr); handled {
 		return value, actualType, true, err
 	}
@@ -294,7 +295,7 @@ func (s *functionState) emitSpecializedRuntimeCall(expr *ast.CallExpr) (llvmIRVa
 	if err != nil {
 		return nil, nil, true, err
 	}
-	return llvmBuildZExt(s.builder, cmp, intLLVMType, cStringFree("svlit.eq.int")), intType, true, nil
+	return llvm.BuildZExt(s.builder, cmp, intLLVMType, cStringFree("svlit.eq.int")), intType, true, nil
 }
 func (s *functionState) staticIntLiteral(expr ast.Expr) (int64, bool) {
 	switch n := expr.(type) {
@@ -314,29 +315,29 @@ func (s *functionState) staticIntLiteral(expr ast.Expr) (int64, bool) {
 		return 0, false
 	}
 }
-func (s *functionState) emitMinInt64Value(left llvmIRValueRef, right llvmIRValueRef, namePrefix string) llvmIRValueRef {
-	chooseLeft := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntSLE), left, right, cStringFree(namePrefix+".chooseleft"))
-	leftBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".left"))
-	rightBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".right"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".merge"))
-	llvmBuildCondBr(s.builder, chooseLeft, leftBB, rightBB)
+func (s *functionState) emitMinInt64Value(left llvm.ValueRef, right llvm.ValueRef, namePrefix string) llvm.ValueRef {
+	chooseLeft := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntSLE), left, right, cStringFree(namePrefix+".chooseleft"))
+	leftBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".left"))
+	rightBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".right"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(namePrefix+".merge"))
+	llvm.BuildCondBr(s.builder, chooseLeft, leftBB, rightBB)
 
-	llvmPositionBuilderAtEnd(s.builder, leftBB)
-	leftEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, leftBB)
+	leftEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, rightBB)
-	rightEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, rightBB)
+	rightEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, llvmInt64TypeInContext(s.g.context), cStringFree(namePrefix))
-	values := []llvmIRValueRef{left, right}
-	blocks := []llvmIRBlockRef{leftEnd, rightEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, llvm.Int64TypeInContext(s.g.context), cStringFree(namePrefix))
+	values := []llvm.ValueRef{left, right}
+	blocks := []llvm.BlockRef{leftEnd, rightEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi
 }
-func (s *functionState) emitConstantClampedStringSliceOperand(expr ast.Expr, exprType semantic.Type, start int64, end int64, namePrefix string) (llvmIRValueRef, llvmIRValueRef, error) {
+func (s *functionState) emitConstantClampedStringSliceOperand(expr ast.Expr, exprType semantic.Type, start int64, end int64, namePrefix string) (llvm.ValueRef, llvm.ValueRef, error) {
 	if classifyRuntimeStringCompareKind(exprType) != runtimeStringCompareCStr {
 		return nil, nil, fmt.Errorf("constant string slice specialization requires cstr operand")
 	}
@@ -349,19 +350,19 @@ func (s *functionState) emitConstantClampedStringSliceOperand(expr ast.Expr, exp
 	if err != nil {
 		return nil, nil, err
 	}
-	i64LLVMType := llvmInt64TypeInContext(s.g.context)
-	zeroI64 := llvmConstInt(i64LLVMType, 0, 0)
+	i64LLVMType := llvm.Int64TypeInContext(s.g.context)
+	zeroI64 := llvm.ConstInt(i64LLVMType, 0, 0)
 	clampedStart := zeroI64
 	if start > 0 {
-		startValue := llvmConstInt(i64LLVMType, llvmIRUnsignedLongLong(start), 0)
+		startValue := llvm.ConstInt(i64LLVMType, llvm.UnsignedLongLong(start), 0)
 		clampedStart = s.emitMinInt64Value(startValue, stringLen, namePrefix+".start")
 	}
 	clampedEnd := stringLen
 	if end >= 0 {
-		endValue := llvmConstInt(i64LLVMType, llvmIRUnsignedLongLong(end), 0)
+		endValue := llvm.ConstInt(i64LLVMType, llvm.UnsignedLongLong(end), 0)
 		clampedEnd = s.emitMinInt64Value(endValue, stringLen, namePrefix+".end")
 	}
-	sliceLen := llvmBuildSub(s.builder, clampedEnd, clampedStart, cStringFree(namePrefix+".slice.len"))
+	sliceLen := llvm.BuildSub(s.builder, clampedEnd, clampedStart, cStringFree(namePrefix+".slice.len"))
 	sliceData := stringValue
 	if start > 0 {
 		usizeType := s.g.namedType("usize")
@@ -373,8 +374,8 @@ func (s *functionState) emitConstantClampedStringSliceOperand(expr ast.Expr, exp
 		if err != nil {
 			return nil, nil, err
 		}
-		indices := []llvmIRValueRef{clampedStartUsize}
-		sliceData = llvmBuildGEP2(s.builder, i8LLVMType, stringValue, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(namePrefix+".data"))
+		indices := []llvm.ValueRef{clampedStartUsize}
+		sliceData = llvm.BuildGEP2(s.builder, i8LLVMType, stringValue, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(namePrefix+".data"))
 	}
 	return sliceData, sliceLen, nil
 }

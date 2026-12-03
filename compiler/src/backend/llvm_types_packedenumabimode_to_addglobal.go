@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -187,7 +188,7 @@ func (g *llvmGenerator) noteType(t semantic.Type) error {
 	}
 	return err
 }
-func (g *llvmGenerator) ensureFunctionDeclared(name string, fn *semantic.FuncType) (llvmIRValueRef, error) {
+func (g *llvmGenerator) ensureFunctionDeclared(name string, fn *semantic.FuncType) (llvm.ValueRef, error) {
 	if value, ok := g.functions[name]; ok {
 		if err := g.ensureDeclaredFunctionType(name, value, fn); err != nil {
 			return nil, err
@@ -220,7 +221,7 @@ func (g *llvmGenerator) llvmSymbolName(name string) string {
 	}
 	return sym.LinkName
 }
-func (g *llvmGenerator) ensureDeclaredFunctionType(name string, value llvmIRValueRef, fn *semantic.FuncType) error {
+func (g *llvmGenerator) ensureDeclaredFunctionType(name string, value llvm.ValueRef, fn *semantic.FuncType) error {
 	if g == nil || value == nil || fn == nil {
 		return nil
 	}
@@ -228,18 +229,18 @@ func (g *llvmGenerator) ensureDeclaredFunctionType(name string, value llvmIRValu
 	if err != nil {
 		return err
 	}
-	actualType := llvmGlobalGetValueType(value)
+	actualType := llvm.GlobalGetValueType(value)
 	if actualType == expectedType {
 		return nil
 	}
-	actualText := disposeLLVMMessage(llvmPrintTypeToString(actualType), "<unknown>")
-	expectedText := disposeLLVMMessage(llvmPrintTypeToString(expectedType), "<unknown>")
+	actualText := llvm.DisposeLLVMMessage(llvm.PrintTypeToString(actualType), "<unknown>")
+	expectedText := llvm.DisposeLLVMMessage(llvm.PrintTypeToString(expectedType), "<unknown>")
 	if actualText == expectedText {
 		return nil
 	}
 	return fmt.Errorf("conflicting LLVM function declaration for %q: existing %s, requested %s", name, actualText, expectedText)
 }
-func (g *llvmGenerator) ensureGlobalDeclared(name string, t semantic.Type, external bool) (llvmIRValueRef, error) {
+func (g *llvmGenerator) ensureGlobalDeclared(name string, t semantic.Type, external bool) (llvm.ValueRef, error) {
 	if value, ok := g.globals[name]; ok {
 		return value, nil
 	}
@@ -250,7 +251,7 @@ func (g *llvmGenerator) ensureGlobalDeclared(name string, t semantic.Type, exter
 	g.globals[name] = value
 	return value, nil
 }
-func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvmIRValueRef, error) {
+func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvm.ValueRef, error) {
 	lookupName := name
 	if fn != nil && strings.TrimSpace(fn.IntrinsicName) != "" {
 		lookupName = strings.TrimSpace(fn.IntrinsicName)
@@ -261,7 +262,7 @@ func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvmIRV
 	if intrinsicID, overloadedParamTypes, ok, err := g.lookupIntrinsic(lookupName, fn); err != nil {
 		return nil, err
 	} else if ok {
-		return llvmGetIntrinsicDeclaration(g.module, intrinsicID, llvmTypeSlicePtr(overloadedParamTypes), llvmIRSize(len(overloadedParamTypes))), nil
+		return llvm.GetIntrinsicDeclaration(g.module, intrinsicID, llvmTypeSlicePtr(overloadedParamTypes), llvm.Size(len(overloadedParamTypes))), nil
 	}
 
 	fnType, err := g.lowerFunctionTypeForSymbol(name, fn)
@@ -270,7 +271,7 @@ func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvmIRV
 	}
 	symbolName := g.llvmSymbolName(name)
 	nameC := cString(symbolName)
-	defer llvmFree(unsafe.Pointer(nameC))
+	defer llvm.Free(unsafe.Pointer(nameC))
 	// Two externs can resolve to the same linker symbol — e.g. a plain
 	// `extern mprotect` and a `@link_name(mprotect)`-aliased `ge_mprotect`.
 	// LLVMAddFunction would rename the second to "mprotect.1", which on a
@@ -278,13 +279,13 @@ func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvmIRV
 	// (there is no such libc symbol) and crashes when called. Reuse the
 	// existing global for the symbol so both names share one import; with
 	// opaque pointers, call sites supply their own lowered function type.
-	if existing := llvmGetNamedFunction(g.module, nameC); existing != nil {
+	if existing := llvm.GetNamedFunction(g.module, nameC); existing != nil {
 		return existing, nil
 	}
-	value := llvmAddFunction(g.module, nameC, fnType)
-	llvmSetLinkage(value, llvmExternalLinkage)
+	value := llvm.AddFunction(g.module, nameC, fnType)
+	llvm.SetLinkage(value, llvm.ExternalLinkage)
 	if callConv, ok := g.llvmCallConvForFunc(fn); ok {
-		llvmSetFunctionCallConv(value, callConv)
+		llvm.SetFunctionCallConv(value, callConv)
 	}
 	if module := g.wasmImportModule(name); module != "" {
 		g.addFunctionStringAttribute(value, "wasm-import-module", module)

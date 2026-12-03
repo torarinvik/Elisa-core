@@ -2,96 +2,21 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <string.h>
-#include <llvm-c/Core.h>
-
-static int elisacoreLLVMIsZeroValue(LLVMValueRef value) {
-	return LLVMIsAConstant(value) != NULL && LLVMIsNull(value);
-}
-
-static LLVMMetadataRef elisa_coreAliasMDString(LLVMContextRef ctx, const char* value) {
-	if (value == NULL) {
-		return LLVMMDStringInContext2(ctx, "", 0);
-	}
-	return LLVMMDStringInContext2(ctx, value, strlen(value));
-}
-
-static LLVMMetadataRef elisa_coreAliasMDNode(LLVMContextRef ctx, LLVMMetadataRef* operands, size_t count) {
-	return LLVMMDNodeInContext2(ctx, operands, count);
-}
-
-static unsigned elisa_coreMetadataKindID(LLVMContextRef ctx, const char* kindName) {
-	return LLVMGetMDKindIDInContext(ctx, kindName, strlen(kindName));
-}
-
-static void elisa_coreSetMetadataList(LLVMValueRef inst, LLVMContextRef ctx, const char* kindName, LLVMMetadataRef* scopes, size_t count) {
-	if (inst == NULL || ctx == NULL || kindName == NULL || count == 0) {
-		return;
-	}
-	LLVMMetadataRef list = elisa_coreAliasMDNode(ctx, scopes, count);
-	LLVMValueRef listValue = LLVMMetadataAsValue(ctx, list);
-	LLVMSetMetadata(inst, elisa_coreMetadataKindID(ctx, kindName), listValue);
-}
-
-static LLVMMetadataRef elisa_coreCreateAliasScopeDomain(LLVMContextRef ctx, const char* domainName) {
-	LLVMMetadataRef operands[1];
-	operands[0] = elisa_coreAliasMDString(ctx, domainName);
-	return elisa_coreAliasMDNode(ctx, operands, 1);
-}
-
-static LLVMMetadataRef elisa_coreCreateAliasScope(LLVMContextRef ctx, LLVMMetadataRef domain, const char* scopeName) {
-	LLVMMetadataRef operands[2];
-	operands[0] = elisa_coreAliasMDString(ctx, scopeName);
-	operands[1] = domain;
-	return elisa_coreAliasMDNode(ctx, operands, 2);
-}
-
-static void elisa_coreAttachAliasScopeMetadata(LLVMValueRef inst, LLVMContextRef ctx, const char* domainName, const char* aliasScopeName,
-	const char* noAliasScope1Name, int hasNoAliasScope1, const char* noAliasScope2Name, int hasNoAliasScope2) {
-	if (inst == NULL || ctx == NULL || domainName == NULL || aliasScopeName == NULL) {
-		return;
-	}
-	LLVMMetadataRef domain = elisa_coreCreateAliasScopeDomain(ctx, domainName);
-	LLVMMetadataRef aliasScope = elisa_coreCreateAliasScope(ctx, domain, aliasScopeName);
-	LLVMMetadataRef aliasScopes[1];
-	aliasScopes[0] = aliasScope;
-	elisa_coreSetMetadataList(inst, ctx, "alias.scope", aliasScopes, 1);
-
-	LLVMMetadataRef noAliasScopes[2];
-	size_t noAliasCount = 0;
-	if (hasNoAliasScope1 && noAliasScope1Name != NULL) {
-		noAliasScopes[noAliasCount++] = elisa_coreCreateAliasScope(ctx, domain, noAliasScope1Name);
-	}
-	if (hasNoAliasScope2 && noAliasScope2Name != NULL) {
-		noAliasScopes[noAliasCount++] = elisa_coreCreateAliasScope(ctx, domain, noAliasScope2Name);
-	}
-	if (noAliasCount != 0) {
-		elisa_coreSetMetadataList(inst, ctx, "noalias", noAliasScopes, noAliasCount);
-	}
-}
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func llvmValueIsZeroConstant(value C.LLVMValueRef) bool {
-	return value != nil && C.elisacoreLLVMIsZeroValue(value) != 0
-}
-
 const largeZeroStoreMemsetThresholdBytes = 128
 
-func (s *functionState) storeValue(ptr C.LLVMValueRef, value C.LLVMValueRef, typ semantic.Type, name string) error {
+func (s *functionState) storeValue(ptr llvm.ValueRef, value llvm.ValueRef, typ semantic.Type, name string) error {
 	if ptr == nil || value == nil {
 		return fmt.Errorf("cannot store nil LLVM value")
 	}
-	if typ != nil && llvmValueIsZeroConstant(value) {
+	if typ != nil && llvm.ValueIsZeroConstant(value) {
 		sizeBytes, err := s.g.abiSizeOfType(typ)
 		if err != nil {
 			return err
@@ -107,29 +32,29 @@ func (s *functionState) storeValue(ptr C.LLVMValueRef, value C.LLVMValueRef, typ
 	// inst/block/program types, which embed large fixed arrays) makes llc -O0
 	// emit thousands of element-wise loads/stores and dominates build time. Elisa
 	// aggregates are POD, so memcpy is semantically equivalent to load+store.
-	if typ != nil && C.LLVMIsALoadInst(value) != nil {
+	if typ != nil && llvm.IsALoadInst(value) != nil {
 		if sizeBytes, err := s.g.abiSizeOfType(typ); err == nil && sizeBytes >= largeAggregateCopyMemcpyThresholdBytes {
-			if srcPtr := C.LLVMGetOperand(value, 0); srcPtr != nil {
+			if srcPtr := llvm.GetOperand(value, 0); srcPtr != nil {
 				if memcpyErr := s.emitMemcpy(ptr, srcPtr, sizeBytes, name); memcpyErr == nil {
 					// Drop the dead element-wise load if nothing else uses it.
-					if C.LLVMGetFirstUse(value) == nil {
-						C.LLVMInstructionEraseFromParent(value)
+					if llvm.GetFirstUse(value) == nil {
+						llvm.EraseInstruction(value)
 					}
 					return nil
 				}
 			}
 		}
 	}
-	valueType := C.LLVMTypeOf(value)
-	if C.LLVMGetTypeKind(valueType) == C.LLVMVoidTypeKind {
+	valueType := llvm.TypeOf(value)
+	if llvm.GetTypeKind(valueType) == llvm.VoidTypeKind {
 		return fmt.Errorf("storeValue %q: cannot store an LLVM void value as semantic type %s", name, typ)
 	}
-	ptrType := C.LLVMTypeOf(ptr)
-	if C.LLVMGetTypeKind(ptrType) != C.LLVMPointerTypeKind {
-		ptrText := disposeLLVMMessage(C.LLVMPrintTypeToString(ptrType), "<unknown>")
+	ptrType := llvm.TypeOf(ptr)
+	if llvm.GetTypeKind(ptrType) != llvm.PointerTypeKind {
+		ptrText := llvm.DisposeLLVMMessage(llvm.PrintTypeToString(ptrType), "<unknown>")
 		return fmt.Errorf("storeValue %q: destination has non-pointer LLVM type %s (semantic type %s)", name, ptrText, typ)
 	}
-	store := C.LLVMBuildStore(s.builder, value, ptr)
+	store := llvm.BuildStore(s.builder, value, ptr)
 	s.tagDarrayElementAccess(store, ptr)
 	return nil
 }
@@ -138,7 +63,7 @@ func (s *functionState) storeValue(ptr C.LLVMValueRef, value C.LLVMValueRef, typ
 // copy-from-pointer is lowered via memcpy rather than a first-class load+store.
 const largeAggregateCopyMemcpyThresholdBytes = 256
 
-func (s *functionState) emitMemcpy(dst C.LLVMValueRef, src C.LLVMValueRef, sizeBytes uint64, name string) error {
+func (s *functionState) emitMemcpy(dst llvm.ValueRef, src llvm.ValueRef, sizeBytes uint64, name string) error {
 	if sizeBytes == 0 {
 		return nil
 	}
@@ -161,16 +86,16 @@ func (s *functionState) emitMemcpy(dst C.LLVMValueRef, src C.LLVMValueRef, sizeB
 	if err != nil {
 		return err
 	}
-	sizeValue := C.LLVMConstInt(usizeLLVMType, C.ulonglong(sizeBytes), 0)
+	sizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sizeBytes), 0)
 	callName := "store.copy.memcpy"
 	if name != "" {
 		callName = name + ".memcpy"
 	}
-	_ = s.buildCall(memcpyLLVMType, memcpyCallee, []C.LLVMValueRef{dst, src, sizeValue}, callName)
+	_ = s.buildCall(memcpyLLVMType, memcpyCallee, []llvm.ValueRef{dst, src, sizeValue}, callName)
 	return nil
 }
 
-func (s *functionState) emitZeroMemset(ptr C.LLVMValueRef, sizeBytes uint64, name string) error {
+func (s *functionState) emitZeroMemset(ptr llvm.ValueRef, sizeBytes uint64, name string) error {
 	if sizeBytes == 0 {
 		return nil
 	}
@@ -198,49 +123,49 @@ func (s *functionState) emitZeroMemset(ptr C.LLVMValueRef, sizeBytes uint64, nam
 	if err != nil {
 		return err
 	}
-	fillValue := C.LLVMConstInt(intLLVMType, 0, 0)
-	sizeValue := C.LLVMConstInt(usizeLLVMType, C.ulonglong(sizeBytes), 0)
+	fillValue := llvm.ConstInt(intLLVMType, 0, 0)
+	sizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sizeBytes), 0)
 	callName := "store.zero.memset"
 	if name != "" {
 		callName = name + ".memset"
 	}
-	_ = s.buildCall(memsetLLVMType, memsetCallee, []C.LLVMValueRef{ptr, fillValue, sizeValue}, callName)
+	_ = s.buildCall(memsetLLVMType, memsetCallee, []llvm.ValueRef{ptr, fillValue, sizeValue}, callName)
 	return nil
 }
 
-func (s *functionState) addCallSiteEnumAttribute(call C.LLVMValueRef, index C.uint, name string) {
+func (s *functionState) addCallSiteEnumAttribute(call llvm.ValueRef, index llvm.UnsignedInt, name string) {
 	nameC := cString(name)
-	defer C.free(unsafe.Pointer(nameC))
-	kind := C.LLVMGetEnumAttributeKindForName(nameC, C.size_t(len(name)))
+	defer llvm.Free(unsafe.Pointer(nameC))
+	kind := llvm.GetEnumAttributeKindForName(nameC, llvm.Size(len(name)))
 	if kind == 0 {
 		return
 	}
-	attr := C.LLVMCreateEnumAttribute(s.g.context, kind, 0)
-	C.LLVMAddCallSiteAttribute(call, index, attr)
+	attr := llvm.CreateEnumAttribute(s.g.context, kind, 0)
+	llvm.AddCallSiteAttribute(call, index, attr)
 }
-func (s *functionState) attachAliasScopeMetadataWithNames(inst C.LLVMValueRef, domainName string, aliasScopeName string, noAliasScopeNames []string) {
+func (s *functionState) attachAliasScopeMetadataWithNames(inst llvm.ValueRef, domainName string, aliasScopeName string, noAliasScopeNames []string) {
 	if s == nil || s.g == nil || inst == nil || domainName == "" || aliasScopeName == "" {
 		return
 	}
 	domainNameC := cString(domainName)
-	defer C.free(unsafe.Pointer(domainNameC))
+	defer llvm.Free(unsafe.Pointer(domainNameC))
 	aliasScopeNameC := cString(aliasScopeName)
-	defer C.free(unsafe.Pointer(aliasScopeNameC))
-	var noAliasScope1C *C.char
-	var noAliasScope2C *C.char
-	hasNoAliasScope1 := C.int(0)
-	hasNoAliasScope2 := C.int(0)
+	defer llvm.Free(unsafe.Pointer(aliasScopeNameC))
+	var noAliasScope1C *llvm.Char
+	var noAliasScope2C *llvm.Char
+	hasNoAliasScope1 := llvm.Int(0)
+	hasNoAliasScope2 := llvm.Int(0)
 	if len(noAliasScopeNames) != 0 && noAliasScopeNames[0] != "" {
 		noAliasScope1C = cString(noAliasScopeNames[0])
-		defer C.free(unsafe.Pointer(noAliasScope1C))
+		defer llvm.Free(unsafe.Pointer(noAliasScope1C))
 		hasNoAliasScope1 = 1
 	}
 	if len(noAliasScopeNames) > 1 && noAliasScopeNames[1] != "" {
 		noAliasScope2C = cString(noAliasScopeNames[1])
-		defer C.free(unsafe.Pointer(noAliasScope2C))
+		defer llvm.Free(unsafe.Pointer(noAliasScope2C))
 		hasNoAliasScope2 = 1
 	}
-	C.elisa_coreAttachAliasScopeMetadata(inst, s.g.context, domainNameC, aliasScopeNameC, noAliasScope1C, hasNoAliasScope1, noAliasScope2C, hasNoAliasScope2)
+	llvm.AttachAliasScopeMetadata(inst, s.g.context, domainNameC, aliasScopeNameC, noAliasScope1C, hasNoAliasScope1, noAliasScope2C, hasNoAliasScope2)
 }
 func callIdentName(expr *ast.CallExpr) string {
 	if expr == nil {

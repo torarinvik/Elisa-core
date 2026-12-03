@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitBuiltinDictReceiverValue(receiver ast.Expr, receiverType semantic.Type) (llvmIRValueRef, *semantic.DictType, error) {
+func (s *functionState) emitBuiltinDictReceiverValue(receiver ast.Expr, receiverType semantic.Type) (llvm.ValueRef, *semantic.DictType, error) {
 	dictType, receiverRefType, ok := builtinDictReceiverType(receiverType)
 	if !ok || dictType == nil {
 		return nil, nil, fmt.Errorf("dict receiver is not a dict")
@@ -20,7 +21,7 @@ func (s *functionState) emitBuiltinDictReceiverValue(receiver ast.Expr, receiver
 	ptr, _, err := s.emitAddress(receiver)
 	return ptr, dictType, err
 }
-func (s *functionState) emitBuiltinDictEntryValue(entryExpr ast.Expr, entryType *semantic.DictEntryType, receiverRefType *semantic.RefType) (llvmIRValueRef, error) {
+func (s *functionState) emitBuiltinDictEntryValue(entryExpr ast.Expr, entryType *semantic.DictEntryType, receiverRefType *semantic.RefType) (llvm.ValueRef, error) {
 	if receiverRefType != nil {
 		entryPtr, _, err := s.emitExpr(entryExpr, receiverRefType)
 		if err != nil {
@@ -30,12 +31,12 @@ func (s *functionState) emitBuiltinDictEntryValue(entryExpr ast.Expr, entryType 
 		if err != nil {
 			return nil, err
 		}
-		return llvmBuildLoad2(s.builder, entryLLVMType, entryPtr, cStringFree("dict.entry.load")), nil
+		return llvm.BuildLoad2(s.builder, entryLLVMType, entryPtr, cStringFree("dict.entry.load")), nil
 	}
 	entryValue, _, err := s.emitExpr(entryExpr, entryType)
 	return entryValue, err
 }
-func (s *functionState) emitBuiltinDictEntryCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDictEntryCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "entry" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -67,18 +68,18 @@ func (s *functionState) emitBuiltinDictEntryCall(expr *ast.CallExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	valuePtr := s.buildCall(getLLVMType, getCallee, []llvmIRValueRef{dictValue, keyValue}, "dict.entry.get")
+	valuePtr := s.buildCall(getLLVMType, getCallee, []llvm.ValueRef{dictValue, keyValue}, "dict.entry.get")
 	entryLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	entryValue := llvmGetUndef(entryLLVMType)
-	entryValue = llvmBuildInsertValue(s.builder, entryValue, dictValue, 0, cStringFree("dict.entry.dict"))
-	entryValue = llvmBuildInsertValue(s.builder, entryValue, keyValue, 1, cStringFree("dict.entry.key"))
-	entryValue = llvmBuildInsertValue(s.builder, entryValue, valuePtr, 2, cStringFree("dict.entry.value"))
+	entryValue := llvm.GetUndef(entryLLVMType)
+	entryValue = llvm.BuildInsertValue(s.builder, entryValue, dictValue, 0, cStringFree("dict.entry.dict"))
+	entryValue = llvm.BuildInsertValue(s.builder, entryValue, keyValue, 1, cStringFree("dict.entry.key"))
+	entryValue = llvm.BuildInsertValue(s.builder, entryValue, valuePtr, 2, cStringFree("dict.entry.value"))
 	return entryValue, resultType, true, nil
 }
-func (s *functionState) emitBuiltinDictEntryInsertCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDictEntryInsertCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Field != "insert" || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -111,7 +112,7 @@ func (s *functionState) emitBuiltinDictEntryInsertCall(expr *ast.CallExpr) (llvm
 		}
 		owner.arenaRef = arenaRef
 	}
-	var entryPtr llvmIRValueRef
+	var entryPtr llvm.ValueRef
 	var err error
 	if receiverRefType != nil {
 		entryPtr, _, err = s.emitExpr(fieldExpr.Object, receiverRefType)
@@ -140,35 +141,35 @@ func (s *functionState) emitBuiltinDictEntryInsertCall(expr *ast.CallExpr) (llvm
 	if err != nil {
 		return nil, nil, true, err
 	}
-	var dictValue, keyValue, cachedValue llvmIRValueRef
-	var valuePtrPtr llvmIRValueRef
+	var dictValue, keyValue, cachedValue llvm.ValueRef
+	var valuePtrPtr llvm.ValueRef
 	if entryPtr != nil {
-		dictPtr := llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 0, cStringFree("dict.entry.insert.dict.ptr"))
-		keyPtr := llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 1, cStringFree("dict.entry.insert.key.ptr"))
-		valuePtrPtr = llvmBuildStructGEP2(s.builder, entryLLVMType, entryPtr, 2, cStringFree("dict.entry.insert.value.ptr"))
-		dictValue = llvmBuildLoad2(s.builder, dictRefLLVMType, dictPtr, cStringFree("dict.entry.insert.dict"))
-		keyValue = llvmBuildLoad2(s.builder, keyLLVMType, keyPtr, cStringFree("dict.entry.insert.key"))
-		cachedValue = llvmBuildLoad2(s.builder, valueRefLLVMType, valuePtrPtr, cStringFree("dict.entry.insert.cached"))
+		dictPtr := llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 0, cStringFree("dict.entry.insert.dict.ptr"))
+		keyPtr := llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 1, cStringFree("dict.entry.insert.key.ptr"))
+		valuePtrPtr = llvm.BuildStructGEP2(s.builder, entryLLVMType, entryPtr, 2, cStringFree("dict.entry.insert.value.ptr"))
+		dictValue = llvm.BuildLoad2(s.builder, dictRefLLVMType, dictPtr, cStringFree("dict.entry.insert.dict"))
+		keyValue = llvm.BuildLoad2(s.builder, keyLLVMType, keyPtr, cStringFree("dict.entry.insert.key"))
+		cachedValue = llvm.BuildLoad2(s.builder, valueRefLLVMType, valuePtrPtr, cStringFree("dict.entry.insert.cached"))
 	} else {
 		entryValue, err := s.emitBuiltinDictEntryValue(fieldExpr.Object, entryType, receiverRefType)
 		if err != nil {
 			return nil, nil, true, err
 		}
-		dictValue = llvmBuildExtractValue(s.builder, entryValue, 0, cStringFree("dict.entry.insert.dict"))
-		keyValue = llvmBuildExtractValue(s.builder, entryValue, 1, cStringFree("dict.entry.insert.key"))
-		cachedValue = llvmBuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.insert.cached"))
+		dictValue = llvm.BuildExtractValue(s.builder, entryValue, 0, cStringFree("dict.entry.insert.dict"))
+		keyValue = llvm.BuildExtractValue(s.builder, entryValue, 1, cStringFree("dict.entry.insert.key"))
+		cachedValue = llvm.BuildExtractValue(s.builder, entryValue, 2, cStringFree("dict.entry.insert.cached"))
 	}
-	nullValue := llvmConstNull(valueRefLLVMType)
-	hasCached := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), cachedValue, nullValue, cStringFree("dict.entry.insert.has"))
-	currentBB := llvmGetInsertBlock(s.builder)
-	nonNullBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.nonnull"))
-	insertBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.insert"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.merge"))
-	llvmBuildCondBr(s.builder, hasCached, nonNullBB, insertBB)
-	llvmPositionBuilderAtEnd(s.builder, nonNullBB)
-	llvmBuildBr(s.builder, mergeBB)
-	nonNullEnd := llvmGetInsertBlock(s.builder)
-	llvmPositionBuilderAtEnd(s.builder, insertBB)
+	nullValue := llvm.ConstNull(valueRefLLVMType)
+	hasCached := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), cachedValue, nullValue, cStringFree("dict.entry.insert.has"))
+	currentBB := llvm.GetInsertBlock(s.builder)
+	nonNullBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.nonnull"))
+	insertBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.insert"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dict.entry.insert.merge"))
+	llvm.BuildCondBr(s.builder, hasCached, nonNullBB, insertBB)
+	llvm.PositionBuilderAtEnd(s.builder, nonNullBB)
+	llvm.BuildBr(s.builder, mergeBB)
+	nonNullEnd := llvm.GetInsertBlock(s.builder)
+	llvm.PositionBuilderAtEnd(s.builder, insertBB)
 	insertedArg, _, err := s.emitExpr(expr.Args[0], entryType.Dict.Value)
 	if err != nil {
 		return nil, nil, true, err
@@ -181,20 +182,20 @@ func (s *functionState) emitBuiltinDictEntryInsertCall(expr *ast.CallExpr) (llvm
 	if err != nil {
 		return nil, nil, true, err
 	}
-	insertedValue := s.buildCall(putLLVMType, putCallee, []llvmIRValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, "dict.entry.insert.result")
+	insertedValue := s.buildCall(putLLVMType, putCallee, []llvm.ValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, "dict.entry.insert.result")
 	if valuePtrPtr != nil {
-		llvmBuildStore(s.builder, insertedValue, valuePtrPtr)
+		llvm.BuildStore(s.builder, insertedValue, valuePtrPtr)
 	}
-	llvmBuildBr(s.builder, mergeBB)
-	insertEnd := llvmGetInsertBlock(s.builder)
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
-	phi := llvmBuildPhi(s.builder, valueRefLLVMType, cStringFree("dict.entry.insert.phi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr([]llvmIRValueRef{cachedValue, insertedValue}), llvmBlockSlicePtr([]llvmIRBlockRef{nonNullEnd, insertEnd}), 2)
+	llvm.BuildBr(s.builder, mergeBB)
+	insertEnd := llvm.GetInsertBlock(s.builder)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	phi := llvm.BuildPhi(s.builder, valueRefLLVMType, cStringFree("dict.entry.insert.phi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr([]llvm.ValueRef{cachedValue, insertedValue}), llvmBlockSlicePtr([]llvm.BlockRef{nonNullEnd, insertEnd}), 2)
 	_ = currentBB
 	return phi, valueRefType, true, nil
 }
 
-func (s *functionState) emitBuiltinDictRegionMutationCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinDictRegionMutationCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -251,7 +252,7 @@ func (s *functionState) emitBuiltinDictRegionMutationCall(expr *ast.CallExpr) (l
 		if err != nil {
 			return nil, nil, true, err
 		}
-		value := s.buildCall(llvmType, callee, []llvmIRValueRef{owner.arenaRef, dictValue, minCapacity}, "")
+		value := s.buildCall(llvmType, callee, []llvm.ValueRef{owner.arenaRef, dictValue, minCapacity}, "")
 		return value, s.g.namedType("void"), true, nil
 	}
 	keyValue, _, err := s.emitExpr(expr.Args[0], dictType.Key)
@@ -276,11 +277,11 @@ func (s *functionState) emitBuiltinDictRegionMutationCall(expr *ast.CallExpr) (l
 	if err != nil {
 		return nil, nil, true, err
 	}
-	value := s.buildCall(llvmType, callee, []llvmIRValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, resultName)
+	value := s.buildCall(llvmType, callee, []llvm.ValueRef{owner.arenaRef, dictValue, keyValue, insertedArg}, resultName)
 	return value, builtinDictEntryValueRefType(dictType, true), true, nil
 }
 
-func (s *functionState) emitBuiltinSetReceiverValue(receiver ast.Expr, receiverType semantic.Type) (llvmIRValueRef, *semantic.SetType, error) {
+func (s *functionState) emitBuiltinSetReceiverValue(receiver ast.Expr, receiverType semantic.Type) (llvm.ValueRef, *semantic.SetType, error) {
 	setType, receiverRefType, ok := builtinSetReceiverType(receiverType)
 	if !ok || setType == nil {
 		return nil, nil, fmt.Errorf("set receiver is not a set")
@@ -293,7 +294,7 @@ func (s *functionState) emitBuiltinSetReceiverValue(receiver ast.Expr, receiverT
 	return ptr, setType, err
 }
 
-func (s *functionState) emitBuiltinSetRegionMutationCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitBuiltinSetRegionMutationCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	fieldExpr, ok := expr.Func.(*ast.FieldExpr)
 	if !ok || fieldExpr == nil || fieldExpr.Object == nil {
 		return nil, nil, false, nil
@@ -346,7 +347,7 @@ func (s *functionState) emitBuiltinSetRegionMutationCall(expr *ast.CallExpr) (ll
 		if err != nil {
 			return nil, nil, true, err
 		}
-		value := s.buildCall(llvmType, callee, []llvmIRValueRef{owner.arenaRef, setValue, minCapacity}, "")
+		value := s.buildCall(llvmType, callee, []llvm.ValueRef{owner.arenaRef, setValue, minCapacity}, "")
 		return value, s.g.namedType("void"), true, nil
 	}
 	elemValue, _, err := s.emitExpr(expr.Args[0], setType.Elem)
@@ -361,6 +362,6 @@ func (s *functionState) emitBuiltinSetRegionMutationCall(expr *ast.CallExpr) (ll
 	if err != nil {
 		return nil, nil, true, err
 	}
-	value := s.buildCall(llvmType, callee, []llvmIRValueRef{owner.arenaRef, setValue, elemValue}, "set.add.result")
+	value := s.buildCall(llvmType, callee, []llvm.ValueRef{owner.arenaRef, setValue, elemValue}, "set.add.result")
 	return value, s.g.namedType("bool"), true, nil
 }

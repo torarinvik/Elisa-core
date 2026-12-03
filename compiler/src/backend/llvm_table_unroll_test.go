@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func tableUnrollFixture(trips int, qualifier, metadata string) string {
@@ -49,9 +51,9 @@ func TestConstantTableUnrollSafety(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			got := unrollConstantTableLoops(g.module, nil)
+			got := llvm.UnrollConstantTableLoops(g.module, nil)
 			want := tc.want
-			if !tableUnrollSupported() {
+			if !llvm.TableUnrollSupported() {
 				want = 0
 			}
 			if got != want {
@@ -83,7 +85,7 @@ func TestConstantTableUnrollAdversarial(t *testing.T) {
 		t.Fatal(err)
 	}
 	debugBefore := debug.printModule()
-	if got := unrollConstantTableLoops(debug.module, nil); got != 0 {
+	if got := llvm.UnrollConstantTableLoops(debug.module, nil); got != 0 {
 		t.Fatalf("debug module accepted: %d", got)
 	}
 	if debug.printModule() != debugBefore {
@@ -99,10 +101,10 @@ func TestConstantTableUnrollAdversarial(t *testing.T) {
 	defer g.dispose()
 	before := g.printModule()
 	want := 1
-	if !tableUnrollSupported() {
+	if !llvm.TableUnrollSupported() {
 		want = 0
 	}
-	if got := unrollConstantTableLoops(g.module, nil); got != want {
+	if got := llvm.UnrollConstantTableLoops(g.module, nil); got != want {
 		t.Fatalf("got %d want changed", got)
 	}
 	if err := g.verify(); err != nil {
@@ -139,7 +141,7 @@ func TestConstantTableUnrollDeclinesAdversarialModules(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			if got := unrollConstantTableLoops(g.module, nil); got != 0 {
+			if got := llvm.UnrollConstantTableLoops(g.module, nil); got != 0 {
 				t.Fatalf("unexpected status %d", got)
 			}
 			if got := g.printModule(); got != before {
@@ -163,7 +165,7 @@ func TestConstantTableUnrollRejectsOversizedGlobals(t *testing.T) {
 	}
 	defer g.dispose()
 	before := g.printModule()
-	if got := unrollConstantTableLoops(g.module, nil); got != 0 {
+	if got := llvm.UnrollConstantTableLoops(g.module, nil); got != 0 {
 		t.Fatalf("oversized globals accepted: %d", got)
 	}
 	if got := g.printModule(); got != before {
@@ -209,7 +211,7 @@ func TestConstantTableUnrollRejectsOversizedStructure(t *testing.T) {
 			if name == "wide_const_gep" && !strings.Contains(before, "getelementptr ({ i8, i8") {
 				t.Fatal("constant GEP folded before test")
 			}
-			if got := unrollConstantTableLoops(g.module, nil); got != 0 {
+			if got := llvm.UnrollConstantTableLoops(g.module, nil); got != 0 {
 				t.Fatalf("oversized structure accepted: %d", got)
 			}
 			if g.printModule() != before {
@@ -228,7 +230,7 @@ func TestConstantTableUnrollRejectsLargeFunctionMetadata(t *testing.T) {
 	}
 	defer g.dispose()
 	before := g.printModule()
-	if got := unrollConstantTableLoops(g.module, nil); got != 0 {
+	if got := llvm.UnrollConstantTableLoops(g.module, nil); got != 0 {
 		t.Fatalf("large function metadata accepted: %d", got)
 	}
 	if g.printModule() != before {
@@ -251,7 +253,7 @@ func TestConstantTableUnrollAccountsForLargeRangeAttributes(t *testing.T) {
 	}
 	defer g.dispose()
 	before := g.printModule()
-	if got := unrollConstantTableLoops(g.module, nil); got != 0 {
+	if got := llvm.UnrollConstantTableLoops(g.module, nil); got != 0 {
 		t.Fatalf("oversized range attributes accepted: %d", got)
 	}
 	if g.printModule() != before {
@@ -274,10 +276,10 @@ entry:
 	defer g.dispose()
 	before := g.printModule()
 	want := 0
-	if tableUnrollSupported() {
+	if llvm.TableUnrollSupported() {
 		want = 1
 	}
-	if got := unrollConstantTableLoops(g.module, nil); got != want {
+	if got := llvm.UnrollConstantTableLoops(g.module, nil); got != want {
 		t.Fatalf("within-budget shuffle status %d, want %d", got, want)
 	}
 	if err := g.verify(); err != nil {

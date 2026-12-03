@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -142,7 +143,7 @@ func matchedRegionName(formal, actual semantic.Type, regionParam string) string 
 	return ""
 }
 
-func (s *functionState) regionArenaPointer(region string) llvmIRValueRef {
+func (s *functionState) regionArenaPointer(region string) llvm.ValueRef {
 	if s == nil || region == "" {
 		return nil
 	}
@@ -154,8 +155,8 @@ func (s *functionState) regionArenaPointer(region string) llvmIRValueRef {
 	}
 	if binding, ok := s.lookupBinding(region); ok && semantic.IsArenaValueOrRefType(binding.typ) {
 		if ref, isRef := binding.typ.(*semantic.RefType); isRef && ref != nil && semantic.IsArenaValueOrRefType(ref.Elem) {
-			ptrType := llvmPointerTypeInContext(s.g.context, 0)
-			return llvmBuildLoad2(s.builder, ptrType, binding.ptr, cStringFree("region.arena."+region))
+			ptrType := llvm.PointerTypeInContext(s.g.context, 0)
+			return llvm.BuildLoad2(s.builder, ptrType, binding.ptr, cStringFree("region.arena."+region))
 		}
 		return binding.ptr
 	}

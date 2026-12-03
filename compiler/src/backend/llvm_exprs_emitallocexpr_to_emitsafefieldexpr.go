@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -31,7 +32,7 @@ func (s *functionState) isUnboundImplicitPackedStoreIdent(n *ast.Ident) bool {
 // than the current one. Letting it fall through to getOrCreateRegionPackedStore would mint a fresh
 // EMPTY store (and clobber the binding), making every handle read in the callee undefined — the
 // compile-clean-but-segfaulting storeless cross-function match.
-func (s *functionState) emitImplicitPackedStoreIdent(n *ast.Ident, actualType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitImplicitPackedStoreIdent(n *ast.Ident, actualType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	enumType := s.resolveImplicitPackedStoreEnum(n, actualType)
 	if enumType == nil {
 		return nil, nil, fmt.Errorf("cannot resolve enum for implicit packed store %q", n.Name)
@@ -66,7 +67,7 @@ func (s *functionState) resolveImplicitPackedStoreEnum(n *ast.Ident, actualType 
 	return nil
 }
 
-func (s *functionState) emitAllocExpr(expr *ast.AllocExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitAllocExpr(expr *ast.AllocExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr.AutoRegion {
 		if s.isAutoRegionPackedConstructor(expr.Value) {
 			return s.emitAutoRegionPackedAllocExpr(expr)
@@ -110,7 +111,7 @@ func (s *functionState) autoRegionBinding() valueBinding {
 
 // emitRegionStructAlloc lowers a plain-struct allocation into a region's arena (arena_alloc(size)
 // then store the constructed value). Shared by new[region] and new[auto].
-func (s *functionState) emitRegionStructAlloc(expr *ast.AllocExpr, binding valueBinding) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRegionStructAlloc(expr *ast.AllocExpr, binding valueBinding) (llvm.ValueRef, semantic.Type, error) {
 	if binding.ptr == nil {
 		return nil, nil, fmt.Errorf("new[auto] has no active inferred region arena during LLVM lowering")
 	}
@@ -134,7 +135,7 @@ func (s *functionState) emitRegionStructAlloc(expr *ast.AllocExpr, binding value
 	if err != nil {
 		return nil, nil, err
 	}
-	sizeValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(sizeBytes), 0)
+	sizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sizeBytes), 0)
 	arenaRefType := &semantic.RefType{Elem: binding.typ, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -149,8 +150,8 @@ func (s *functionState) emitRegionStructAlloc(expr *ast.AllocExpr, binding value
 	if err != nil {
 		return nil, nil, err
 	}
-	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{binding.ptr, sizeValue}, "region.alloc")
-	llvmBuildStore(s.builder, value, allocPtr)
+	allocPtr := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{binding.ptr, sizeValue}, "region.alloc")
+	llvm.BuildStore(s.builder, value, allocPtr)
 	return allocPtr, s.exprType(expr), nil
 }
 
@@ -174,7 +175,7 @@ func (s *functionState) isAutoRegionPackedConstructor(value ast.Expr) bool {
 // lifetime = the region), then push the node row into it. The first new[auto] for an enum in a
 // region creates the store; the rest reuse it, so all nodes share one store and their u32 handles
 // stay mutually valid.
-func (s *functionState) emitAutoRegionPackedAllocExpr(expr *ast.AllocExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitAutoRegionPackedAllocExpr(expr *ast.AllocExpr) (llvm.ValueRef, semantic.Type, error) {
 	switch n := expr.Value.(type) {
 	case *ast.FieldExpr:
 		enumType, variant, ok := s.enumConstructorInfoFromField(n)
@@ -234,14 +235,14 @@ func (s *functionState) getOrCreateRegionPackedStore(enumType *semantic.EnumType
 	if regionKey == nil {
 		return packedStoreBinding{}, fmt.Errorf("new[auto] packed allocation has no active inferred region arena (in %s)", s.fnType.Name)
 	}
-	savedBlock := llvmGetInsertBlock(s.builder)
+	savedBlock := llvm.GetInsertBlock(s.builder)
 	hoisted := s.treeAllocOwner.storeAnchorBlock != nil
 	if hoisted {
 		s.positionAfterStoreAnchor(s.treeAllocOwner.storeAnchorBlock, s.treeAllocOwner.storeAnchorInstr)
 	}
 	restore := func() {
 		if hoisted && savedBlock != nil {
-			llvmPositionBuilderAtEnd(s.builder, savedBlock)
+			llvm.PositionBuilderAtEnd(s.builder, savedBlock)
 		}
 	}
 	arenaPtr := s.treeAllocOwner.arenaRef
@@ -276,34 +277,34 @@ func (s *functionState) getOrCreateRegionPackedStore(enumType *semantic.EnumType
 
 // positionAfterStoreAnchor positions the builder immediately after the captured anchor
 // instruction (or at the block start when the anchor block was empty at capture time).
-func (s *functionState) positionAfterStoreAnchor(block llvmIRBlockRef, instr llvmIRValueRef) {
+func (s *functionState) positionAfterStoreAnchor(block llvm.BlockRef, instr llvm.ValueRef) {
 	if instr != nil {
-		if next := llvmGetNextInstruction(instr); next != nil {
-			llvmPositionBuilderBefore(s.builder, next)
+		if next := llvm.GetNextInstruction(instr); next != nil {
+			llvm.PositionBuilderBefore(s.builder, next)
 			return
 		}
-		llvmPositionBuilderAtEnd(s.builder, llvmGetInstructionParent(instr))
+		llvm.PositionBuilderAtEnd(s.builder, llvm.GetInstructionParent(instr))
 		return
 	}
-	if first := llvmGetFirstInstruction(block); first != nil {
-		llvmPositionBuilderBefore(s.builder, first)
+	if first := llvm.GetFirstInstruction(block); first != nil {
+		llvm.PositionBuilderBefore(s.builder, first)
 		return
 	}
-	llvmPositionBuilderAtEnd(s.builder, block)
+	llvm.PositionBuilderAtEnd(s.builder, block)
 }
 
 // captureStoreAnchor snapshots the builder's current position as a (block, last-instruction)
 // pair for treeAllocOwnerBinding.storeAnchor*. Called right after an owner's arena is
 // initialized, so implicit packed stores hoisted there see a fully-initialized arena.
-func (s *functionState) captureStoreAnchor() (llvmIRBlockRef, llvmIRValueRef) {
-	block := llvmGetInsertBlock(s.builder)
+func (s *functionState) captureStoreAnchor() (llvm.BlockRef, llvm.ValueRef) {
+	block := llvm.GetInsertBlock(s.builder)
 	if block == nil {
 		return nil, nil
 	}
-	return block, llvmGetLastInstruction(block)
+	return block, llvm.GetLastInstruction(block)
 }
 
-func (s *functionState) emitScopedPackedAllocExpr(expr *ast.AllocExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitScopedPackedAllocExpr(expr *ast.AllocExpr) (llvm.ValueRef, semantic.Type, error) {
 	switch n := expr.Value.(type) {
 	case *ast.FieldExpr:
 		enumType, variant, ok := s.enumConstructorInfoFromField(n)
@@ -329,7 +330,7 @@ func (s *functionState) emitScopedPackedAllocExpr(expr *ast.AllocExpr) (llvmIRVa
 		return nil, nil, fmt.Errorf("new without [...] expects a packed enum constructor inside an in-store block")
 	}
 }
-func (s *functionState) emitPackedAllocExpr(expr *ast.AllocExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitPackedAllocExpr(expr *ast.AllocExpr) (llvm.ValueRef, semantic.Type, error) {
 	storeValue, _, err := s.emitExpr(expr.Owner, nil)
 	if err != nil {
 		return nil, nil, err

@@ -2,36 +2,11 @@
 
 package backend
 
-/*
-#include <llvm-c/Core.h>
-#include <llvm-c/Target.h>
-#include <llvm-c/TargetMachine.h>
-
-#if defined(__unix__) || defined(__APPLE__)
-#include <pthread.h>
-
-enum {
-	elisaPthreadMutexSize = sizeof(pthread_mutex_t),
-	elisaPthreadMutexAlign = _Alignof(pthread_mutex_t),
-	elisaPthreadCondSize = sizeof(pthread_cond_t),
-	elisaPthreadCondAlign = _Alignof(pthread_cond_t),
-	elisaPthreadOnceSize = sizeof(pthread_once_t),
-	elisaPthreadOnceAlign = _Alignof(pthread_once_t),
-};
-#else
-enum {
-	elisaPthreadMutexSize = 0, elisaPthreadMutexAlign = 0,
-	elisaPthreadCondSize = 0, elisaPthreadCondAlign = 0,
-	elisaPthreadOnceSize = 0, elisaPthreadOnceAlign = 0,
-};
-#endif
-*/
-import "C"
-
 import (
 	"fmt"
 	"strings"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -41,25 +16,25 @@ func pthreadOpaqueLayout(t *semantic.OpaqueType) (size, alignment int) {
 	}
 	switch t.CType {
 	case "pthread_mutex_t":
-		return C.elisaPthreadMutexSize, C.elisaPthreadMutexAlign
+		return llvm.PthreadMutexSize, llvm.PthreadMutexAlign
 	case "pthread_cond_t":
-		return C.elisaPthreadCondSize, C.elisaPthreadCondAlign
+		return llvm.PthreadCondSize, llvm.PthreadCondAlign
 	case "pthread_once_t":
-		return C.elisaPthreadOnceSize, C.elisaPthreadOnceAlign
+		return llvm.PthreadOnceSize, llvm.PthreadOnceAlign
 	default:
 		return 0, 0
 	}
 }
 
-func (g *llvmGenerator) lowerOpaqueType(t *semantic.OpaqueType) (C.LLVMTypeRef, error) {
+func (g *llvmGenerator) lowerOpaqueType(t *semantic.OpaqueType) (llvm.TypeRef, error) {
 	size, alignment := pthreadOpaqueLayout(t)
 	if size == 0 {
-		return C.LLVMPointerTypeInContext(g.context, 0), nil
+		return llvm.PointerTypeInContext(g.context, 0), nil
 	}
 	if requested := strings.TrimSpace(g.requestedTargetTriple); requested != "" {
-		host := C.LLVMGetDefaultTargetTriple()
-		native := C.GoString(host) == requested
-		C.LLVMDisposeMessage(host)
+		host := llvm.GetDefaultTargetTriple()
+		native := llvm.GoString(host) == requested
+		llvm.DisposeMessage(host)
 		if !native {
 			return nil, fmt.Errorf("inline %s requires the host pthread layout", t.CType)
 		}
@@ -68,10 +43,10 @@ func (g *llvmGenerator) lowerOpaqueType(t *semantic.OpaqueType) (C.LLVMTypeRef, 
 		return nil, err
 	}
 	// The word array preserves the C alignment when embedded in another type.
-	word := C.LLVMIntTypeInContext(g.context, C.uint(8*alignment))
-	storage := C.LLVMArrayType2(word, C.uint64_t(size/alignment))
-	if int(C.LLVMABISizeOfType(g.targetData, storage)) != size ||
-		int(C.LLVMABIAlignmentOfType(g.targetData, storage)) != alignment {
+	word := llvm.IntTypeInContext(g.context, llvm.UnsignedInt(8*alignment))
+	storage := llvm.ArrayType2(word, llvm.Uint64(size/alignment))
+	if int(llvm.ABISizeOfType(g.targetData, storage)) != size ||
+		int(llvm.ABIAlignmentOfType(g.targetData, storage)) != alignment {
 		return nil, fmt.Errorf("cannot represent inline %s with its host size and alignment", t.CType)
 	}
 	return storage, nil

@@ -11,7 +11,7 @@ import (
 // The pass is shared with Stage1; test/parity/array_copy_elision_smoke.py there
 // runs the behavioral fixture against either compiler through ELISAC.
 func TestArrayRoundTripElisionIsWired(t *testing.T) {
-	for _, source := range []string{"parallel_emit.c", "llvm_target.go"} {
+	for _, source := range []string{"llvm/parallel_emit.c", "llvm/target.go"} {
 		if !strings.Contains(mustReadBackendSource(t, source), "elisacoreElideArrayRoundTrips") {
 			t.Fatalf("%s does not run array round-trip elision", source)
 		}

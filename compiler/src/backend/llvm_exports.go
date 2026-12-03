@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -36,9 +37,9 @@ func (g *llvmGenerator) emitExportedGlobal(exported *semantic.ExportedGlobal) er
 		return err
 	}
 	nameC := cString(exported.PublicName)
-	defer llvmFree(unsafe.Pointer(nameC))
-	alias := llvmAddAlias2(g.module, llvmType, 0, target, nameC)
-	llvmSetLinkage(alias, llvmExternalLinkage)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	alias := llvm.AddAlias2(g.module, llvmType, 0, target, nameC)
+	llvm.SetLinkage(alias, llvm.ExternalLinkage)
 	g.globals[exported.PublicName] = alias
 	return nil
 }
@@ -61,7 +62,7 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 	}
 
 	var (
-		targetValue llvmIRValueRef
+		targetValue llvm.ValueRef
 		targetType  *semantic.FuncType
 	)
 	if exported.TargetGenericDecl != nil && len(exported.TargetBindings) > 0 {
@@ -77,18 +78,18 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 		}
 	}
 
-	var fnValue llvmIRValueRef
+	var fnValue llvm.ValueRef
 	if g.isSameNameExport(exported) {
 		if !g.sameNameExportNeedsWrapper(exported) {
 			return nil
 		}
 		nameC := cString(exportSymbol)
-		defer llvmFree(unsafe.Pointer(nameC))
-		if existing := llvmGetNamedFunction(g.module, nameC); existing != nil {
+		defer llvm.Free(unsafe.Pointer(nameC))
+		if existing := llvm.GetNamedFunction(g.module, nameC); existing != nil {
 			return nil
 		}
-		fnValue = llvmAddFunction(g.module, nameC, fnType)
-		llvmSetLinkage(fnValue, llvmExternalLinkage)
+		fnValue = llvm.AddFunction(g.module, nameC, fnType)
+		llvm.SetLinkage(fnValue, llvm.ExternalLinkage)
 	} else {
 		fnValue, err = g.ensureExportFunctionDeclared(exportSymbol, fnType)
 		if err != nil {
@@ -98,17 +99,17 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 	g.cAbiApplyAttrs(fnValue, abi)
 	g.applyFunctionNoRecurseAttributes(fnValue, targetType)
 	g.applyFunctionTemperatureAttributes(fnValue, targetType)
-	if llvmCountBasicBlocks(fnValue) != 0 {
+	if llvm.CountBasicBlocks(fnValue) != 0 {
 		return nil
 	}
 	if len(targetType.ImplicitParamNames) != 0 {
 		return fmt.Errorf("export wrapper %s has unsupported implicit parameters", exported.PublicName)
 	}
 
-	builder := llvmCreateBuilderInContext(g.context)
-	defer llvmDisposeBuilder(builder)
-	entry := llvmAppendBasicBlockInContext(g.context, fnValue, cStringFree("entry"))
-	llvmPositionBuilderAtEnd(builder, entry)
+	builder := llvm.CreateBuilderInContext(g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.AppendBasicBlockInContext(g.context, fnValue, cStringFree("entry"))
+	llvm.PositionBuilderAtEnd(builder, entry)
 	llvmTargetType, err := g.lowerFunctionType(targetType)
 	if err != nil {
 		return err
@@ -116,38 +117,38 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 
 	// Unpack each parameter from its ABI form into the value the implementation takes.
 	pos := 0
-	var sretPtr llvmIRValueRef
+	var sretPtr llvm.ValueRef
 	if abi.ret.sret {
-		sretPtr = llvmGetParam(fnValue, 0)
+		sretPtr = llvm.GetParam(fnValue, 0)
 		pos = 1
 	}
-	args := make([]llvmIRValueRef, 0, len(exported.Signature.Params))
+	args := make([]llvm.ValueRef, 0, len(exported.Signature.Params))
 	for i, plan := range abi.args {
 		name := fmt.Sprintf("export.arg.%d", i)
 		if !plan.direct {
-			ptr := llvmGetParam(fnValue, llvmIRUnsigned(pos))
+			ptr := llvm.GetParam(fnValue, llvm.Unsigned(pos))
 			pos++
-			args = append(args, llvmBuildLoad2(builder, plan.llvmType, ptr, cStringFree(name)))
+			args = append(args, llvm.BuildLoad2(builder, plan.llvmType, ptr, cStringFree(name)))
 			continue
 		}
 		if !plan.aggregate {
-			args = append(args, llvmGetParam(fnValue, llvmIRUnsigned(pos)))
+			args = append(args, llvm.GetParam(fnValue, llvm.Unsigned(pos)))
 			pos++
 			continue
 		}
-		bytes := uint64(llvmABISizeOfType(g.targetData, plan.llvmType))
+		bytes := uint64(llvm.ABISizeOfType(g.targetData, plan.llvmType))
 		for j, part := range plan.parts {
-			if end := plan.partOffsets[j] + uint64(llvmABISizeOfType(g.targetData, part)); end > bytes {
+			if end := plan.partOffsets[j] + uint64(llvm.ABISizeOfType(g.targetData, part)); end > bytes {
 				bytes = end
 			}
 		}
 		slot := g.cAbiSlot(builder, bytes, name+".slot")
 		for j, part := range plan.parts {
 			_ = part
-			llvmBuildStore(builder, llvmGetParam(fnValue, llvmIRUnsigned(pos)), g.cAbiPtrAt(builder, slot, plan.partOffsets[j], name+".part"))
+			llvm.BuildStore(builder, llvm.GetParam(fnValue, llvm.Unsigned(pos)), g.cAbiPtrAt(builder, slot, plan.partOffsets[j], name+".part"))
 			pos++
 		}
-		args = append(args, llvmBuildLoad2(builder, plan.llvmType, slot, cStringFree(name)))
+		args = append(args, llvm.BuildLoad2(builder, plan.llvmType, slot, cStringFree(name)))
 	}
 
 	callName := ""
@@ -155,33 +156,33 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 		callName = "export.call"
 	}
 	callNameC := cString(callName)
-	defer llvmFree(unsafe.Pointer(callNameC))
-	var call llvmIRValueRef
-	var targetResult llvmIRValueRef
+	defer llvm.Free(unsafe.Pointer(callNameC))
+	var call llvm.ValueRef
+	var targetResult llvm.ValueRef
 	if retUnion, ok := nonVoidErrorUnion(targetType.Return); ok {
 		resultLLVMType, err := g.lowerType(retUnion.Value)
 		if err != nil {
 			return err
 		}
-		resultSlot := llvmBuildAlloca(builder, resultLLVMType, cStringFree("export.ret.slot"))
-		llvmBuildStore(builder, llvmConstNull(resultLLVMType), resultSlot)
-		callArgs := make([]llvmIRValueRef, 0, len(args)+1)
+		resultSlot := llvm.BuildAlloca(builder, resultLLVMType, cStringFree("export.ret.slot"))
+		llvm.BuildStore(builder, llvm.ConstNull(resultLLVMType), resultSlot)
+		callArgs := make([]llvm.ValueRef, 0, len(args)+1)
 		callArgs = append(callArgs, resultSlot)
 		callArgs = append(callArgs, args...)
-		call = llvmBuildCall2(builder, llvmTargetType, targetValue, llvmValueSlicePtr(callArgs), llvmIRUnsigned(len(callArgs)), callNameC)
+		call = llvm.BuildCall2(builder, llvmTargetType, targetValue, llvmValueSlicePtr(callArgs), llvm.Unsigned(len(callArgs)), callNameC)
 		unionLLVMType, err := g.lowerType(targetType.Return)
 		if err != nil {
 			return err
 		}
-		targetResult = llvmGetUndef(unionLLVMType)
-		targetResult = llvmBuildInsertValue(builder, targetResult, call, 0, cStringFree("export.ret.err"))
-		targetResult = llvmBuildInsertValue(builder, targetResult, resultSlot, 1, cStringFree("export.ret.val.ptr"))
+		targetResult = llvm.GetUndef(unionLLVMType)
+		targetResult = llvm.BuildInsertValue(builder, targetResult, call, 0, cStringFree("export.ret.err"))
+		targetResult = llvm.BuildInsertValue(builder, targetResult, resultSlot, 1, cStringFree("export.ret.val.ptr"))
 	} else {
-		call = llvmBuildCall2(builder, llvmTargetType, targetValue, llvmValueSlicePtr(args), llvmIRUnsigned(len(args)), callNameC)
+		call = llvm.BuildCall2(builder, llvmTargetType, targetValue, llvmValueSlicePtr(args), llvm.Unsigned(len(args)), callNameC)
 		targetResult = call
 	}
 	if isVoidType(targetType.Return) {
-		llvmBuildRetVoid(builder)
+		llvm.BuildRetVoid(builder)
 		return nil
 	}
 	if !semantic.SameType(exported.Signature.Return, targetType.Return) {
@@ -189,32 +190,32 @@ func (g *llvmGenerator) emitExportedFunction(exported *semantic.ExportedFunc) er
 	}
 	// Pack the implementation's result into its ABI form.
 	if abi.ret.sret {
-		llvmBuildStore(builder, targetResult, sretPtr)
-		llvmBuildRetVoid(builder)
+		llvm.BuildStore(builder, targetResult, sretPtr)
+		llvm.BuildRetVoid(builder)
 		return nil
 	}
 	if !g.cAbiIsAggregate(exported.Signature.Return) || abi.ret.retType == abi.ret.llvmType {
-		llvmBuildRet(builder, targetResult)
+		llvm.BuildRet(builder, targetResult)
 		return nil
 	}
-	bytes := uint64(llvmABISizeOfType(g.targetData, abi.ret.llvmType))
-	if abiBytes := uint64(llvmABISizeOfType(g.targetData, abi.ret.retType)); abiBytes > bytes {
+	bytes := uint64(llvm.ABISizeOfType(g.targetData, abi.ret.llvmType))
+	if abiBytes := uint64(llvm.ABISizeOfType(g.targetData, abi.ret.retType)); abiBytes > bytes {
 		bytes = abiBytes
 	}
 	slot := g.cAbiSlot(builder, bytes, "export.ret.slot")
-	llvmBuildStore(builder, targetResult, slot)
-	llvmBuildRet(builder, llvmBuildLoad2(builder, abi.ret.retType, slot, cStringFree("export.ret")))
+	llvm.BuildStore(builder, targetResult, slot)
+	llvm.BuildRet(builder, llvm.BuildLoad2(builder, abi.ret.retType, slot, cStringFree("export.ret")))
 	return nil
 }
 
-func (g *llvmGenerator) ensureExportFunctionDeclared(name string, fnType llvmIRTypeRef) (llvmIRValueRef, error) {
+func (g *llvmGenerator) ensureExportFunctionDeclared(name string, fnType llvm.TypeRef) (llvm.ValueRef, error) {
 	if value, ok := g.functions[name]; ok {
 		return value, nil
 	}
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	value := llvmAddFunction(g.module, nameC, fnType)
-	llvmSetLinkage(value, llvmExternalLinkage)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	value := llvm.AddFunction(g.module, nameC, fnType)
+	llvm.SetLinkage(value, llvm.ExternalLinkage)
 	g.functions[name] = value
 	return value, nil
 }
@@ -275,7 +276,7 @@ func (g *llvmGenerator) sameNameExportNeedsWrapperUncached(exported *semantic.Ex
 	if implType == abi.fnType {
 		return false
 	}
-	return disposeLLVMMessage(llvmPrintTypeToString(implType), "a") != disposeLLVMMessage(llvmPrintTypeToString(abi.fnType), "b")
+	return llvm.DisposeLLVMMessage(llvm.PrintTypeToString(implType), "a") != llvm.DisposeLLVMMessage(llvm.PrintTypeToString(abi.fnType), "b")
 }
 
 // sameNameExportImplSymbol returns the symbol an implementation is emitted under when

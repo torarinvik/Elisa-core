@@ -5,6 +5,8 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const remainderReductionIR = `target triple = "aarch64-unknown-linux-gnu"
@@ -36,7 +38,7 @@ func TestGroupRemainderReductions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := groupRemainderReductions(g.module); got != 1 {
+		if got := llvm.GroupRemainderReductions(g.module); got != 1 {
 			g.dispose()
 			t.Fatalf("grouped %d reductions, want 1", got)
 		}
@@ -63,7 +65,7 @@ func TestGroupRemainderReductions(t *testing.T) {
 		} else if !strings.Contains(out, "icmp eq i64 %q, 0") {
 			t.Fatalf("branch did not reuse its quotient:\n%s", out)
 		}
-		if groupRemainderReductions(g.module) != 0 {
+		if llvm.GroupRemainderReductions(g.module) != 0 {
 			g.dispose()
 			t.Fatal("grouping is not idempotent")
 		}
@@ -92,7 +94,7 @@ func TestGroupRemainderReductionsDeclinesOtherShapes(t *testing.T) {
 			}
 			defer g.dispose()
 			before := g.printModule()
-			if got := groupRemainderReductions(g.module); got != 0 || g.printModule() != before {
+			if got := llvm.GroupRemainderReductions(g.module); got != 0 || g.printModule() != before {
 				t.Fatalf("unsupported reduction changed %d times", got)
 			}
 			if err := g.verify(); err != nil {
@@ -117,7 +119,7 @@ func TestRemainderQuotientBranchConditions(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if got := groupRemainderReductions(g.module); got != 1 {
+			if got := llvm.GroupRemainderReductions(g.module); got != 1 {
 				t.Fatalf("grouped %d reductions, want 1", got)
 			}
 			if err := g.verify(); err != nil {
@@ -137,7 +139,7 @@ func TestRemainderQuotientBranchLeavesDarwinComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
-	if got := groupRemainderReductions(g.module); got != 1 {
+	if got := llvm.GroupRemainderReductions(g.module); got != 1 {
 		t.Fatalf("grouped %d reductions, want 1", got)
 	}
 	if err := g.verify(); err != nil {

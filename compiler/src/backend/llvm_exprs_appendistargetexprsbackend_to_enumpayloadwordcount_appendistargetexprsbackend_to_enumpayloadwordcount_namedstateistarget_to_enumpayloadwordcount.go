@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -85,52 +86,52 @@ func derivedStateSelfFieldPath(expr ast.Expr) ([]string, bool) {
 		return nil, false
 	}
 }
-func (s *functionState) emitEnumCompareExpr(op lexer.TokenKind, enumType *semantic.EnumType, left llvmIRValueRef, right llvmIRValueRef, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitEnumCompareExpr(op lexer.TokenKind, enumType *semantic.EnumType, left llvm.ValueRef, right llvm.ValueRef, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if enumType == nil {
 		return nil, nil, fmt.Errorf("missing enum type for comparison")
 	}
 	if enumType.Packed {
-		pred := llvmIRIntPredicate(llvmIntEQ)
+		pred := llvm.IntPredicate(llvm.IntEQ)
 		if op == lexer.TOKEN_BANGEQ {
-			pred = llvmIRIntPredicate(llvmIntNE)
+			pred = llvm.IntPredicate(llvm.IntNE)
 		}
-		return llvmBuildICmp(s.builder, pred, left, right, cStringFree("enumcmp.packed")), resultType, nil
+		return llvm.BuildICmp(s.builder, pred, left, right, cStringFree("enumcmp.packed")), resultType, nil
 	}
 	if enumIsTagOnly(enumType) {
-		pred := llvmIRIntPredicate(llvmIntEQ)
+		pred := llvm.IntPredicate(llvm.IntEQ)
 		if op == lexer.TOKEN_BANGEQ {
-			pred = llvmIRIntPredicate(llvmIntNE)
+			pred = llvm.IntPredicate(llvm.IntNE)
 		}
-		return llvmBuildICmp(s.builder, pred, left, right, cStringFree("enumcmp.tagonly")), resultType, nil
+		return llvm.BuildICmp(s.builder, pred, left, right, cStringFree("enumcmp.tagonly")), resultType, nil
 	}
-	leftTag := llvmBuildExtractValue(s.builder, left, 0, cStringFree("enumcmp.left.tag"))
-	rightTag := llvmBuildExtractValue(s.builder, right, 0, cStringFree("enumcmp.right.tag"))
-	equal := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), leftTag, rightTag, cStringFree("enumcmp.tag.eq"))
+	leftTag := llvm.BuildExtractValue(s.builder, left, 0, cStringFree("enumcmp.left.tag"))
+	rightTag := llvm.BuildExtractValue(s.builder, right, 0, cStringFree("enumcmp.right.tag"))
+	equal := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), leftTag, rightTag, cStringFree("enumcmp.tag.eq"))
 
 	payloadSlots, err := s.enumPayloadWordCount(enumType)
 	if err != nil {
 		return nil, nil, err
 	}
 	if payloadSlots > 0 {
-		leftPayload := llvmBuildExtractValue(s.builder, left, 1, cStringFree("enumcmp.left.payload"))
-		rightPayload := llvmBuildExtractValue(s.builder, right, 1, cStringFree("enumcmp.right.payload"))
+		leftPayload := llvm.BuildExtractValue(s.builder, left, 1, cStringFree("enumcmp.left.payload"))
+		rightPayload := llvm.BuildExtractValue(s.builder, right, 1, cStringFree("enumcmp.right.payload"))
 		for i := uint64(0); i < payloadSlots; i++ {
 			nameSuffix := fmt.Sprintf(".%d", i)
-			leftWord := llvmBuildExtractValue(s.builder, leftPayload, llvmIRUnsigned(i), cStringFree("enumcmp.left.word"+nameSuffix))
-			rightWord := llvmBuildExtractValue(s.builder, rightPayload, llvmIRUnsigned(i), cStringFree("enumcmp.right.word"+nameSuffix))
-			wordEqual := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), leftWord, rightWord, cStringFree("enumcmp.word.eq"+nameSuffix))
-			equal = llvmBuildAnd(s.builder, equal, wordEqual, cStringFree("enumcmp.and"+nameSuffix))
+			leftWord := llvm.BuildExtractValue(s.builder, leftPayload, llvm.Unsigned(i), cStringFree("enumcmp.left.word"+nameSuffix))
+			rightWord := llvm.BuildExtractValue(s.builder, rightPayload, llvm.Unsigned(i), cStringFree("enumcmp.right.word"+nameSuffix))
+			wordEqual := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), leftWord, rightWord, cStringFree("enumcmp.word.eq"+nameSuffix))
+			equal = llvm.BuildAnd(s.builder, equal, wordEqual, cStringFree("enumcmp.and"+nameSuffix))
 		}
 	}
 	if op == lexer.TOKEN_BANGEQ {
-		return llvmBuildNot(s.builder, equal, cStringFree("enumcmp.ne")), resultType, nil
+		return llvm.BuildNot(s.builder, equal, cStringFree("enumcmp.ne")), resultType, nil
 	}
 	return equal, resultType, nil
 }
-func (s *functionState) encodePackedEnumHandle(rowPtr llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) encodePackedEnumHandle(rowPtr llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	return s.encodePackedEnumHandleWithStore(rowPtr, enumType, nil)
 }
-func (s *functionState) encodePackedEnumHandleWithStore(rowPtr llvmIRValueRef, enumType *semantic.EnumType, storeValue llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) encodePackedEnumHandleWithStore(rowPtr llvm.ValueRef, enumType *semantic.EnumType, storeValue llvm.ValueRef) (llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum handle metadata")
 	}
@@ -143,10 +144,10 @@ func (s *functionState) encodePackedEnumHandleWithStore(rowPtr llvmIRValueRef, e
 	}
 	return (&packedStoreOps{s: s, storeValue: storeValue, storeType: storeType}).encodeHandle(rowPtr, enumType, "packed.encode.store")
 }
-func (s *functionState) decodePackedEnumHandle(handleValue llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) decodePackedEnumHandle(handleValue llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	return s.decodePackedEnumHandleWithStore(handleValue, enumType, nil)
 }
-func (s *functionState) decodePackedEnumHandleWithStore(handleValue llvmIRValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvmIRValueRef, error) {
+func (s *functionState) decodePackedEnumHandleWithStore(handleValue llvm.ValueRef, enumType *semantic.EnumType, store *packedStoreBinding) (llvm.ValueRef, error) {
 	if enumType == nil || !enumType.Packed {
 		return nil, fmt.Errorf("missing packed enum handle metadata")
 	}

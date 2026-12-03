@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, storeValue llvmIRValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, args []ast.Expr, argNames []string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, storeValue llvm.ValueRef, enumType *semantic.EnumType, variant *semantic.EnumVariant, args []ast.Expr, argNames []string) (llvm.ValueRef, semantic.Type, error) {
 	if enumType == nil || variant == nil || !enumType.Packed {
 		return nil, nil, fmt.Errorf("missing packed enum constructor metadata")
 	}
@@ -24,7 +25,7 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 		return nil, nil, err
 	}
 	if s.canInlinePackedEnumVariant(enumType, variant) {
-		var payloadValue llvmIRValueRef
+		var payloadValue llvm.ValueRef
 		var payloadType semantic.Type
 		if len(orderedArgs) == 1 {
 			payloadType = variant.Payload[0]
@@ -55,9 +56,9 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 	if err != nil {
 		return nil, nil, err
 	}
-	rowValue := llvmConstNull(rowType)
-	rowValue = llvmBuildInsertValue(s.builder, rowValue, tagValue, 0, cStringFree("packed.enum.tag.ins"))
-	commonValues := make(map[string]llvmIRValueRef, len(enumType.Root().Decl.Common))
+	rowValue := llvm.ConstNull(rowType)
+	rowValue = llvm.BuildInsertValue(s.builder, rowValue, tagValue, 0, cStringFree("packed.enum.tag.ins"))
+	commonValues := make(map[string]llvm.ValueRef, len(enumType.Root().Decl.Common))
 	for _, commonDecl := range enumType.Root().Decl.Common { // docs/77: common(...) lives on the root
 		arg, ok := commonArgs[commonDecl.Name]
 		if !ok {
@@ -73,17 +74,17 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 		}
 		commonValues[commonDecl.Name] = fieldValue
 		if layout.StoredInline {
-			rowValue = llvmBuildInsertValue(s.builder, rowValue, fieldValue, llvmIRUnsigned(layout.RowFieldIndex), cStringFree("packed.enum.common.ins"))
+			rowValue = llvm.BuildInsertValue(s.builder, rowValue, fieldValue, llvm.Unsigned(layout.RowFieldIndex), cStringFree("packed.enum.common.ins"))
 		}
 	}
-	rowStore := llvmBuildStore(s.builder, rowValue, allocPtr)
+	rowStore := llvm.BuildStore(s.builder, rowValue, allocPtr)
 	s.g.setInstrAlignment(rowStore, s.g.payloadSlotBytes(enumType))
 	if len(variant.Payload) > 0 {
 		payloadPtr, err := s.enumPayloadPtr(allocPtr, enumType)
 		if err != nil {
 			return nil, nil, err
 		}
-		var tailDataPtr llvmIRValueRef
+		var tailDataPtr llvm.ValueRef
 		if tailPlan != nil {
 			tailDataPtr, err = s.emitPackedEnumTailDataPtr(allocPtr, rowSizeValue)
 			if err != nil {
@@ -95,8 +96,8 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 			if err != nil {
 				return nil, nil, err
 			}
-			if !llvmValueIsZeroConstant(argValue) {
-				st := llvmBuildStore(s.builder, argValue, payloadPtr)
+			if !llvm.ValueIsZeroConstant(argValue) {
+				st := llvm.BuildStore(s.builder, argValue, payloadPtr)
 				s.g.setInstrAlignment(st, s.g.payloadSlotBytes(enumType))
 			}
 		} else {
@@ -104,7 +105,7 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 			if err != nil {
 				return nil, nil, err
 			}
-			aggregate := llvmGetUndef(payloadType)
+			aggregate := llvm.GetUndef(payloadType)
 			allZero := true
 			for i, payload := range variant.Payload {
 				_ = payload
@@ -112,13 +113,13 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 				if err != nil {
 					return nil, nil, err
 				}
-				if !llvmValueIsZeroConstant(argValue) {
+				if !llvm.ValueIsZeroConstant(argValue) {
 					allZero = false
 				}
-				aggregate = llvmBuildInsertValue(s.builder, aggregate, argValue, llvmIRUnsigned(i), cStringFree("packed.enum.payload.ins"))
+				aggregate = llvm.BuildInsertValue(s.builder, aggregate, argValue, llvm.Unsigned(i), cStringFree("packed.enum.payload.ins"))
 			}
 			if !allZero {
-				st := llvmBuildStore(s.builder, aggregate, payloadPtr)
+				st := llvm.BuildStore(s.builder, aggregate, payloadPtr)
 				s.g.setInstrAlignment(st, s.g.payloadSlotBytes(enumType))
 			}
 		}
@@ -138,7 +139,7 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 		if err != nil {
 			return nil, nil, err
 		}
-		llvmBuildStore(s.builder, llvmConstNull(sideBufferLLVMType), sideBufferPtr)
+		llvm.BuildStore(s.builder, llvm.ConstNull(sideBufferLLVMType), sideBufferPtr)
 		for _, commonDecl := range enumType.Root().Decl.Common { // docs/77: common(...) lives on the root
 			layout, err := s.g.packedEnumCommonFieldLayout(enumType, commonDecl.Name)
 			if err != nil {
@@ -173,21 +174,21 @@ func (s *functionState) emitPackedEnumConstructorAlloc(callExpr *ast.CallExpr, s
 func (s *functionState) canInlinePackedEnumVariant(enumType *semantic.EnumType, variant *semantic.EnumVariant) bool {
 	return false
 }
-func (s *functionState) buildInlinePackedEnumHandle(tagValue llvmIRValueRef, payloadValue llvmIRValueRef, payloadType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) buildInlinePackedEnumHandle(tagValue llvm.ValueRef, payloadValue llvm.ValueRef, payloadType semantic.Type) (llvm.ValueRef, error) {
 	uintptrLLVMType, err := s.g.lowerBuiltin("uintptr")
 	if err != nil {
 		return nil, err
 	}
-	handleValue := llvmBuildZExt(s.builder, tagValue, uintptrLLVMType, cStringFree("packed.inline.tag.zext"))
-	handleValue = llvmBuildShl(s.builder, handleValue, llvmConstInt(uintptrLLVMType, 49, 0), cStringFree("packed.inline.tag.shift"))
+	handleValue := llvm.BuildZExt(s.builder, tagValue, uintptrLLVMType, cStringFree("packed.inline.tag.zext"))
+	handleValue = llvm.BuildShl(s.builder, handleValue, llvm.ConstInt(uintptrLLVMType, 49, 0), cStringFree("packed.inline.tag.shift"))
 	if payloadValue != nil && payloadType != nil {
-		payloadBits := llvmBuildZExt(s.builder, payloadValue, uintptrLLVMType, cStringFree("packed.inline.payload.zext"))
-		payloadBits = llvmBuildShl(s.builder, payloadBits, llvmConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.payload.shift"))
-		handleValue = llvmBuildOr(s.builder, handleValue, payloadBits, cStringFree("packed.inline.payload.or"))
+		payloadBits := llvm.BuildZExt(s.builder, payloadValue, uintptrLLVMType, cStringFree("packed.inline.payload.zext"))
+		payloadBits = llvm.BuildShl(s.builder, payloadBits, llvm.ConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.payload.shift"))
+		handleValue = llvm.BuildOr(s.builder, handleValue, payloadBits, cStringFree("packed.inline.payload.or"))
 	}
-	return llvmBuildOr(s.builder, handleValue, llvmConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.handle")), nil
+	return llvm.BuildOr(s.builder, handleValue, llvm.ConstInt(uintptrLLVMType, 1, 0), cStringFree("packed.inline.handle")), nil
 }
-func (s *functionState) emitPackedStoreRecordTag(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, tagValue llvmIRValueRef) error {
+func (s *functionState) emitPackedStoreRecordTag(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, tagValue llvm.ValueRef) error {
 	if storeType == nil {
 		return fmt.Errorf("missing packed store type for tag record")
 	}
@@ -198,10 +199,10 @@ func (s *functionState) emitPackedStoreRecordTag(storeValue llvmIRValueRef, stor
 type packedEnumTailPayloadPlan struct {
 	index         int
 	viewType      *semantic.ViewType
-	elemSizeValue llvmIRValueRef
-	lenValue      llvmIRValueRef
-	byteCount     llvmIRValueRef
-	sourceData    llvmIRValueRef
+	elemSizeValue llvm.ValueRef
+	lenValue      llvm.ValueRef
+	byteCount     llvm.ValueRef
+	sourceData    llvm.ValueRef
 	literal       *ast.ListLitExpr
 }
 
@@ -229,11 +230,11 @@ func (s *functionState) preparePackedEnumTailPayloadPlan(variant *semantic.EnumV
 	if err != nil {
 		return nil, err
 	}
-	elemSizeValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(elemSize), 0)
+	elemSizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(elemSize), 0)
 	arg := orderedArgs[tailIndex]
 	if literal, ok := arg.(*ast.ListLitExpr); ok {
-		lenValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(len(literal.Elems)), 0)
-		byteCount := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(uint64(len(literal.Elems))*elemSize), 0)
+		lenValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(len(literal.Elems)), 0)
+		byteCount := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(uint64(len(literal.Elems))*elemSize), 0)
 		return &packedEnumTailPayloadPlan{index: tailIndex, viewType: viewType, elemSizeValue: elemSizeValue, lenValue: lenValue, byteCount: byteCount, literal: literal}, nil
 	}
 	sourceType := s.exprType(arg)
@@ -246,23 +247,23 @@ func (s *functionState) preparePackedEnumTailPayloadPlan(variant *semantic.EnumV
 	if err != nil {
 		return nil, err
 	}
-	lenValue := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree("packed.tail.src.len"))
-	sourceData := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree("packed.tail.src.data"))
+	lenValue := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree("packed.tail.src.len"))
+	sourceData := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree("packed.tail.src.data"))
 	byteCount, err := s.emitCheckedElemByteCount(lenValue, elemSize, "packed.tail")
 	if err != nil {
 		return nil, err
 	}
 	return &packedEnumTailPayloadPlan{index: tailIndex, viewType: viewType, elemSizeValue: elemSizeValue, lenValue: lenValue, byteCount: byteCount, sourceData: sourceData}, nil
 }
-func (s *functionState) emitPackedEnumTailDataPtr(allocPtr llvmIRValueRef, rowSizeValue llvmIRValueRef) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedEnumTailDataPtr(allocPtr llvm.ValueRef, rowSizeValue llvm.ValueRef) (llvm.ValueRef, error) {
 	i8Type, err := s.g.lowerBuiltin("u8")
 	if err != nil {
 		return nil, err
 	}
-	indices := []llvmIRValueRef{rowSizeValue}
-	return llvmBuildGEP2(s.builder, i8Type, allocPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("packed.tail.data")), nil
+	indices := []llvm.ValueRef{rowSizeValue}
+	return llvm.BuildGEP2(s.builder, i8Type, allocPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("packed.tail.data")), nil
 }
-func (s *functionState) emitPackedEnumConstructorPayloadValue(variant *semantic.EnumVariant, index int, arg ast.Expr, tailPlan *packedEnumTailPayloadPlan, tailDataPtr llvmIRValueRef, storeValue llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedEnumConstructorPayloadValue(variant *semantic.EnumVariant, index int, arg ast.Expr, tailPlan *packedEnumTailPayloadPlan, tailDataPtr llvm.ValueRef, storeValue llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	if tailPlan != nil && index == tailPlan.index {
 		return s.emitPackedEnumTailPayloadValue(tailPlan, tailDataPtr)
 	}
@@ -289,7 +290,7 @@ func (s *functionState) emitPackedEnumConstructorPayloadValue(variant *semantic.
 // count — a later grow re-allocates in the ambient region instead of writing the store arena.
 // Elements are copied SHALLOWLY: handle/scalar/sview elements (every AST side-table today) are
 // self-contained; an element type that itself owns region storage still needs its own adoption.
-func (s *functionState) emitPackedEnumPayloadDArrayAdopt(argValue llvmIRValueRef, payloadType semantic.Type, storeValue llvmIRValueRef, enumType *semantic.EnumType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedEnumPayloadDArrayAdopt(argValue llvm.ValueRef, payloadType semantic.Type, storeValue llvm.ValueRef, enumType *semantic.EnumType) (llvm.ValueRef, error) {
 	darrayType, ok := payloadType.(*semantic.DArrayType)
 	if !ok || darrayType == nil {
 		return argValue, nil
@@ -301,8 +302,8 @@ func (s *functionState) emitPackedEnumPayloadDArrayAdopt(argValue llvmIRValueRef
 	if err != nil {
 		return nil, err
 	}
-	countValue := llvmBuildExtractValue(s.builder, argValue, 1, cStringFree("packed.payload.adopt.count"))
-	oldData := llvmBuildExtractValue(s.builder, argValue, 0, cStringFree("packed.payload.adopt.src"))
+	countValue := llvm.BuildExtractValue(s.builder, argValue, 1, cStringFree("packed.payload.adopt.count"))
+	oldData := llvm.BuildExtractValue(s.builder, argValue, 0, cStringFree("packed.payload.adopt.src"))
 	byteCount, err := s.emitCheckedElemByteCount(countValue, elemSize, "packed.payload.adopt")
 	if err != nil {
 		return nil, err
@@ -327,7 +328,7 @@ func (s *functionState) emitPackedEnumPayloadDArrayAdopt(argValue llvmIRValueRef
 	if err != nil {
 		return nil, err
 	}
-	newData := s.buildCall(allocLLVMType, allocCallee, []llvmIRValueRef{arenaValue, byteCount}, "packed.payload.adopt.alloc")
+	newData := s.buildCall(allocLLVMType, allocCallee, []llvm.ValueRef{arenaValue, byteCount}, "packed.payload.adopt.alloc")
 	if err := s.emitPackedEnumTailMemcpy(newData, oldData, byteCount); err != nil {
 		return nil, err
 	}
@@ -339,7 +340,7 @@ func (s *functionState) emitPackedEnumPayloadDArrayAdopt(argValue llvmIRValueRef
 	if err := s.emitDeepAdoptElementContainers(newData, countValue, darrayType.Elem, arenaValue, allocLLVMType, allocCallee); err != nil {
 		return nil, err
 	}
-	adopted := llvmBuildInsertValue(s.builder, argValue, newData, 0, cStringFree("packed.payload.adopt.data"))
-	adopted = llvmBuildInsertValue(s.builder, adopted, countValue, 2, cStringFree("packed.payload.adopt.cap"))
+	adopted := llvm.BuildInsertValue(s.builder, argValue, newData, 0, cStringFree("packed.payload.adopt.data"))
+	adopted = llvm.BuildInsertValue(s.builder, adopted, countValue, 2, cStringFree("packed.payload.adopt.cap"))
 	return adopted, nil
 }

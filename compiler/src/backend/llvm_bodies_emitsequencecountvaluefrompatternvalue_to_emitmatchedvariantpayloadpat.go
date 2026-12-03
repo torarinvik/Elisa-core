@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strconv"
 )
 
-func (s *functionState) emitSequenceCountValueFromPatternValue(actualValue llvmIRValueRef, actualType semantic.Type, originExpr ast.Expr, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitSequenceCountValueFromPatternValue(actualValue llvm.ValueRef, actualType semantic.Type, originExpr ast.Expr, name string) (llvm.ValueRef, error) {
 	actualType = semantic.StripAggregateStateType(actualType)
 	switch t := actualType.(type) {
 	case *semantic.ArrayType:
@@ -50,7 +51,7 @@ func (s *functionState) emitSequenceCountValueFromPatternValue(actualValue llvmI
 		return nil, fmt.Errorf("count pattern length is not implemented for %s", actualType.String())
 	}
 }
-func (s *functionState) emitCountMatchPatternTest(pattern ast.MatchPattern, actualValue llvmIRValueRef, actualType semantic.Type, originExpr ast.Expr, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) (bool, error) {
+func (s *functionState) emitCountMatchPatternTest(pattern ast.MatchPattern, actualValue llvm.ValueRef, actualType semantic.Type, originExpr ast.Expr, successBB llvm.BlockRef, failureBB llvm.BlockRef) (bool, error) {
 	expected, ok, err := countMatchPatternExpectedLen(pattern)
 	if !ok || err != nil {
 		return ok, err
@@ -67,14 +68,14 @@ func (s *functionState) emitCountMatchPatternTest(pattern ast.MatchPattern, actu
 	if err != nil {
 		return true, err
 	}
-	expectedValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(expected), 0)
-	countOK := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), countValue, expectedValue, cStringFree("match.count.ok"))
-	llvmBuildCondBr(s.builder, countOK, successBB, failureBB)
+	expectedValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(expected), 0)
+	countOK := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), countValue, expectedValue, cStringFree("match.count.ok"))
+	llvm.BuildCondBr(s.builder, countOK, successBB, failureBB)
 	return true, nil
 }
-func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, actualValue llvmIRValueRef, actualType semantic.Type, originExpr ast.Expr, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) error {
+func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, actualValue llvm.ValueRef, actualType semantic.Type, originExpr ast.Expr, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
 	if pattern == nil {
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return nil
 	}
 	if originExpr == nil && actualValue == nil {
@@ -104,21 +105,21 @@ func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, 
 		}
 	}
 	boundRest := restPattern != nil && restPattern.Name != ""
-	expectedLen := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(expectedCount), 0)
-	predicate := llvmIRIntPredicate(llvmIntEQ)
+	expectedLen := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(expectedCount), 0)
+	predicate := llvm.IntPredicate(llvm.IntEQ)
 	if hasRest {
-		predicate = llvmIRIntPredicate(llvmIntUGE)
+		predicate = llvm.IntPredicate(llvm.IntUGE)
 	}
-	lenOK := llvmBuildICmp(s.builder, predicate, countValue, expectedLen, cStringFree("match.list.len.ok"))
+	lenOK := llvm.BuildICmp(s.builder, predicate, countValue, expectedLen, cStringFree("match.list.len.ok"))
 	itemsBB := successBB
 	if expectedCount != 0 || boundRest {
-		itemsBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.list.items"))
+		itemsBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.list.items"))
 	}
-	llvmBuildCondBr(s.builder, lenOK, itemsBB, failureBB)
+	llvm.BuildCondBr(s.builder, lenOK, itemsBB, failureBB)
 	if expectedCount == 0 && !boundRest {
 		return nil
 	}
-	llvmPositionBuilderAtEnd(s.builder, itemsBB)
+	llvm.PositionBuilderAtEnd(s.builder, itemsBB)
 	if boundRest {
 		// docs/122 §5.3: bind the unmatched tail as a view (`[first, ...rest]`) — the
 		// whole-sequence view sliced from the fixed prefix to the runtime count, at the
@@ -129,14 +130,14 @@ func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, 
 	}
 	if expectedCount == 0 {
 		// Bound-rest-only pattern (`[...rest]`): no element tests — close the block.
-		llvmBuildBr(s.builder, successBB)
+		llvm.BuildBr(s.builder, successBB)
 		return nil
 	}
-	var sourceAlloca llvmIRValueRef
+	var sourceAlloca llvm.ValueRef
 	for i := 0; i < expectedCount; i++ {
 		elem := pattern.Elems[i]
 		var indexExpr ast.Expr
-		var elemValue llvmIRValueRef
+		var elemValue llvm.ValueRef
 		if actualValue == nil && originExpr != nil {
 			indexExpr = &ast.IndexExpr{
 				Position: elem.Pos(),
@@ -156,7 +157,7 @@ func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, 
 					return err
 				}
 			}
-			indexValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(i), 0)
+			indexValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(i), 0)
 			var err error
 			elemValue, _, err = s.emitIterLoopElementValue(nil, sourceAlloca, actualType, indexValue, "match.list")
 			if err != nil {
@@ -165,13 +166,13 @@ func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, 
 		}
 		nextSuccess := successBB
 		if i != expectedCount-1 {
-			nextSuccess = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.list.pattern.next"))
+			nextSuccess = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.list.pattern.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(elem, elemValue, nil, elemType, nil, indexExpr, nil, nextSuccess, failureBB); err != nil {
 			return err
 		}
 		if i != expectedCount-1 {
-			llvmPositionBuilderAtEnd(s.builder, nextSuccess)
+			llvm.PositionBuilderAtEnd(s.builder, nextSuccess)
 		}
 	}
 	return nil
@@ -181,7 +182,7 @@ func (s *functionState) emitListMatchPatternTest(pattern *ast.MatchListPattern, 
 // the entire matched value stored under the given name. Emitted unconditionally at the
 // pattern-test site — sound because the binding is only referable from the arm body,
 // which only runs when the whole pattern (and guard) matched.
-func (s *functionState) emitPatternAsBinding(name string, actualValue llvmIRValueRef, actualType semantic.Type, originExpr ast.Expr) error {
+func (s *functionState) emitPatternAsBinding(name string, actualValue llvm.ValueRef, actualType semantic.Type, originExpr ast.Expr) error {
 	if name == "" {
 		return nil
 	}
@@ -209,7 +210,7 @@ func (s *functionState) emitPatternAsBinding(name string, actualValue llvmIRValu
 // emitListRestBinding materializes the docs/122 §5.3 bound list rest: a read-only view
 // over the source's tail (`[prefixLen, count)`), stored into a fresh alloca and bound
 // under the rest name. Supports darray and view sources (through one non-null ref).
-func (s *functionState) emitListRestBinding(rest *ast.MatchRestPattern, actualValue llvmIRValueRef, actualType semantic.Type, elemType semantic.Type, originExpr ast.Expr, prefixLen int, countValue llvmIRValueRef, usizeLLVMType llvmIRTypeRef) error {
+func (s *functionState) emitListRestBinding(rest *ast.MatchRestPattern, actualValue llvm.ValueRef, actualType semantic.Type, elemType semantic.Type, originExpr ast.Expr, prefixLen int, countValue llvm.ValueRef, usizeLLVMType llvm.TypeRef) error {
 	restType, ok := semantic.RestViewTypeForSequence(actualType, elemType)
 	if !ok {
 		return fmt.Errorf("rest binding requires an array, darray, or view value, got %s", actualType.String())
@@ -232,10 +233,10 @@ func (s *functionState) emitListRestBinding(rest *ast.MatchRestPattern, actualVa
 		if err != nil {
 			return err
 		}
-		baseValue = llvmBuildLoad2(s.builder, innerLLVM, baseValue, cStringFree("match.rest.deref"))
+		baseValue = llvm.BuildLoad2(s.builder, innerLLVM, baseValue, cStringFree("match.rest.deref"))
 		baseType = inner
 	}
-	var wholeView llvmIRValueRef
+	var wholeView llvm.ValueRef
 	switch t := baseType.(type) {
 	case *semantic.DArrayType:
 		var err error
@@ -248,7 +249,7 @@ func (s *functionState) emitListRestBinding(rest *ast.MatchRestPattern, actualVa
 	default:
 		return fmt.Errorf("rest binding is not supported for %s values yet", actualType.String())
 	}
-	startValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(prefixLen), 0)
+	startValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(prefixLen), 0)
 	restValue, err := s.emitArenaViewSliceValue(wholeView, restType, startValue, countValue, "match.rest.view")
 	if err != nil {
 		return err
@@ -257,7 +258,7 @@ func (s *functionState) emitListRestBinding(rest *ast.MatchRestPattern, actualVa
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, restValue, alloca)
+	llvm.BuildStore(s.builder, restValue, alloca)
 	s.defineBinding(rest.Name, valueBinding{ptr: alloca, typ: restType})
 	return nil
 }

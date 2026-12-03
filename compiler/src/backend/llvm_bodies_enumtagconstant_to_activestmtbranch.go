@@ -4,18 +4,19 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
 const backendStaticEvalLoopIterationLimit = 100000
 
-func (s *functionState) enumTagConstant(enumType *semantic.EnumType, tag uint32) (llvmIRValueRef, error) {
+func (s *functionState) enumTagConstant(enumType *semantic.EnumType, tag uint32) (llvm.ValueRef, error) {
 	tagType, err := s.g.lowerEnumTagType(enumType)
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstInt(tagType, llvmIRUnsignedLongLong(tag), 0), nil
+	return llvm.ConstInt(tagType, llvm.UnsignedLongLong(tag), 0), nil
 }
 func (s *functionState) emitStaticIf(stmt *ast.StaticIfStmt) error {
 	branch, err := s.activeStmtBranch(stmt)

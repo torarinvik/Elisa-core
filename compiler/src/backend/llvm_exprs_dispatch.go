@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
 )
 
-func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil {
 		return nil, nil, fmt.Errorf("cannot emit nil expression")
 	}
@@ -41,7 +42,7 @@ func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvmIRV
 	}
 
 	var (
-		value llvmIRValueRef
+		value llvm.ValueRef
 		err   error
 	)
 
@@ -58,7 +59,7 @@ func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvmIRV
 		if lerr != nil {
 			return nil, nil, lerr
 		}
-		return llvmGetUndef(llvmType), actualType, nil
+		return llvm.GetUndef(llvmType), actualType, nil
 	case *ast.Ident:
 		if s.isUnboundImplicitPackedStoreIdent(n) {
 			storeType := actualType
@@ -212,7 +213,7 @@ func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvmIRV
 	}
 	return value, actualType, nil
 }
-func (s *functionState) emitExprBlock(expr *ast.ExprBlock, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitExprBlock(expr *ast.ExprBlock, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil {
 		return nil, nil, fmt.Errorf("invalid expression block")
 	}
@@ -259,7 +260,7 @@ func (s *functionState) emitExprBlock(expr *ast.ExprBlock, expected semantic.Typ
 // emitDivergingExprBlock emits a value-less branch block whose last statement leaves
 // (docs/119 §4.1: `else: return -1`). There is no value: the block ends terminated and
 // the enclosing ternary leaves this arm out of its phi.
-func (s *functionState) emitDivergingExprBlock(expr *ast.ExprBlock, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitDivergingExprBlock(expr *ast.ExprBlock, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	savedPackedStores := s.packedStores
 	s.packedStores = s.clonePackedStores()
 	s.pushScope()
@@ -285,10 +286,10 @@ func (s *functionState) emitDivergingExprBlock(expr *ast.ExprBlock, expected sem
 	s.discardScopeCleanups(scope)
 	return nil, expected, nil
 }
-func (s *functionState) emitMoveExpr(expr *ast.MoveExpr, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitMoveExpr(expr *ast.MoveExpr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	return s.emitMovedValue(expr.Operand, expected)
 }
-func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if binding, ok := s.lookupScopedMoveBinding(operand); ok {
 		value, err := s.loadValue(binding.ptr, binding.typ, binding.name)
 		if err != nil {
@@ -327,24 +328,24 @@ func (s *functionState) lookupScopedMoveBinding(expr ast.Expr) (scopedCleanupBin
 	}
 	return scopedCleanupBinding{}, false
 }
-func (s *functionState) buildCall(llvmFnType llvmIRTypeRef, callee llvmIRValueRef, args []llvmIRValueRef, name string) llvmIRValueRef {
+func (s *functionState) buildCall(llvmFnType llvm.TypeRef, callee llvm.ValueRef, args []llvm.ValueRef, name string) llvm.ValueRef {
 	argCount := len(args)
 	argPtr := llvmValueSlicePtr(args)
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	return llvmBuildCall2(s.builder, llvmFnType, callee, argPtr, llvmIRUnsigned(argCount), nameC)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	return llvm.BuildCall2(s.builder, llvmFnType, callee, argPtr, llvm.Unsigned(argCount), nameC)
 }
 
-func (s *functionState) buildTypedCall(llvmFnType llvmIRTypeRef, callee llvmIRValueRef, args []llvmIRValueRef, name string, fn *semantic.FuncType) llvmIRValueRef {
+func (s *functionState) buildTypedCall(llvmFnType llvm.TypeRef, callee llvm.ValueRef, args []llvm.ValueRef, name string, fn *semantic.FuncType) llvm.ValueRef {
 	call := s.buildCall(llvmFnType, callee, args, name)
 	if s != nil && s.g != nil {
 		if callConv, ok := s.g.llvmCallConvForFunc(fn); ok {
-			llvmSetInstructionCallConv(call, callConv)
+			llvm.SetInstructionCallConv(call, callConv)
 		}
 	}
 	return call
 }
-func (s *functionState) emitIdent(expr *ast.Ident) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIdent(expr *ast.Ident) (llvm.ValueRef, semantic.Type, error) {
 	if actualType := s.exprType(expr); semantic.IsNullType(actualType) {
 		return s.emitNullLiteral()
 	} else if viewType, ok := actualType.(*semantic.PackedVariantViewType); ok {

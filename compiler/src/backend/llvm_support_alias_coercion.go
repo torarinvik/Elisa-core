@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -62,12 +63,12 @@ func aliasSafeElemType(t semantic.Type, depth int) bool {
 
 // markElementDerivedPtr records an address inside a darray/view element buffer whose type is a
 // plain struct that is not alias-safe as a whole (it contains a header somewhere).
-func (s *functionState) markElementDerivedPtr(ptr llvmIRValueRef) {
+func (s *functionState) markElementDerivedPtr(ptr llvm.ValueRef) {
 	if s == nil || ptr == nil {
 		return
 	}
 	if s.elementDerivedPtrs == nil {
-		s.elementDerivedPtrs = map[llvmIRValueRef]bool{}
+		s.elementDerivedPtrs = map[llvm.ValueRef]bool{}
 	}
 	s.elementDerivedPtrs[ptr] = true
 }
@@ -78,7 +79,7 @@ func (s *functionState) markElementDerivedPtr(ptr llvmIRValueRef) {
 // when a sibling field is a darray), and a nested plain struct field stays element-derived.
 // Enum payloads are excluded: variants overlap, so a scalar slot of one variant may be a header
 // slot of another.
-func (s *functionState) propagateAliasSafeFieldPtr(objPtr, fieldPtr llvmIRValueRef, containerType, fieldType semantic.Type, pointerLike bool) {
+func (s *functionState) propagateAliasSafeFieldPtr(objPtr, fieldPtr llvm.ValueRef, containerType, fieldType semantic.Type, pointerLike bool) {
 	if s == nil || pointerLike || objPtr == nil || fieldPtr == nil {
 		return
 	}
@@ -120,11 +121,11 @@ const (
 )
 
 // tagDarrayHeaderLoad marks a darray header (data-pointer) load as not aliasing scalar element memory.
-func (s *functionState) tagDarrayHeaderLoad(load llvmIRValueRef) {
+func (s *functionState) tagDarrayHeaderLoad(load llvm.ValueRef) {
 	if s == nil || load == nil {
 		return
 	}
-	if llvmIsALoadInst(load) == nil {
+	if llvm.IsALoadInst(load) == nil {
 		return
 	}
 	s.attachAliasScopeMetadataWithNames(load, darrayAliasDomain, darrayAliasScopeHdr, []string{darrayAliasScopeElt})
@@ -132,18 +133,18 @@ func (s *functionState) tagDarrayHeaderLoad(load llvmIRValueRef) {
 
 // markAliasSafeElementPtr records a scalar-darray element address so subsequent loads/stores through
 // it get tagged with the "elt" scope (noalias "hdr") in loadValue/storeValue.
-func (s *functionState) markAliasSafeElementPtr(ptr llvmIRValueRef) {
+func (s *functionState) markAliasSafeElementPtr(ptr llvm.ValueRef) {
 	if s == nil || ptr == nil {
 		return
 	}
 	if s.aliasSafeElementPtrs == nil {
-		s.aliasSafeElementPtrs = map[llvmIRValueRef]bool{}
+		s.aliasSafeElementPtrs = map[llvm.ValueRef]bool{}
 	}
 	s.aliasSafeElementPtrs[ptr] = true
 }
 
 // tagDarrayElementAccess marks a scalar-darray element load/store as not aliasing header memory.
-func (s *functionState) tagDarrayElementAccess(inst llvmIRValueRef, ptr llvmIRValueRef) {
+func (s *functionState) tagDarrayElementAccess(inst llvm.ValueRef, ptr llvm.ValueRef) {
 	if s == nil || inst == nil || ptr == nil {
 		return
 	}
@@ -177,7 +178,7 @@ func (s *functionState) tagDarrayElementAccess(inst llvmIRValueRef, ptr llvmIRVa
 	}
 }
 
-func (s *functionState) markComprehensionElementPtr(object ast.Expr, ptr llvmIRValueRef) {
+func (s *functionState) markComprehensionElementPtr(object ast.Expr, ptr llvm.ValueRef) {
 	if s == nil || ptr == nil || s.comprehensionAliasContext == nil {
 		return
 	}
@@ -196,11 +197,11 @@ func (s *functionState) markComprehensionElementPtr(object ast.Expr, ptr llvmIRV
 		return
 	}
 	if s.comprehensionElementScopes == nil {
-		s.comprehensionElementScopes = map[llvmIRValueRef]comprehensionAliasAccess{}
+		s.comprehensionElementScopes = map[llvm.ValueRef]comprehensionAliasAccess{}
 	}
 	s.comprehensionElementScopes[ptr] = access
 }
-func (s *functionState) loweredEnumStorageType(enumType *semantic.EnumType) (llvmIRTypeRef, error) {
+func (s *functionState) loweredEnumStorageType(enumType *semantic.EnumType) (llvm.TypeRef, error) {
 	if enumType == nil {
 		return nil, fmt.Errorf("missing enum type")
 	}
@@ -209,7 +210,7 @@ func (s *functionState) loweredEnumStorageType(enumType *semantic.EnumType) (llv
 	}
 	return s.g.lowerType(enumType)
 }
-func (s *functionState) coercePackedEnumHandleValue(value llvmIRValueRef, actual semantic.Type, expected *semantic.EnumType) (llvmIRValueRef, bool, error) {
+func (s *functionState) coercePackedEnumHandleValue(value llvm.ValueRef, actual semantic.Type, expected *semantic.EnumType) (llvm.ValueRef, bool, error) {
 	if s == nil || s.g == nil || expected == nil || !expected.Packed {
 		return nil, false, nil
 	}
@@ -234,7 +235,7 @@ func runtimeIndexedElemType(t semantic.Type) (semantic.Type, bool) {
 		return nil, false
 	}
 }
-func (s *functionState) loadValue(ptr llvmIRValueRef, t semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) loadValue(ptr llvm.ValueRef, t semantic.Type, name string) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerType(t)
 	if err != nil {
 		return nil, err
@@ -242,7 +243,7 @@ func (s *functionState) loadValue(ptr llvmIRValueRef, t semantic.Type, name stri
 	if err := s.emitDebugPointerDerefGuard(ptr); err != nil {
 		return nil, err
 	}
-	load := llvmBuildLoad2(s.builder, llvmType, ptr, cStringFree(name))
+	load := llvm.BuildLoad2(s.builder, llvmType, ptr, cStringFree(name))
 	s.tagDarrayElementAccess(load, ptr)
 	return load, nil
 }
@@ -260,57 +261,57 @@ const derefGuardNearNullLimit = 0x10000
 // the offending address recorded into the -ftrace ring, instead of letting them surface
 // later as a SIGSEGV on a derived bad address. Compile-time-valid addresses (allocas,
 // globals, constants) are skipped.
-func (s *functionState) emitDebugPointerDerefGuard(ptr llvmIRValueRef) error {
+func (s *functionState) emitDebugPointerDerefGuard(ptr llvm.ValueRef) error {
 	if s == nil || s.g == nil || !s.g.forceBoundsCheck {
 		return nil
 	}
 	if s.builder == nil || s.fnValue == nil || ptr == nil {
 		return nil
 	}
-	if llvmValueIsTriviallyValidPtr(ptr) != 0 {
+	if llvm.ValueIsTriviallyValidPtr(ptr) != 0 {
 		return nil
 	}
-	i64 := llvmInt64TypeInContext(s.g.context)
-	ptrInt := llvmBuildPtrToInt(s.builder, ptr, i64, cStringFree("pg.addr"))
-	limit := llvmConstInt(i64, llvmIRUnsignedLongLong(derefGuardNearNullLimit), 0)
-	valid := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGE), ptrInt, limit, cStringFree("pg.valid"))
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pg.ok"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pg.fail"))
-	llvmBuildCondBr(s.builder, valid, okBB, failBB)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	i64 := llvm.Int64TypeInContext(s.g.context)
+	ptrInt := llvm.BuildPtrToInt(s.builder, ptr, i64, cStringFree("pg.addr"))
+	limit := llvm.ConstInt(i64, llvm.UnsignedLongLong(derefGuardNearNullLimit), 0)
+	valid := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGE), ptrInt, limit, cStringFree("pg.valid"))
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pg.ok"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("pg.fail"))
+	llvm.BuildCondBr(s.builder, valid, okBB, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if s.g.emitTrace && s.g.trace != nil {
 		s.g.trace.recordValue(s, 0, "deref.nullptr", ptrInt, s.g.namedType("usize"))
 	}
 	if err := s.emitTrapUnreachable("pg.trap"); err != nil {
 		return err
 	}
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	return nil
 }
 
 // resizeUnsignedInt resizes an integer value to the target integer type (zext when widening,
 // trunc when narrowing, no-op at equal width) — the docs/82 handle-boundary cast.
-func (s *functionState) resizeUnsignedInt(value llvmIRValueRef, target llvmIRTypeRef, name string) llvmIRValueRef {
-	fromBits := llvmGetIntTypeWidth(llvmTypeOf(value))
-	toBits := llvmGetIntTypeWidth(target)
+func (s *functionState) resizeUnsignedInt(value llvm.ValueRef, target llvm.TypeRef, name string) llvm.ValueRef {
+	fromBits := llvm.GetIntTypeWidth(llvm.TypeOf(value))
+	toBits := llvm.GetIntTypeWidth(target)
 	switch {
 	case fromBits < toBits:
-		return llvmBuildZExt(s.builder, value, target, cStringFree(name))
+		return llvm.BuildZExt(s.builder, value, target, cStringFree(name))
 	case fromBits > toBits:
-		return llvmBuildTrunc(s.builder, value, target, cStringFree(name))
+		return llvm.BuildTrunc(s.builder, value, target, cStringFree(name))
 	default:
 		return value
 	}
 }
 
-func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, expected semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, expected semantic.Type) (llvm.ValueRef, error) {
 	if expected == nil || actual == nil || semantic.SameType(actual, expected) {
 		return value, nil
 	}
 	// docs/82: a packed enum's opaque handle may be narrower/wider than the u32 the store runtime
 	// traffics in (`layout(handle: uN)`). Coerce integer ↔ handle at the boundary with an
 	// unsigned int resize; same-width is a no-op.
-	if value != nil && llvmGetTypeKind(llvmTypeOf(value)) == llvmIntegerTypeKind {
+	if value != nil && llvm.GetTypeKind(llvm.TypeOf(value)) == llvm.IntegerTypeKind {
 		if expectedEnum, ok := semantic.StripAggregateStateType(expected).(*semantic.EnumType); ok && expectedEnum != nil && expectedEnum.Packed && isNumericType(actual) {
 			handleType, err := s.g.lowerType(expectedEnum)
 			if err != nil {
@@ -323,7 +324,7 @@ func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, 
 			if err != nil {
 				return nil, err
 			}
-			if llvmGetTypeKind(expectedLLVM) == llvmIntegerTypeKind {
+			if llvm.GetTypeKind(expectedLLVM) == llvm.IntegerTypeKind {
 				return s.resizeUnsignedInt(value, expectedLLVM, "handle.resize"), nil
 			}
 		}
@@ -354,20 +355,20 @@ func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, 
 		if err != nil {
 			return nil, err
 		}
-		return llvmGetUndef(llvmType), nil
+		return llvm.GetUndef(llvmType), nil
 	}
 	if expectedBuiltin, ok := expected.(*semantic.BuiltinType); ok && expectedBuiltin.Name == "bool" {
 		actualLLVM, err := s.g.lowerType(actual)
 		if err != nil {
 			return nil, err
 		}
-		zero := llvmConstNull(actualLLVM)
+		zero := llvm.ConstNull(actualLLVM)
 		if isFloatType(actual) {
 			// C truthiness treats NaN as nonzero. Use unordered-not-equal so
 			// `if (nan)` remains true instead of using ordered-not-equal.
-			return llvmBuildFCmp(s.builder, llvmIRRealPredicate(llvmRealUNE), value, zero, cStringFree("tobool")), nil
+			return llvm.BuildFCmp(s.builder, llvm.RealPredicate(llvm.RealUNE), value, zero, cStringFree("tobool")), nil
 		}
-		return llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), value, zero, cStringFree("tobool")), nil
+		return llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), value, zero, cStringFree("tobool")), nil
 	}
 	if expectedErrSet, ok := expected.(*semantic.ErrorSetType); ok {
 		if actualErrSet, ok := actual.(*semantic.ErrorSetType); ok {
@@ -383,7 +384,7 @@ func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, 
 			if err != nil {
 				return nil, err
 			}
-			return llvmBuildIntToPtr(s.builder, value, expectedLLVM, cStringFree("addrspace.inttoptr")), nil
+			return llvm.BuildIntToPtr(s.builder, value, expectedLLVM, cStringFree("addrspace.inttoptr")), nil
 		}
 	}
 	if expectedAddr, ok := expected.(*semantic.AddressSpaceType); ok {
@@ -494,13 +495,13 @@ func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, 
 		return value, nil
 	}
 	if semantic.IsNullType(actual) && isPointerLikeType(expected) {
-		return llvmConstNull(expectedLLVM), nil
+		return llvm.ConstNull(expectedLLVM), nil
 	}
 	if isNumericCastType(actual) && isNumericCastType(expected) {
 		return s.coerceNumericValue(value, actual, expected)
 	}
 	if isPointerLikeType(actual) && isNumericCastType(expected) {
-		return llvmBuildPtrToInt(s.builder, value, expectedLLVM, cStringFree("ptrtoint")), nil
+		return llvm.BuildPtrToInt(s.builder, value, expectedLLVM, cStringFree("ptrtoint")), nil
 	}
 	if isNumericCastType(actual) && isPointerLikeType(expected) {
 		// LLVM requires integer-typed input for inttoptr; float->ptr must lower
@@ -514,9 +515,9 @@ func (s *functionState) coerceValue(value llvmIRValueRef, actual semantic.Type, 
 			if err != nil {
 				return nil, err
 			}
-			return llvmBuildIntToPtr(s.builder, coerced, expectedLLVM, cStringFree("inttoptr")), nil
+			return llvm.BuildIntToPtr(s.builder, coerced, expectedLLVM, cStringFree("inttoptr")), nil
 		}
-		return llvmBuildIntToPtr(s.builder, value, expectedLLVM, cStringFree("inttoptr")), nil
+		return llvm.BuildIntToPtr(s.builder, value, expectedLLVM, cStringFree("inttoptr")), nil
 	}
 	return value, nil
 }

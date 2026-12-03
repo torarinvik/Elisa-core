@@ -2,140 +2,9 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <string.h>
-#include <llvm-c/Core.h>
-
-// elisa_coreDisjointMDString / Node mirror the helpers in
-// llvm_exprs_llvmvalueiszeroconstant_*.go, duplicated here because cgo C
-// definitions are per-file. They build the alias-scope metadata graph used to
-// stamp disjoint-parameter element accesses (docs/84 §3.3 Increment 3b).
-static LLVMMetadataRef elisa_coreDisjointMDString(LLVMContextRef ctx, const char* value) {
-	if (value == NULL) {
-		return LLVMMDStringInContext2(ctx, "", 0);
-	}
-	return LLVMMDStringInContext2(ctx, value, strlen(value));
-}
-
-static LLVMMetadataRef elisa_coreDisjointDomain(LLVMContextRef ctx, const char* domainName) {
-	LLVMMetadataRef operands[1];
-	operands[0] = elisa_coreDisjointMDString(ctx, domainName);
-	return LLVMMDNodeInContext2(ctx, operands, 1);
-}
-
-static LLVMMetadataRef elisa_coreDisjointScope(LLVMContextRef ctx, LLVMMetadataRef domain, const char* scopeName) {
-	LLVMMetadataRef operands[2];
-	operands[0] = elisa_coreDisjointMDString(ctx, scopeName);
-	operands[1] = domain;
-	return LLVMMDNodeInContext2(ctx, operands, 2);
-}
-
-static void elisa_coreDisjointSetMD(LLVMValueRef inst, LLVMContextRef ctx, const char* kindName, LLVMMetadataRef* scopes, size_t count) {
-	if (inst == NULL || ctx == NULL || kindName == NULL || count == 0) {
-		return;
-	}
-	LLVMMetadataRef list = LLVMMDNodeInContext2(ctx, scopes, count);
-	LLVMValueRef listValue = LLVMMetadataAsValue(ctx, list);
-	LLVMSetMetadata(inst, LLVMGetMDKindIDInContext(ctx, kindName, strlen(kindName)), listValue);
-}
-
-// elisa_coreAttachDisjointParamScope stamps one element load/store with its own
-// alias.scope (aliasScopeName) and a noalias list of N sibling scope names, all in
-// a single domain (domainName). One domain per disjoint group is mandatory for
-// LLVM's LoopAccessAnalysis memcheck elision (docs/84 §3.3 caveat b).
-//
-// Fail-closed: if either the own scope is empty/NULL or the sibling list is empty,
-// NOTHING is stamped. A tagged access must always carry BOTH lists in the same
-// domain; emitting alias.scope without the sibling noalias keeps all guards
-// silently (caveat a), so we refuse to emit a half-tag.
-static void elisa_coreAttachDisjointParamScope(LLVMValueRef inst, LLVMContextRef ctx,
-	const char* domainName, const char* aliasScopeName,
-	const char** noAliasScopeNames, size_t noAliasCount) {
-	if (inst == NULL || ctx == NULL || domainName == NULL || aliasScopeName == NULL) {
-		return;
-	}
-	if (aliasScopeName[0] == '\0' || noAliasCount == 0 || noAliasScopeNames == NULL) {
-		return;
-	}
-	LLVMMetadataRef domain = elisa_coreDisjointDomain(ctx, domainName);
-
-	LLVMMetadataRef ownScope[1];
-	ownScope[0] = elisa_coreDisjointScope(ctx, domain, aliasScopeName);
-	elisa_coreDisjointSetMD(inst, ctx, "alias.scope", ownScope, 1);
-
-	LLVMMetadataRef* siblings = (LLVMMetadataRef*)malloc(sizeof(LLVMMetadataRef) * noAliasCount);
-	if (siblings == NULL) {
-		return;
-	}
-	size_t n = 0;
-	for (size_t i = 0; i < noAliasCount; i++) {
-		if (noAliasScopeNames[i] == NULL || noAliasScopeNames[i][0] == '\0') {
-			continue;
-		}
-		siblings[n++] = elisa_coreDisjointScope(ctx, domain, noAliasScopeNames[i]);
-	}
-	if (n != 0) {
-		elisa_coreDisjointSetMD(inst, ctx, "noalias", siblings, n);
-	}
-	free(siblings);
-}
-
-// elisa_coreAttachDarrayAndDisjointParamScope stamps one element load/store with
-// BOTH alias-scope domains used for darray element accesses:
-//   - the shared darray hdr-vs-elt domain (keeps header/data-ptr hoisting), and
-//   - the per-function disjoint-param domain (lets LAA prove cross-param NoAlias).
-//
-// LLVM has one `!alias.scope` and one `!noalias` attachment slot per instruction, so
-// preserving both domains means building combined lists in one call rather than
-// setting metadata twice. Fail-closed for the disjoint half: if the param scope or
-// sibling list is missing, emit nothing here and let the Go caller use the shared
-// darray-only path instead.
-static void elisa_coreAttachDarrayAndDisjointParamScope(LLVMValueRef inst, LLVMContextRef ctx,
-	const char* darrayDomainName, const char* darrayAliasScopeName, const char* darrayNoAliasScopeName,
-	const char* disjointDomainName, const char* disjointAliasScopeName,
-	const char** disjointNoAliasScopeNames, size_t disjointNoAliasCount) {
-	if (inst == NULL || ctx == NULL ||
-		darrayDomainName == NULL || darrayAliasScopeName == NULL || darrayNoAliasScopeName == NULL ||
-		disjointDomainName == NULL || disjointAliasScopeName == NULL ||
-		disjointNoAliasScopeNames == NULL || disjointNoAliasCount == 0) {
-		return;
-	}
-	if (darrayAliasScopeName[0] == '\0' || darrayNoAliasScopeName[0] == '\0' ||
-		disjointAliasScopeName[0] == '\0') {
-		return;
-	}
-
-	LLVMMetadataRef darrayDomain = elisa_coreDisjointDomain(ctx, darrayDomainName);
-	LLVMMetadataRef disjointDomain = elisa_coreDisjointDomain(ctx, disjointDomainName);
-
-	LLVMMetadataRef* noAliasScopes = (LLVMMetadataRef*)malloc(sizeof(LLVMMetadataRef) * (disjointNoAliasCount + 1));
-	if (noAliasScopes == NULL) {
-		return;
-	}
-
-	LLVMMetadataRef aliasScopes[2];
-	aliasScopes[0] = elisa_coreDisjointScope(ctx, darrayDomain, darrayAliasScopeName);
-	aliasScopes[1] = elisa_coreDisjointScope(ctx, disjointDomain, disjointAliasScopeName);
-	size_t n = 0;
-	noAliasScopes[n++] = elisa_coreDisjointScope(ctx, darrayDomain, darrayNoAliasScopeName);
-	for (size_t i = 0; i < disjointNoAliasCount; i++) {
-		if (disjointNoAliasScopeNames[i] == NULL || disjointNoAliasScopeNames[i][0] == '\0') {
-			continue;
-		}
-		noAliasScopes[n++] = elisa_coreDisjointScope(ctx, disjointDomain, disjointNoAliasScopeNames[i]);
-	}
-	if (n > 1) {
-		elisa_coreDisjointSetMD(inst, ctx, "alias.scope", aliasScopes, 2);
-		elisa_coreDisjointSetMD(inst, ctx, "noalias", noAliasScopes, n);
-	}
-	free(noAliasScopes);
-}
-*/
-import "C"
-
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"sort"
@@ -149,7 +18,7 @@ type disjointParamScope struct {
 	// direct pointer for memory-class params). It is the shadowing-proof identity key:
 	// a local that shadows the param name rebinds to a DIFFERENT pointer, so the
 	// equality check at the index site fails and we fall back to the shared elt scope.
-	alloca C.LLVMValueRef
+	alloca llvm.ValueRef
 	// ownScope is this param's distinct element scope name (e.g. "elt.p0").
 	ownScope string
 	// siblingScopes are the scope names of the OTHER container params this one is
@@ -162,7 +31,7 @@ type disjointParamScope struct {
 type disjointParamScopeState struct {
 	domain   string
 	byParam  map[int]*disjointParamScope
-	byAlloca map[C.LLVMValueRef]*disjointParamScope
+	byAlloca map[llvm.ValueRef]*disjointParamScope
 }
 
 // initDisjointParamScopes computes, once per function body, the per-parameter alias
@@ -208,7 +77,7 @@ func (s *functionState) initDisjointParamScopes() {
 	st := &disjointParamScopeState{
 		domain:   fmt.Sprintf("elisa.disjoint.%s.aa", sanitizeIdentifier(s.decl.Name)),
 		byParam:  map[int]*disjointParamScope{},
-		byAlloca: map[C.LLVMValueRef]*disjointParamScope{},
+		byAlloca: map[llvm.ValueRef]*disjointParamScope{},
 	}
 	for _, idx := range group {
 		// Only a container-ref param to a numeric-element darray is eligible: the inner
@@ -271,7 +140,7 @@ func (s *functionState) disjointParamHasNumericElems(paramIndex int) bool {
 
 // recordDisjointParamAlloca binds a parameter's LLVM alloca (its shadowing-proof
 // identity) to its assigned scope, after the param has been bound at body setup.
-func (s *functionState) recordDisjointParamAlloca(paramIndex int, alloca C.LLVMValueRef) {
+func (s *functionState) recordDisjointParamAlloca(paramIndex int, alloca llvm.ValueRef) {
 	if s == nil || s.disjointScopes == nil || alloca == nil {
 		return
 	}
@@ -319,72 +188,72 @@ func stripBackendParens(e ast.Expr) ast.Expr {
 // alias.scope + sibling noalias metadata (docs/84 §3.3). The both-lists-same-domain
 // invariant is enforced in the C helper (it refuses to emit alias.scope without a
 // non-empty sibling noalias list).
-func (s *functionState) tagDisjointParamElementAccess(inst C.LLVMValueRef, scope *disjointParamScope) {
+func (s *functionState) tagDisjointParamElementAccess(inst llvm.ValueRef, scope *disjointParamScope) {
 	if s == nil || s.g == nil || inst == nil || scope == nil || s.disjointScopes == nil {
 		return
 	}
 	if scope.ownScope == "" || len(scope.siblingScopes) == 0 {
 		return
 	}
-	if C.LLVMIsALoadInst(inst) == nil && C.LLVMIsAStoreInst(inst) == nil {
+	if llvm.IsALoadInst(inst) == nil && llvm.IsAStoreInst(inst) == nil {
 		return
 	}
 	domainC := cString(s.disjointScopes.domain)
-	defer C.free(unsafe.Pointer(domainC))
+	defer llvm.Free(unsafe.Pointer(domainC))
 	ownC := cString(scope.ownScope)
-	defer C.free(unsafe.Pointer(ownC))
+	defer llvm.Free(unsafe.Pointer(ownC))
 
-	cStrs := make([]*C.char, len(scope.siblingScopes))
+	cStrs := make([]*llvm.Char, len(scope.siblingScopes))
 	for i, name := range scope.siblingScopes {
 		cStrs[i] = cString(name)
 	}
 	defer func() {
 		for _, p := range cStrs {
-			C.free(unsafe.Pointer(p))
+			llvm.Free(unsafe.Pointer(p))
 		}
 	}()
-	siblingPtr := (**C.char)(unsafe.Pointer(&cStrs[0]))
-	C.elisa_coreAttachDisjointParamScope(inst, s.g.context, domainC, ownC, siblingPtr, C.size_t(len(cStrs)))
+	siblingPtr := (**llvm.Char)(unsafe.Pointer(&cStrs[0]))
+	llvm.AttachDisjointParamScope(inst, s.g.context, domainC, ownC, siblingPtr, llvm.Size(len(cStrs)))
 }
 
 // tagDarrayAndDisjointParamElementAccess stamps an element load/store with both the
 // shared darray hdr/elt metadata and the per-param disjoint metadata in one combined
 // metadata list. Calling the two stampers separately would overwrite the single
 // `alias.scope` / `noalias` slots on the instruction.
-func (s *functionState) tagDarrayAndDisjointParamElementAccess(inst C.LLVMValueRef, scope *disjointParamScope) {
+func (s *functionState) tagDarrayAndDisjointParamElementAccess(inst llvm.ValueRef, scope *disjointParamScope) {
 	if s == nil || s.g == nil || inst == nil || scope == nil || s.disjointScopes == nil {
 		return
 	}
 	if scope.ownScope == "" || len(scope.siblingScopes) == 0 {
 		return
 	}
-	if C.LLVMIsALoadInst(inst) == nil && C.LLVMIsAStoreInst(inst) == nil {
+	if llvm.IsALoadInst(inst) == nil && llvm.IsAStoreInst(inst) == nil {
 		return
 	}
 	darrayDomainC := cString(darrayAliasDomain)
-	defer C.free(unsafe.Pointer(darrayDomainC))
+	defer llvm.Free(unsafe.Pointer(darrayDomainC))
 	darrayAliasC := cString(darrayAliasScopeElt)
-	defer C.free(unsafe.Pointer(darrayAliasC))
+	defer llvm.Free(unsafe.Pointer(darrayAliasC))
 	darrayNoAliasC := cString(darrayAliasScopeHdr)
-	defer C.free(unsafe.Pointer(darrayNoAliasC))
+	defer llvm.Free(unsafe.Pointer(darrayNoAliasC))
 	disjointDomainC := cString(s.disjointScopes.domain)
-	defer C.free(unsafe.Pointer(disjointDomainC))
+	defer llvm.Free(unsafe.Pointer(disjointDomainC))
 	disjointAliasC := cString(scope.ownScope)
-	defer C.free(unsafe.Pointer(disjointAliasC))
+	defer llvm.Free(unsafe.Pointer(disjointAliasC))
 
-	cStrs := make([]*C.char, len(scope.siblingScopes))
+	cStrs := make([]*llvm.Char, len(scope.siblingScopes))
 	for i, name := range scope.siblingScopes {
 		cStrs[i] = cString(name)
 	}
 	defer func() {
 		for _, p := range cStrs {
-			C.free(unsafe.Pointer(p))
+			llvm.Free(unsafe.Pointer(p))
 		}
 	}()
-	siblingPtr := (**C.char)(unsafe.Pointer(&cStrs[0]))
-	C.elisa_coreAttachDarrayAndDisjointParamScope(
+	siblingPtr := (**llvm.Char)(unsafe.Pointer(&cStrs[0]))
+	llvm.AttachDarrayAndDisjointParamScope(
 		inst, s.g.context,
 		darrayDomainC, darrayAliasC, darrayNoAliasC,
-		disjointDomainC, disjointAliasC, siblingPtr, C.size_t(len(cStrs)),
+		disjointDomainC, disjointAliasC, siblingPtr, llvm.Size(len(cStrs)),
 	)
 }

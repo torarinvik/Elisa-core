@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -46,7 +47,7 @@ func (s *functionState) invalidatePackedCommonFieldValuesExpr(expr ast.Expr) {
 		s.invalidatePackedCommonFieldValues(path)
 	}
 }
-func (s *functionState) updatePackedVariantViewDecodedPtr(name string, ptr llvmIRValueRef) {
+func (s *functionState) updatePackedVariantViewDecodedPtr(name string, ptr llvm.ValueRef) {
 	if name == "" || ptr == nil {
 		return
 	}
@@ -57,7 +58,7 @@ func (s *functionState) updatePackedVariantViewDecodedPtr(name string, ptr llvmI
 				continue
 			}
 			binding.ptr = ptr
-			binding.ptrBlock = llvmGetInsertBlock(s.builder)
+			binding.ptrBlock = llvm.GetInsertBlock(s.builder)
 			scope.packedViewBinding = binding
 			return
 		}
@@ -70,7 +71,7 @@ func (s *functionState) updatePackedVariantViewDecodedPtr(name string, ptr llvmI
 		return
 	}
 }
-func (s *functionState) lookupPackedEnumStorage(name string, enumType *semantic.EnumType) (llvmIRValueRef, bool) {
+func (s *functionState) lookupPackedEnumStorage(name string, enumType *semantic.EnumType) (llvm.ValueRef, bool) {
 	if name == "" || enumType == nil || !enumType.Packed {
 		return nil, false
 	}
@@ -79,7 +80,7 @@ func (s *functionState) lookupPackedEnumStorage(name string, enumType *semantic.
 		if !ok {
 			continue
 		}
-		if binding.typ == enumType && binding.ptr != nil && (binding.block == nil || binding.block == llvmGetInsertBlock(s.builder)) {
+		if binding.typ == enumType && binding.ptr != nil && (binding.block == nil || binding.block == llvm.GetInsertBlock(s.builder)) {
 			return binding.ptr, true
 		}
 	}
@@ -170,10 +171,10 @@ func (s *functionState) invalidatePackedEnumStoreOriginExpr(expr ast.Expr) {
 		s.invalidatePackedEnumStoreOrigin(path)
 	}
 }
-func (s *functionState) emitConstValue(value semantic.ConstValue) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitConstValue(value semantic.ConstValue) (llvm.ValueRef, semantic.Type, error) {
 	return s.emitConstValueWithType(value, nil)
 }
-func (s *functionState) emitConstValueWithType(value semantic.ConstValue, actual semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitConstValueWithType(value semantic.ConstValue, actual semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	switch value.Kind {
 	case semantic.ConstInt:
 		resultType := actual
@@ -184,7 +185,7 @@ func (s *functionState) emitConstValueWithType(value semantic.ConstValue, actual
 		if err != nil {
 			return nil, nil, err
 		}
-		return llvmConstInt(llvmType, llvmIRUnsignedLongLong(value.Int), boolToLLVMBool(value.Int < 0)), resultType, nil
+		return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(value.Int), boolToLLVMBool(value.Int < 0)), resultType, nil
 	case semantic.ConstFloat:
 		resultType := actual
 		if resultType == nil || semantic.IsInvalidType(resultType) {
@@ -194,17 +195,17 @@ func (s *functionState) emitConstValueWithType(value semantic.ConstValue, actual
 		if err != nil {
 			return nil, nil, err
 		}
-		return llvmConstReal(llvmType, llvmIRDouble(value.Float)), resultType, nil
+		return llvm.ConstReal(llvmType, llvm.Double(value.Float)), resultType, nil
 	case semantic.ConstBool:
 		llvmType, err := s.g.lowerBuiltin("bool")
 		if err != nil {
 			return nil, nil, err
 		}
-		var raw llvmIRUnsignedLongLong
+		var raw llvm.UnsignedLongLong
 		if value.Bool {
 			raw = 1
 		}
-		return llvmConstInt(llvmType, raw, 0), s.g.namedType("bool"), nil
+		return llvm.ConstInt(llvmType, raw, 0), s.g.namedType("bool"), nil
 	case semantic.ConstString:
 		// Preserve a declared view's aggregate ABI when materializing a named
 		// constant. A raw pointer is only the representation of a C string.
@@ -216,14 +217,14 @@ func (s *functionState) emitConstValueWithType(value semantic.ConstValue, actual
 		return nil, nil, fmt.Errorf("unsupported const kind %d", value.Kind)
 	}
 }
-func (s *functionState) zeroValue(t semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) zeroValue(t semantic.Type) (llvm.ValueRef, error) {
 	llvmType, err := s.g.lowerType(t)
 	if err != nil {
 		return nil, err
 	}
-	return llvmConstNull(llvmType), nil
+	return llvm.ConstNull(llvmType), nil
 }
-func (s *functionState) ensureTrapFunction() (llvmIRValueRef, error) {
+func (s *functionState) ensureTrapFunction() (llvm.ValueRef, error) {
 	if value, ok := s.g.functions["llvm.trap"]; ok {
 		return value, nil
 	}
@@ -238,12 +239,12 @@ func (s *functionState) emitTrapUnreachable(name string) error {
 	}
 	// The intrinsic is already declared in this module. Reuse its LLVM type
 	// instead of retaining a fresh semantic signature for every trap site.
-	trapType := llvmGlobalGetValueType(trapFn)
+	trapType := llvm.GlobalGetValueType(trapFn)
 	s.buildCall(trapType, trapFn, nil, "")
-	llvmBuildUnreachable(s.builder)
+	llvm.BuildUnreachable(s.builder)
 	return nil
 }
-func (s *functionState) ensureAbortFunction() (llvmIRValueRef, *semantic.FuncType, error) {
+func (s *functionState) ensureAbortFunction() (llvm.ValueRef, *semantic.FuncType, error) {
 	voidType := s.g.namedType("void")
 	fnType := &semantic.FuncType{Name: "abort", Return: voidType}
 	value, err := s.g.ensureFunctionDeclared("abort", fnType)
@@ -252,7 +253,7 @@ func (s *functionState) ensureAbortFunction() (llvmIRValueRef, *semantic.FuncTyp
 	}
 	return value, fnType, nil
 }
-func (s *functionState) ensurePrintfFunction() (llvmIRValueRef, *semantic.FuncType, error) {
+func (s *functionState) ensurePrintfFunction() (llvm.ValueRef, *semantic.FuncType, error) {
 	voidType := s.g.namedType("void")
 	intType := s.g.namedType("int")
 	u8RefType := &semantic.RefType{Elem: s.g.namedType("u8"), State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -278,7 +279,7 @@ func (s *functionState) ensurePrintfFunction() (llvmIRValueRef, *semantic.FuncTy
 	}
 	return nil, nil, firstErr
 }
-func (s *functionState) ensureBacktraceFunction() (llvmIRValueRef, *semantic.FuncType, error) {
+func (s *functionState) ensureBacktraceFunction() (llvm.ValueRef, *semantic.FuncType, error) {
 	intType := s.g.namedType("int")
 	voidRefType := &semantic.RefType{Elem: s.g.namedType("void"), State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	fnType := &semantic.FuncType{Name: "backtrace", Params: []semantic.Type{voidRefType, intType}, Return: intType}
@@ -288,7 +289,7 @@ func (s *functionState) ensureBacktraceFunction() (llvmIRValueRef, *semantic.Fun
 	}
 	return value, fnType, nil
 }
-func (s *functionState) ensureBacktraceSymbolsFDFunction() (llvmIRValueRef, *semantic.FuncType, error) {
+func (s *functionState) ensureBacktraceSymbolsFDFunction() (llvm.ValueRef, *semantic.FuncType, error) {
 	voidType := s.g.namedType("void")
 	intType := s.g.namedType("int")
 	voidRefType := &semantic.RefType{Elem: s.g.namedType("void"), State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -334,17 +335,17 @@ func (s *functionState) emitPanicWithBacktrace(pos lexer.Pos, message ast.Expr) 
 	if err != nil {
 		return err
 	}
-	lineValue := llvmConstInt(intLLVMType, llvmIRUnsignedLongLong(pos.Line), 0)
-	colValue := llvmConstInt(intLLVMType, llvmIRUnsignedLongLong(pos.Col), 0)
+	lineValue := llvm.ConstInt(intLLVMType, llvm.UnsignedLongLong(pos.Line), 0)
+	colValue := llvm.ConstInt(intLLVMType, llvm.UnsignedLongLong(pos.Col), 0)
 	reportFn, reportType, err := s.ensurePanicReportFunction()
 	if err != nil {
 		return err
 	}
-	s.buildCall(reportType, reportFn, []llvmIRValueRef{filePtr, lineValue, colValue, messagePtr}, "")
-	llvmBuildUnreachable(s.builder)
+	s.buildCall(reportType, reportFn, []llvm.ValueRef{filePtr, lineValue, colValue, messagePtr}, "")
+	llvm.BuildUnreachable(s.builder)
 	return nil
 }
-func (s *functionState) coercePanicMessageToCString(value llvmIRValueRef, valueType semantic.Type, fallback llvmIRValueRef) (llvmIRValueRef, bool, error) {
+func (s *functionState) coercePanicMessageToCString(value llvm.ValueRef, valueType semantic.Type, fallback llvm.ValueRef) (llvm.ValueRef, bool, error) {
 	refType, ok := valueType.(*semantic.RefType)
 	if !ok || !semantic.SameType(refType.Elem, s.g.namedType("u8")) {
 		return fallback, false, nil
@@ -354,8 +355,8 @@ func (s *functionState) coercePanicMessageToCString(value llvmIRValueRef, valueT
 		return nil, false, err
 	}
 	if refType.State == semantic.RefStateNullable {
-		isNull := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), value, llvmConstNull(llvmType), cStringFree("panic.message.is_null"))
-		value = llvmBuildSelect(s.builder, isNull, fallback, value, cStringFree("panic.message.ptr"))
+		isNull := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), value, llvm.ConstNull(llvmType), cStringFree("panic.message.is_null"))
+		value = llvm.BuildSelect(s.builder, isNull, fallback, value, cStringFree("panic.message.ptr"))
 	}
 	return value, true, nil
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 )
 
 // permArenaGlobalName is the module-level Arena backing the `perm` program-lifetime
@@ -16,7 +17,7 @@ const permArenaGlobalName = "__elisa_perm_arena"
 
 // permArenaGlobal lazily defines (once per module) the Arena global that backs the
 // perm region and returns a pointer to it.
-func (g *llvmGenerator) permArenaGlobal() (llvmIRValueRef, error) {
+func (g *llvmGenerator) permArenaGlobal() (llvm.ValueRef, error) {
 	if value, ok := g.globals[permArenaGlobalName]; ok {
 		return value, nil
 	}
@@ -32,8 +33,8 @@ func (g *llvmGenerator) permArenaGlobal() (llvmIRValueRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	llvmSetInitializer(value, zero)
-	llvmSetLinkage(value, llvmInternalLinkage)
+	llvm.SetInitializer(value, zero)
+	llvm.SetLinkage(value, llvm.InternalLinkage)
 	g.globals[permArenaGlobalName] = value
 	return value, nil
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/parser"
 	"elisacore/src/semantic"
@@ -132,7 +133,7 @@ func hasRetainedDisjointNoaliasStamp(ir string) bool {
 func findRetainedDisjointFunctionName(parts int, occupied map[int]bool, prefix string) string {
 	for i := 0; i < 10000; i++ {
 		name := fmt.Sprintf("%s%d", prefix, i)
-		if !occupied[partitionOwner(name, parts)] {
+		if !occupied[llvm.PartitionOwner(name, parts)] {
 			return name
 		}
 	}
@@ -221,18 +222,18 @@ func TestRetainedDisjointProofChangesNoaliasPartitionCache(t *testing.T) {
 
 	const filename = "retained-disjoint-noalias-cache.elisa"
 	parts := retainedDisjointCachePartitions
-	axpyPart := partitionOwner("axpy", parts)
+	axpyPart := llvm.PartitionOwner("axpy", parts)
 	callerName := findRetainedDisjointFunctionName(parts, map[int]bool{axpyPart: true}, "caller")
 	if callerName == "" {
 		t.Fatal("could not choose a caller in a separate partition")
 	}
-	callerPart := partitionOwner(callerName, parts)
+	callerPart := llvm.PartitionOwner(callerName, parts)
 	occupied := map[int]bool{axpyPart: true, callerPart: true}
 	unrelatedName := findRetainedDisjointFunctionName(parts, occupied, "unrelated")
 	if unrelatedName == "" {
 		t.Fatal("could not choose an unrelated function in a third partition")
 	}
-	unrelatedPart := partitionOwner(unrelatedName, parts)
+	unrelatedPart := llvm.PartitionOwner(unrelatedName, parts)
 
 	baseSource := retainedDisjointCacheSource(callerName, unrelatedName, "&b")
 	aliasedSource := retainedDisjointCacheSource(callerName, unrelatedName, "&a")

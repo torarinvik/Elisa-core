@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/easm"
 	"elisacore/src/semantic"
 	"fmt"
@@ -74,8 +75,8 @@ func (g *llvmGenerator) appendAppleX64SegmentReservations(targetTriple string) {
 		".zerofill SYSTEM_RESERVED,SYSTEM_RESERVED,__SYSTEM_RESERVED,0x7C0004000\n" +
 		".zerofill USER_AREA,USER_AREA,__USER_AREA,0x5F9000000000"
 	cAsm := cString(directives)
-	defer llvmFree(unsafe.Pointer(cAsm))
-	llvmAppendModuleInlineAsm(g.module, cAsm, llvmIRSize(len(directives)))
+	defer llvm.Free(unsafe.Pointer(cAsm))
+	llvm.AppendModuleInlineAsm(g.module, cAsm, llvm.Size(len(directives)))
 }
 
 func (g *llvmGenerator) emitEASMFunction(fn *easm.Function) error {
@@ -93,13 +94,13 @@ func (g *llvmGenerator) emitEASMFunction(fn *easm.Function) error {
 	if err != nil {
 		return fmt.Errorf("EASM %s extern signature mismatch: %w", fn.Name, err)
 	}
-	if llvmCountBasicBlocks(value) != 0 {
+	if llvm.CountBasicBlocks(value) != 0 {
 		return fmt.Errorf("EASM %s conflicts with an already-defined function", fn.Name)
 	}
-	entry := llvmAppendBasicBlockInContext(g.context, value, cStringFree("entry"))
-	builder := llvmCreateBuilderInContext(g.context)
-	defer llvmDisposeBuilder(builder)
-	llvmPositionBuilderAtEnd(builder, entry)
+	entry := llvm.AppendBasicBlockInContext(g.context, value, cStringFree("entry"))
+	builder := llvm.CreateBuilderInContext(g.context)
+	defer llvm.DisposeBuilder(builder)
+	llvm.PositionBuilderAtEnd(builder, entry)
 
 	asmText := easmInlineAsmText(fn)
 	constraints := easmInlineAsmConstraints(fn)
@@ -109,42 +110,42 @@ func (g *llvmGenerator) emitEASMFunction(fn *easm.Function) error {
 		return err
 	}
 	asmC := cString(asmText)
-	defer llvmFree(unsafe.Pointer(asmC))
+	defer llvm.Free(unsafe.Pointer(asmC))
 	constraintsC := cString(constraints)
-	defer llvmFree(unsafe.Pointer(constraintsC))
+	defer llvm.Free(unsafe.Pointer(constraintsC))
 	inlineAsmType, err := g.easmInlineAsmFunctionType(fn, semanticType)
 	if err != nil {
 		return err
 	}
-	inlineAsm := llvmGetInlineAsmLocal(inlineAsmType, asmC, llvmIRSize(len(asmText)), constraintsC, llvmIRSize(len(constraints)), 1, easmStackAlignFlag(fn))
-	args := make([]llvmIRValueRef, len(fn.Params))
+	inlineAsm := llvm.GetInlineAsmLocal(inlineAsmType, asmC, llvm.Size(len(asmText)), constraintsC, llvm.Size(len(constraints)), 1, easmStackAlignFlag(fn))
+	args := make([]llvm.ValueRef, len(fn.Params))
 	for i := range fn.Params {
-		args[i] = llvmGetParam(value, llvmIRUnsigned(i))
+		args[i] = llvm.GetParam(value, llvm.Unsigned(i))
 	}
 	if len(args) == 0 {
-		i32Type := llvmInt32TypeInContext(g.context)
-		args = append(args, llvmConstInt(i32Type, 0, 0))
+		i32Type := llvm.Int32TypeInContext(g.context)
+		args = append(args, llvm.ConstInt(i32Type, 0, 0))
 	}
 	callName := "easm.call"
 	argPtr := llvmValueSlicePtr(args)
-	var dummyArg llvmIRValueRef
+	var dummyArg llvm.ValueRef
 	if len(args) == 0 {
 		argPtr = &dummyArg
 	}
-	call := llvmBuildCall2(builder, inlineAsmType, inlineAsm, argPtr, llvmIRUnsigned(len(args)), cStringFree(callName))
+	call := llvm.BuildCall2(builder, inlineAsmType, inlineAsm, argPtr, llvm.Unsigned(len(args)), cStringFree(callName))
 	if easmHasControl(fn, "noreturn") {
-		llvmBuildUnreachable(builder)
+		llvm.BuildUnreachable(builder)
 		return nil
 	}
 	if strings.TrimSpace(fn.ReturnType) == "void" {
-		llvmBuildRetVoid(builder)
+		llvm.BuildRetVoid(builder)
 	} else {
-		llvmBuildRet(builder, call)
+		llvm.BuildRet(builder, call)
 	}
 	return nil
 }
 
-func (g *llvmGenerator) easmInlineAsmFunctionType(fn *easm.Function, declared *semantic.FuncType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) easmInlineAsmFunctionType(fn *easm.Function, declared *semantic.FuncType) (llvm.TypeRef, error) {
 	if strings.TrimSpace(fn.ReturnType) != "void" && len(declared.Params) != 0 {
 		return g.lowerFunctionType(declared)
 	}
@@ -160,7 +161,7 @@ func (g *llvmGenerator) easmInlineAsmFunctionType(fn *easm.Function, declared *s
 	return g.lowerFunctionType(dummy)
 }
 
-func (g *llvmGenerator) lowerEASMFunctionType(fn *easm.Function) (llvmIRTypeRef, *semantic.FuncType, error) {
+func (g *llvmGenerator) lowerEASMFunctionType(fn *easm.Function) (llvm.TypeRef, *semantic.FuncType, error) {
 	params := make([]semantic.Type, 0, len(fn.Params))
 	for _, param := range fn.Params {
 		t, err := g.easmSemanticType(param.Type)
@@ -457,7 +458,7 @@ func easmHasControl(fn *easm.Function, control string) bool {
 	return false
 }
 
-func easmStackAlignFlag(fn *easm.Function) llvmIRBool {
+func easmStackAlignFlag(fn *easm.Function) llvm.Bool {
 	for _, item := range fn.Stack {
 		if strings.Contains(strings.ToLower(item), "aligned") {
 			return 1

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -29,7 +30,7 @@ func submitReplayPartitionText(t *testing.T, result *semantic.Result, session *I
 	declarations := partitionIRDeclarationWorklists(result, shared.symbolsByNode, parts)
 	g, err := compileLLVMModuleConfigured(result, OptimizationLevel0, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) {
 		g.partSynthNS = fmt.Sprintf("elisa.partition.%x.%d.", unit, part)
-		g.partBody = func(name string) bool { return partitionOwner(name, parts) == part }
+		g.partBody = func(name string) bool { return llvm.PartitionOwner(name, parts) == part }
 		g.partitionGlobalDeclarationsOnly = part != 0
 		g.sharedResult = true
 		g.partitionModuleDecls = declarations[part]
@@ -43,7 +44,7 @@ func submitReplayPartitionText(t *testing.T, result *semantic.Result, session *I
 	if g.partUnsafeHelpers {
 		t.Fatalf("partition %d declined experimental submit", part)
 	}
-	if !finishPartitionModule(g.module, part, parts, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
+	if !llvm.FinishPartitionModule(g.module, part, parts, hex.EncodeToString(unit[:]), g.partLocalHelpers) {
 		t.Fatalf("partition %d declined finalization", part)
 	}
 	if err := g.ensureTargetMachine(); err != nil {

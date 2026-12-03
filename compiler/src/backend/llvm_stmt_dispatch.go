@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -56,7 +57,7 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		llvmBuildStore(s.builder, markValue, alloca)
+		llvm.BuildStore(s.builder, markValue, alloca)
 		s.defineBinding(n.Name, valueBinding{ptr: alloca, typ: markType})
 		return nil
 	case *ast.CheckpointStmt:
@@ -319,7 +320,7 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		if isFloatType(targetType) {
 			s.fpAugmented(n.Op, result, current, value, n.Value)
 		}
-		llvmBuildStore(s.builder, result, ptr)
+		llvm.BuildStore(s.builder, result, ptr)
 		s.invalidatePackedCommonFieldValuesExpr(n.Target)
 		s.invalidatePackedReadCaches()
 		return nil
@@ -356,14 +357,14 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 				if err != nil {
 					return err
 				}
-				llvmBuildRet(s.builder, successValue)
+				llvm.BuildRet(s.builder, successValue)
 				return nil
 			}
 			if s.mainReturnsStatus {
-				zero := llvmConstInt(llvmInt32TypeInContext(s.g.context), 0, 0)
-				llvmBuildRet(s.builder, zero)
+				zero := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), 0, 0)
+				llvm.BuildRet(s.builder, zero)
 			} else {
-				llvmBuildRetVoid(s.builder)
+				llvm.BuildRetVoid(s.builder)
 			}
 			return nil
 		}
@@ -400,7 +401,7 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 			return err
 		}
 		if !s.currentBlockTerminated() {
-			llvmBuildBr(s.builder, s.breakTargets[len(s.breakTargets)-1])
+			llvm.BuildBr(s.builder, s.breakTargets[len(s.breakTargets)-1])
 		}
 		return nil
 	case *ast.ContinueStmt:
@@ -411,7 +412,7 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 			return err
 		}
 		if !s.currentBlockTerminated() {
-			llvmBuildBr(s.builder, s.continueTargets[len(s.continueTargets)-1])
+			llvm.BuildBr(s.builder, s.continueTargets[len(s.continueTargets)-1])
 		}
 		return nil
 	case *ast.IfStmt:

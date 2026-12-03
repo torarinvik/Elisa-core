@@ -2,138 +2,11 @@
 
 package backend
 
-/*
-#include <stdlib.h>
-#include <llvm-c/BitWriter.h>
-#include <llvm-c/Core.h>
-unsigned elisacoreFoldInterleavedByteStores(LLVMModuleRef);
-unsigned elisacoreFoldSplitSignedGuards(LLVMModuleRef);
-void elisacoreFoldWideVectorOrAccumulators(LLVMModuleRef);
-#include <llvm-c/Error.h>
-#include <llvm-c/Target.h>
-#include <llvm-c/TargetMachine.h>
-#include <llvm-c/Transforms/PassBuilder.h>
-#include "parallel_emit.h"
-#include <string.h>
-
-static LLVMBool elisacoreInitializeNativeTarget(void) {
-	return LLVMInitializeNativeTarget();
-}
-
-// The asm parser is needed by inline asm (trap exit edges), including in
-// modules restored from the optimized-module cache.
-static LLVMBool elisacoreInitializeNativeAsmPrinter(void) {
-	return LLVMInitializeNativeAsmPrinter() || LLVMInitializeNativeAsmParser();
-}
-
-static void elisacoreInitializeAllTargetsForCrossEmission(void) {
-	LLVMInitializeAllTargetInfos();
-	LLVMInitializeAllTargets();
-	LLVMInitializeAllTargetMCs();
-	LLVMInitializeAllAsmPrinters();
-	LLVMInitializeAllAsmParsers();
-}
-
-unsigned elisacoreRemoveIndexedPrefixFills(LLVMModuleRef);
-
-static char *elisacoreRunOptimizationPipeline(
-	LLVMModuleRef Module,
-	LLVMTargetMachineRef TargetMachine,
-	char *PassPipeline,
-	char *AAPipeline,
-	int InlinerThreshold,
-	int DebugLogging) {
-	LLVMPassBuilderOptionsRef Options = LLVMCreatePassBuilderOptions();
-	if (Options == NULL) {
-		return LLVMGetErrorMessage(LLVMCreateStringError("failed to create LLVM pass builder options"));
-	}
-	LLVMPassBuilderOptionsSetDebugLogging(Options, DebugLogging);
-	LLVMPassBuilderOptionsSetLoopInterleaving(Options, 1);
-	LLVMPassBuilderOptionsSetLoopVectorization(Options, 1);
-	LLVMPassBuilderOptionsSetSLPVectorization(Options, 1);
-	LLVMPassBuilderOptionsSetLoopUnrolling(Options, 1);
-	LLVMPassBuilderOptionsSetAAPipeline(Options, AAPipeline);
-	if (InlinerThreshold > 0) LLVMPassBuilderOptionsSetInlinerThreshold(Options, InlinerThreshold);
-	const char *prefix = "function(mem2reg,div-rem-pairs),";
-	LLVMErrorRef Err = NULL;
-	if (strncmp(PassPipeline, prefix, strlen(prefix)) == 0 &&
-	    strstr(PassPipeline, "default<O3>") != NULL) {
-		Err = elisacoreRunEarlyDivisionPipeline(Module, TargetMachine, Options);
-		if (Err == NULL) elisacoreAggregateCopiesToMemcpy(Module);
-		if (Err == NULL) elisacoreFoldMaskedSplitMultiplies(Module);
-		if (Err == NULL) elisacoreElideArrayRoundTrips(Module);
-		if (Err == NULL) elisacoreElideScratchPrefixInitializers(Module);
-		// Prove fills dead before unrolling splits countdown scans.
-		if (Err == NULL) elisacoreRemoveIndexedPrefixFills(Module);
-		if (Err == NULL) Err = LLVMRunPasses(Module, PassPipeline + strlen(prefix), TargetMachine, Options);
-	} else {
-		Err = LLVMRunPasses(Module, PassPipeline, TargetMachine, Options);
-	}
-	LLVMDisposePassBuilderOptions(Options);
-	if (Err == NULL) {
-		return NULL;
-	}
-	return LLVMGetErrorMessage(Err);
-}
-
-unsigned elisacorePeelSmallValidationLoops(LLVMModuleRef Module);
-unsigned elisacoreUnrollGuardedReductions(LLVMModuleRef Module);
-unsigned elisacoreCsscAbsoluteRangeChecks(LLVMModuleRef Module, LLVMTargetMachineRef Target);
-unsigned elisacoreShouldRevisitNestedVectors(LLVMModuleRef Module);
-unsigned elisacoreOptimizeOrderedConversions(LLVMModuleRef Module, LLVMTargetMachineRef Target);
-unsigned elisacoreElideArrayRoundTrips(LLVMModuleRef Module);
-unsigned elisacoreAggregateCopiesToMemcpy(LLVMModuleRef Module);
-unsigned elisacoreInlineSmallRecursiveFunctions(LLVMModuleRef Module, LLVMTargetMachineRef Target);
-unsigned elisacoreInlineRelatedAggregateCalls(LLVMModuleRef, LLVMTargetMachineRef);
-unsigned elisacoreExpandBoundedCopies(LLVMModuleRef);
-unsigned elisacoreConnectTrapExits(LLVMModuleRef);
-unsigned elisacoreOrderBitTestOperands(LLVMModuleRef);
-unsigned elisacoreAnnotateArrayValueRanges(LLVMModuleRef);
-unsigned elisacoreRemoveDeadTrapExits(LLVMModuleRef);
-unsigned elisacoreRemoveIndexedPrefixFills(LLVMModuleRef);
-unsigned elisacoreRemoveProvenChecks(LLVMModuleRef);
-unsigned elisacoreFoldRecursiveArgumentBounds(LLVMModuleRef, LLVMTargetMachineRef);
-unsigned elisacoreUnrollNestedScans(LLVMModuleRef Module);
-unsigned elisacoreInlineSmallRecursion(LLVMModuleRef Module);
-unsigned elisacorePredicatePrivateBitUpdates(LLVMModuleRef Module);
-unsigned elisacoreSinkPrivateInitializations(LLVMModuleRef Module);
-unsigned elisacoreElideFullArrayInitializers(LLVMModuleRef Module);
-
-
-// Stamp "target-cpu"/"target-features" on every defined function that lacks them, the
-// way clang's frontend does. A non-LTO object gets its CPU from the TargetMachine that
-// emits it; LTO bitcode is code-generated later by the LINKER, which only sees what the
-// bitcode carries, so without these attributes `-flto` would silently drop the host
-// tuning (`-mcpu=native`) that the in-process object path applies.
-static void elisacoreStampTargetAttributes(LLVMModuleRef M, LLVMTargetMachineRef TM) {
-	char *cpu = LLVMGetTargetMachineCPU(TM);
-	char *features = LLVMGetTargetMachineFeatureString(TM);
-	LLVMContextRef ctx = LLVMGetModuleContext(M);
-	for (LLVMValueRef fn = LLVMGetFirstFunction(M); fn != NULL; fn = LLVMGetNextFunction(fn)) {
-		if (LLVMIsDeclaration(fn)) {
-			continue;
-		}
-		if (cpu != NULL && cpu[0] != '\0' &&
-			LLVMGetStringAttributeAtIndex(fn, LLVMAttributeFunctionIndex, "target-cpu", 10) == NULL) {
-			LLVMAttributeRef a = LLVMCreateStringAttribute(ctx, "target-cpu", 10, cpu, (unsigned)strlen(cpu));
-			LLVMAddAttributeAtIndex(fn, LLVMAttributeFunctionIndex, a);
-		}
-		if (features != NULL && features[0] != '\0' &&
-			LLVMGetStringAttributeAtIndex(fn, LLVMAttributeFunctionIndex, "target-features", 15) == NULL) {
-			LLVMAttributeRef a = LLVMCreateStringAttribute(ctx, "target-features", 15, features, (unsigned)strlen(features));
-			LLVMAddAttributeAtIndex(fn, LLVMAttributeFunctionIndex, a);
-		}
-	}
-	LLVMDisposeMessage(cpu);
-	LLVMDisposeMessage(features);
-}
-
-*/
-import "C"
-
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/backend/llvmnative"
 	"elisacore/src/backend/llvmnative/memoryfills"
+
 	// Link scalar loop matchers used by the bounded division pass.
 	"elisacore/src/backend/llvmnative/boundedremainder"
 	"elisacore/src/backend/llvmnative/scalarloops"
@@ -146,45 +19,16 @@ import (
 	"unsafe"
 )
 
-var llvmTargetInitOnce sync.Once
-var llvmTargetInitErr error
-
 // LLVM's default optimization pipeline is not safe to run concurrently in this
 // embedding (the existing parallel backend uses worker processes for it). Keep
 // only that pipeline serialized; independent O0 lowering/codegen remains parallel.
 var llvmOptimizationMu sync.Mutex
 
-// discardLLVMValueNames applies the object-emission policy before lowering so
-// the exact bitcode bytes used by optimized-module cache lookups are stable
-// across WriteObject and other callers.
-func discardLLVMValueNames(context C.LLVMContextRef) {
-	if context != nil {
-		C.LLVMContextSetDiscardValueNames(context, 1)
-	}
-}
-
-func ensureLLVMTargetRegistry() error {
-	llvmTargetInitOnce.Do(func() {
-		if C.elisacoreInitializeNativeTarget() != 0 {
-			llvmTargetInitErr = fmt.Errorf("failed to initialize native LLVM target")
-			return
-		}
-		if C.elisacoreInitializeNativeAsmPrinter() != 0 {
-			llvmTargetInitErr = fmt.Errorf("failed to initialize native LLVM asm printer")
-			return
-		}
-		C.elisacoreInitializeAllTargetsForCrossEmission()
-		C.elisacoreConfigureSelectiveScheduler()
-		C.elisacoreConfigureBoundedUnroll()
-	})
-	return llvmTargetInitErr
-}
-
 // optimizationAAPipeline is LLVM's default alias-analysis stack plus scev-aa. scev-aa proves
 // `a[i]` and `a[j]` disjoint from their index recurrences (j in i+1..<n with known trip counts),
 // so the a[i] fields of a pairwise loop are promoted to registers instead of being reloaded and
 // re-stored on every j iteration (AWFY NBody: -20% cycles). Measured cost: +1.8% user time on
-// the stage1 self-compile. part_optimize in parallel_emit.c must use the same string.
+// the stage1 self-compile. part_optimize in llvm/parallel_emit.c must use the same string.
 const optimizationAAPipeline = "scoped-noalias-aa,tbaa,basic-aa,globals-aa,scev-aa"
 
 // optimizationInlinerThresholdO3 raises LLVM's -O3 inline threshold (default 250) to 400.
@@ -192,7 +36,7 @@ const optimizationAAPipeline = "scoped-noalias-aa,tbaa,basic-aa,globals-aa,scev-
 // `cur_is(p, "x")`-style leaf predicates) whose bounds/validity checks push them just past the
 // default budget; once inlined their checks fold against the caller's facts. Measured on AWFY:
 // Richards -21%, Towers -12%, Json -4% instructions, others flat; +7% object size; compile
-// time within noise (+0..4% user time over all 14 ports). part_optimize in parallel_emit.c uses
+// time within noise (+0..4% user time over all 14 ports). part_optimize in llvm/parallel_emit.c uses
 // the same value. -O1/-O2 keep LLVM's defaults.
 const optimizationInlinerThresholdO3 = 400
 
@@ -203,7 +47,7 @@ const optimizationInlinerThresholdO3 = 400
 // ports within +-1M instructions; compile time within noise. The option is process-global, but
 // LoopUnroll reads it only when OptLevel > 2, so -O1/-O2 output is unchanged (a test checks this).
 // It is installed lazily, the first time this process optimises at -O3. part_optimize in
-// parallel_emit.c installs the same value in worker processes.
+// llvm/parallel_emit.c installs the same value in worker processes.
 // Kept as a package variable so the subprocess test can compare LLVM's default budget (300)
 // with the production setting (600) before LLVM's process-global option is initialized.
 var optimizationUnrollThresholdO3 = 600
@@ -214,7 +58,7 @@ func ensureO3UnrollThreshold(optLevel OptimizationLevel) {
 	if optLevel < OptimizationLevel3 || optimizationUnrollThresholdO3 <= 0 {
 		return
 	}
-	o3UnrollThresholdOnce.Do(func() { C.elisacoreEnsureO3UnrollThreshold(C.int(optimizationUnrollThresholdO3)) })
+	o3UnrollThresholdOnce.Do(func() { llvm.EnsureO3UnrollThreshold(llvm.Int(optimizationUnrollThresholdO3)) })
 }
 
 func optimizationInlinerThreshold(optLevel OptimizationLevel) int {
@@ -297,8 +141,8 @@ func WriteLLVMObjectFileWithOptions(result *semantic.Result, outputPath string, 
 
 func (g *llvmGenerator) writeBitcodeFile(outputPath string) error {
 	pathC := cString(outputPath)
-	defer C.free(unsafe.Pointer(pathC))
-	if C.LLVMWriteBitcodeToFile(g.module, pathC) != 0 {
+	defer llvm.Free(unsafe.Pointer(pathC))
+	if llvm.WriteBitcodeToFile(g.module, pathC) != 0 {
 		return fmt.Errorf("failed to write LLVM bitcode to %s", outputPath)
 	}
 	return nil
@@ -313,7 +157,7 @@ func (g *llvmGenerator) writeObjectFile(outputPath string, optLevel Optimization
 	}
 	jobs := codegenJobs()
 	if jobs > 1 && optLevel != OptimizationLevel0 && !g.optimizedForCodegen && parallelOptEnabled() {
-		// Opt-in: optimize each partition in its worker (see parallel_emit.c). This skips
+		// Opt-in: optimize each partition in its worker (see llvm/parallel_emit.c). This skips
 		// the module-wide verifyAutovecExpectations, which needs the optimized module.
 		pipeline := optimizationPipeline(optLevel)
 		if done, err := g.emitObjectParallel(outputPath, jobs, pipeline, parallelOptImportWeight()); done || err != nil {
@@ -338,11 +182,11 @@ func (g *llvmGenerator) writeObjectFile(outputPath string, optLevel Optimization
 // targets or modules that cannot safely be partitioned.
 func (g *llvmGenerator) emitNativeObjectFile(outputPath string) error {
 	pathC := cString(outputPath)
-	defer C.free(unsafe.Pointer(pathC))
+	defer llvm.Free(unsafe.Pointer(pathC))
 
-	var message *C.char
-	if C.LLVMTargetMachineEmitToFile(g.targetMachine, g.module, pathC, C.LLVMObjectFile, &message) != 0 {
-		return fmt.Errorf("failed to write LLVM object file to %s: %s", outputPath, disposeLLVMMessage(message, "unknown LLVM target emission error"))
+	var message *llvm.Char
+	if llvm.TargetMachineEmitToFile(g.targetMachine, g.module, pathC, llvm.ObjectFile, &message) != 0 {
+		return fmt.Errorf("failed to write LLVM object file to %s: %s", outputPath, llvm.DisposeLLVMMessage(message, "unknown LLVM target emission error"))
 	}
 	return nil
 }
@@ -389,51 +233,51 @@ func (g *llvmGenerator) optimizeModule(optLevel OptimizationLevel) error {
 	// and high halves. It runs before LLVM's unchanged default<O*> pipeline so
 	// that ordinary optimization can see the native-width addition early.
 	if !g.emitDebugInfo {
-		canonicalizeSplitHalfUnsignedAdds(g.module)
+		llvm.CanonicalizeSplitHalfUnsignedAdds(g.module)
 	}
 	ensureO3UnrollThreshold(optLevel)
 	passPipeline := cString(optimizationBasePipeline(optLevel))
-	defer C.free(unsafe.Pointer(passPipeline))
+	defer llvm.Free(unsafe.Pointer(passPipeline))
 	aaPipeline := cString(optimizationAAPipeline)
-	defer C.free(unsafe.Pointer(aaPipeline))
+	defer llvm.Free(unsafe.Pointer(aaPipeline))
 	// LLVM emits pass progress before running each pass, so a bounded process
 	// can identify its active pass even when optimization exceeds its timeout.
-	debugLogging := C.int(0)
+	debugLogging := llvm.Int(0)
 	if os.Getenv("ELISACORE_LLVM_PASS_DEBUG") == "1" {
 		debugLogging = 1
 	}
-	errMessage := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, passPipeline, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging)
+	errMessage := llvm.RunOptimizationPipeline(g.module, g.targetMachine, passPipeline, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging)
 	if errMessage != nil {
-		return fmt.Errorf("failed to optimize LLVM module for code generation: %s", disposeLLVMErrorMessage(errMessage, "unknown LLVM pass pipeline error"))
+		return fmt.Errorf("failed to optimize LLVM module for code generation: %s", llvm.DisposeLLVMErrorMessage(errMessage, "unknown LLVM pass pipeline error"))
 	}
 	if !g.emitDebugInfo {
 		if optLevel == OptimizationLevel3 {
-			C.elisacorePeelSmallValidationLoops(g.module)
-			inlined := C.elisacoreInlineSmallRecursion(g.module) + C.elisacorePredicatePrivateBitUpdates(g.module)
-			if C.elisacoreUnrollNestedScans(g.module)+inlined > 0 && C.ELISACORE_LATE_O3_PIPELINE == "" {
-				cleanup := cString(C.ELISACORE_SCAN_CLEANUP)
-				defer C.free(unsafe.Pointer(cleanup))
-				if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-					return fmt.Errorf("nested scan cleanup failed: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+			llvm.PeelSmallValidationLoops(g.module)
+			inlined := llvm.InlineSmallRecursion(g.module) + llvm.PredicatePrivateBitUpdates(g.module)
+			if llvm.UnrollNestedScans(g.module)+inlined > 0 && llvm.LateO3Pipeline == "" {
+				cleanup := cString(llvm.ScanCleanup)
+				defer llvm.Free(unsafe.Pointer(cleanup))
+				if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+					return fmt.Errorf("nested scan cleanup failed: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 				}
 			}
 		}
-		forwardZeroedLoads(g.module)
-		inferConstantTableRanges(g.module)
-		if optLevel == OptimizationLevel3 && unrollConstantTableLoops(g.module, g.targetMachine) == 2 {
+		llvm.ForwardZeroedLoads(g.module)
+		llvm.InferConstantTableRanges(g.module)
+		if optLevel == OptimizationLevel3 && llvm.UnrollConstantTableLoops(g.module, g.targetMachine) == 2 {
 			return fmt.Errorf("constant-table loop unroll failed validation")
 		}
-		foldLittleEndianBytePacks(g.module)
+		llvm.FoldLittleEndianBytePacks(g.module)
 		if optLevel == OptimizationLevel3 {
-			groupRemainderReductions(g.module)
-			peelRemainderTail(g.module)
+			llvm.GroupRemainderReductions(g.module)
+			llvm.PeelRemainderTail(g.module)
 		}
 	}
-	if optLevel == OptimizationLevel3 && C.ELISACORE_LATE_O3_PIPELINE != "" {
-		latePipeline := cString(C.ELISACORE_LATE_O3_PIPELINE)
-		defer C.free(unsafe.Pointer(latePipeline))
-		if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, latePipeline, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-			return fmt.Errorf("late LLVM cleanup failed: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+	if optLevel == OptimizationLevel3 && llvm.LateO3Pipeline != "" {
+		latePipeline := cString(llvm.LateO3Pipeline)
+		defer llvm.Free(unsafe.Pointer(latePipeline))
+		if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, latePipeline, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+			return fmt.Errorf("late LLVM cleanup failed: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 		}
 	}
 	if optLevel == OptimizationLevel3 && !g.emitDebugInfo {
@@ -455,70 +299,70 @@ func (g *llvmGenerator) optimizeModule(optLevel OptimizationLevel) error {
 		if specializeShortTrips(g) == 2 {
 			return fmt.Errorf("short-trip specialization cleanup failed")
 		}
-		C.elisacoreElideArrayRoundTrips(g.module)
+		llvm.ElideArrayRoundTrips(g.module)
 		// Prove fills dead while a pattern fill of a prefix is still one
 		// memset, before it is expanded into stores (Stage1's order).
-		C.elisacoreRemoveIndexedPrefixFills(g.module)
+		llvm.RemoveIndexedPrefixFills(g.module)
 		memoryfills.ExpandConstantByteFills(unsafe.Pointer(g.module))
 		if packPrivateBoolArrays(g) == 2 {
 			return fmt.Errorf("private Boolean array packing cleanup failed")
 		}
 		boundedLoopUnswitch(g)
-		C.elisacoreSinkPrivateInitializations(g.module)
-		C.elisacoreElideFullArrayInitializers(g.module)
+		llvm.SinkPrivateInitializations(g.module)
+		llvm.ElideFullArrayInitializers(g.module)
 		if optimizeIndexBounds(g) == 2 {
 			return fmt.Errorf("index bounds cleanup failed")
 		}
 		if optimizeSqrtNonNaN(g) == 2 {
 			return fmt.Errorf("proven sqrt cleanup failed")
 		}
-		if C.elisacoreShouldRevisitNestedVectors(g.module) != 0 {
+		if llvm.ShouldRevisitNestedVectors(g.module) != 0 {
 			revisit := cString("default<O3>")
-			defer C.free(unsafe.Pointer(revisit))
-			if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, revisit, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-				return fmt.Errorf("nested vector revisit failed: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+			defer llvm.Free(unsafe.Pointer(revisit))
+			if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, revisit, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+				return fmt.Errorf("nested vector revisit failed: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 			}
 		}
-		if C.elisacoreOptimizeOrderedConversions(g.module, g.targetMachine) == 2 {
+		if llvm.OptimizeOrderedConversions(g.module, g.targetMachine) == 2 {
 			return fmt.Errorf("ordered conversion cleanup failed")
 		}
-		if C.elisacoreAnnotateArrayValueRanges(g.module)+C.elisacoreRemoveDeadTrapExits(g.module)+C.elisacoreRemoveIndexedPrefixFills(g.module)+C.elisacoreRemoveProvenChecks(g.module) != 0 {
+		if llvm.AnnotateArrayValueRanges(g.module)+llvm.RemoveDeadTrapExits(g.module)+llvm.RemoveIndexedPrefixFills(g.module)+llvm.RemoveProvenChecks(g.module) != 0 {
 			cleanup := cString("function(sccp,instcombine<no-verify-fixpoint>,simplifycfg)")
-			defer C.free(unsafe.Pointer(cleanup))
-			if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-				return fmt.Errorf("late array fact cleanup failed: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+			defer llvm.Free(unsafe.Pointer(cleanup))
+			if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+				return fmt.Errorf("late array fact cleanup failed: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 			}
 		}
-		if C.elisacoreSpecializeValidationEpilogues(g.module) != 0 {
+		if llvm.SpecializeValidationEpilogues(g.module) != 0 {
 			cleanup := cString("function(instcombine<no-verify-fixpoint>,simplifycfg)")
-			defer C.free(unsafe.Pointer(cleanup))
-			if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-				return fmt.Errorf("validation epilogue cleanup failed: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+			defer llvm.Free(unsafe.Pointer(cleanup))
+			if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, cleanup, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+				return fmt.Errorf("validation epilogue cleanup failed: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 			}
 		}
-		C.elisacoreCompactEvenRanges(g.module)
+		llvm.CompactEvenRanges(g.module)
 		llvmnative.BiasValidationReturns(unsafe.Pointer(g.module))
-		C.elisacoreCsscAbsoluteRangeChecks(g.module, g.targetMachine)
-		if C.elisacoreFoldRecursiveArgumentBounds(g.module, g.targetMachine) == 2 {
+		llvm.CsscAbsoluteRangeChecks(g.module, g.targetMachine)
+		if llvm.FoldRecursiveArgumentBounds(g.module, g.targetMachine) == 2 {
 			return fmt.Errorf("recursive argument bounds cleanup failed")
 		}
-		C.elisacoreInlineSmallRecursiveFunctions(g.module, g.targetMachine)
-		C.elisacoreUnrollGuardedReductions(g.module)
+		llvm.InlineSmallRecursiveFunctions(g.module, g.targetMachine)
+		llvm.UnrollGuardedReductions(g.module)
 		scalarloops.FoldConditionalDoubling(unsafe.Pointer(g.module))
 		scalarloops.FoldSignedRangeMasks(unsafe.Pointer(g.module))
 		boundedremainder.FoldBoundedRemainders(unsafe.Pointer(g.module))
 		scalarloops.FoldOddTrailingZeroSelects(unsafe.Pointer(g.module))
 		scalarloops.PoolFloatingConstants(unsafe.Pointer(g.module), unsafe.Pointer(g.targetMachine))
-		C.elisacoreFoldInterleavedByteStores(g.module)
-		C.elisacoreFoldSplitSignedGuards(g.module)
-		C.elisacoreFoldWideVectorOrAccumulators(g.module)
-		if C.elisacoreInlineRelatedAggregateCalls(g.module, g.targetMachine) == 2 {
+		llvm.FoldInterleavedByteStores(g.module)
+		llvm.FoldSplitSignedGuards(g.module)
+		llvm.FoldWideVectorOrAccumulators(g.module)
+		if llvm.InlineRelatedAggregateCalls(g.module, g.targetMachine) == 2 {
 			return fmt.Errorf("related aggregate call cleanup failed")
 		}
-		C.elisacoreExpandBoundedCopies(g.module)
+		llvm.ExpandBoundedCopies(g.module)
 		// Last: shrink-wrapping needs trap blocks to reach the return block.
-		C.elisacoreConnectTrapExits(g.module)
-		C.elisacoreOrderBitTestOperands(g.module)
+		llvm.ConnectTrapExits(g.module)
+		llvm.OrderBitTestOperands(g.module)
 	}
 	if err := g.verify(); err != nil {
 		return fmt.Errorf("optimized LLVM module failed verification: %w", err)
@@ -529,9 +373,9 @@ func (g *llvmGenerator) optimizeModule(optLevel OptimizationLevel) error {
 	// such modules unmerged. Successful vectorization has no warning to retain.
 	if optLevel == OptimizationLevel3 && len(g.perfWarnings) == 0 {
 		mergePipeline := cString("mergefunc")
-		defer C.free(unsafe.Pointer(mergePipeline))
-		if message := C.elisacoreRunOptimizationPipeline(g.module, g.targetMachine, mergePipeline, aaPipeline, C.int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
-			return fmt.Errorf("failed to merge equivalent LLVM functions: %s", disposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
+		defer llvm.Free(unsafe.Pointer(mergePipeline))
+		if message := llvm.RunOptimizationPipeline(g.module, g.targetMachine, mergePipeline, aaPipeline, llvm.Int(optimizationInlinerThreshold(optLevel)), debugLogging); message != nil {
+			return fmt.Errorf("failed to merge equivalent LLVM functions: %s", llvm.DisposeLLVMErrorMessage(message, "unknown LLVM pass pipeline error"))
 		}
 		if err := g.verify(); err != nil {
 			return fmt.Errorf("merged LLVM module failed verification: %w", err)
@@ -542,5 +386,5 @@ func (g *llvmGenerator) optimizeModule(optLevel OptimizationLevel) error {
 }
 
 func (g *llvmGenerator) stampTargetAttributes() {
-	C.elisacoreStampTargetAttributes(g.module, g.targetMachine)
+	llvm.StampTargetAttributes(g.module, g.targetMachine)
 }

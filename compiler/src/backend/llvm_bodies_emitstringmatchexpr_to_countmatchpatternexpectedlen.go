@@ -4,34 +4,35 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strconv"
 )
 
-func (s *functionState) emitStringMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStringMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	actualType := s.exprType(expr.Value)
 	actualValue, _, err := s.emitExpr(expr.Value, actualType)
 	if err != nil {
 		return nil, nil, err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
-	incomingValues := make([]llvmIRValueRef, 0, len(expr.Arms)+1)
-	incomingBlocks := make([]llvmIRBlockRef, 0, len(expr.Arms)+1)
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
+	incomingValues := make([]llvm.ValueRef, 0, len(expr.Arms)+1)
+	incomingBlocks := make([]llvm.BlockRef, 0, len(expr.Arms)+1)
 	for i, arm := range expr.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(expr.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
 		if err := s.emitStringMatchPatternTest(arm.Pattern, actualValue, expr.Value, actualType, bodyBB, nextBB); err != nil {
 			return nil, nil, err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -43,37 +44,37 @@ func (s *functionState) emitStringMatchExpr(expr *ast.MatchExpr, resultType sema
 			return nil, nil, err
 		}
 		if reachable && !s.currentBlockTerminated() {
-			armEnd := llvmGetInsertBlock(s.builder)
+			armEnd := llvm.GetInsertBlock(s.builder)
 			incomingValues = append(incomingValues, armValue)
 			incomingBlocks = append(incomingBlocks, armEnd)
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 		s.popScope()
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(expr.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard || semantic.IsNeverType(resultType) {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
 		llvmType, err := s.g.lowerType(resultType)
 		if err != nil {
 			return nil, nil, err
 		}
-		undefValue := llvmGetUndef(llvmType)
-		failEnd := llvmGetInsertBlock(s.builder)
+		undefValue := llvm.GetUndef(llvmType)
+		failEnd := llvm.GetInsertBlock(s.builder)
 		incomingValues = append(incomingValues, undefValue)
 		incomingBlocks = append(incomingBlocks, failEnd)
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if len(incomingValues) == 0 {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	if len(incomingValues) == 1 || semantic.IsNeverType(resultType) {
@@ -83,8 +84,8 @@ func (s *functionState) emitStringMatchExpr(expr *ast.MatchExpr, resultType sema
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	phi := llvm.BuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }
 func (s *functionState) emitStructMatch(stmt *ast.MatchStmt) error {
@@ -96,22 +97,22 @@ func (s *functionState) emitStructMatch(stmt *ast.MatchStmt) error {
 	if err != nil {
 		return err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
 	allTerminated := true
 	for i, arm := range stmt.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(stmt.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			return err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -124,25 +125,25 @@ func (s *functionState) emitStructMatch(stmt *ast.MatchStmt) error {
 		s.popScope()
 		if !s.currentBlockTerminated() {
 			allTerminated = false
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(stmt.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if allTerminated && hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	}
 	return nil
 }
@@ -155,22 +156,22 @@ func (s *functionState) emitTupleMatch(stmt *ast.MatchStmt) error {
 	if err != nil {
 		return err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
 	allTerminated := true
 	for i, arm := range stmt.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(stmt.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			return err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -183,25 +184,25 @@ func (s *functionState) emitTupleMatch(stmt *ast.MatchStmt) error {
 		s.popScope()
 		if !s.currentBlockTerminated() {
 			allTerminated = false
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(stmt.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if allTerminated && hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	}
 	return nil
 }
@@ -214,22 +215,22 @@ func (s *functionState) emitSequenceMatch(stmt *ast.MatchStmt) error {
 	if err != nil {
 		return err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.fail"))
 	allTerminated := true
 	for i, arm := range stmt.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(stmt.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			return err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -242,29 +243,29 @@ func (s *functionState) emitSequenceMatch(stmt *ast.MatchStmt) error {
 		s.popScope()
 		if !s.currentBlockTerminated() {
 			allTerminated = false
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(stmt.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if allTerminated && hasWildcard {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	}
 	return nil
 }
-func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if expr.Store != nil {
 		return nil, nil, fmt.Errorf("struct match does not take an in-store clause")
 	}
@@ -273,23 +274,23 @@ func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType sema
 	if err != nil {
 		return nil, nil, err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
-	incomingValues := make([]llvmIRValueRef, 0, len(expr.Arms)+1)
-	incomingBlocks := make([]llvmIRBlockRef, 0, len(expr.Arms)+1)
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
+	incomingValues := make([]llvm.ValueRef, 0, len(expr.Arms)+1)
+	incomingBlocks := make([]llvm.BlockRef, 0, len(expr.Arms)+1)
 	for i, arm := range expr.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(expr.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			return nil, nil, err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -301,37 +302,37 @@ func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType sema
 			return nil, nil, err
 		}
 		if reachable && !s.currentBlockTerminated() {
-			armEnd := llvmGetInsertBlock(s.builder)
+			armEnd := llvm.GetInsertBlock(s.builder)
 			incomingValues = append(incomingValues, armValue)
 			incomingBlocks = append(incomingBlocks, armEnd)
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 		s.popScope()
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(expr.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard || semantic.IsNeverType(resultType) {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
 		llvmType, err := s.g.lowerType(resultType)
 		if err != nil {
 			return nil, nil, err
 		}
-		undefValue := llvmGetUndef(llvmType)
-		failEnd := llvmGetInsertBlock(s.builder)
+		undefValue := llvm.GetUndef(llvmType)
+		failEnd := llvm.GetInsertBlock(s.builder)
 		incomingValues = append(incomingValues, undefValue)
 		incomingBlocks = append(incomingBlocks, failEnd)
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if len(incomingValues) == 0 {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	if len(incomingValues) == 1 || semantic.IsNeverType(resultType) {
@@ -341,11 +342,11 @@ func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType sema
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	phi := llvm.BuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }
-func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if expr.Store != nil {
 		return nil, nil, fmt.Errorf("tuple match does not take an in-store clause")
 	}
@@ -354,23 +355,23 @@ func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType seman
 	if err != nil {
 		return nil, nil, err
 	}
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
-	incomingValues := make([]llvmIRValueRef, 0, len(expr.Arms)+1)
-	incomingBlocks := make([]llvmIRBlockRef, 0, len(expr.Arms)+1)
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.end"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.fail"))
+	incomingValues := make([]llvm.ValueRef, 0, len(expr.Arms)+1)
+	incomingBlocks := make([]llvm.BlockRef, 0, len(expr.Arms)+1)
 	for i, arm := range expr.Arms {
-		bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
-		var nextBB llvmIRBlockRef
+		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.arm"))
+		var nextBB llvm.BlockRef
 		if i == len(expr.Arms)-1 {
 			nextBB = failBB
 		} else {
-			nextBB = llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
+			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			return nil, nil, err
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
@@ -382,37 +383,37 @@ func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType seman
 			return nil, nil, err
 		}
 		if reachable && !s.currentBlockTerminated() {
-			armEnd := llvmGetInsertBlock(s.builder)
+			armEnd := llvm.GetInsertBlock(s.builder)
 			incomingValues = append(incomingValues, armValue)
 			incomingBlocks = append(incomingBlocks, armEnd)
-			llvmBuildBr(s.builder, mergeBB)
+			llvm.BuildBr(s.builder, mergeBB)
 		}
 		s.popScope()
 
 		if nextBB != mergeBB {
-			llvmPositionBuilderAtEnd(s.builder, nextBB)
+			llvm.PositionBuilderAtEnd(s.builder, nextBB)
 		}
 	}
 
 	hasWildcard := matchHasWildcard(expr.Arms)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if hasWildcard || semantic.IsNeverType(resultType) {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 	} else {
 		llvmType, err := s.g.lowerType(resultType)
 		if err != nil {
 			return nil, nil, err
 		}
-		undefValue := llvmGetUndef(llvmType)
-		failEnd := llvmGetInsertBlock(s.builder)
+		undefValue := llvm.GetUndef(llvmType)
+		failEnd := llvm.GetInsertBlock(s.builder)
 		incomingValues = append(incomingValues, undefValue)
 		incomingBlocks = append(incomingBlocks, failEnd)
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if len(incomingValues) == 0 {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	if len(incomingValues) == 1 || semantic.IsNeverType(resultType) {
@@ -422,11 +423,11 @@ func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType seman
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	phi := llvm.BuildPhi(s.builder, llvmType, cStringFree("match.expr.phi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }
-func (s *functionState) emitMatchExprArmBody(body []ast.Stmt, resultType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitMatchExprArmBody(body []ast.Stmt, resultType semantic.Type) (llvm.ValueRef, bool, error) {
 	if len(body) == 0 {
 		return nil, false, fmt.Errorf("match expression arm must end with an expression")
 	}
@@ -494,7 +495,7 @@ func (s *functionState) predicateMatchPatternFuncType(name string) *semantic.Fun
 	}
 	return s.specializeFunctionType(fnType)
 }
-func (s *functionState) emitPredicateMatchPatternTest(name string, actualValue llvmIRValueRef, actualType semantic.Type, successBB llvmIRBlockRef, failureBB llvmIRBlockRef) (bool, error) {
+func (s *functionState) emitPredicateMatchPatternTest(name string, actualValue llvm.ValueRef, actualType semantic.Type, successBB llvm.BlockRef, failureBB llvm.BlockRef) (bool, error) {
 	fnType := s.predicateMatchPatternFuncType(name)
 	if fnType == nil {
 		return false, nil
@@ -515,11 +516,11 @@ func (s *functionState) emitPredicateMatchPatternTest(name string, actualValue l
 	if err != nil {
 		return true, err
 	}
-	call := s.buildCall(llvmFnType, callee, []llvmIRValueRef{arg}, "match.predicate")
-	llvmBuildCondBr(s.builder, call, successBB, failureBB)
+	call := s.buildCall(llvmFnType, callee, []llvm.ValueRef{arg}, "match.predicate")
+	llvm.BuildCondBr(s.builder, call, successBB, failureBB)
 	return true, nil
 }
-func (s *functionState) emitSequenceCountValue(expr ast.Expr, actualType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitSequenceCountValue(expr ast.Expr, actualType semantic.Type, name string) (llvm.ValueRef, error) {
 	actualType = semantic.StripAggregateStateType(actualType)
 	switch t := actualType.(type) {
 	case *semantic.ArrayType:

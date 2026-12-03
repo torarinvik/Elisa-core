@@ -3,11 +3,12 @@
 package backend
 
 import (
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (g *llvmGenerator) ensureRuntimeDynArray(elem semantic.Type) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureRuntimeDynArray(elem semantic.Type) (llvm.TypeRef, error) {
 	name, err := g.runtimeDynArrayName(elem)
 	if err != nil {
 		return nil, err
@@ -23,19 +24,19 @@ func (g *llvmGenerator) ensureRuntimeDynArray(elem semantic.Type) (llvmIRTypeRef
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{
-		llvmPointerTypeInContext(g.context, 0),
+	fields := []llvm.TypeRef{
+		llvm.PointerTypeInContext(g.context, 0),
 		countType,
 		countType,
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
-func (g *llvmGenerator) ensureRuntimeDynArrayView() (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureRuntimeDynArrayView() (llvm.TypeRef, error) {
 	return g.ensureRuntimeSizedStruct("DynArrayView", 2)
 }
-func (g *llvmGenerator) ensureRuntimeSizedStruct(name string, fieldCount int) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureRuntimeSizedStruct(name string, fieldCount int) (llvm.TypeRef, error) {
 	ty, err := g.ensureNamedStructType(name)
 	if err != nil {
 		return nil, err
@@ -47,16 +48,16 @@ func (g *llvmGenerator) ensureRuntimeSizedStruct(name string, fieldCount int) (l
 	if err != nil {
 		return nil, err
 	}
-	fields := make([]llvmIRTypeRef, 0, fieldCount)
-	fields = append(fields, llvmPointerTypeInContext(g.context, 0))
+	fields := make([]llvm.TypeRef, 0, fieldCount)
+	fields = append(fields, llvm.PointerTypeInContext(g.context, 0))
 	for i := 1; i < fieldCount; i++ {
 		fields = append(fields, countType)
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
-func (g *llvmGenerator) ensureErrorUnionType(unionType *semantic.ErrorUnionType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureErrorUnionType(unionType *semantic.ErrorUnionType) (llvm.TypeRef, error) {
 	if unionType == nil || unionType.Errors == nil {
 		return nil, fmt.Errorf("missing error union metadata")
 	}
@@ -80,8 +81,8 @@ func (g *llvmGenerator) ensureErrorUnionType(unionType *semantic.ErrorUnionType)
 	if _, err := g.lowerType(unionType.Value); err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{errType, llvmPointerTypeInContext(g.context, 0)}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	fields := []llvm.TypeRef{errType, llvm.PointerTypeInContext(g.context, 0)}
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
@@ -111,7 +112,7 @@ func llvmTypeSymbolName(t semantic.Type) string {
 	}
 }
 
-func (g *llvmGenerator) ensureErrorSetType(errorSet *semantic.ErrorSetType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureErrorSetType(errorSet *semantic.ErrorSetType) (llvm.TypeRef, error) {
 	if errorSet == nil {
 		return nil, fmt.Errorf("missing error set metadata")
 	}
@@ -127,7 +128,7 @@ func (g *llvmGenerator) ensureErrorSetType(errorSet *semantic.ErrorSetType) (llv
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{codeType}
+	fields := []llvm.TypeRef{codeType}
 	for _, tag := range errorSet.Tags {
 		for _, payloadType := range errorSet.PayloadForTag(tag) {
 			loweredPayload, err := g.lowerType(payloadType)
@@ -137,12 +138,12 @@ func (g *llvmGenerator) ensureErrorSetType(errorSet *semantic.ErrorSetType) (llv
 			fields = append(fields, loweredPayload)
 		}
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
 
-func (g *llvmGenerator) ensureOptionalType(optionalType *semantic.OptionalType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureOptionalType(optionalType *semantic.OptionalType) (llvm.TypeRef, error) {
 	if optionalType == nil || optionalType.Value == nil {
 		return nil, fmt.Errorf("missing optional metadata")
 	}
@@ -162,12 +163,12 @@ func (g *llvmGenerator) ensureOptionalType(optionalType *semantic.OptionalType) 
 	if err != nil {
 		return nil, err
 	}
-	fields := []llvmIRTypeRef{tagType, valueType}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), 0)
+	fields := []llvm.TypeRef{tagType, valueType}
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), 0)
 	g.structBodies[name] = true
 	return ty, nil
 }
-func (g *llvmGenerator) ensureGenericInstanceStruct(inst *semantic.GenericInstanceType) (llvmIRTypeRef, error) {
+func (g *llvmGenerator) ensureGenericInstanceStruct(inst *semantic.GenericInstanceType) (llvm.TypeRef, error) {
 	qualifiedBase := inst.Name
 	if base, ok := inst.Base.(*semantic.StructType); ok && base.Namespace != "" {
 		qualifiedBase = base.Namespace + "::" + base.Name
@@ -201,7 +202,7 @@ func (g *llvmGenerator) ensureGenericInstanceStruct(inst *semantic.GenericInstan
 	if base.Decl == nil {
 		return nil, fmt.Errorf("generic struct %s is missing declaration metadata", base.Name)
 	}
-	fields := make([]llvmIRTypeRef, 0, len(base.Decl.Fields))
+	fields := make([]llvm.TypeRef, 0, len(base.Decl.Fields))
 	for _, fieldDecl := range base.Decl.Fields {
 		field, ok := base.Fields[fieldDecl.Name]
 		if !ok {
@@ -213,12 +214,12 @@ func (g *llvmGenerator) ensureGenericInstanceStruct(inst *semantic.GenericInstan
 		}
 		fields = append(fields, fieldType)
 	}
-	packed := llvmIRBool(0)
+	packed := llvm.Bool(0)
 	if base.PackedLayout {
-		packed = llvmIRBool(1)
+		packed = llvm.Bool(1)
 		g.hasPackedRecords = true
 	}
-	llvmStructSetBody(ty, llvmTypeSlicePtr(fields), llvmIRUnsigned(len(fields)), packed)
+	llvm.StructSetBody(ty, llvmTypeSlicePtr(fields), llvm.Unsigned(len(fields)), packed)
 	g.structBodies[name] = true
 	return ty, nil
 }

@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 func TestPowerPositionCleanupPropagatesEntryFacts(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	source, err := os.ReadFile("testdata/power_position_cleanup.ll")
@@ -43,7 +45,7 @@ func TestPowerPositionCleanupPropagatesEntryFacts(t *testing.T) {
 }
 
 func TestHighestPowerOfTwoLoopFoldsThroughExitPhi(t *testing.T) {
-	if !boundedDivisionUnrollSupported() {
+	if !llvm.BoundedDivisionUnrollSupported() {
 		t.Skip("requires LLVM 23")
 	}
 	const source = `

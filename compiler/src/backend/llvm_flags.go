@@ -6,10 +6,11 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
-func (s *functionState) emitFlagsIndexExpr(expr *ast.IndexExpr, flagType *semantic.ConstEnumType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitFlagsIndexExpr(expr *ast.IndexExpr, flagType *semantic.ConstEnumType) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || flagType == nil {
 		return nil, nil, fmt.Errorf("missing flags index metadata")
 	}
@@ -29,7 +30,7 @@ func (s *functionState) emitFlagsIndexExpr(expr *ast.IndexExpr, flagType *semant
 	if _, ok := semantic.FlagsInstanceType(flagsType); !ok {
 		return nil, nil, fmt.Errorf("flags membership indexing requires Flags[T], got %s", flagsType)
 	}
-	bitsValue := llvmBuildExtractValue(s.builder, flagsValue, 0, cStringFree("flags.bits"))
+	bitsValue := llvm.BuildExtractValue(s.builder, flagsValue, 0, cStringFree("flags.bits"))
 	indexValue, indexType, err := s.emitExpr(expr.Index, flagType)
 	if err != nil {
 		return nil, nil, err
@@ -43,10 +44,10 @@ func (s *functionState) emitFlagsIndexExpr(expr *ast.IndexExpr, flagType *semant
 	if err != nil {
 		return nil, nil, err
 	}
-	one := llvmConstInt(u64LLVMType, 1, 0)
-	zero := llvmConstInt(u64LLVMType, 0, 0)
-	maskValue := llvmBuildShl(s.builder, one, indexValue, cStringFree("flags.mask"))
-	hitValue := llvmBuildAnd(s.builder, bitsValue, maskValue, cStringFree("flags.hit"))
-	boolValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), hitValue, zero, cStringFree("flags.has"))
+	one := llvm.ConstInt(u64LLVMType, 1, 0)
+	zero := llvm.ConstInt(u64LLVMType, 0, 0)
+	maskValue := llvm.BuildShl(s.builder, one, indexValue, cStringFree("flags.mask"))
+	hitValue := llvm.BuildAnd(s.builder, bitsValue, maskValue, cStringFree("flags.hit"))
+	boolValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), hitValue, zero, cStringFree("flags.has"))
 	return boolValue, s.g.namedType("bool"), nil
 }

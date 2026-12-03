@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, error) {
 	if value, resultType, handled, err := s.emitPackedStoreSliceExpr(expr); handled {
 		return value, resultType, err
 	}
@@ -26,7 +27,7 @@ func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, sema
 		return nil, nil, fmt.Errorf("slice is not implemented for %s", s.exprType(expr.Object).String())
 	}
 	var (
-		objectValue llvmIRValueRef
+		objectValue llvm.ValueRef
 		err         error
 	)
 	if info.useAddress {
@@ -62,7 +63,7 @@ func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, sema
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []llvmIRValueRef{objectValue, startValue, endValue}
+	args := []llvm.ValueRef{objectValue, startValue, endValue}
 	callName := "slicetmp"
 	if isVoidType(info.resultType) {
 		callName = ""
@@ -71,7 +72,7 @@ func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, sema
 	return call, info.resultType, nil
 }
 
-func (s *functionState) emitRawU8RefSliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitRawU8RefSliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	objectType := s.exprType(expr.Object)
 	refType, ok := objectType.(*semantic.RefType)
 	if !ok || refType.State != semantic.RefStateNonNull {
@@ -106,24 +107,24 @@ func (s *functionState) emitRawU8RefSliceExpr(expr *ast.SliceExpr) (llvmIRValueR
 	if err != nil {
 		return nil, nil, true, err
 	}
-	dataPtr := llvmBuildGEP2(s.builder, u8LLVMType, sourceValue, llvmValueSlicePtr([]llvmIRValueRef{startValue}), 1, cStringFree("rawstrslice.data"))
-	sliceLen := llvmBuildSub(s.builder, endValue, startValue, cStringFree("rawstrslice.len"))
+	dataPtr := llvm.BuildGEP2(s.builder, u8LLVMType, sourceValue, llvmValueSlicePtr([]llvm.ValueRef{startValue}), 1, cStringFree("rawstrslice.data"))
+	sliceLen := llvm.BuildSub(s.builder, endValue, startValue, cStringFree("rawstrslice.len"))
 	viewLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	lenFieldType := llvmStructGetTypeAtIndex(viewLLVMType, 1)
+	lenFieldType := llvm.StructGetTypeAtIndex(viewLLVMType, 1)
 	lenValue := sliceLen
 	if lenFieldType != usizeLLVMType {
-		lenValue = llvmBuildIntCast2(s.builder, sliceLen, lenFieldType, 0, cStringFree("rawstrslice.len.cast"))
+		lenValue = llvm.BuildIntCast2(s.builder, sliceLen, lenFieldType, 0, cStringFree("rawstrslice.len.cast"))
 	}
-	viewValue := llvmGetUndef(viewLLVMType)
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("rawstrslice.view.data"))
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, lenValue, 1, cStringFree("rawstrslice.view.len"))
+	viewValue := llvm.GetUndef(viewLLVMType)
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("rawstrslice.view.data"))
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, lenValue, 1, cStringFree("rawstrslice.view.len"))
 	return viewValue, resultType, true, nil
 }
 
-func (s *functionState) emitDArraySliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitDArraySliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	objectType := s.exprType(expr.Object)
 	darrayType, objectIsRef := darraySliceBaseType(objectType)
 	if darrayType == nil {
@@ -142,7 +143,7 @@ func (s *functionState) emitDArraySliceExpr(expr *ast.SliceExpr) (llvmIRValueRef
 	if err != nil {
 		return nil, nil, true, err
 	}
-	var arrayValue llvmIRValueRef
+	var arrayValue llvm.ValueRef
 	if objectIsRef {
 		objectPtr, _, err := s.emitExpr(expr.Object, objectType)
 		if err != nil {
@@ -152,7 +153,7 @@ func (s *functionState) emitDArraySliceExpr(expr *ast.SliceExpr) (llvmIRValueRef
 		if err != nil {
 			return nil, nil, true, err
 		}
-		arrayValue = llvmBuildLoad2(s.builder, arrayLLVMType, objectPtr, cStringFree("darrayslice.array"))
+		arrayValue = llvm.BuildLoad2(s.builder, arrayLLVMType, objectPtr, cStringFree("darrayslice.array"))
 	} else {
 		arrayValue, _, err = s.emitExpr(expr.Object, objectType)
 		if err != nil {
@@ -183,7 +184,7 @@ func darraySliceBaseType(objectType semantic.Type) (*semantic.DArrayType, bool) 
 	}
 	return darrayType, true
 }
-func (s *functionState) emitFixedArraySliceExpr(expr *ast.SliceExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitFixedArraySliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	arrayType, arrayPtr, handled, err := s.fixedArraySliceBase(expr.Object)
 	if err != nil || !handled {
 		return nil, nil, handled, err
@@ -202,36 +203,36 @@ func (s *functionState) emitFixedArraySliceExpr(expr *ast.SliceExpr) (llvmIRValu
 	if err != nil {
 		return nil, nil, true, err
 	}
-	arrayLen := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(arrayType.ConstSize), 0)
+	arrayLen := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(arrayType.ConstSize), 0)
 	startClamped := s.emitUnsignedMin(startValue, arrayLen, usizeLLVMType, "arrayslice.start.clamped")
 	endClamped := s.emitUnsignedMin(endValue, arrayLen, usizeLLVMType, "arrayslice.end.clamped")
 	boundedStart := s.emitUnsignedMin(startClamped, endClamped, usizeLLVMType, "arrayslice.start.bounded")
-	sliceLen := llvmBuildSub(s.builder, endClamped, boundedStart, cStringFree("arrayslice.len"))
+	sliceLen := llvm.BuildSub(s.builder, endClamped, boundedStart, cStringFree("arrayslice.len"))
 
 	llvmArrayType, err := s.g.lowerType(arrayType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zeroIndex := llvmConstInt(usizeLLVMType, 0, 0)
-	indices := []llvmIRValueRef{zeroIndex, boundedStart}
-	dataPtr := llvmBuildGEP2(s.builder, llvmArrayType, arrayPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree("arrayslice.data"))
+	zeroIndex := llvm.ConstInt(usizeLLVMType, 0, 0)
+	indices := []llvm.ValueRef{zeroIndex, boundedStart}
+	dataPtr := llvm.BuildGEP2(s.builder, llvmArrayType, arrayPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree("arrayslice.data"))
 
 	viewLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, true, err
 	}
 	if _, ok := resultType.(*semantic.SViewType); ok {
-		viewValue := llvmGetUndef(viewLLVMType)
-		viewValue = llvmBuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("strslice.view.data"))
-		viewValue = llvmBuildInsertValue(s.builder, viewValue, sliceLen, 1, cStringFree("strslice.view.len"))
+		viewValue := llvm.GetUndef(viewLLVMType)
+		viewValue = llvm.BuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("strslice.view.data"))
+		viewValue = llvm.BuildInsertValue(s.builder, viewValue, sliceLen, 1, cStringFree("strslice.view.len"))
 		return viewValue, resultType, true, nil
 	}
-	viewValue := llvmGetUndef(viewLLVMType)
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("arrayslice.view.data"))
-	viewValue = llvmBuildInsertValue(s.builder, viewValue, sliceLen, 1, cStringFree("arrayslice.view.len"))
+	viewValue := llvm.GetUndef(viewLLVMType)
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, dataPtr, 0, cStringFree("arrayslice.view.data"))
+	viewValue = llvm.BuildInsertValue(s.builder, viewValue, sliceLen, 1, cStringFree("arrayslice.view.len"))
 	return viewValue, resultType, true, nil
 }
-func (s *functionState) fixedArraySliceBase(object ast.Expr) (*semantic.ArrayType, llvmIRValueRef, bool, error) {
+func (s *functionState) fixedArraySliceBase(object ast.Expr) (*semantic.ArrayType, llvm.ValueRef, bool, error) {
 	objectType := s.exprType(object)
 	if arrayType, ok := objectType.(*semantic.ArrayType); ok {
 		arrayPtr, _, err := s.emitAddressOrTemp(object)
@@ -254,15 +255,15 @@ func (s *functionState) fixedArraySliceBase(object ast.Expr) (*semantic.ArrayTyp
 	}
 	return arrayType, arrayPtr, true, nil
 }
-func (s *functionState) emitUnsignedMin(left llvmIRValueRef, right llvmIRValueRef, llvmType llvmIRTypeRef, name string) llvmIRValueRef {
-	cmp := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULE), left, right, cStringFree(name+".cmp"))
-	mask := llvmBuildZExt(s.builder, cmp, llvmType, cStringFree(name+".mask"))
-	negMask := llvmBuildSub(s.builder, llvmConstNull(llvmType), mask, cStringFree(name+".negmask"))
-	diff := llvmBuildXor(s.builder, left, right, cStringFree(name+".diff"))
-	maskedDiff := llvmBuildAnd(s.builder, diff, negMask, cStringFree(name+".masked"))
-	return llvmBuildXor(s.builder, right, maskedDiff, cStringFree(name))
+func (s *functionState) emitUnsignedMin(left llvm.ValueRef, right llvm.ValueRef, llvmType llvm.TypeRef, name string) llvm.ValueRef {
+	cmp := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), left, right, cStringFree(name+".cmp"))
+	mask := llvm.BuildZExt(s.builder, cmp, llvmType, cStringFree(name+".mask"))
+	negMask := llvm.BuildSub(s.builder, llvm.ConstNull(llvmType), mask, cStringFree(name+".negmask"))
+	diff := llvm.BuildXor(s.builder, left, right, cStringFree(name+".diff"))
+	maskedDiff := llvm.BuildAnd(s.builder, diff, negMask, cStringFree(name+".masked"))
+	return llvm.BuildXor(s.builder, right, maskedDiff, cStringFree(name))
 }
-func (s *functionState) emitRuntimeStringLenExpr(object ast.Expr, fieldType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRuntimeStringLenExpr(object ast.Expr, fieldType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	stringType, ok := cstrFieldOperandType(s.exprType(object))
 	if !ok {
 		return nil, nil, fmt.Errorf("string len requires cstr operand")
@@ -284,11 +285,11 @@ func (s *functionState) emitRuntimeStringLenExpr(object ast.Expr, fieldType sema
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []llvmIRValueRef{stringValue}
+	args := []llvm.ValueRef{stringValue}
 	call := s.buildCall(llvmFnType, callee, args, "strlen")
 	return call, fieldType, nil
 }
-func (s *functionState) emitIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr != nil && expr.AsSpecialize != nil {
 		// `fn[T]` over a generic function: the analyzer reinterpreted this as a single-type-arg
 		// value specialization. Emit the materialized generic-function value, not an index.
@@ -354,7 +355,7 @@ func (s *functionState) emitIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, sema
 	return value, elemType, err
 }
 
-func (s *functionState) emitConstDictIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitConstDictIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if expr == nil {
 		return nil, nil, false, nil
 	}
@@ -412,7 +413,7 @@ func backendConstDictKeyFingerprint(keyType semantic.Type, value semantic.ConstV
 	return "", false
 }
 
-func (s *functionState) emitTupleIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitTupleIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	tupleType, ok := semantic.StripAggregateStateType(s.exprType(expr.Object)).(*semantic.TupleType)
 	if !ok || tupleType == nil {
 		return nil, nil, false, nil
@@ -429,11 +430,11 @@ func (s *functionState) emitTupleIndexExpr(expr *ast.IndexExpr) (llvmIRValueRef,
 		return nil, nil, true, err
 	}
 	fieldType := tupleType.Fields[indexValue.Int].Type
-	value := llvmBuildExtractValue(s.builder, tupleValue, llvmIRUnsigned(indexValue.Int), cStringFree("tuple.idx"))
+	value := llvm.BuildExtractValue(s.builder, tupleValue, llvm.Unsigned(indexValue.Int), cStringFree("tuple.idx"))
 	return value, fieldType, true, nil
 }
 
-func (s *functionState) emitIndexFallbackExpr(expr *ast.IndexExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitIndexFallbackExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Fallback == nil {
 		return nil, nil, fmt.Errorf("missing safe index fallback expression")
 	}
@@ -451,13 +452,13 @@ func (s *functionState) emitIndexFallbackExpr(expr *ast.IndexExpr) (llvmIRValueR
 		return nil, nil, err
 	}
 
-	condValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, countValue, cStringFree("safe.index.in.range"))
-	inRangeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.in_range"))
-	fallbackBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.fallback"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.end"))
-	llvmBuildCondBr(s.builder, condValue, inRangeBB, fallbackBB)
+	condValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, countValue, cStringFree("safe.index.in.range"))
+	inRangeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.in_range"))
+	fallbackBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.fallback"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("safe.index.end"))
+	llvm.BuildCondBr(s.builder, condValue, inRangeBB, fallbackBB)
 
-	llvmPositionBuilderAtEnd(s.builder, inRangeBB)
+	llvm.PositionBuilderAtEnd(s.builder, inRangeBB)
 	inRangeValue, actualType, err := loadValue()
 	if err != nil {
 		return nil, nil, err
@@ -468,29 +469,29 @@ func (s *functionState) emitIndexFallbackExpr(expr *ast.IndexExpr) (llvmIRValueR
 			return nil, nil, err
 		}
 	}
-	inRangeEnd := llvmGetInsertBlock(s.builder)
-	if llvmGetBasicBlockTerminator(inRangeEnd) == nil {
-		llvmBuildBr(s.builder, mergeBB)
+	inRangeEnd := llvm.GetInsertBlock(s.builder)
+	if llvm.GetBasicBlockTerminator(inRangeEnd) == nil {
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, fallbackBB)
+	llvm.PositionBuilderAtEnd(s.builder, fallbackBB)
 	fallbackValue, _, err := s.emitExpr(expr.Fallback, resultType)
 	if err != nil {
 		return nil, nil, err
 	}
-	fallbackEnd := llvmGetInsertBlock(s.builder)
-	if llvmGetBasicBlockTerminator(fallbackEnd) == nil {
-		llvmBuildBr(s.builder, mergeBB)
+	fallbackEnd := llvm.GetInsertBlock(s.builder)
+	if llvm.GetBasicBlockTerminator(fallbackEnd) == nil {
+		llvm.BuildBr(s.builder, mergeBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	phiType, err := s.g.lowerType(resultType)
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, phiType, cStringFree("safe.index.result"))
-	values := []llvmIRValueRef{inRangeValue, fallbackValue}
-	blocks := []llvmIRBlockRef{inRangeEnd, fallbackEnd}
-	llvmAddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvmIRUnsigned(len(values)))
+	phi := llvm.BuildPhi(s.builder, phiType, cStringFree("safe.index.result"))
+	values := []llvm.ValueRef{inRangeValue, fallbackValue}
+	blocks := []llvm.BlockRef{inRangeEnd, fallbackEnd}
+	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, resultType, nil
 }

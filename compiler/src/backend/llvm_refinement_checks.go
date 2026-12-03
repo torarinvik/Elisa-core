@@ -2,7 +2,10 @@
 
 package backend
 
-import "elisacore/src/ast"
+import (
+	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
+)
 
 // emitRefinementChecks discharges a refinement-typed var declaration (docs/85 Stage 1c-2). For each
 // recorded predicate call `P(x)` it emits a boundary check that traps when the predicate is false.
@@ -26,14 +29,14 @@ func (s *functionState) emitRefinementChecks(n *ast.VarDeclStmt) error {
 		if err != nil {
 			return err
 		}
-		okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("refine.ok"))
-		failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("refine.fail"))
-		llvmBuildCondBr(s.builder, cond, okBB, failBB)
-		llvmPositionBuilderAtEnd(s.builder, failBB)
+		okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("refine.ok"))
+		failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("refine.fail"))
+		llvm.BuildCondBr(s.builder, cond, okBB, failBB)
+		llvm.PositionBuilderAtEnd(s.builder, failBB)
 		if err := s.emitTrapUnreachable("refine.trap"); err != nil {
 			return err
 		}
-		llvmPositionBuilderAtEnd(s.builder, okBB)
+		llvm.PositionBuilderAtEnd(s.builder, okBB)
 	}
 	return nil
 }
@@ -84,14 +87,14 @@ func (s *functionState) emitRefinementCheckCalls(checks []*ast.CallExpr, tag str
 		if err != nil {
 			return err
 		}
-		okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(tag+".ok"))
-		failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(tag+".fail"))
-		llvmBuildCondBr(s.builder, cond, okBB, failBB)
-		llvmPositionBuilderAtEnd(s.builder, failBB)
+		okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(tag+".ok"))
+		failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(tag+".fail"))
+		llvm.BuildCondBr(s.builder, cond, okBB, failBB)
+		llvm.PositionBuilderAtEnd(s.builder, failBB)
 		if err := s.emitTrapUnreachable(tag + ".trap"); err != nil {
 			return err
 		}
-		llvmPositionBuilderAtEnd(s.builder, okBB)
+		llvm.PositionBuilderAtEnd(s.builder, okBB)
 	}
 	return nil
 }

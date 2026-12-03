@@ -5,6 +5,8 @@ package backend
 import (
 	"strings"
 	"testing"
+
+	"elisacore/src/backend/llvm"
 )
 
 const remainderTailIR = `; ModuleID = 'digital_root.elisa'
@@ -75,7 +77,7 @@ func TestRemainderTailPass(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer g.dispose()
-			if got := peelRemainderTail(g.module); got != tc.want {
+			if got := llvm.PeelRemainderTail(g.module); got != tc.want {
 				t.Fatalf("got %d, want %d", got, tc.want)
 			}
 			if err := g.verify(); err != nil {
@@ -84,7 +86,7 @@ func TestRemainderTailPass(t *testing.T) {
 			if tc.want == 1 && (!strings.Contains(g.printModule(), "elisa.tail.sum") || strings.Contains(g.printModule(), "icmp samesign ult i64 %divtmp.i")) {
 				t.Fatal("tail missing or samesign retained")
 			}
-			if peelRemainderTail(g.module) != 0 {
+			if llvm.PeelRemainderTail(g.module) != 0 {
 				t.Fatal("pass is not idempotent")
 			}
 		})

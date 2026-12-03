@@ -4,28 +4,29 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
 )
 
-func (s *functionState) emitNamedStateIsTest(leftExpr ast.Expr, base *semantic.StructType, cases []string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitNamedStateIsTest(leftExpr ast.Expr, base *semantic.StructType, cases []string) (llvm.ValueRef, semantic.Type, error) {
 	if base == nil {
 		return nil, nil, fmt.Errorf("missing named-state struct metadata")
 	}
 	if len(cases) == 0 {
-		return llvmConstInt(llvmInt1TypeInContext(s.g.context), 0, 0), s.g.namedType("bool"), nil
+		return llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 0, 0), s.g.namedType("bool"), nil
 	}
 	if len(cases) == len(base.NamedStateCases) {
-		return llvmConstInt(llvmInt1TypeInContext(s.g.context), 1, 0), s.g.namedType("bool"), nil
+		return llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 1, 0), s.g.namedType("bool"), nil
 	}
 	selfType := s.exprType(leftExpr)
 	selfValue, _, err := s.emitExpr(leftExpr, selfType)
 	if err != nil {
 		return nil, nil, err
 	}
-	var combined llvmIRValueRef
+	var combined llvm.ValueRef
 	for i, stateName := range cases {
 		pred, err := s.emitDerivedStatePredicate(base, stateName, selfValue, selfType)
 		if err != nil {
@@ -35,11 +36,11 @@ func (s *functionState) emitNamedStateIsTest(leftExpr ast.Expr, base *semantic.S
 			combined = pred
 			continue
 		}
-		combined = llvmBuildOr(s.builder, combined, pred, cStringFree("isstate.or"))
+		combined = llvm.BuildOr(s.builder, combined, pred, cStringFree("isstate.or"))
 	}
 	return combined, s.g.namedType("bool"), nil
 }
-func (s *functionState) emitDerivedStatePredicate(base *semantic.StructType, stateName string, selfValue llvmIRValueRef, selfType semantic.Type) (llvmIRValueRef, error) {
+func (s *functionState) emitDerivedStatePredicate(base *semantic.StructType, stateName string, selfValue llvm.ValueRef, selfType semantic.Type) (llvm.ValueRef, error) {
 	if base == nil || base.DerivedStateMap == nil {
 		return nil, fmt.Errorf("struct %q is missing derived state metadata", base.Name)
 	}
@@ -56,7 +57,7 @@ func (s *functionState) emitDerivedStatePredicate(base *semantic.StructType, sta
 	}
 	return value, nil
 }
-func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvmIRValueRef, selfType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvm.ValueRef, selfType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if path, ok := derivedStateSelfFieldPath(expr); ok {
 		value, fieldType, err := s.emitDerivedStateSelfPath(selfValue, selfType, path)
 		return value, fieldType, err
@@ -79,14 +80,14 @@ func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvmIRValu
 		}
 		switch n.Op {
 		case lexer.TOKEN_NOT:
-			return llvmBuildNot(s.builder, operand, cStringFree("isstate.not")), s.g.namedType("bool"), nil
+			return llvm.BuildNot(s.builder, operand, cStringFree("isstate.not")), s.g.namedType("bool"), nil
 		case lexer.TOKEN_MINUS:
 			if isFloatType(operandType) {
-				return llvmBuildFNeg(s.builder, operand, cStringFree("isstate.fneg")), operandType, nil
+				return llvm.BuildFNeg(s.builder, operand, cStringFree("isstate.fneg")), operandType, nil
 			}
-			return llvmBuildNeg(s.builder, operand, cStringFree("isstate.neg")), operandType, nil
+			return llvm.BuildNeg(s.builder, operand, cStringFree("isstate.neg")), operandType, nil
 		case lexer.TOKEN_TILDE:
-			return llvmBuildNot(s.builder, operand, cStringFree("isstate.bitnot")), operandType, nil
+			return llvm.BuildNot(s.builder, operand, cStringFree("isstate.bitnot")), operandType, nil
 		default:
 			return nil, nil, fmt.Errorf("unsupported derived-state unary operator %s", lexer.TokenName(n.Op))
 		}
@@ -101,23 +102,23 @@ func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvmIRValu
 		}
 		if n.Op == lexer.TOKEN_AND || n.Op == lexer.TOKEN_OR {
 			if n.Op == lexer.TOKEN_AND {
-				return llvmBuildAnd(s.builder, leftValue, rightValue, cStringFree("isstate.and")), s.g.namedType("bool"), nil
+				return llvm.BuildAnd(s.builder, leftValue, rightValue, cStringFree("isstate.and")), s.g.namedType("bool"), nil
 			}
-			return llvmBuildOr(s.builder, leftValue, rightValue, cStringFree("isstate.or")), s.g.namedType("bool"), nil
+			return llvm.BuildOr(s.builder, leftValue, rightValue, cStringFree("isstate.or")), s.g.namedType("bool"), nil
 		}
 		if (n.Op == lexer.TOKEN_EQEQ || n.Op == lexer.TOKEN_BANGEQ) && (isPointerLikeType(leftType) || semantic.IsNullType(leftType)) && (isPointerLikeType(rightType) || semantic.IsNullType(rightType)) {
-			pred := llvmIRIntPredicate(llvmIntEQ)
+			pred := llvm.IntPredicate(llvm.IntEQ)
 			if n.Op == lexer.TOKEN_BANGEQ {
-				pred = llvmIRIntPredicate(llvmIntNE)
+				pred = llvm.IntPredicate(llvm.IntNE)
 			}
-			return llvmBuildICmp(s.builder, pred, leftValue, rightValue, cStringFree("isstate.ptrcmp")), s.g.namedType("bool"), nil
+			return llvm.BuildICmp(s.builder, pred, leftValue, rightValue, cStringFree("isstate.ptrcmp")), s.g.namedType("bool"), nil
 		}
 		if semantic.IsBoolType(leftType) && semantic.IsBoolType(rightType) && (n.Op == lexer.TOKEN_EQEQ || n.Op == lexer.TOKEN_BANGEQ) {
-			pred := llvmIRIntPredicate(llvmIntEQ)
+			pred := llvm.IntPredicate(llvm.IntEQ)
 			if n.Op == lexer.TOKEN_BANGEQ {
-				pred = llvmIRIntPredicate(llvmIntNE)
+				pred = llvm.IntPredicate(llvm.IntNE)
 			}
-			return llvmBuildICmp(s.builder, pred, leftValue, rightValue, cStringFree("isstate.boolcmp")), s.g.namedType("bool"), nil
+			return llvm.BuildICmp(s.builder, pred, leftValue, rightValue, cStringFree("isstate.boolcmp")), s.g.namedType("bool"), nil
 		}
 		operandType := s.binaryOperandType(n.Op, leftType, rightType)
 		coercedLeft, err := s.coerceValue(leftValue, leftType, operandType)
@@ -135,58 +136,58 @@ func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvmIRValu
 		switch n.Op {
 		case lexer.TOKEN_PLUS:
 			if isFloatType(operandType) {
-				return llvmBuildFAdd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.add")), resultType, nil
+				return llvm.BuildFAdd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.add")), resultType, nil
 			}
-			return llvmBuildAdd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.add")), resultType, nil
+			return llvm.BuildAdd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.add")), resultType, nil
 		case lexer.TOKEN_MINUS:
 			if isFloatType(operandType) {
-				return llvmBuildFSub(s.builder, coercedLeft, coercedRight, cStringFree("isstate.sub")), resultType, nil
+				return llvm.BuildFSub(s.builder, coercedLeft, coercedRight, cStringFree("isstate.sub")), resultType, nil
 			}
-			return llvmBuildSub(s.builder, coercedLeft, coercedRight, cStringFree("isstate.sub")), resultType, nil
+			return llvm.BuildSub(s.builder, coercedLeft, coercedRight, cStringFree("isstate.sub")), resultType, nil
 		case lexer.TOKEN_STAR:
 			if isFloatType(operandType) {
-				return llvmBuildFMul(s.builder, coercedLeft, coercedRight, cStringFree("isstate.mul")), resultType, nil
+				return llvm.BuildFMul(s.builder, coercedLeft, coercedRight, cStringFree("isstate.mul")), resultType, nil
 			}
-			return llvmBuildMul(s.builder, coercedLeft, coercedRight, cStringFree("isstate.mul")), resultType, nil
+			return llvm.BuildMul(s.builder, coercedLeft, coercedRight, cStringFree("isstate.mul")), resultType, nil
 		case lexer.TOKEN_SLASH:
 			if isFloatType(operandType) {
-				return llvmBuildFDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
+				return llvm.BuildFDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
 			}
 			if isSignedIntegerType(operandType) {
-				return llvmBuildSDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
+				return llvm.BuildSDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
 			}
-			return llvmBuildUDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
+			return llvm.BuildUDiv(s.builder, coercedLeft, coercedRight, cStringFree("isstate.div")), resultType, nil
 		case lexer.TOKEN_PERCENT:
 			if isSignedIntegerType(operandType) {
-				return llvmBuildSRem(s.builder, coercedLeft, coercedRight, cStringFree("isstate.rem")), resultType, nil
+				return llvm.BuildSRem(s.builder, coercedLeft, coercedRight, cStringFree("isstate.rem")), resultType, nil
 			}
-			return llvmBuildURem(s.builder, coercedLeft, coercedRight, cStringFree("isstate.rem")), resultType, nil
+			return llvm.BuildURem(s.builder, coercedLeft, coercedRight, cStringFree("isstate.rem")), resultType, nil
 		case lexer.TOKEN_PIPE:
-			return llvmBuildOr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitor")), resultType, nil
+			return llvm.BuildOr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitor")), resultType, nil
 		case lexer.TOKEN_CARET:
-			return llvmBuildXor(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitxor")), resultType, nil
+			return llvm.BuildXor(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitxor")), resultType, nil
 		case lexer.TOKEN_AMPERSAND:
-			return llvmBuildAnd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitand")), resultType, nil
+			return llvm.BuildAnd(s.builder, coercedLeft, coercedRight, cStringFree("isstate.bitand")), resultType, nil
 		case lexer.TOKEN_LSHIFT:
-			return llvmBuildShl(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shl")), resultType, nil
+			return llvm.BuildShl(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shl")), resultType, nil
 		case lexer.TOKEN_RSHIFT:
 			if isSignedIntegerType(operandType) {
-				return llvmBuildAShr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shr")), resultType, nil
+				return llvm.BuildAShr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shr")), resultType, nil
 			}
-			return llvmBuildLShr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shr")), resultType, nil
+			return llvm.BuildLShr(s.builder, coercedLeft, coercedRight, cStringFree("isstate.shr")), resultType, nil
 		case lexer.TOKEN_EQEQ, lexer.TOKEN_BANGEQ, lexer.TOKEN_LT, lexer.TOKEN_GT, lexer.TOKEN_LTEQ, lexer.TOKEN_GTEQ:
 			if isFloatType(operandType) {
 				pred, err := llvmFloatPredicate(n.Op)
 				if err != nil {
 					return nil, nil, err
 				}
-				return llvmBuildFCmp(s.builder, pred, coercedLeft, coercedRight, cStringFree("isstate.fcmp")), s.g.namedType("bool"), nil
+				return llvm.BuildFCmp(s.builder, pred, coercedLeft, coercedRight, cStringFree("isstate.fcmp")), s.g.namedType("bool"), nil
 			}
 			pred, err := llvmIntPredicate(n.Op, operandType)
 			if err != nil {
 				return nil, nil, err
 			}
-			return llvmBuildICmp(s.builder, pred, coercedLeft, coercedRight, cStringFree("isstate.icmp")), s.g.namedType("bool"), nil
+			return llvm.BuildICmp(s.builder, pred, coercedLeft, coercedRight, cStringFree("isstate.icmp")), s.g.namedType("bool"), nil
 		default:
 			return nil, nil, fmt.Errorf("unsupported derived-state binary operator %s", lexer.TokenName(n.Op))
 		}
@@ -194,7 +195,7 @@ func (s *functionState) emitDerivedStateExpr(expr ast.Expr, selfValue llvmIRValu
 		return nil, nil, fmt.Errorf("unsupported derived-state expression %T", expr)
 	}
 }
-func (s *functionState) emitDerivedStateSelfPath(selfValue llvmIRValueRef, selfType semantic.Type, path []string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitDerivedStateSelfPath(selfValue llvm.ValueRef, selfType semantic.Type, path []string) (llvm.ValueRef, semantic.Type, error) {
 	// A named-state test is commonly applied to a borrowed value (`value is
 	// App[Running]`). The semantic type retains that reference transport while
 	// the derived predicate describes fields of the referenced struct. Load the
@@ -224,7 +225,7 @@ func (s *functionState) emitDerivedStateSelfPath(selfValue llvmIRValueRef, selfT
 		if pointerLike {
 			return nil, nil, fmt.Errorf("derived-state field access over pointer-like self path is not supported")
 		}
-		currentValue = llvmBuildExtractValue(s.builder, currentValue, llvmIRUnsigned(index), cStringFree("isstate.field."+field))
+		currentValue = llvm.BuildExtractValue(s.builder, currentValue, llvm.Unsigned(index), cStringFree("isstate.field."+field))
 		currentType = fieldType
 	}
 	return currentValue, currentType, nil
@@ -278,12 +279,12 @@ func namedStatePayloadFamily(typ semantic.Type) *semantic.StructType {
 
 // Only checked semantic state changes reach this helper. No runtime tag or
 // reinterpret cast is introduced: each field must keep its exact LLVM type.
-func (s *functionState) emitNamedStatePayloadRetype(value llvmIRValueRef, source, target semantic.Type, label string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitNamedStatePayloadRetype(value llvm.ValueRef, source, target semantic.Type, label string) (llvm.ValueRef, semantic.Type, error) {
 	targetLLVM, err := s.g.lowerType(target)
 	if err != nil {
 		return nil, nil, err
 	}
-	sourceLLVM := llvmTypeOf(value)
+	sourceLLVM := llvm.TypeOf(value)
 	if sourceLLVM == targetLLVM {
 		return value, target, nil
 	}
@@ -291,22 +292,22 @@ func (s *functionState) emitNamedStatePayloadRetype(value llvmIRValueRef, source
 	if sourceFamily == nil || targetFamily == nil || sourceFamily.Name != targetFamily.Name {
 		return nil, nil, fmt.Errorf("%s changes the named-state family", label)
 	}
-	if llvmGetTypeKind(sourceLLVM) != llvmStructTypeKind || llvmGetTypeKind(targetLLVM) != llvmStructTypeKind {
+	if llvm.GetTypeKind(sourceLLVM) != llvm.StructTypeKind || llvm.GetTypeKind(targetLLVM) != llvm.StructTypeKind {
 		return nil, nil, fmt.Errorf("%s requires direct aggregate lowering", label)
 	}
-	count := llvmCountStructElementTypes(sourceLLVM)
-	if count != llvmCountStructElementTypes(targetLLVM) || llvmIsPackedStruct(sourceLLVM) != llvmIsPackedStruct(targetLLVM) {
+	count := llvm.CountStructElementTypes(sourceLLVM)
+	if count != llvm.CountStructElementTypes(targetLLVM) || llvm.IsPackedStruct(sourceLLVM) != llvm.IsPackedStruct(targetLLVM) {
 		return nil, nil, fmt.Errorf("%s changes payload layout", label)
 	}
-	for i := llvmIRUnsigned(0); i < count; i++ {
-		if llvmStructGetTypeAtIndex(sourceLLVM, i) != llvmStructGetTypeAtIndex(targetLLVM, i) {
+	for i := llvm.Unsigned(0); i < count; i++ {
+		if llvm.StructGetTypeAtIndex(sourceLLVM, i) != llvm.StructGetTypeAtIndex(targetLLVM, i) {
 			return nil, nil, fmt.Errorf("%s changes payload field %d", label, i)
 		}
 	}
-	result := llvmGetUndef(targetLLVM)
-	for i := llvmIRUnsigned(0); i < count; i++ {
-		field := llvmBuildExtractValue(s.builder, value, i, cStringFree(label+".payload"))
-		result = llvmBuildInsertValue(s.builder, result, field, i, cStringFree(label+".result"))
+	result := llvm.GetUndef(targetLLVM)
+	for i := llvm.Unsigned(0); i < count; i++ {
+		field := llvm.BuildExtractValue(s.builder, value, i, cStringFree(label+".payload"))
+		result = llvm.BuildInsertValue(s.builder, result, field, i, cStringFree(label+".result"))
 	}
 	return result, target, nil
 }

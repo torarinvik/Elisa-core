@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvmIRValueRef, semantic.Type, bool, error) {
+func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	if len(expr.Args) != 4 {
 		return nil, nil, true, fmt.Errorf("zip_map expects 4 arguments, got %d", len(expr.Args))
 	}
@@ -70,30 +71,30 @@ func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvmIRValueRef
 		src1ScopeName = domainName + ".src1"
 		src2ScopeName = domainName + ".src2"
 	}
-	totalValue := llvmBuildExtractValue(s.builder, dstValue, 1, cStringFree("zip_map.total"))
+	totalValue := llvm.BuildExtractValue(s.builder, dstValue, 1, cStringFree("zip_map.total"))
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	one := llvmConstInt(usizeLLVMType, 1, 0)
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	one := llvm.ConstInt(usizeLLVMType, 1, 0)
 
-	entryBlock := llvmGetInsertBlock(s.builder)
-	loopCondBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.cond"))
-	loopBodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.body"))
-	loopEndBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.end"))
-	llvmBuildBr(s.builder, loopCondBB)
+	entryBlock := llvm.GetInsertBlock(s.builder)
+	loopCondBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.cond"))
+	loopBodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.body"))
+	loopEndBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("zip_map.end"))
+	llvm.BuildBr(s.builder, loopCondBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopCondBB)
-	indexValue := llvmBuildPhi(s.builder, usizeLLVMType, cStringFree("zip_map.index"))
-	initIndexValues := []llvmIRValueRef{zero}
-	initIndexBlocks := []llvmIRBlockRef{entryBlock}
-	llvmAddIncoming(indexValue, llvmValueSlicePtr(initIndexValues), llvmBlockSlicePtr(initIndexBlocks), 1)
-	hasMore := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULT), indexValue, totalValue, cStringFree("zip_map.has_more"))
-	llvmBuildCondBr(s.builder, hasMore, loopBodyBB, loopEndBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopCondBB)
+	indexValue := llvm.BuildPhi(s.builder, usizeLLVMType, cStringFree("zip_map.index"))
+	initIndexValues := []llvm.ValueRef{zero}
+	initIndexBlocks := []llvm.BlockRef{entryBlock}
+	llvm.AddIncoming(indexValue, llvmValueSlicePtr(initIndexValues), llvmBlockSlicePtr(initIndexBlocks), 1)
+	hasMore := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), indexValue, totalValue, cStringFree("zip_map.has_more"))
+	llvm.BuildCondBr(s.builder, hasMore, loopBodyBB, loopEndBB)
 
-	llvmPositionBuilderAtEnd(s.builder, loopBodyBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopBodyBB)
 	dstElemPtr, err := s.emitDenseViewIndexedAddress(dstDataPtr, dstElemType, indexValue, "zip_map.dst")
 	if err != nil {
 		return nil, nil, true, err
@@ -134,7 +135,7 @@ func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvmIRValueRef
 		}
 		s.attachAliasScopeMetadataWithNames(src2Elem, domainName, src2ScopeName, noAliasScopes)
 	}
-	resultValue, err := s.emitFunctionValueCall(callbackValue, callbackType, []llvmIRValueRef{src1Elem, src2Elem}, "zip_map.call")
+	resultValue, err := s.emitFunctionValueCall(callbackValue, callbackType, []llvm.ValueRef{src1Elem, src2Elem}, "zip_map.call")
 	if err != nil {
 		return nil, nil, true, err
 	}
@@ -142,7 +143,7 @@ func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvmIRValueRef
 	if err != nil {
 		return nil, nil, true, err
 	}
-	store := llvmBuildStore(s.builder, coerced, dstElemPtr)
+	store := llvm.BuildStore(s.builder, coerced, dstElemPtr)
 	if hasScopedNoAlias {
 		var noAliasScopes []string
 		if dstSrc1Disjoint {
@@ -153,14 +154,14 @@ func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvmIRValueRef
 		}
 		s.attachAliasScopeMetadataWithNames(store, domainName, dstScopeName, noAliasScopes)
 	}
-	nextIndex := llvmBuildAdd(s.builder, indexValue, one, cStringFree("zip_map.index.next"))
-	bodyEnd := llvmGetInsertBlock(s.builder)
-	llvmBuildBr(s.builder, loopCondBB)
-	nextIndexValues := []llvmIRValueRef{nextIndex}
-	nextIndexBlocks := []llvmIRBlockRef{bodyEnd}
-	llvmAddIncoming(indexValue, llvmValueSlicePtr(nextIndexValues), llvmBlockSlicePtr(nextIndexBlocks), 1)
+	nextIndex := llvm.BuildAdd(s.builder, indexValue, one, cStringFree("zip_map.index.next"))
+	bodyEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, loopCondBB)
+	nextIndexValues := []llvm.ValueRef{nextIndex}
+	nextIndexBlocks := []llvm.BlockRef{bodyEnd}
+	llvm.AddIncoming(indexValue, llvmValueSlicePtr(nextIndexValues), llvmBlockSlicePtr(nextIndexBlocks), 1)
 
-	llvmPositionBuilderAtEnd(s.builder, loopEndBB)
+	llvm.PositionBuilderAtEnd(s.builder, loopEndBB)
 	return nil, s.g.namedType("void"), true, nil
 }
 func zipMapViewInfo(t semantic.Type) (semantic.Type, semantic.Type, bool) {
@@ -174,16 +175,16 @@ func zipMapViewInfo(t semantic.Type) (semantic.Type, semantic.Type, bool) {
 		return nil, nil, false
 	}
 }
-func (s *functionState) emitDenseViewDataPointer(viewValue llvmIRValueRef, elemType semantic.Type, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitDenseViewDataPointer(viewValue llvm.ValueRef, elemType semantic.Type, name string) (llvm.ValueRef, error) {
 	if s == nil || s.g == nil {
 		return nil, fmt.Errorf("missing function state for dense view data extraction")
 	}
 	if elemType == nil {
 		return nil, fmt.Errorf("missing dense view element type")
 	}
-	return llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data")), nil
+	return llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data")), nil
 }
-func (s *functionState) emitDenseViewIndexedAddress(dataPtr llvmIRValueRef, elemType semantic.Type, indexValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitDenseViewIndexedAddress(dataPtr llvm.ValueRef, elemType semantic.Type, indexValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	if s == nil || s.g == nil {
 		return nil, fmt.Errorf("missing function state for dense view indexing")
 	}
@@ -191,13 +192,13 @@ func (s *functionState) emitDenseViewIndexedAddress(dataPtr llvmIRValueRef, elem
 	if err != nil {
 		return nil, err
 	}
-	indices := []llvmIRValueRef{indexValue}
-	return llvmBuildGEP2(s.builder, elemLLVMType, dataPtr, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(name+".ptr")), nil
+	indices := []llvm.ValueRef{indexValue}
+	return llvm.BuildGEP2(s.builder, elemLLVMType, dataPtr, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(name+".ptr")), nil
 }
-func (s *functionState) emitArenaViewSliceValue(viewValue llvmIRValueRef, viewType *semantic.ViewType, startValue llvmIRValueRef, endValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitArenaViewSliceValue(viewValue llvm.ValueRef, viewType *semantic.ViewType, startValue llvm.ValueRef, endValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	return s.emitDenseViewSliceValue(viewValue, viewType, startValue, endValue, name)
 }
-func (s *functionState) emitDenseViewSliceValue(viewValue llvmIRValueRef, viewType semantic.Type, startValue llvmIRValueRef, endValue llvmIRValueRef, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitDenseViewSliceValue(viewValue llvm.ValueRef, viewType semantic.Type, startValue llvm.ValueRef, endValue llvm.ValueRef, name string) (llvm.ValueRef, error) {
 	if viewType == nil {
 		return nil, fmt.Errorf("missing view type for slice helper lowering")
 	}
@@ -210,8 +211,8 @@ func (s *functionState) emitDenseViewSliceValue(viewValue llvmIRValueRef, viewTy
 	if err != nil {
 		return nil, err
 	}
-	dataValue := llvmBuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data"))
-	lenValue := llvmBuildExtractValue(s.builder, viewValue, 1, cStringFree(name+".len"))
+	dataValue := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data"))
+	lenValue := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree(name+".len"))
 	var elemType semantic.Type = s.g.namedType("u8")
 	if vt, ok := viewType.(*semantic.ViewType); ok {
 		elemType = vt.Elem
@@ -220,48 +221,48 @@ func (s *functionState) emitDenseViewSliceValue(viewValue llvmIRValueRef, viewTy
 	if err != nil {
 		return nil, err
 	}
-	elemSizeValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(elemSize), 0)
+	elemSizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(elemSize), 0)
 	lo := s.emitUnsignedMin(startValue, lenValue, usizeLLVMType, name+".lo")
 	endClamped := s.emitUnsignedMin(endValue, lenValue, usizeLLVMType, name+".end.clamped")
-	endAfterStart := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntUGE), endClamped, lo, cStringFree(name+".end.after.start"))
-	hi := llvmBuildSelect(s.builder, endAfterStart, endClamped, lo, cStringFree(name+".hi"))
-	sliceLen := llvmBuildSub(s.builder, hi, lo, cStringFree(name+".len.out"))
-	offset := llvmBuildMul(s.builder, lo, elemSizeValue, cStringFree(name+".offset"))
-	i8Type := llvmInt8TypeInContext(s.g.context)
-	indices := []llvmIRValueRef{offset}
-	sliceData := llvmBuildGEP2(s.builder, i8Type, dataValue, llvmValueSlicePtr(indices), llvmIRUnsigned(len(indices)), cStringFree(name+".data.out"))
-	out := llvmGetUndef(viewLLVMType)
-	out = llvmBuildInsertValue(s.builder, out, sliceData, 0, cStringFree(name+".view.data"))
-	out = llvmBuildInsertValue(s.builder, out, sliceLen, 1, cStringFree(name+".view.len"))
+	endAfterStart := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntUGE), endClamped, lo, cStringFree(name+".end.after.start"))
+	hi := llvm.BuildSelect(s.builder, endAfterStart, endClamped, lo, cStringFree(name+".hi"))
+	sliceLen := llvm.BuildSub(s.builder, hi, lo, cStringFree(name+".len.out"))
+	offset := llvm.BuildMul(s.builder, lo, elemSizeValue, cStringFree(name+".offset"))
+	i8Type := llvm.Int8TypeInContext(s.g.context)
+	indices := []llvm.ValueRef{offset}
+	sliceData := llvm.BuildGEP2(s.builder, i8Type, dataValue, llvmValueSlicePtr(indices), llvm.Unsigned(len(indices)), cStringFree(name+".data.out"))
+	out := llvm.GetUndef(viewLLVMType)
+	out = llvm.BuildInsertValue(s.builder, out, sliceData, 0, cStringFree(name+".view.data"))
+	out = llvm.BuildInsertValue(s.builder, out, sliceLen, 1, cStringFree(name+".view.len"))
 	return out, nil
 }
-func (s *functionState) emitChunksExactValidation(chunkSizeValue llvmIRValueRef, totalValue llvmIRValueRef, prefix string) error {
+func (s *functionState) emitChunksExactValidation(chunkSizeValue llvm.ValueRef, totalValue llvm.ValueRef, prefix string) error {
 	usizeType := s.g.namedType("usize")
 	usizeLLVMType, err := s.g.lowerType(usizeType)
 	if err != nil {
 		return err
 	}
-	zero := llvmConstInt(usizeLLVMType, 0, 0)
-	nonZeroBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".nonzero"))
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".ok"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".fail"))
-	isNonZero := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), chunkSizeValue, zero, cStringFree(prefix+".chunk.nonzero"))
-	llvmBuildCondBr(s.builder, isNonZero, nonZeroBB, failBB)
+	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
+	nonZeroBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".nonzero"))
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".ok"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(prefix+".fail"))
+	isNonZero := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), chunkSizeValue, zero, cStringFree(prefix+".chunk.nonzero"))
+	llvm.BuildCondBr(s.builder, isNonZero, nonZeroBB, failBB)
 
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if err := s.emitTrapUnreachable(prefix + ".fail"); err != nil {
 		return err
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, nonZeroBB)
-	remainder := llvmBuildURem(s.builder, totalValue, chunkSizeValue, cStringFree(prefix+".remainder"))
-	isExact := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), remainder, zero, cStringFree(prefix+".exact"))
-	llvmBuildCondBr(s.builder, isExact, okBB, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, nonZeroBB)
+	remainder := llvm.BuildURem(s.builder, totalValue, chunkSizeValue, cStringFree(prefix+".remainder"))
+	isExact := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), remainder, zero, cStringFree(prefix+".exact"))
+	llvm.BuildCondBr(s.builder, isExact, okBB, failBB)
 
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	return nil
 }
-func (s *functionState) emitPackedStoreConstructorValue(expr *ast.CallExpr, storeType *semantic.PackedEnumStoreType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitPackedStoreConstructorValue(expr *ast.CallExpr, storeType *semantic.PackedEnumStoreType) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || len(expr.Args) != 1 {
 		return nil, nil, fmt.Errorf("packed store constructor expects exactly one arena argument")
 	}
@@ -272,7 +273,7 @@ func (s *functionState) emitPackedStoreConstructorValue(expr *ast.CallExpr, stor
 	return value, storeType, nil
 }
 
-func (s *functionState) emitPackedStoreValue(arenaExpr ast.Expr, storeType *semantic.PackedEnumStoreType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreValue(arenaExpr ast.Expr, storeType *semantic.PackedEnumStoreType) (llvm.ValueRef, error) {
 	if storeType == nil {
 		return nil, fmt.Errorf("missing packed enum store type")
 	}
@@ -287,7 +288,7 @@ func (s *functionState) emitPackedStoreValue(arenaExpr ast.Expr, storeType *sema
 // (the `{arena, row_bytes, state}` triple). Used both by an explicit `Expr.Store(arena)` and by the
 // implicit region-backed store created for `new[auto] Expr.V(...)` (docs/74), which threads the
 // active inferred region's arena directly as a value rather than re-emitting an arena expression.
-func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef, storeType *semantic.PackedEnumStoreType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvm.ValueRef, storeType *semantic.PackedEnumStoreType) (llvm.ValueRef, error) {
 	if storeType == nil {
 		return nil, fmt.Errorf("missing packed enum store type")
 	}
@@ -310,7 +311,7 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 	if err != nil {
 		return nil, err
 	}
-	rowSizeValue := llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(rowSizeBytes), 0)
+	rowSizeValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(rowSizeBytes), 0)
 	storeLLVMType, err := s.g.lowerPackedEnumStoreType(storeType)
 	if err != nil {
 		return nil, err
@@ -324,7 +325,7 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 	voidRefType := &semantic.RefType{Elem: s.g.namedType("void"), State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
 	stateHelperName := "ctx_packed_store_state_new"
 	stateHelperParams := []semantic.Type{arenaRefType, usizeType}
-	stateArgs := []llvmIRValueRef{arenaPtr, rowSizeValue}
+	stateArgs := []llvm.ValueRef{arenaPtr, rowSizeValue}
 	if s.g.packedLoweringForStore(storeType) == packedEnumABIAoS {
 		// docs/76 Slice 2: AoS store creation — same (arena, record_bytes) signature, lean record-array
 		// backing instead of columns. record_bytes is the node-record (rowType) size already computed.
@@ -333,7 +334,7 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 			// chunks indexed by the same handle as the records.
 			stateHelperName = "ctx_aos_store_new_with_side_words"
 			stateHelperParams = []semantic.Type{arenaRefType, usizeType, usizeType}
-			stateArgs = append(stateArgs, llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(sideWords), 0))
+			stateArgs = append(stateArgs, llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sideWords), 0))
 		} else {
 			stateHelperName = "ctx_aos_store_new"
 		}
@@ -341,7 +342,7 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 		if sideWords > 0 {
 			stateHelperName = "ctx_packed_store_state_new_variant_sparse_with_side_words"
 			stateHelperParams = []semantic.Type{arenaRefType, usizeType, usizeType}
-			stateArgs = append(stateArgs, llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(sideWords), 0))
+			stateArgs = append(stateArgs, llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sideWords), 0))
 		} else {
 			stateHelperName = "ctx_packed_store_state_new_variant_sparse"
 		}
@@ -354,18 +355,18 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 			stateHelperName = "ctx_packed_store_state_new_with_prefix_and_side_words"
 			stateHelperParams = []semantic.Type{arenaRefType, usizeType, usizeType, usizeType}
 			stateArgs = append(stateArgs,
-				llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(prefixWords), 0),
-				llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(sideWords), 0),
+				llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(prefixWords), 0),
+				llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sideWords), 0),
 			)
 		} else {
 			stateHelperName = "ctx_packed_store_state_new_with_prefix_words"
 			stateHelperParams = []semantic.Type{arenaRefType, usizeType, usizeType}
-			stateArgs = append(stateArgs, llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(prefixWords), 0))
+			stateArgs = append(stateArgs, llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(prefixWords), 0))
 		}
 	} else if sideWords > 0 {
 		stateHelperName = "ctx_packed_store_state_new_with_side_words"
 		stateHelperParams = []semantic.Type{arenaRefType, usizeType, usizeType}
-		stateArgs = append(stateArgs, llvmConstInt(usizeLLVMType, llvmIRUnsignedLongLong(sideWords), 0))
+		stateArgs = append(stateArgs, llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(sideWords), 0))
 	}
 	stateHelperType := &semantic.FuncType{Name: stateHelperName, Params: stateHelperParams, Return: voidRefType}
 	stateCallee, err := s.g.ensureFunctionDeclared(stateHelperName, stateHelperType)
@@ -377,39 +378,39 @@ func (s *functionState) emitPackedStoreValueFromArenaPtr(arenaPtr llvmIRValueRef
 		return nil, err
 	}
 	stateValue := s.buildCall(stateLLVMFnType, stateCallee, stateArgs, "packed.store.state")
-	storeValue := llvmGetUndef(storeLLVMType)
-	storeValue = llvmBuildInsertValue(s.builder, storeValue, arenaPtr, 0, cStringFree("packed.store.arena"))
-	storeValue = llvmBuildInsertValue(s.builder, storeValue, rowSizeValue, 1, cStringFree("packed.store.row_bytes"))
-	storeValue = llvmBuildInsertValue(s.builder, storeValue, stateValue, 2, cStringFree("packed.store.state"))
+	storeValue := llvm.GetUndef(storeLLVMType)
+	storeValue = llvm.BuildInsertValue(s.builder, storeValue, arenaPtr, 0, cStringFree("packed.store.arena"))
+	storeValue = llvm.BuildInsertValue(s.builder, storeValue, rowSizeValue, 1, cStringFree("packed.store.row_bytes"))
+	storeValue = llvm.BuildInsertValue(s.builder, storeValue, stateValue, 2, cStringFree("packed.store.state"))
 	return storeValue, nil
 }
-func (s *functionState) emitPackedStoreArenaValue(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreArenaValue(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType) (llvm.ValueRef, error) {
 	return s.emitPackedStoreArenaValueNamed(storeValue, storeType, "packed.store.arena.value")
 }
-func (s *functionState) emitPackedStoreFieldValueNamed(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, index llvmIRUnsigned, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreFieldValueNamed(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, index llvm.Unsigned, name string) (llvm.ValueRef, error) {
 	if storeType == nil {
 		return nil, fmt.Errorf("missing packed enum store type")
 	}
-	if block := llvmGetInsertBlock(s.builder); block != nil && storeValue != nil {
+	if block := llvm.GetInsertBlock(s.builder); block != nil && storeValue != nil {
 		key := packedStoreExtractCacheKey{block: block, store: storeValue, index: index}
 		if cached, ok := s.lookupPackedStoreFieldValue(key); ok && cached != nil {
 			return cached, nil
 		}
-		value := llvmBuildExtractValue(s.builder, storeValue, index, cStringFree(name))
+		value := llvm.BuildExtractValue(s.builder, storeValue, index, cStringFree(name))
 		s.cachePackedStoreFieldValue(key, value)
 		return value, nil
 	}
-	return llvmBuildExtractValue(s.builder, storeValue, index, cStringFree(name)), nil
+	return llvm.BuildExtractValue(s.builder, storeValue, index, cStringFree(name)), nil
 }
-func (s *functionState) emitPackedStoreArenaValueNamed(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreArenaValueNamed(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvm.ValueRef, error) {
 	return s.emitPackedStoreFieldValueNamed(storeValue, storeType, 0, name)
 }
-func (s *functionState) emitPackedStoreRowBytesValue(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreRowBytesValue(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType) (llvm.ValueRef, error) {
 	return s.emitPackedStoreRowBytesValueNamed(storeValue, storeType, "packed.store.row_bytes.value")
 }
-func (s *functionState) emitPackedStoreRowBytesValueNamed(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreRowBytesValueNamed(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvm.ValueRef, error) {
 	return s.emitPackedStoreFieldValueNamed(storeValue, storeType, 1, name)
 }
-func (s *functionState) emitPackedStoreStateValueNamed(storeValue llvmIRValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvmIRValueRef, error) {
+func (s *functionState) emitPackedStoreStateValueNamed(storeValue llvm.ValueRef, storeType *semantic.PackedEnumStoreType, name string) (llvm.ValueRef, error) {
 	return s.emitPackedStoreFieldValueNamed(storeValue, storeType, 2, name)
 }

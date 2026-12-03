@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 	"strings"
@@ -35,7 +36,7 @@ func (s *functionState) emitScopedCleanup(binding scopedCleanupBinding) error {
 		if err != nil {
 			return err
 		}
-		s.buildCall(waitLLVMType, wait, []llvmIRValueRef{binding.ptr}, "")
+		s.buildCall(waitLLVMType, wait, []llvm.ValueRef{binding.ptr}, "")
 		return nil
 	}
 	ops := semantic.CreateTypeBoundOps(binding.typ)
@@ -283,7 +284,7 @@ func (s *functionState) emitPreconditionChecks(decl *ast.FuncDecl) error {
 // emitPostconditionChecks emits a function's `ensure` value-contracts just before a return, in
 // debug builds only. `result` is bound to the returned value so the conditions can reference it,
 // and `old(...)` reads the entry-time snapshot captured by emitOldCaptures.
-func (s *functionState) emitPostconditionChecks(value llvmIRValueRef, actual semantic.Type) error {
+func (s *functionState) emitPostconditionChecks(value llvm.ValueRef, actual semantic.Type) error {
 	if s.decl == nil || len(s.decl.EnsureValues) == 0 {
 		return nil
 	}
@@ -298,7 +299,7 @@ func (s *functionState) emitPostconditionChecks(value llvmIRValueRef, actual sem
 			if err != nil {
 				return err
 			}
-			llvmBuildStore(s.builder, value, alloca)
+			llvm.BuildStore(s.builder, value, alloca)
 			s.defineBinding("result", valueBinding{ptr: alloca, typ: s.fnType.Return, mutable: false})
 		}
 	}
@@ -363,41 +364,41 @@ func (s *functionState) emitContractCheck(cond ast.Expr, label string) error {
 	if err != nil {
 		return err
 	}
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.ok"))
-	failBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.fail"))
-	llvmBuildCondBr(s.builder, condVal, okBB, failBB)
-	llvmPositionBuilderAtEnd(s.builder, failBB)
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.ok"))
+	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.fail"))
+	llvm.BuildCondBr(s.builder, condVal, okBB, failBB)
+	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if err := s.emitPanicWithBacktrace(cond.Pos(), &ast.StringLit{Position: cond.Pos(), Value: label}); err != nil {
 		return err
 	}
-	llvmPositionBuilderAtEnd(s.builder, okBB)
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
 	return nil
 }
 
 // blockReachableFromEntry walks the CFG forward from fn's entry block. A conditional branch on a
 // constant follows only the edge it takes, so the exit of a `while true` that leaves only by
 // `return` is unreachable.
-func blockReachableFromEntry(fn llvmIRValueRef, target llvmIRBlockRef) bool {
-	entry := llvmGetEntryBasicBlock(fn)
-	seen := map[llvmIRBlockRef]bool{entry: true}
-	work := []llvmIRBlockRef{entry}
+func blockReachableFromEntry(fn llvm.ValueRef, target llvm.BlockRef) bool {
+	entry := llvm.GetEntryBasicBlock(fn)
+	seen := map[llvm.BlockRef]bool{entry: true}
+	work := []llvm.BlockRef{entry}
 	for len(work) != 0 {
 		block := work[len(work)-1]
 		work = work[:len(work)-1]
 		if block == target {
 			return true
 		}
-		term := llvmGetBasicBlockTerminator(block)
+		term := llvm.GetBasicBlockTerminator(block)
 		if term == nil {
 			continue
 		}
-		successors := int(llvmGetNumSuccessors(term))
+		successors := int(llvm.GetNumSuccessors(term))
 		only := -1
-		if llvmIsABranchInst(term) != nil && llvmIsConditional(term) != 0 {
-			if cond := llvmGetCondition(term); cond != nil && llvmIsAConstantInt(cond) != nil {
+		if llvm.IsABranchInst(term) != nil && llvm.IsConditional(term) != 0 {
+			if cond := llvm.GetCondition(term); cond != nil && llvm.IsAConstantInt(cond) != nil {
 				// Successor 0 is the true destination, successor 1 the false one.
 				only = 1
-				if llvmConstIntGetZExtValue(cond) != 0 {
+				if llvm.ConstIntGetZExtValue(cond) != 0 {
 					only = 0
 				}
 			}
@@ -406,7 +407,7 @@ func blockReachableFromEntry(fn llvmIRValueRef, target llvmIRBlockRef) bool {
 			if only >= 0 && i != only {
 				continue
 			}
-			next := llvmGetSuccessor(term, llvmIRUnsigned(i))
+			next := llvm.GetSuccessor(term, llvm.Unsigned(i))
 			if next != nil && !seen[next] {
 				seen[next] = true
 				work = append(work, next)

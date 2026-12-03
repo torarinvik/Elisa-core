@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 )
 
@@ -17,7 +18,7 @@ import (
 //	result = forall; for i in lo..<hi: if P != forall: result = !forall; break
 //
 // Any other quantifier is unbounded and has no runtime meaning.
-func (s *functionState) emitQuantifierExpr(n *ast.QuantifierExpr) (llvmIRValueRef, error) {
+func (s *functionState) emitQuantifierExpr(n *ast.QuantifierExpr) (llvm.ValueRef, error) {
 	lo, hi, binder, body, ok := rangeQuantifierParts(n)
 	if !ok {
 		return nil, fmt.Errorf("unsupported expression %T (an unbounded quantifier has no runtime check)", n)
@@ -44,40 +45,40 @@ func (s *functionState) emitQuantifierExpr(n *ast.QuantifierExpr) (llvmIRValueRe
 	if hiVal, err = s.coerceValue(hiVal, hiType, binderType); err != nil {
 		return nil, err
 	}
-	boolType := llvmInt1TypeInContext(s.g.context)
+	boolType := llvm.Int1TypeInContext(s.g.context)
 	forall := !n.Exists
-	initial := llvmConstInt(boolType, 0, 0)
+	initial := llvm.ConstInt(boolType, 0, 0)
 	if forall {
-		initial = llvmConstInt(boolType, 1, 0)
+		initial = llvm.ConstInt(boolType, 1, 0)
 	}
 	resultPtr, err := s.createEntryAllocaRaw("quant.result", s.exprType(n))
 	if err != nil {
 		return nil, err
 	}
-	llvmBuildStore(s.builder, initial, resultPtr)
+	llvm.BuildStore(s.builder, initial, resultPtr)
 	indexPtr, err := s.createEntryAllocaRaw("quant.index", binderType)
 	if err != nil {
 		return nil, err
 	}
-	llvmBuildStore(s.builder, loVal, indexPtr)
+	llvm.BuildStore(s.builder, loVal, indexPtr)
 
-	headBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.head"))
-	bodyBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.body"))
-	stepBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.step"))
-	foundBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.found"))
-	doneBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.done"))
-	llvmBuildBr(s.builder, headBB)
+	headBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.head"))
+	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.body"))
+	stepBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.step"))
+	foundBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.found"))
+	doneBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("quant.done"))
+	llvm.BuildBr(s.builder, headBB)
 
-	llvmPositionBuilderAtEnd(s.builder, headBB)
-	index := llvmBuildLoad2(s.builder, llvmBinder, indexPtr, cStringFree("quant.i"))
-	pred := llvmIRIntPredicate(llvmIntULT)
+	llvm.PositionBuilderAtEnd(s.builder, headBB)
+	index := llvm.BuildLoad2(s.builder, llvmBinder, indexPtr, cStringFree("quant.i"))
+	pred := llvm.IntPredicate(llvm.IntULT)
 	if isSignedIntegerType(binderType) {
-		pred = llvmIRIntPredicate(llvmIntSLT)
+		pred = llvm.IntPredicate(llvm.IntSLT)
 	}
-	inRange := llvmBuildICmp(s.builder, pred, index, hiVal, cStringFree("quant.inrange"))
-	llvmBuildCondBr(s.builder, inRange, bodyBB, doneBB)
+	inRange := llvm.BuildICmp(s.builder, pred, index, hiVal, cStringFree("quant.inrange"))
+	llvm.BuildCondBr(s.builder, inRange, bodyBB, doneBB)
 
-	llvmPositionBuilderAtEnd(s.builder, bodyBB)
+	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 	s.pushScope()
 	s.defineBinding(binder.Name, valueBinding{ptr: indexPtr, typ: binderType})
 	bodyVal, _, err := s.emitExpr(body, nil)
@@ -87,22 +88,22 @@ func (s *functionState) emitQuantifierExpr(n *ast.QuantifierExpr) (llvmIRValueRe
 	}
 	// forall: a false body decides (result false); exists: a true body decides (result true).
 	if forall {
-		llvmBuildCondBr(s.builder, bodyVal, stepBB, foundBB)
+		llvm.BuildCondBr(s.builder, bodyVal, stepBB, foundBB)
 	} else {
-		llvmBuildCondBr(s.builder, bodyVal, foundBB, stepBB)
+		llvm.BuildCondBr(s.builder, bodyVal, foundBB, stepBB)
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, stepBB)
-	next := llvmBuildAdd(s.builder, llvmBuildLoad2(s.builder, llvmBinder, indexPtr, cStringFree("quant.cur")), llvmConstInt(llvmBinder, 1, 0), cStringFree("quant.next"))
-	llvmBuildStore(s.builder, next, indexPtr)
-	llvmBuildBr(s.builder, headBB)
+	llvm.PositionBuilderAtEnd(s.builder, stepBB)
+	next := llvm.BuildAdd(s.builder, llvm.BuildLoad2(s.builder, llvmBinder, indexPtr, cStringFree("quant.cur")), llvm.ConstInt(llvmBinder, 1, 0), cStringFree("quant.next"))
+	llvm.BuildStore(s.builder, next, indexPtr)
+	llvm.BuildBr(s.builder, headBB)
 
-	llvmPositionBuilderAtEnd(s.builder, foundBB)
-	llvmBuildStore(s.builder, llvmConstNot(initial), resultPtr)
-	llvmBuildBr(s.builder, doneBB)
+	llvm.PositionBuilderAtEnd(s.builder, foundBB)
+	llvm.BuildStore(s.builder, llvm.ConstNot(initial), resultPtr)
+	llvm.BuildBr(s.builder, doneBB)
 
-	llvmPositionBuilderAtEnd(s.builder, doneBB)
-	return llvmBuildLoad2(s.builder, boolType, resultPtr, cStringFree("quant.value")), nil
+	llvm.PositionBuilderAtEnd(s.builder, doneBB)
+	return llvm.BuildLoad2(s.builder, boolType, resultPtr, cStringFree("quant.value")), nil
 }
 
 // rangeQuantifierParts recognizes the parser's range-binder desugaring (see emitQuantifierExpr).

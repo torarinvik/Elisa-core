@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
@@ -137,7 +138,7 @@ func (s *functionState) bindConditionAliasValue(expr *ast.BinaryExpr) error {
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, value, binding.ptr)
+	llvm.BuildStore(s.builder, value, binding.ptr)
 	return nil
 }
 func (s *functionState) optionalBindSourceType(expr *ast.OptionalBindExpr) semantic.Type {
@@ -176,7 +177,7 @@ func (s *functionState) backendOptionalBindBoundType(expr *ast.OptionalBindExpr)
 	return backendConditionOptionalBindType(s.optionalBindSourceType(expr))
 }
 
-func (s *functionState) emitOptionalBindSourceValue(expr ast.Expr, sourceType semantic.Type) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitOptionalBindSourceValue(expr ast.Expr, sourceType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || sourceType == nil {
 		return nil, nil, fmt.Errorf("invalid let condition source")
 	}
@@ -190,7 +191,7 @@ func (s *functionState) emitOptionalBindSourceValue(expr ast.Expr, sourceType se
 	}
 	return s.emitExpr(expr, sourceType)
 }
-func (s *functionState) emitOptionalBindTest(expr *ast.OptionalBindExpr) (llvmIRValueRef, llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitOptionalBindTest(expr *ast.OptionalBindExpr) (llvm.ValueRef, llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Value == nil {
 		return nil, nil, nil, fmt.Errorf("invalid let condition")
 	}
@@ -210,9 +211,9 @@ func (s *functionState) emitOptionalBindTest(expr *ast.OptionalBindExpr) (llvmIR
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		startLEEnd := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULE), startValue, endValue, cStringFree("cond.slice.start_le_end"))
-		endLELen := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntULE), endValue, lenValue, cStringFree("cond.slice.end_le_len"))
-		presentValue := llvmBuildAnd(s.builder, startLEEnd, endLELen, cStringFree("cond.slice.in_range"))
+		startLEEnd := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), startValue, endValue, cStringFree("cond.slice.start_le_end"))
+		endLELen := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), endValue, lenValue, cStringFree("cond.slice.end_le_len"))
+		presentValue := llvm.BuildAnd(s.builder, startLEEnd, endLELen, cStringFree("cond.slice.in_range"))
 		viewValue, viewType, err := s.emitSliceExpr(slice)
 		if err != nil {
 			return nil, nil, nil, err
@@ -240,8 +241,8 @@ func (s *functionState) emitOptionalBindTest(expr *ast.OptionalBindExpr) (llvmIR
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		nullValue := llvmConstNull(llvmTypeOf(refValue))
-		presentValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), refValue, nullValue, cStringFree("cond.let.present"))
+		nullValue := llvm.ConstNull(llvm.TypeOf(refValue))
+		presentValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), refValue, nullValue, cStringFree("cond.let.present"))
 		boundType, _ := backendConditionOptionalBindType(valueType)
 		return presentValue, refValue, boundType, nil
 	}
@@ -260,14 +261,14 @@ func unwrapToSliceForBind(expr ast.Expr) (*ast.SliceExpr, bool) {
 	}
 }
 
-func (s *functionState) emitOptionalBindExpr(expr *ast.OptionalBindExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitOptionalBindExpr(expr *ast.OptionalBindExpr) (llvm.ValueRef, semantic.Type, error) {
 	presentValue, _, _, err := s.emitOptionalBindTest(expr)
 	if err != nil {
 		return nil, nil, err
 	}
 	return presentValue, s.g.namedType("bool"), nil
 }
-func (s *functionState) emitOptionalBindCondition(expr *ast.OptionalBindExpr, trueBB llvmIRBlockRef, falseBB llvmIRBlockRef, hint ast.BranchHint) error {
+func (s *functionState) emitOptionalBindCondition(expr *ast.OptionalBindExpr, trueBB llvm.BlockRef, falseBB llvm.BlockRef, hint ast.BranchHint) error {
 	presentValue, boundValue, _, err := s.emitOptionalBindTest(expr)
 	if err != nil {
 		return err
@@ -276,13 +277,13 @@ func (s *functionState) emitOptionalBindCondition(expr *ast.OptionalBindExpr, tr
 		s.buildCondBrWithHint(presentValue, trueBB, falseBB, hint)
 		return nil
 	}
-	bindBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.let.bind"))
+	bindBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.let.bind"))
 	s.buildCondBrWithHint(presentValue, bindBB, falseBB, hint)
-	llvmPositionBuilderAtEnd(s.builder, bindBB)
+	llvm.PositionBuilderAtEnd(s.builder, bindBB)
 	if binding, ok := s.lookupBinding(expr.Name); ok && binding.ptr != nil {
-		llvmBuildStore(s.builder, boundValue, binding.ptr)
+		llvm.BuildStore(s.builder, boundValue, binding.ptr)
 	}
-	llvmBuildBr(s.builder, trueBB)
+	llvm.BuildBr(s.builder, trueBB)
 	return nil
 }
 func stripOptionalAssignTargetExpr(expr ast.Expr) ast.Expr {
@@ -294,25 +295,25 @@ func stripOptionalAssignTargetExpr(expr ast.Expr) ast.Expr {
 		expr = paren.Inner
 	}
 }
-func (s *functionState) emitOptionalAssignThroughNullableRef(refValue llvmIRValueRef, elemType semantic.Type, valueExpr ast.Expr, name string) error {
+func (s *functionState) emitOptionalAssignThroughNullableRef(refValue llvm.ValueRef, elemType semantic.Type, valueExpr ast.Expr, name string) error {
 	if refValue == nil || elemType == nil {
 		return fmt.Errorf("invalid ?= target")
 	}
-	nullValue := llvmConstNull(llvmTypeOf(refValue))
-	presentValue := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntNE), refValue, nullValue, cStringFree(name+".present"))
-	assignBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".assign"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
-	llvmBuildCondBr(s.builder, presentValue, assignBB, mergeBB)
+	nullValue := llvm.ConstNull(llvm.TypeOf(refValue))
+	presentValue := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), refValue, nullValue, cStringFree(name+".present"))
+	assignBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".assign"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".merge"))
+	llvm.BuildCondBr(s.builder, presentValue, assignBB, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, assignBB)
+	llvm.PositionBuilderAtEnd(s.builder, assignBB)
 	value, _, err := s.emitExpr(valueExpr, elemType)
 	if err != nil {
 		return err
 	}
-	llvmBuildStore(s.builder, value, refValue)
-	llvmBuildBr(s.builder, mergeBB)
+	llvm.BuildStore(s.builder, value, refValue)
+	llvm.BuildBr(s.builder, mergeBB)
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	return nil
 }
 func (s *functionState) emitOptionalAssignStmt(stmt *ast.AssignStmt) error {
@@ -344,11 +345,11 @@ func (s *functionState) emitOptionalAssignStmt(stmt *ast.AssignStmt) error {
 		if err != nil {
 			return err
 		}
-		assignBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("opt.assign.field.assign"))
-		mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("opt.assign.field.merge"))
-		llvmBuildCondBr(s.builder, presentValue, assignBB, mergeBB)
+		assignBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("opt.assign.field.assign"))
+		mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("opt.assign.field.merge"))
+		llvm.BuildCondBr(s.builder, presentValue, assignBB, mergeBB)
 
-		llvmPositionBuilderAtEnd(s.builder, assignBB)
+		llvm.PositionBuilderAtEnd(s.builder, assignBB)
 		fieldPtr, fieldType, err := s.emitFieldAddressFromObjectValue(receiverValue, receiverType, target.Field, "opt.assign.field")
 		if err != nil {
 			return err
@@ -357,10 +358,10 @@ func (s *functionState) emitOptionalAssignStmt(stmt *ast.AssignStmt) error {
 		if err != nil {
 			return err
 		}
-		llvmBuildStore(s.builder, value, fieldPtr)
-		llvmBuildBr(s.builder, mergeBB)
+		llvm.BuildStore(s.builder, value, fieldPtr)
+		llvm.BuildBr(s.builder, mergeBB)
 
-		llvmPositionBuilderAtEnd(s.builder, mergeBB)
+		llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 		return nil
 	default:
 		return fmt.Errorf("invalid ?= target")

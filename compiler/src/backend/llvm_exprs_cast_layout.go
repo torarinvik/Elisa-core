@@ -4,11 +4,12 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitCastExpr(expr *ast.CastExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitCastExpr(expr *ast.CastExpr) (llvm.ValueRef, semantic.Type, error) {
 	// A postfix-shorthand cast `recv.Name()` whose target was not a type is lowered
 	// by the analyzer to the call `Name(recv)`; emit that call instead.
 	if s != nil && s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnPostfixShorthandCallsMap() {
@@ -47,7 +48,7 @@ func (s *functionState) emitCastExpr(expr *ast.CastExpr) (llvmIRValueRef, semant
 		operandExpected = targetType
 	}
 	var (
-		value      llvmIRValueRef
+		value      llvm.ValueRef
 		actualType semantic.Type
 		err        error
 	)
@@ -74,12 +75,12 @@ func (s *functionState) emitCastExpr(expr *ast.CastExpr) (llvmIRValueRef, semant
 	// every integer target behave like the established `.uintptr()` idiom.
 	if value != nil && expr.Origin == ast.CastExprOriginExplicitCast &&
 		isReferenceLikeOperand(actualType) && isIntegerCastTarget(targetType) &&
-		llvmGetTypeKind(llvmTypeOf(value)) == llvmPointerTypeKind {
+		llvm.GetTypeKind(llvm.TypeOf(value)) == llvm.PointerTypeKind {
 		expectedLLVM, err := s.g.lowerType(targetType)
 		if err != nil {
 			return nil, nil, err
 		}
-		return llvmBuildPtrToInt(s.builder, value, expectedLLVM, cStringFree("cast.addr")), targetType, nil
+		return llvm.BuildPtrToInt(s.builder, value, expectedLLVM, cStringFree("cast.addr")), targetType, nil
 	}
 	coerced, err := s.coerceValue(value, actualType, targetType)
 	if err != nil {
@@ -105,7 +106,7 @@ func isReferenceLikeOperand(t semantic.Type) bool {
 	}
 	return isPointerLikeType(t)
 }
-func (s *functionState) emitSizeofExpr(expr *ast.SizeofExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitSizeofExpr(expr *ast.SizeofExpr) (llvm.ValueRef, semantic.Type, error) {
 	t, err := s.resolveTypeExpr(expr.Type)
 	if err != nil {
 		return nil, nil, err
@@ -118,10 +119,10 @@ func (s *functionState) emitSizeofExpr(expr *ast.SizeofExpr) (llvmIRValueRef, se
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmConstInt(usizeType, llvmIRUnsignedLongLong(size), 0), s.g.namedType("usize"), nil
+	return llvm.ConstInt(usizeType, llvm.UnsignedLongLong(size), 0), s.g.namedType("usize"), nil
 }
 
-func (s *functionState) emitAlignofExpr(expr *ast.AlignofExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitAlignofExpr(expr *ast.AlignofExpr) (llvm.ValueRef, semantic.Type, error) {
 	t, err := s.resolveTypeExpr(expr.Type)
 	if err != nil {
 		return nil, nil, err
@@ -134,10 +135,10 @@ func (s *functionState) emitAlignofExpr(expr *ast.AlignofExpr) (llvmIRValueRef, 
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmConstInt(usizeType, llvmIRUnsignedLongLong(alignment), 0), s.g.namedType("usize"), nil
+	return llvm.ConstInt(usizeType, llvm.UnsignedLongLong(alignment), 0), s.g.namedType("usize"), nil
 }
 
-func (s *functionState) emitOffsetofExpr(expr *ast.OffsetofExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitOffsetofExpr(expr *ast.OffsetofExpr) (llvm.ValueRef, semantic.Type, error) {
 	t, err := s.resolveTypeExpr(expr.Type)
 	if err != nil {
 		return nil, nil, err
@@ -158,7 +159,7 @@ func (s *functionState) emitOffsetofExpr(expr *ast.OffsetofExpr) (llvmIRValueRef
 	if err != nil {
 		return nil, nil, err
 	}
-	return llvmConstInt(usizeType, llvmIRUnsignedLongLong(offset), 0), s.g.namedType("usize"), nil
+	return llvm.ConstInt(usizeType, llvm.UnsignedLongLong(offset), 0), s.g.namedType("usize"), nil
 }
 
 // castOperandAddrOf returns the `&x` a cast operand is, peeling parentheses.

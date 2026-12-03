@@ -4,12 +4,13 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
 	"fmt"
 )
 
-func (s *functionState) emitErrorTagExpr(expr *ast.FieldExpr, errorType *semantic.ErrorSetType) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitErrorTagExpr(expr *ast.FieldExpr, errorType *semantic.ErrorSetType) (llvm.ValueRef, semantic.Type, error) {
 	if errorType == nil {
 		return nil, nil, fmt.Errorf("missing error set for tag expression")
 	}
@@ -43,9 +44,9 @@ func (s *functionState) errorConstructorInfo(expr *ast.CallExpr) (*semantic.Erro
 	return errorType, qualifiedTag, ok
 }
 
-func (s *functionState) emitErrorConstructorValue(expr *ast.CallExpr, errorType *semantic.ErrorSetType, qualifiedTag string) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitErrorConstructorValue(expr *ast.CallExpr, errorType *semantic.ErrorSetType, qualifiedTag string) (llvm.ValueRef, semantic.Type, error) {
 	payloadTypes := errorType.PayloadForTag(qualifiedTag)
-	args := make([]llvmIRValueRef, 0, len(expr.Args))
+	args := make([]llvm.ValueRef, 0, len(expr.Args))
 	for i, arg := range expr.Args {
 		var expected semantic.Type
 		if i < len(payloadTypes) {
@@ -64,13 +65,13 @@ func (s *functionState) emitErrorConstructorValue(expr *ast.CallExpr, errorType 
 	return value, errorType, nil
 }
 
-func (s *functionState) emitRaiseExpr(expr *ast.RaiseExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitRaiseExpr(expr *ast.RaiseExpr) (llvm.ValueRef, semantic.Type, error) {
 	currentUnion, ok := s.fnType.Return.(*semantic.ErrorUnionType)
 	if !ok {
 		return nil, nil, fmt.Errorf("raise requires an error-union return type")
 	}
 	var (
-		errorValue llvmIRValueRef
+		errorValue llvm.ValueRef
 		errorType  semantic.Type
 		err        error
 	)
@@ -133,7 +134,7 @@ func astRecoveryClauseForExpr(recovery *ast.RecoveryClause, fallback ast.Expr, p
 	return &ast.RecoveryClause{Position: pos, Kind: ast.RecoveryValue, Value: fallback}
 }
 
-func (s *functionState) emitRecoveryClause(recovery *ast.RecoveryClause, resultType semantic.Type, errorValue llvmIRValueRef, errorType semantic.Type) (llvmIRValueRef, bool, error) {
+func (s *functionState) emitRecoveryClause(recovery *ast.RecoveryClause, resultType semantic.Type, errorValue llvm.ValueRef, errorType semantic.Type) (llvm.ValueRef, bool, error) {
 	if recovery == nil {
 		return nil, false, fmt.Errorf("missing recovery clause")
 	}
@@ -191,7 +192,7 @@ func (s *functionState) emitRecoveryClause(recovery *ast.RecoveryClause, resultT
 	}
 }
 
-func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic.Type, error) {
+func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvm.ValueRef, semantic.Type, error) {
 	resultType := s.exprType(expr)
 	recovery := astRecoveryClauseForExpr(expr.Recovery, expr.Fallback, expr.Position)
 	// Decide fallibility from the EMITTED operand type rather than s.exprType:
@@ -216,14 +217,14 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 		if err != nil {
 			return nil, nil, err
 		}
-		successCond := llvmBuildICmp(s.builder, llvmIRIntPredicate(llvmIntEQ), errorCode, zeroCode, cStringFree("try.ok"))
+		successCond := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), errorCode, zeroCode, cStringFree("try.ok"))
 
 		if recovery == nil {
-			okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.ok"))
-			errBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.err"))
-			llvmBuildCondBr(s.builder, successCond, okBB, errBB)
+			okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.ok"))
+			errBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.err"))
+			llvm.BuildCondBr(s.builder, successCond, okBB, errBB)
 
-			llvmPositionBuilderAtEnd(s.builder, errBB)
+			llvm.PositionBuilderAtEnd(s.builder, errBB)
 			if _, ok := s.fnType.Return.(*semantic.ErrorUnionType); !ok {
 				return nil, nil, fmt.Errorf("try propagation requires an error-union function return")
 			}
@@ -231,7 +232,7 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 				return nil, nil, err
 			}
 
-			llvmPositionBuilderAtEnd(s.builder, okBB)
+			llvm.PositionBuilderAtEnd(s.builder, okBB)
 			if isVoidType(resultType) {
 				return nil, resultType, nil
 			}
@@ -242,17 +243,17 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 			return payload, resultType, nil
 		}
 
-		okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.value"))
-		fallbackBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.fallback"))
-		mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.merge"))
-		llvmBuildCondBr(s.builder, successCond, okBB, fallbackBB)
+		okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.value"))
+		fallbackBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.fallback"))
+		mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.merge"))
+		llvm.BuildCondBr(s.builder, successCond, okBB, fallbackBB)
 
-		incomingValues := make([]llvmIRValueRef, 0, 2)
-		incomingBlocks := make([]llvmIRBlockRef, 0, 2)
+		incomingValues := make([]llvm.ValueRef, 0, 2)
+		incomingBlocks := make([]llvm.BlockRef, 0, 2)
 		mergeReachable := false
 
-		llvmPositionBuilderAtEnd(s.builder, okBB)
-		var okValue llvmIRValueRef
+		llvm.PositionBuilderAtEnd(s.builder, okBB)
+		var okValue llvm.ValueRef
 		if !isVoidType(resultType) {
 			okValue, err = s.extractErrorUnionPayload(fallibleValue, unionType)
 			if err != nil {
@@ -260,8 +261,8 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 			}
 		}
 		if !s.currentBlockTerminated() {
-			okEnd := llvmGetInsertBlock(s.builder)
-			llvmBuildBr(s.builder, mergeBB)
+			okEnd := llvm.GetInsertBlock(s.builder)
+			llvm.BuildBr(s.builder, mergeBB)
 			mergeReachable = true
 			if !isVoidType(resultType) {
 				incomingValues = append(incomingValues, okValue)
@@ -269,14 +270,14 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 			}
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, fallbackBB)
+		llvm.PositionBuilderAtEnd(s.builder, fallbackBB)
 		fallbackValue, reachable, err := s.emitRecoveryClause(recovery, resultType, errorValue, unionType.Errors)
 		if err != nil {
 			return nil, nil, err
 		}
 		if reachable && !s.currentBlockTerminated() {
-			fallbackEnd := llvmGetInsertBlock(s.builder)
-			llvmBuildBr(s.builder, mergeBB)
+			fallbackEnd := llvm.GetInsertBlock(s.builder)
+			llvm.BuildBr(s.builder, mergeBB)
 			mergeReachable = true
 			if !isVoidType(resultType) {
 				incomingValues = append(incomingValues, fallbackValue)
@@ -284,9 +285,9 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 			}
 		}
 
-		llvmPositionBuilderAtEnd(s.builder, mergeBB)
+		llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 		if !mergeReachable {
-			llvmBuildUnreachable(s.builder)
+			llvm.BuildUnreachable(s.builder)
 			return nil, resultType, nil
 		}
 		if isVoidType(resultType) {
@@ -299,8 +300,8 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 		if err != nil {
 			return nil, nil, err
 		}
-		phi := llvmBuildPhi(s.builder, phiType, cStringFree("tryphi"))
-		llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+		phi := llvm.BuildPhi(s.builder, phiType, cStringFree("tryphi"))
+		llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 		return phi, resultType, nil
 	}
 	optionalType, ok := operandType.(*semantic.OptionalType)
@@ -317,17 +318,17 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 	if err != nil {
 		return nil, nil, err
 	}
-	okBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.value"))
-	fallbackBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.fallback"))
-	mergeBB := llvmAppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.merge"))
-	llvmBuildCondBr(s.builder, presentValue, okBB, fallbackBB)
+	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.value"))
+	fallbackBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.fallback"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("try.merge"))
+	llvm.BuildCondBr(s.builder, presentValue, okBB, fallbackBB)
 
-	incomingValues := make([]llvmIRValueRef, 0, 2)
-	incomingBlocks := make([]llvmIRBlockRef, 0, 2)
+	incomingValues := make([]llvm.ValueRef, 0, 2)
+	incomingBlocks := make([]llvm.BlockRef, 0, 2)
 	mergeReachable := false
 
-	llvmPositionBuilderAtEnd(s.builder, okBB)
-	var okValue llvmIRValueRef
+	llvm.PositionBuilderAtEnd(s.builder, okBB)
+	var okValue llvm.ValueRef
 	if !isVoidType(resultType) {
 		okValue, err = s.extractOptionalPayload(fallibleValue, optionalType)
 		if err != nil {
@@ -335,8 +336,8 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 		}
 	}
 	if !s.currentBlockTerminated() {
-		okEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		okEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		mergeReachable = true
 		if !isVoidType(resultType) {
 			incomingValues = append(incomingValues, okValue)
@@ -344,14 +345,14 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 		}
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, fallbackBB)
+	llvm.PositionBuilderAtEnd(s.builder, fallbackBB)
 	fallbackValue, reachable, err := s.emitRecoveryClause(recovery, resultType, nil, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	if reachable && !s.currentBlockTerminated() {
-		fallbackEnd := llvmGetInsertBlock(s.builder)
-		llvmBuildBr(s.builder, mergeBB)
+		fallbackEnd := llvm.GetInsertBlock(s.builder)
+		llvm.BuildBr(s.builder, mergeBB)
 		mergeReachable = true
 		if !isVoidType(resultType) {
 			incomingValues = append(incomingValues, fallbackValue)
@@ -359,9 +360,9 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 		}
 	}
 
-	llvmPositionBuilderAtEnd(s.builder, mergeBB)
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if !mergeReachable {
-		llvmBuildUnreachable(s.builder)
+		llvm.BuildUnreachable(s.builder)
 		return nil, resultType, nil
 	}
 	if isVoidType(resultType) {
@@ -374,7 +375,7 @@ func (s *functionState) emitTryExpr(expr *ast.TryExpr) (llvmIRValueRef, semantic
 	if err != nil {
 		return nil, nil, err
 	}
-	phi := llvmBuildPhi(s.builder, phiType, cStringFree("tryphi"))
-	llvmAddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvmIRUnsigned(len(incomingValues)))
+	phi := llvm.BuildPhi(s.builder, phiType, cStringFree("tryphi"))
+	llvm.AddIncoming(phi, llvmValueSlicePtr(incomingValues), llvmBlockSlicePtr(incomingBlocks), llvm.Unsigned(len(incomingValues)))
 	return phi, resultType, nil
 }

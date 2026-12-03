@@ -2,12 +2,12 @@
   "purpose": "Diagnostic-only closed source inventory; not a cache authority. All remaining direct Body selectors were reviewed as statement/lambda/static-declaration branches, except the FuncDecl wrapper and the partition scheduling estimate. New or modified sites require renewed type/context review. Reflection and semantic summary coverage remain open.",
   "files": {
     "llvm_autovec_verify.go": {
-      "sha256": "cef7db2c0a3bbad22bd7fbfa7a10ee00a1787da703677d66e57bd73d33c25622",
+      "sha256": "50319fe893ddf115c1eb8242f0016b95ccb2c18634216be1ee8c2169957e8636",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_cleanup_and_regions.go": {
-      "sha256": "648702cef4a2485c1c7f7bf4be8ac5cb7a34cd5bccf9e437cbb168a0d3c04f6f",
+      "sha256": "f35173dc93b39e71f9a1bf0a12d1be84b3c70b00aa0e873e118e03624b6d2ac6",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -17,72 +17,72 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatch_to_emitmatchexpr.go": {
-      "sha256": "dfb5c9dba713f9cf7971c192ed8dbe7b091f020169e2a8d27da58cf02e3a9ab8",
+      "sha256": "ddc82225553a0faeeb62199f6b9041cf42ca267369ceb5c143e4e3c7b453c895",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatchexpr_to_treevisitrelevantarms.go": {
-      "sha256": "4d038664dd8733e716060bc104e79ba3416472bcd82595a8d44a9fc76605b4b8",
+      "sha256": "011fabae2424027865c5369fc0df4cbf1170ddc23cb4416e8cb1a2c3fd1a4c28",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emititerlooppatternbindings_to_emitpoolstmt.go": {
-      "sha256": "e4ce7842179aa58804d8e23593ce137d26ceb0d0460ba36ef6bd301c99430699",
+      "sha256": "f1149a808a7a77d141c997d2ba4855fa8924a223045f4bb5d21d582b36b4033b",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitparallelforstmt_to_backendconditionoptionalbindtype.go": {
-      "sha256": "a00a4c24ee3816bb87bc91b446dfb000853876d3455828f384561371e8b82dad",
+      "sha256": "4e7a6506c720fa24b99f915da57d1f59d4830c80e43aaed1195da5fc0baa4947",
       "selectors": 3,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitstringmatchexpr_to_countmatchpatternexpectedlen.go": {
-      "sha256": "28184683a2750fdfdd5881515ad0ca55bd220ba1b75266b5f6f93ebc5ed07c3f",
+      "sha256": "8b0275ea773ba6eda22d311515a3615a46159950d480011fc92ddad3da3fe0fb",
       "selectors": 6,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emittuplebindstmt_to_emittreevariantstructuralchildcount.go": {
-      "sha256": "b27025284520b7d5a753ed9d70cfee0c649d8c28e1c800b3bc6120773ea9ad9e",
+      "sha256": "f0c2c47a56667fc6c36438ed48f539f073a9f4589848458cb5dc1dbb4f8ee8ab",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_enumtagconstant_to_activestmtbranch.go": {
-      "sha256": "d3bf0434ea2f56d25c6c4112fc34cb8c6a1f335766aeaf9297f013ba3c603e8d",
+      "sha256": "2a49da13cbf91ddd6abfb96c5e771a23d8d2979d2920204b97ca8e8f67555025",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_invertbranchhint_to_emitexpectpatternstmt.go": {
-      "sha256": "6bfe459da4f62edb05d7fc9d37aa2c6a7beba9c19b9fd347adb5aae58eda3bbe",
+      "sha256": "0df59cbc80508b992af24d716986176452f3c97db166b4e941ed36bcbc2acd86",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_optional_match.go": {
-      "sha256": "e7b87db02f1489eb99a5f7dafeac66e13d738fa316e119e8a877365c46423b65",
+      "sha256": "55a5f9747bbee0829c780cc0b2cb71ea67b6a3121cd692eb8626c0a8b9d22e7f",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_store_pool_scope.go": {
-      "sha256": "4e25e5018a72b9585644c046883d9a89bfbb4d09ae69fe9357f034cbd3d23ca3",
+      "sha256": "c91329071ff2512d76b2298bff5d92171691460af70757cae30ad611436a012b",
       "selectors": 9,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_treevisitrelevantexactarms_to_emitstringmatch.go": {
-      "sha256": "4a6e529c6b53a09793e21dfc43824bf0d0ed2df90a06fdc132a98815c2bfde49",
+      "sha256": "4ae277c50ea553dd2f9976a00d277fb37671f8aed51494af78fe7aaf64371fb7",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_consteval_consts_to_cstringfree.go": {
-      "sha256": "3edeceda75d77e119a8b2580a48be79e63ce2063d957e03b86e9d4e17a2f7e5c",
+      "sha256": "b592491953852d239e14e8be27347f64cedb815c92010dbfdacafcc04ef0f099",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_exprs_catch_unwrap.go": {
-      "sha256": "1764f2c31627f79646f78db6d1cf497d6f385f1e0ddd9742778073bebb230ee3",
+      "sha256": "ea32a54e3995e5c677c641e4642b2aaf8709da0d8a59d55009d6eaf23179b912",
       "selectors": 3,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_exprs_emiterrortagexpr_to_emitcharliteral.go": {
-      "sha256": "38c2d02a93d1f95012676616c17c911a2668df3d682005cabbb828c76176af79",
+      "sha256": "3309f0647223d1762ad0b469300320f4f55e88a5c167ab84212e02d26e0c36be",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -92,7 +92,7 @@
       "classification": "function-body-wrapper"
     },
     "llvm_lambda.go": {
-      "sha256": "2149f4529bb050bdccfb155de2d609c017da3185ebe466b91c0efad440de931e",
+      "sha256": "d81b639a5c658cceb99b3a73df82c0cd6e8223b34dd5a2e5b9fc7852f23f5640",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -102,17 +102,17 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_module_declarations.go": {
-      "sha256": "3a79316b4dafc688d595b541bda7d593d871c185789d2c8021c851682fcfc129",
+      "sha256": "cf988910499c62aca4e18333f22799fe784c26c0c154323023963e6ee89db162",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_partition_ir.go": {
-      "sha256": "0d62e1a5a9b1753dee6f2ecbe12d211414e2c8b07ddbf824b56f75793e53b913",
+      "sha256": "46805bcc8ed100075affdb4dec447be598c8d5be712a8c6327e7cc258194d8fb",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_quantifier_runtime.go": {
-      "sha256": "34db35e32b3a8340a5f815dbfcf69ad80119c43fb5742cd1342509b8c228ee1d",
+      "sha256": "5248475055ca1d98d6f1ee455f14ea6499eae787060bc93bbd4447fe4370a057",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -122,12 +122,12 @@
       "classification": "scheduling-only-function-span-and-static-declaration-reads"
     },
     "llvm_region_stack_codegen.go": {
-      "sha256": "7d06152b4aed41f44a3b028754ef6298d4c6635bbc20321263941141ae9f62fe",
+      "sha256": "8ee1c61f3a20b7a164f03430a334fb7bc60853aa45d8b81e0b5b8f267a674b49",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_sequence_rewrite.go": {
-      "sha256": "3a228cb9582dd0be691682a477d0ff005acaa424c72c53575dd88cd0db73142c",
+      "sha256": "0c699a969a089bcc11de9fbf3c4181cda7e6f9a0df7c9708cdbeca7618096b6d",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -137,7 +137,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_stmt_dispatch.go": {
-      "sha256": "fd9c7c39fd669f54807fbe20ae384d71ede247118363d42329e802757c6c5d58",
+      "sha256": "adf12089e05145f2925ee775a5fa313083ca3828a8b29b3fd102e92aba47c051",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

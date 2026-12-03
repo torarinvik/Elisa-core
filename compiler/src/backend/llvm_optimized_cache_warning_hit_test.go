@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 )
 
 // The first process caches an optimized loop with a scalar fallback warning.
@@ -39,7 +40,7 @@ def main() -> i64:
 		result.EnforcePerfLints = strict
 		session := NewIncrementalObjectSession(2, 8<<20)
 		session.EnableDiskCache(filepath.Join(os.Getenv("ELISA_WARNING_HIT_DIR"), "cache"), "warning-hit-v1", 16<<20)
-		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { discardLLVMValueNames(g.context) })
+		g, err := compileLLVMModuleConfigured(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "", false, false, func(g *llvmGenerator) { llvm.DiscardLLVMValueNames(g.context) })
 		if err != nil {
 			t.Fatal(err)
 		}

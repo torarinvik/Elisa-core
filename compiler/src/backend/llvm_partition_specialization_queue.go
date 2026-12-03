@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 )
 
@@ -194,7 +195,7 @@ func (q *partitionSpecializationQueue) add(result *semantic.Result, request part
 	} else if request.kind != partitionSpecializationFunction {
 		return errPartitionDeclined
 	}
-	request.ownerPart = partitionOwner(request.name, parts)
+	request.ownerPart = llvm.PartitionOwner(request.name, parts)
 	request.bindings = clonePartitionSpecializationBindings(request.bindings)
 
 	q.mu.Lock()

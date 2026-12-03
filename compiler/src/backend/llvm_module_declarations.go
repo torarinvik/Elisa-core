@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
 )
@@ -300,9 +301,9 @@ func (g *llvmGenerator) emitDeclInNamespace(decl ast.Decl, namespace string) err
 				if err != nil {
 					return err
 				}
-				llvmSetInitializer(globalValue, initializer)
-				llvmSetGlobalConstant(globalValue, 1)
-				llvmSetLinkage(globalValue, llvmInternalLinkage)
+				llvm.SetInitializer(globalValue, initializer)
+				llvm.SetGlobalConstant(globalValue, 1)
+				llvm.SetLinkage(globalValue, llvm.InternalLinkage)
 			}
 		}
 		return nil

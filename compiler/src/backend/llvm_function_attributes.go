@@ -4,6 +4,7 @@ package backend
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"os"
 	"strings"
@@ -34,28 +35,28 @@ func (g *llvmGenerator) wasmImportModule(name string) string {
 	return ""
 }
 
-func (g *llvmGenerator) llvmCallConvForFunc(fn *semantic.FuncType) (llvmIRUnsigned, bool) {
+func (g *llvmGenerator) llvmCallConvForFunc(fn *semantic.FuncType) (llvm.Unsigned, bool) {
 	if fn == nil {
 		return 0, false
 	}
 	switch strings.ToLower(strings.TrimSpace(fn.CallConv)) {
 	case "", "c":
-		return llvmCCallConv, fn.CallConv != ""
+		return llvm.CCallConv, fn.CallConv != ""
 	case "fast":
-		return llvmFastCallConv, true
+		return llvm.FastCallConv, true
 	case "cold":
-		return llvmColdCallConv, true
+		return llvm.ColdCallConv, true
 	case "stdcall":
-		return llvmX86StdcallCallConv, true
+		return llvm.X86StdcallCallConv, true
 	case "winapi":
 		triple := ""
 		if g != nil {
 			triple = strings.ToLower(g.requestedTargetTriple)
 		}
 		if strings.Contains(triple, "i386") || strings.Contains(triple, "i686") {
-			return llvmX86StdcallCallConv, true
+			return llvm.X86StdcallCallConv, true
 		}
-		return llvmCCallConv, true
+		return llvm.CCallConv, true
 	default:
 		return 0, false
 	}
@@ -74,22 +75,22 @@ func (g *llvmGenerator) isDirectlyExportedFunction(name string) bool {
 	}
 	return false
 }
-func (g *llvmGenerator) setDefinedFunctionLinkage(name string, value llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) setDefinedFunctionLinkage(name string, value llvm.ValueRef, fnType *semantic.FuncType) {
 	if value == nil {
 		return
 	}
-	linkage := llvmIRLinkage(llvmExternalLinkage)
+	linkage := llvm.Linkage(llvm.ExternalLinkage)
 	if g.preferPrivateLinkage && !g.isDirectlyExportedFunction(name) {
-		linkage = llvmIRLinkage(llvmPrivateLinkage)
+		linkage = llvm.Linkage(llvm.PrivateLinkage)
 	}
 	// `main` is the program entry point: the C runtime (crt0) calls it from outside the module,
 	// so it must stay externally visible. Without this it gets private linkage at -O>0 and the
 	// optimizer's GlobalDCE strips it (no in-module callers), breaking native exe links with
 	// "undefined symbol _main".
 	if name == "main" || g.isDirectlyExportedFunction(name) || g.isDefaultNativeRuntimeSupportExport(name) {
-		linkage = llvmIRLinkage(llvmExternalLinkage)
+		linkage = llvm.Linkage(llvm.ExternalLinkage)
 	}
-	llvmSetLinkage(value, linkage)
+	llvm.SetLinkage(value, linkage)
 	// Every Elisa-defined function is `nounwind`: the language has no exceptions and the backend
 	// emits no `invoke`/landingpad/personality — panics lower to `trap`/`unreachable` (noreturn) and
 	// all cleanup (defer/drop) runs on straight-line normal-exit paths, so no body can unwind. The
@@ -118,7 +119,7 @@ func (g *llvmGenerator) setDefinedFunctionLinkage(name string, value llvmIRValue
 	if explicitInlineMode {
 		return
 	}
-	if linkage == llvmIRLinkage(llvmPrivateLinkage) {
+	if linkage == llvm.Linkage(llvm.PrivateLinkage) {
 		if g.shouldNeverInlineDefinedFunction(name) {
 			g.addNoInlineAttribute(value)
 		}
@@ -193,13 +194,13 @@ func (g *llvmGenerator) isDefaultNativeRuntimeSupportExport(name string) bool {
 		return false
 	}
 }
-func (g *llvmGenerator) applyFunctionNoRecurseAttributes(fn llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) applyFunctionNoRecurseAttributes(fn llvm.ValueRef, fnType *semantic.FuncType) {
 	if g == nil || fn == nil || fnType == nil || !fnType.HasNoRecurse {
 		return
 	}
 	g.addNoRecurseAttribute(fn)
 }
-func (g *llvmGenerator) applyFunctionTemperatureAttributes(fn llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) applyFunctionTemperatureAttributes(fn llvm.ValueRef, fnType *semantic.FuncType) {
 	if g == nil || fn == nil || fnType == nil || !fnType.HasTemperatureMode {
 		return
 	}
@@ -222,7 +223,7 @@ func profileHotFunctionsFromEnvironment() map[string]bool {
 	return result
 }
 
-func (g *llvmGenerator) applyProfileTemperatureAttributes(name string, fn llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) applyProfileTemperatureAttributes(name string, fn llvm.ValueRef, fnType *semantic.FuncType) {
 	if g == nil || fn == nil || fnType == nil || fnType.HasTemperatureMode {
 		return
 	}
@@ -237,7 +238,7 @@ func (g *llvmGenerator) applyProfileTemperatureAttributes(name string, fn llvmIR
 		g.addHotAttribute(fn)
 	}
 }
-func (g *llvmGenerator) applyFunctionSegmentSafetyAttributes(fn llvmIRValueRef, fnType *semantic.FuncType) {
+func (g *llvmGenerator) applyFunctionSegmentSafetyAttributes(fn llvm.ValueRef, fnType *semantic.FuncType) {
 	if g == nil || fn == nil || fnType == nil {
 		return
 	}
@@ -251,25 +252,25 @@ func (g *llvmGenerator) applyFunctionSegmentSafetyAttributes(fn llvmIRValueRef, 
 		g.addFunctionStringAttribute(fn, "elisacore.segment_establishing", "true")
 	}
 }
-func (g *llvmGenerator) addAlwaysInlineAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addAlwaysInlineAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
 	g.addFunctionEnumAttribute(fn, "alwaysinline")
 }
-func (g *llvmGenerator) addNoInlineAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addNoInlineAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
 	g.addFunctionEnumAttribute(fn, "noinline")
 }
-func (g *llvmGenerator) addNoRecurseAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addNoRecurseAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
 	g.addFunctionEnumAttribute(fn, "norecurse")
 }
-func (g *llvmGenerator) addNoUnwindAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addNoUnwindAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
@@ -279,35 +280,35 @@ func (g *llvmGenerator) addNoUnwindAttribute(fn llvmIRValueRef) {
 		g.addFunctionStringAttribute(fn, "frame-pointer", "all")
 	}
 }
-func (g *llvmGenerator) addHotAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addHotAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
 	g.addFunctionEnumAttribute(fn, "hot")
 }
-func (g *llvmGenerator) addColdAttribute(fn llvmIRValueRef) {
+func (g *llvmGenerator) addColdAttribute(fn llvm.ValueRef) {
 	if g == nil || g.context == nil || fn == nil {
 		return
 	}
 	g.addFunctionEnumAttribute(fn, "cold")
 }
-func (g *llvmGenerator) addFunctionEnumAttribute(fn llvmIRValueRef, name string) {
+func (g *llvmGenerator) addFunctionEnumAttribute(fn llvm.ValueRef, name string) {
 	if g == nil || g.context == nil || fn == nil || name == "" {
 		return
 	}
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	llvmAddAlwaysInlineAttr(g.context, fn, nameC, llvmIRSize(len(name)))
+	defer llvm.Free(unsafe.Pointer(nameC))
+	llvm.AddAlwaysInlineAttr(g.context, fn, nameC, llvm.Size(len(name)))
 }
-func (g *llvmGenerator) addFunctionStringAttribute(fn llvmIRValueRef, name string, value string) {
+func (g *llvmGenerator) addFunctionStringAttribute(fn llvm.ValueRef, name string, value string) {
 	if g == nil || g.context == nil || fn == nil || name == "" {
 		return
 	}
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
+	defer llvm.Free(unsafe.Pointer(nameC))
 	valueC := cString(value)
-	defer llvmFree(unsafe.Pointer(valueC))
-	llvmAddFunctionStringAttr(g.context, fn, nameC, llvmIRSize(len(name)), valueC, llvmIRSize(len(value)))
+	defer llvm.Free(unsafe.Pointer(valueC))
+	llvm.AddFunctionStringAttr(g.context, fn, nameC, llvm.Size(len(name)), valueC, llvm.Size(len(value)))
 }
 func (g *llvmGenerator) shouldNeverInlineDefinedFunction(name string) bool {
 	switch name {
@@ -325,13 +326,13 @@ func (g *llvmGenerator) shouldNeverInlineDefinedFunction(name string) bool {
 		return false
 	}
 }
-func (g *llvmGenerator) lookupIntrinsic(name string, fn *semantic.FuncType) (llvmIRUnsigned, []llvmIRTypeRef, bool, error) {
+func (g *llvmGenerator) lookupIntrinsic(name string, fn *semantic.FuncType) (llvm.Unsigned, []llvm.TypeRef, bool, error) {
 	if !strings.HasPrefix(strings.TrimSpace(name), "llvm.") {
 		return 0, nil, false, nil
 	}
 	nameC := cString(name)
-	defer llvmFree(unsafe.Pointer(nameC))
-	intrinsicID := llvmLookupIntrinsicID(nameC, llvmIRSize(len(name)))
+	defer llvm.Free(unsafe.Pointer(nameC))
+	intrinsicID := llvm.LookupIntrinsicID(nameC, llvm.Size(len(name)))
 	if intrinsicID == 0 {
 		return 0, nil, false, nil
 	}
@@ -343,7 +344,7 @@ func (g *llvmGenerator) lookupIntrinsic(name string, fn *semantic.FuncType) (llv
 	// freestanding WASM component runtimes, whose memory intrinsics are already
 	// fully specialized in their @intrinsic spelling.
 	overloadParams := []semantic.Type(nil)
-	if llvmIntrinsicIsOverloaded(intrinsicID) != 0 {
+	if llvm.IntrinsicIsOverloaded(intrinsicID) != 0 {
 		if resolved, ok, err := g.resolveIntrinsicOverloadTypes(intrinsicID, fn); err != nil {
 			return 0, nil, false, err
 		} else if ok {
@@ -351,7 +352,7 @@ func (g *llvmGenerator) lookupIntrinsic(name string, fn *semantic.FuncType) (llv
 		}
 		overloadParams = intrinsicOverloadParams(name, fn)
 	}
-	paramTypes := make([]llvmIRTypeRef, 0, len(overloadParams))
+	paramTypes := make([]llvm.TypeRef, 0, len(overloadParams))
 	for _, param := range overloadParams {
 		paramType, err := g.lowerType(param)
 		if err != nil {
@@ -378,15 +379,15 @@ func intrinsicOverloadParams(name string, fn *semantic.FuncType) []semantic.Type
 	}
 	return fn.Params
 }
-func (g *llvmGenerator) addGlobal(name string, t semantic.Type, external bool) (llvmIRValueRef, error) {
+func (g *llvmGenerator) addGlobal(name string, t semantic.Type, external bool) (llvm.ValueRef, error) {
 	globalType, err := g.lowerType(t)
 	if err != nil {
 		return nil, err
 	}
 	nameC := cString(g.llvmSymbolName(name))
-	defer llvmFree(unsafe.Pointer(nameC))
-	value := llvmAddGlobal(g.module, globalType, nameC)
-	llvmSetLinkage(value, llvmExternalLinkage)
+	defer llvm.Free(unsafe.Pointer(nameC))
+	value := llvm.AddGlobal(g.module, globalType, nameC)
+	llvm.SetLinkage(value, llvm.ExternalLinkage)
 	g.applyTypeAlignment(value, t)
 	_ = external
 	return value, nil
