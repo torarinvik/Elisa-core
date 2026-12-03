@@ -276,11 +276,13 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 		if !IsBoolType(condType) && !IsInvalidType(condType) {
 			a.errorf(n.Pos(), "ternary condition must be bool, got %s", condType)
 		}
-		mergedAffine := a.cloneAffineValueStates()
+		// Exactly one branch runs, so the affine state afterwards is the meet of
+		// the two branches alone. Seeding it with the entry state kept a value
+		// live when both branches consumed it, a false "must be consumed".
 		mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 		left, leftSnapshot := a.analyzeExprInConditionAffineScope(n.Value, a.currentScope, n.Cond, true)
 		right, rightSnapshot := a.analyzeExprInConditionAffineScope(n.Alt, a.currentScope, n.Cond, false)
-		mergedAffine = mergeAffineValueStates(mergedAffine, leftSnapshot.Affine)
+		mergedAffine := mergeAffineValueStates(nil, leftSnapshot.Affine)
 		mergedAffine = mergeAffineValueStates(mergedAffine, rightSnapshot.Affine)
 		mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, leftSnapshot.BorrowedOwnerRefs)
 		mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, rightSnapshot.BorrowedOwnerRefs)
