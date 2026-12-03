@@ -19,9 +19,17 @@ func (a *Analyzer) analyzeBinaryExpr(expr *ast.BinaryExpr) Type {
 	rightShorthand, rightIsShorthand := contextualShorthandExpr(expr.Right)
 	leftIntegerLiteral := isUnsuffixedIntegerValueExpr(expr.Left)
 	rightIntegerLiteral := isUnsuffixedIntegerValueExpr(expr.Right)
+	leftFloatLiteral := takesFloatOperandType(expr.Op) && isUnsuffixedFloatValueExpr(expr.Left)
+	rightFloatLiteral := takesFloatOperandType(expr.Op) && isUnsuffixedFloatValueExpr(expr.Right)
 	var left Type
 	var right Type
 	switch {
+	case leftFloatLiteral && !rightFloatLiteral && !rightIsShorthand:
+		right = a.analyzeExpr(expr.Right)
+		left = a.analyzeFloatLiteralOperand(expr.Left, right)
+	case rightFloatLiteral && !leftFloatLiteral && !leftIsShorthand:
+		left = a.analyzeExpr(expr.Left)
+		right = a.analyzeFloatLiteralOperand(expr.Right, left)
 	case leftIsShorthand && !rightIsShorthand:
 		right = a.analyzeExpr(expr.Right)
 		left = a.analyzeValueExpr(expr.Left, right)
@@ -395,6 +403,42 @@ func isNumericComparisonOperator(op lexer.TokenKind) bool {
 	case lexer.TOKEN_EQEQ, lexer.TOKEN_BANGEQ,
 		lexer.TOKEN_LT, lexer.TOKEN_GT, lexer.TOKEN_LTEQ, lexer.TOKEN_GTEQ:
 		return true
+	default:
+		return false
+	}
+}
+
+// analyzeFloatLiteralOperand gives a float literal the type of the float operand it meets, so
+// `value * 0.1` and `value < 0.1` with `value: f32` multiply and compare two f32 values. Beside
+// an operand that is no float, such as an integer, the literal stays an f64.
+func (a *Analyzer) analyzeFloatLiteralOperand(literal ast.Expr, other Type) Type {
+	if expected := valueContextOperandType(other); IsFloatType(expected) {
+		return a.analyzeValueExpr(literal, expected)
+	}
+	return a.analyzeExpr(literal)
+}
+
+// takesFloatOperandType reports whether a float literal operand of op takes the type of the
+// float operand beside it: arithmetic and numeric comparison.
+func takesFloatOperandType(op lexer.TokenKind) bool {
+	switch op {
+	case lexer.TOKEN_PLUS, lexer.TOKEN_MINUS, lexer.TOKEN_STAR, lexer.TOKEN_SLASH, lexer.TOKEN_PERCENT:
+		return true
+	default:
+		return isNumericComparisonOperator(op)
+	}
+}
+
+// isUnsuffixedFloatValueExpr identifies a float literal, in parentheses or negated, whose type
+// its operand decides. An explicit numeric suffix remains authoritative.
+func isUnsuffixedFloatValueExpr(expr ast.Expr) bool {
+	switch n := expr.(type) {
+	case *ast.FloatLit:
+		return n.Suffix == ""
+	case *ast.ParenExpr:
+		return isUnsuffixedFloatValueExpr(n.Inner)
+	case *ast.UnaryExpr:
+		return n.Op == lexer.TOKEN_MINUS && isUnsuffixedFloatValueExpr(n.Operand)
 	default:
 		return false
 	}
