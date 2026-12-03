@@ -60,6 +60,10 @@ func (a *Analyzer) analyzeExprBlockWithExpected(expr *ast.ExprBlock, expected Ty
 	}
 	savedScope := a.currentScope
 	a.currentScope = NewScope(savedScope)
+	if a.valueBlockScopes == nil {
+		a.valueBlockScopes = map[*ast.ExprBlock]*Scope{}
+	}
+	a.valueBlockScopes[expr] = a.currentScope
 	// docs/119 E4: a value block is pure over outer state — reject direct writes to
 	// enclosing bindings before analyzing the body (locals aren't defined yet, so an
 	// outer name still resolves to its ancestor-scope binding). The returned allowed-set

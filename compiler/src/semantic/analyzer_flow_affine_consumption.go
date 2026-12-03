@@ -146,7 +146,15 @@ func (a *Analyzer) consumeAffineValueExpr(expr ast.Expr, expected Type, reason s
 		return
 	case *ast.ExprBlock:
 		if n.Value != nil {
+			// The tail may move out a local of the block, `inner` of
+			// `held: Token =` / `inner: Token = …` / `move inner`, so it is read in the
+			// block's own scope, which has closed by the time the destination takes it.
+			outer := a.currentScope
+			if scope, ok := a.valueBlockScopes[n]; ok {
+				a.currentScope = scope
+			}
 			a.consumeAffineValueExpr(n.Value, expected, reason)
+			a.currentScope = outer
 		}
 		return
 	}
