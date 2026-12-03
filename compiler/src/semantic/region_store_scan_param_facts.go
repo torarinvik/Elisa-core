@@ -13,6 +13,8 @@ func (a *Analyzer) computeStoreScanParamFacts(key storeScanParamKey) storeScanPa
 	if decl == nil || index < 0 || index >= len(decl.Params) || len(decl.Body) == 0 {
 		return storeScanParamFacts{writes: true} // no body to inspect (extern, unknown)
 	}
+	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
+	defer a.enterDeclarationNamespace(decl)()
 	idx := a.storeScanIndex(decl)
 	alias, hs := a.storeScanParamAliases(decl, idx, index, mode)
 	holds := hs.names

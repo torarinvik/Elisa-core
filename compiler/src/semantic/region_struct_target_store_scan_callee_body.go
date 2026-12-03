@@ -36,6 +36,8 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	if len(scanIdx.payloadNodeList()) == 0 {
 		return storeNone
 	}
+	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
+	defer a.enterDeclarationNamespace(decl)()
 	params, header, content, targets, views := a.storeScanTaint(decl, other, decl.Params[index].Name, seen)
 	holders := a.storeScanLastHolders
 	// targetsOrHolders: anything that mentions the target or a holder of its parts.

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"elisacore/src/ast"
 )
 
 // visibleCandidateCache memoizes visibleNameCandidates. The candidate list is a pure function of
@@ -164,6 +166,25 @@ func (a *Analyzer) lookupLocalSymbol(name string) (*Symbol, bool) {
 		}
 	}
 	return nil, false
+}
+
+// enterDeclarationNamespace makes names resolve as they do inside decl's own body: in decl's
+// module, with decl's usings. A scan can read a callee's body before the analyzer has resolved
+// it (a declaration not analyzed yet, or a parallel worker's pristine copy of another worker's
+// declaration). A call to a sibling of the callee's module then still has its bare spelling,
+// which names nothing from the caller's module. It returns the function that restores the
+// caller's namespace.
+func (a *Analyzer) enterDeclarationNamespace(decl *ast.FuncDecl) (restore func()) {
+	savedNamespace, savedUsings := a.currentNamespace, a.currentUsings
+	if symbol := a.funcDeclSymbols[decl]; symbol != nil {
+		if index := lastDotIndex(symbol.Name); index >= 0 {
+			a.currentNamespace = symbol.Name[:index]
+		} else {
+			a.currentNamespace = ""
+		}
+	}
+	a.currentUsings = append([]string(nil), a.declarationUsings(decl)...)
+	return func() { a.currentNamespace, a.currentUsings = savedNamespace, savedUsings }
 }
 
 // enclosingNamespaceMember resolves a BARE name to the enclosing module's own member.

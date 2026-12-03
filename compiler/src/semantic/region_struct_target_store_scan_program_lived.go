@@ -28,6 +28,8 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 		root.consult(depth)
 		return true
 	}
+	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
+	defer a.enterDeclarationNamespace(decl)()
 	frame := root.enter(a, key)
 	defer func() {
 		// Memoization within the root proof is unchanged: if a recursive
