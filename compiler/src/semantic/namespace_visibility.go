@@ -237,6 +237,24 @@ func (a *Analyzer) enclosingNamespaceMember(name string) (*Symbol, string, bool)
 	return sym, qualified, true
 }
 
+// innerModuleShadowsPath reports whether the module path `name`, which the scope chain
+// found as the global `found` of exactly that name, names another item from the current
+// module. A path resolves innermost module first: inside `module Outer`, `Inner.f` is
+// `Outer.Inner.f` where that exists, then the same path from each module around Outer,
+// and last from the top of the file. The scope chain looks the whole name up as written,
+// so it would pick a top-level `Inner.f` over Outer's own; lookupVisibleGlobal walks the
+// modules in order instead.
+func (a *Analyzer) innerModuleShadowsPath(name string, found *Symbol) bool {
+	if a == nil || a.globalScope == nil || !strings.Contains(name, ".") {
+		return false
+	}
+	if global, ok := a.globalScope.Symbols[name]; !ok || global != found {
+		return false
+	}
+	_, canonical, ok := a.lookupVisibleGlobal(name)
+	return ok && canonical != name
+}
+
 func (a *Analyzer) lookupVisibleGlobal(name string) (*Symbol, string, bool) {
 	var reads []lookupCandidateRead
 	if a.lookupTrace != nil {
