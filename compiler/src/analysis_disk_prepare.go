@@ -74,22 +74,29 @@ func startAnalysisDiskRestoration(program *loadedProgram, options semantic.Analy
 			err := candidate.withPayload(func(data []byte) error {
 				pending.loaded = true
 				pending.bytes = len(data)
-				if analysisDiskLikelyBodyEdit(artifact, program.source) {
-					filename, source, tokens := program.filename, program.source, program.tokenCache
-					prepared := semantic.NewLazyParsedRetainedScratch(func() (*ast.File, error) {
-						file, ok := parseProgramWithTokenCache(filename, source, io.Discard, tokens)
-						if !ok {
-							return nil, fmt.Errorf("independent source parse rejected")
-						}
-						return file, nil
-					}, options)
-					pending.preparation = analysisScratchPreparation{prepared: prepared}
-				} else {
-					preparationDone = startAnalysisScratchPreparation(program, options)
-				}
+				// The scheduling guess compares two source texts and reads nothing
+				// of the snapshot, so it is made beside the restore, not before it.
+				scheduled := make(chan struct{})
+				go func() {
+					defer close(scheduled)
+					if analysisDiskLikelyBodyEdit(artifact, program.source) {
+						filename, source, tokens := program.filename, program.source, program.tokenCache
+						prepared := semantic.NewLazyParsedRetainedScratch(func() (*ast.File, error) {
+							file, ok := parseProgramWithTokenCache(filename, source, io.Discard, tokens)
+							if !ok {
+								return nil, fmt.Errorf("independent source parse rejected")
+							}
+							return file, nil
+						}, options)
+						pending.preparation = analysisScratchPreparation{prepared: prepared}
+					} else {
+						preparationDone = startAnalysisScratchPreparation(program, options)
+					}
+				}()
 				// RestoreAnalysisState copies any strings and byte slices it retains,
 				// so the mapping can be released as soon as this call returns.
 				pending.state, pending.err = semantic.RestoreAnalysisState(data)
+				<-scheduled
 				return nil
 			})
 			if preparationDone != nil {

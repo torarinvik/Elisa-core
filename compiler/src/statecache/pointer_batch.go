@@ -20,7 +20,7 @@ type pointerBatch struct {
 func (d *decoder) allocatePointerBatches(descriptions []objectDescription, batches []pointerBatch) error {
 	for id := 1; id < len(descriptions); id++ {
 		desc := descriptions[id]
-		if desc.aliasIndex != 0 || d.objects[id].IsValid() {
+		if desc.aliasIndex != 0 {
 			continue
 		}
 		typeID := uint64(desc.typeID)
@@ -35,7 +35,9 @@ func (d *decoder) allocatePointerBatches(descriptions []objectDescription, batch
 			return fmt.Errorf("invalid state pointer type")
 		}
 		t := d.registry.types[typeID-1]
-		if t.Kind() != reflect.Pointer {
+		// Only a pointer's own slot is read: the slots of other kinds may be
+		// written by their allocators at the same time.
+		if t.Kind() != reflect.Pointer || d.objects[id].IsValid() {
 			continue
 		}
 		batch := &batches[typeID-1]

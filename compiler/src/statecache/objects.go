@@ -72,6 +72,9 @@ func (d *decoder) readObjects() error {
 		batches = make([]pointerBatch, len(d.registry.types))
 		sliceBatches = make([]sliceBatch, len(d.registry.types))
 	}
+	// A batched graph restored in parallel creates its maps beside the batches.
+	deferMaps := batches != nil && d.registry.parallelDecode
+	var deferredMaps []uint32
 	for id := 1; id <= count; id++ {
 		typeID, err := d.uint()
 		if err != nil {
@@ -166,7 +169,14 @@ func (d *decoder) readObjects() error {
 				if err := d.reserve(uint64(length), t.Key().Size()+t.Elem().Size()+32); err != nil {
 					return err
 				}
-				v = reflect.MakeMapWithSize(t, length)
+				if deferMaps && uint64(id) <= uint64(^uint32(0)) {
+					if err := d.reserve(1, 4); err != nil {
+						return err
+					}
+					deferredMaps = append(deferredMaps, uint32(id))
+				} else {
+					v = reflect.MakeMapWithSize(t, length)
+				}
 			case reflect.Slice:
 				if err := d.reserve(uint64(capacity), t.Elem().Size()); err != nil {
 					return err
@@ -184,10 +194,7 @@ func (d *decoder) readObjects() error {
 		descriptions[id] = desc
 	}
 	if batches != nil {
-		if err := d.allocatePointerBatches(descriptions, batches); err != nil {
-			return err
-		}
-		if err := d.allocateSliceBatches(descriptions, sliceBatches); err != nil {
+		if err := d.allocateBatchedStorage(descriptions, batches, sliceBatches, deferredMaps); err != nil {
 			return err
 		}
 	}

@@ -27,7 +27,7 @@ func smallSliceBatchEligible(t reflect.Type, capacity int) bool {
 func (d *decoder) allocateSliceBatches(descriptions []objectDescription, batches []sliceBatch) error {
 	for id := 1; id < len(descriptions); id++ {
 		desc := descriptions[id]
-		if desc.aliasIndex != 0 || d.objects[id].IsValid() {
+		if desc.aliasIndex != 0 {
 			continue
 		}
 		typeID, length, capacity, ok := d.objectDetails(id, desc)
@@ -35,7 +35,9 @@ func (d *decoder) allocateSliceBatches(descriptions []objectDescription, batches
 			return fmt.Errorf("missing or invalid state slice dimensions")
 		}
 		t := d.registry.types[typeID-1]
-		if t.Kind() != reflect.Slice {
+		// Only a slice's own slot is read: the slots of other kinds may be
+		// written by their allocators at the same time.
+		if t.Kind() != reflect.Slice || d.objects[id].IsValid() {
 			continue
 		}
 		batch := &batches[typeID-1]

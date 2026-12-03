@@ -662,6 +662,15 @@ tail are charged to the decode budget; graph object IDs and interior aliases
 are unchanged. Pointer and slice batches share the existing checked descriptor
 pass; aliases resolve only after all owners have storage.
 
+A large graph restored in parallel also creates its maps after the descriptor
+pass instead of inside it, and gives the three kinds their storage side by
+side (`allocateBatchedStorage`): batched pointers on one goroutine, maps split
+between a few more, and batched slices on the decoding goroutine, because they
+charge the decode budget. An object ID names exactly one pointer, slice or map
+and each allocator reads and writes only the slots of its own kind, so no slot
+is shared. Map sizes are validated and charged during the descriptor pass, as
+before. Small graphs and serial restores keep the one-after-the-other order.
+
 The 10,000-small-slice benchmark reduced allocations from 30,011 to 20,014
 (time 1.294 to 1.240 ms, bytes 1,630,324 to 1,638,905). Full-input restore was
 4.383 s before versus 4.255/4.312 s after: a modest latency gain. Codec, race,
