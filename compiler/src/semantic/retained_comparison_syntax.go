@@ -57,5 +57,8 @@ func retainedShiftDecl(d ast.Decl, m map[string][][2]int)    { retainedsyntax.Sh
 func retainedShiftDeclOwn(d ast.Decl, m map[string][][2]int) { retainedsyntax.ShiftDeclOwn(d, m) }
 func retainedDeclSourceStart(d ast.Decl) int                 { return retainedsyntax.DeclSourceStart(d) }
 func retainedSpans(d []ast.Decl, s []byte) []string          { return retainedsyntax.Spans(d, s) }
-func retainedWithoutLineDirectives(s []byte) string          { return retainedsyntax.WithoutLineDirectives(s) }
-func retainedSameDeclKind(a, b ast.Decl) bool                { return retainedsyntax.SameDeclKind(a, b) }
+func retainedIncludedTails(d []ast.Decl, s []byte) []string {
+	return retainedsyntax.IncludedTails(d, s)
+}
+func retainedWithoutLineDirectives(s []byte) string { return retainedsyntax.WithoutLineDirectives(s) }
+func retainedSameDeclKind(a, b ast.Decl) bool       { return retainedsyntax.SameDeclKind(a, b) }
