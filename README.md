@@ -39,7 +39,7 @@ From the repository root:
 make -C compiler build
 ```
 
-This writes the compiler to `compiler/bin/elisac`. The build target enforces the repository’s five-second rebuild limit. A cold Go build cache can cause it to time out.
+This writes the compiler to `compiler/bin/elisac`. A rebuild after edits must finish within the repository’s five-second limit. The first build of a tree, or a build after a Go upgrade or a cleared Go cache, starts from a cold cache: it may take minutes and runs under a one-hour guard instead.
 
 ### Compile your first program
 

@@ -523,13 +523,13 @@ def build(root: Path, binary: Path) -> Path:
             stamps.append(f"-X main.smtSourceStamp={smt_stamp}")
         ldflags = ["-ldflags", " ".join(stamps)] if stamps else []
         command = ["go", "build", "-buildvcs=false", *ldflags, "-o", str(staged_binary), "./src"]
-        # The parity supervisor already guards this invocation and its children.
-        # Keep Go in that group so it cannot outlive the outer rebuild deadline.
+        # A supervisor already guards this invocation and its children; Go stays in that group so it
+        # cannot outlive the outer deadline. Unsupervised, Go gets the deadline of rebuild_deadline.py.
         if os.environ.get("ELISA_REBUILD_SUPERVISED") != "1":
-            command[:0] = [
-                sys.executable, str(Path(__file__).with_name("run_with_timeout.py")),
-                "5", "--grace-seconds", "0", "--",
-            ]
+            deadline = subprocess.run([sys.executable, str(Path(__file__).with_name("rebuild_deadline.py")), "--root",
+                                       str(root)], stdout=subprocess.PIPE, text=True, check=False).stdout.strip()
+            command[:0] = [sys.executable, str(Path(__file__).with_name("run_with_timeout.py")), deadline or "5",
+                           "--grace-seconds", "0", "--"]
         # The Go compiler spends substantial time collecting its large semantic
         # package. Give that subprocess more headroom without changing the
         # resulting executable or overriding an explicit user/memory setting.

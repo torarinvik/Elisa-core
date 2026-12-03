@@ -31,6 +31,8 @@ GO_TAGS := $(if $(filter true,$(ELISAC_FULL_DEBUG)),-tags elisac_full_debug,)
 # Explicit custom solver/linker/VCS builds keep their separate direct Go path.
 ELISA_STAGE0_PROVENANCE_SCRIPT ?= $(CURDIR)/scripts/stage0_provenance.py
 ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py
+# A rebuild after edits gets five seconds; a cold-cache build gets a one-hour guard.
+ELISA_STAGE0_DEADLINE_SCRIPT ?= $(CURDIR)/scripts/rebuild_deadline.py
 PYTHON_BIN ?= python3
 
 # LLVM for cgo: the newest LLVM installed (scripts/newest_llvm_config.sh), or LLVM_CONFIG
@@ -74,6 +76,10 @@ STAGE0_FORWARDED_ENVIRONMENT := $(foreach variable,$(STAGE0_FORWARDED_VARIABLES)
 ifeq ($(OS),Windows_NT)
 STAGE0_FORWARDED_ENVIRONMENT += $(if $(filter file,$(origin CGO_LDFLAGS)),'CGO_LDFLAGS=$(CGO_LDFLAGS)')
 endif
+STAGE0_CLEAN_ENVIRONMENT = env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT)
+# The deadline is decided in the environment the build runs in: Go's cache keys cover it.
+STAGE0_SUPERVISED_DEADLINE = $(STAGE0_CLEAN_ENVIRONMENT) "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --root .
+STAGE0_DIRECT_DEADLINE = "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --root . -- $(GO_TAGS)
 
 # Fast packages: everything EXCEPT the heavy elisacore/src package. ~12s cold, instant cached.
 # Includes the fixture suites under ./test/ that are fast (analyzer/lexer-level, no native
@@ -116,9 +122,11 @@ test-full:
 build:
 	mkdir -p bin
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
+		deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" && \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary bin/elisac; \
 	else \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o bin/elisac ./src && rm -f bin/elisac.provenance.json; \
+		deadline="$$($(STAGE0_DIRECT_DEADLINE))" && \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o bin/elisac ./src && rm -f bin/elisac.provenance.json; \
 	fi
 
 # install: explicit opt-in installation for users who really want it.
@@ -129,9 +137,11 @@ build:
 install:
 	mkdir -p "$${HOME}/.elisac"
 	@if [ "$(Z3)" = "z3" ] && [ "$(ELISAC_BUILD_VCS)" = "false" ] && [ "$(ELISAC_FULL_DEBUG)" = "false" ] && [ "$(GO_LDFLAGS)" = "-X elisacore/src/smt.DefaultBinary=z3" ]; then \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:-/tmp}" LANG=en_US.UTF-8 $(STAGE0_FORWARDED_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
+		deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" && \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build --root . --binary "$${HOME}/.elisac/elisac-stage0"; \
 	else \
-		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o "$${HOME}/.elisac/elisac-stage0" ./src && rm -f "$${HOME}/.elisac/elisac-stage0.provenance.json"; \
+		deadline="$$($(STAGE0_DIRECT_DEADLINE))" && \
+		"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" "$$deadline" --grace-seconds 0 -- go build -buildvcs=false $(GO_TAGS) -ldflags "$(GO_LDFLAGS)" -o "$${HOME}/.elisac/elisac-stage0" ./src && rm -f "$${HOME}/.elisac/elisac-stage0.provenance.json"; \
 	fi
 	rm -f "$${HOME}/.elisac/elisac"
 

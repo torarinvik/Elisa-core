@@ -87,16 +87,59 @@ class RunWithTimeoutTests(unittest.TestCase):
         )
         self.assertEqual(missing.returncode, 127, missing.stderr)
 
-    def test_every_stage0_build_entrypoint_uses_fixed_5_second_runner(self) -> None:
+    def test_every_stage0_build_entry_point_takes_the_deadline_of_its_cache_state(self) -> None:
         provenance = (ROOT / "scripts" / "stage0_provenance.py").read_text(encoding="utf-8")
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         hook = (ROOT / "githooks" / "install-elisac.sh").read_text(encoding="utf-8")
-        self.assertIn('"5", "--grace-seconds", "0", "--",', provenance)
+        self.assertIn('with_name("rebuild_deadline.py")', provenance)
+        self.assertIn('with_name("run_with_timeout.py")), deadline or "5",', provenance)
         self.assertEqual(makefile.count('"$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build'), 2)
-        self.assertIn('"$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" 5 --grace-seconds 0 -- go build', makefile)
         self.assertIn("ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py", makefile)
-        self.assertEqual(makefile.count('5 --grace-seconds 0 -- env -i'), 2)
-        self.assertIn('5 --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 "$PYTHON_TOOL" "$PROVENANCE_SCRIPT" build', hook)
+        self.assertIn("ELISA_STAGE0_DEADLINE_SCRIPT ?= $(CURDIR)/scripts/rebuild_deadline.py", makefile)
+        self.assertEqual(makefile.count('deadline="$$($(STAGE0_SUPERVISED_DEADLINE))" &&'), 2)
+        self.assertEqual(makefile.count('deadline="$$($(STAGE0_DIRECT_DEADLINE))" &&'), 2)
+        self.assertEqual(makefile.count('"$$deadline" --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT)'), 2)
+        self.assertEqual(makefile.count('"$$deadline" --grace-seconds 0 -- go build'), 2)
+        self.assertNotIn("_SCRIPT)\" 5 --grace-seconds", makefile)
+        # The install hook keeps its own longer deadline, so an LLVM backend rebuild can finish.
+        self.assertIn('"$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1', hook)
+
+
+class RebuildDeadlineTests(unittest.TestCase):
+    """The deadline script, with a stand-in `go` that lists the given stale packages."""
+
+    def deadline(self, *, built: bool, stale: str = "", go_status: int = 0) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as temporary:
+            tree, tools = Path(temporary) / "compiler", Path(temporary) / "tools"
+            (tree / "bin").mkdir(parents=True)
+            tools.mkdir()
+            if built:
+                (tree / "bin" / "elisac").write_text("built")
+            go = tools / "go"
+            go.write_text(f"#!/bin/sh\nprintf '%s' '{stale}'\nexit {go_status}\n")
+            go.chmod(0o755)
+            environment = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+            return subprocess.run([sys.executable, str(ROOT / "scripts" / "rebuild_deadline.py"), "--root", str(tree)],
+                                  capture_output=True, text=True, env=environment, check=False, timeout=10)
+
+    def test_a_rebuild_after_edits_gets_five_seconds(self) -> None:
+        result = self.deadline(built=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "5\n", ""))
+
+    def test_the_first_build_of_a_tree_is_a_cold_build(self) -> None:
+        result = self.deadline(built=False, stale="runtime\n")
+        self.assertEqual((result.returncode, result.stdout), (0, "3600\n"))
+        self.assertIn("this tree has not been built here yet", result.stderr)
+
+    def test_a_cache_without_the_standard_library_is_a_cold_build(self) -> None:
+        result = self.deadline(built=True, stale="\ninternal/goarch\n\nruntime\n")
+        self.assertEqual((result.returncode, result.stdout), (0, "3600\n"))
+        self.assertIn("Go would recompile 2 packages outside this module, internal/goarch among them", result.stderr)
+
+    def test_a_failing_package_query_fails_the_deadline(self) -> None:
+        result = self.deadline(built=True, go_status=1)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("go list failed", result.stderr)
 
 
 if __name__ == "__main__":
