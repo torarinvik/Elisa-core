@@ -192,7 +192,11 @@ func (a *Analyzer) analyzeExportFunc(decl *ast.ExportFuncDecl, seenPublicNames m
 	}
 
 	signature := a.funcTypeFromDecl(decl.Name, nil, nil, nil, nil, nil, nil, nil, nil, decl.Params, decl.ReturnType, false)
-	if !isCABICompatibleFuncType(signature) {
+	if _, returnsView := signature.Return.(*ViewType); returnsView {
+		a.errorf(decl.Pos(), "%s", ExportViewReturnMessage(decl.Name))
+		return
+	}
+	if !isCABICompatibleExportFuncType(signature) {
 		a.errorf(decl.Pos(), "export func %q is not C-ABI-compatible", decl.Name)
 		return
 	}
@@ -415,7 +419,7 @@ func exportedNamedTypeAllowed(t Type) bool {
 }
 
 func isCABICompatibleFuncType(fn *FuncType) bool {
-	if fn == nil || fn.Variadic || len(fn.ImplicitParamNames) > 0 || len(genericParamsForFuncType(fn)) > 0 || len(fn.RegionParams) > 0 || len(fn.Permissions) > 0 {
+	if !isCABIFunctionShape(fn) {
 		return false
 	}
 	for _, param := range fn.Params {
@@ -424,6 +428,34 @@ func isCABICompatibleFuncType(fn *FuncType) bool {
 		}
 	}
 	return isCABIFunctionBoundaryType(fn.Return)
+}
+
+// isCABICompatibleExportFuncType is isCABICompatibleFuncType for an export's own signature,
+// where a `view[T]` or `mutable view[T]` parameter of a C-compatible T crosses as two C
+// parameters, `T *data, size_t len` (docs/07). A function-pointer type keeps the stricter
+// rule: nothing splits its views.
+func isCABICompatibleExportFuncType(fn *FuncType) bool {
+	if !isCABIFunctionShape(fn) {
+		return false
+	}
+	for _, param := range fn.Params {
+		if view, ok := param.(*ViewType); ok {
+			if !isCABIFunctionBoundaryType(view.Elem) {
+				return false
+			}
+			continue
+		}
+		if !isCABIFunctionBoundaryType(param) {
+			return false
+		}
+	}
+	return isCABIFunctionBoundaryType(fn.Return)
+}
+
+// isCABIFunctionShape: a C function has no variadic Elisa tail, implicit or generic
+// parameters, regions or permissions.
+func isCABIFunctionShape(fn *FuncType) bool {
+	return fn != nil && !fn.Variadic && len(fn.ImplicitParamNames) == 0 && len(genericParamsForFuncType(fn)) == 0 && len(fn.RegionParams) == 0 && len(fn.Permissions) == 0
 }
 
 func isCABIFunctionBoundaryType(t Type) bool {

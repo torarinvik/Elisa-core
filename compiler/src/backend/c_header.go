@@ -30,7 +30,11 @@ func GenerateCHeader(result *semantic.Result) (string, error) {
 	out.WriteString(guard)
 	out.WriteString("\n#define ")
 	out.WriteString(guard)
-	out.WriteString("\n\n#include <stdint.h>\n\n")
+	out.WriteString("\n\n")
+	if exportsTakeView(result) {
+		out.WriteString("#include <stddef.h>\n")
+	}
+	out.WriteString("#include <stdint.h>\n\n")
 	out.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
 
 	for _, agg := range aggregates {
@@ -178,6 +182,8 @@ func registerAggregateDependencies(t semantic.Type, result *semantic.Result, agg
 	case nil, *semantic.BuiltinType:
 		return nil
 	case *semantic.RefType:
+		return registerAggregateDependencies(tt.Elem, result, aggregates)
+	case *semantic.ViewType:
 		return registerAggregateDependencies(tt.Elem, result, aggregates)
 	case *semantic.OptionalType:
 		payload, ok := semantic.NicheOptionalPayload(tt)
@@ -360,12 +366,48 @@ func substituteHeaderType(t semantic.Type, bindings map[string]semantic.Type) se
 	}
 }
 
+// exportsTakeView reports whether an exported function takes a view, whose length is a size_t.
+func exportsTakeView(result *semantic.Result) bool {
+	for _, exported := range result.ExportedFuncs {
+		if exported == nil || exported.Signature == nil {
+			continue
+		}
+		for _, param := range exported.Signature.Params {
+			if _, ok := param.(*semantic.ViewType); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// formatViewParameter writes an exported view parameter as the two C parameters it crosses
+// as: `const T *argN, size_t argN_len`, without the const for a mutable view.
+func formatViewParameter(view *semantic.ViewType, name string, result *semantic.Result) (string, error) {
+	data, err := formatCDecl(view.Elem, "*"+name, result)
+	if err != nil {
+		return "", err
+	}
+	if !view.Mutable {
+		data = "const " + data
+	}
+	return data + ", size_t " + name + "_len", nil
+}
+
 func formatFunctionPrototype(name string, fn *semantic.FuncType, result *semantic.Result) (string, error) {
 	if fn == nil {
 		return "", fmt.Errorf("missing function type for exported function %s", name)
 	}
 	params := make([]string, 0, len(fn.Params))
 	for i, param := range fn.Params {
+		if view, ok := param.(*semantic.ViewType); ok {
+			decl, err := formatViewParameter(view, fmt.Sprintf("arg%d", i), result)
+			if err != nil {
+				return "", fmt.Errorf("failed to render parameter %d for %s: %w", i+1, name, err)
+			}
+			params = append(params, decl)
+			continue
+		}
 		decl, err := formatCDecl(param, fmt.Sprintf("arg%d", i), result)
 		if err != nil {
 			return "", fmt.Errorf("failed to render parameter %d for %s: %w", i+1, name, err)
