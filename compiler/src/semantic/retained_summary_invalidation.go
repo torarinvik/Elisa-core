@@ -109,9 +109,11 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	// rbDeps only records summaries actually consulted by the previous pass; a body
 	// edit can add or remove an edge before its owner has queried that summary again.
 	// Using the analyzer's conservative may-call edges discovers newly closed SCCs
-	// and drops stale edges from the old body at the same time.
+	// and drops stale edges from the old body at the same time. The closure then
+	// follows only the calls each body resolved (retained_summary_callers.go), so a
+	// function that merely shares a callee's name stays out of the affected set.
 	r.rbCallers = r.currentReturnBorrowCallers(a)
-	affected := returnBorrowCallerClosure(roots, r.rbCallers)
+	affected := r.resolvedReturnBorrowCallerClosure(a, roots)
 	for fn := range affected {
 		if r.rbInvalid[fn] {
 			continue
@@ -134,8 +136,13 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	for _, isCyclic := range componentCyclic {
 		cyclic = cyclic || isCyclic
 	}
+	replay := &retainedSummaryReplay{declarationDiagnostics: declarationDiagnostics, inventory: inventory}
 	if cyclic {
-		return r.reanalyzeReturnBorrowSummaryComponents(a, before, affected, components, componentCyclic, declarationDiagnostics, changedSummary, inventory)
+		converged := false
+		r.perms.withDeclaredRowsAcrossSummaryCallers(a, inventory, func() {
+			converged = r.reanalyzeReturnBorrowSummaryComponents(a, before, affected, components, componentCyclic, changedSummary, replay)
+		})
+		return converged
 	}
 	var order []*ast.FuncDecl
 	for _, component := range components {
@@ -145,7 +152,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	for _, fn := range order {
 		if needsReanalysis[fn] {
 			if scoped, live := r.retainedScopedFunction(fn); live && fn.Body != nil {
-				r.reanalyzeSummaryDependentFunction(a, fn, scoped, declarationDiagnostics, inventory)
+				r.reanalyzeSummaryDependentFunction(a, fn, scoped, replay)
 			}
 		}
 		old, hadOld := before[fn]
@@ -160,45 +167,6 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 		}
 	}
 	return true
-}
-
-func (r *RetainedAnalysis) currentReturnBorrowCallers(a *Analyzer) map[*ast.FuncDecl][]*ast.FuncDecl {
-	callers := map[*ast.FuncDecl][]*ast.FuncDecl{}
-	if r == nil || a == nil {
-		return callers
-	}
-	var functions []*ast.FuncDecl
-	seen := map[*ast.FuncDecl]bool{}
-	for _, sd := range r.decls {
-		for _, fn := range bodyFunctions(sd.Decl) {
-			fn = a.readDecl(fn)
-			if fn == nil || fn.Body == nil || seen[fn] {
-				continue
-			}
-			seen[fn] = true
-			functions = append(functions, fn)
-		}
-	}
-	sort.Slice(functions, func(i, j int) bool {
-		left, right := functions[i].Pos(), functions[j].Pos()
-		if left.File != right.File {
-			return left.File < right.File
-		}
-		if left.Offset != right.Offset {
-			return left.Offset < right.Offset
-		}
-		return functions[i].Name < functions[j].Name
-	})
-	for _, caller := range functions {
-		for _, callee := range a.callEdgesOf(caller) {
-			callee = a.readDecl(callee)
-			if callee == nil || callee.Body == nil || a.funcDeclSymbols[callee] == nil {
-				continue
-			}
-			callers[callee] = append(callers[callee], caller)
-		}
-	}
-	return callers
 }
 
 func retainedFunctionSummary(a *Analyzer, fn *ast.FuncDecl) (retainedInferredFunctionSummary, bool) {
@@ -333,7 +301,7 @@ func retainedSummaryCycleRoundLimit(componentSize int) int {
 	return limit
 }
 
-func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, affected map[*ast.FuncDecl]bool, components [][]*ast.FuncDecl, componentCyclic []bool, declarationDiagnostics int, changedSummary map[*ast.FuncDecl]bool, inventory *retainedPermissionInventory) bool {
+func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, affected map[*ast.FuncDecl]bool, components [][]*ast.FuncDecl, componentCyclic []bool, changedSummary map[*ast.FuncDecl]bool, replay *retainedSummaryReplay) bool {
 	needsReanalysis := map[*ast.FuncDecl]bool{}
 	for componentIndex, component := range components {
 		trigger := false
@@ -344,13 +312,13 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, b
 			continue
 		}
 		if componentCyclic[componentIndex] {
-			if !r.reanalyzeReturnBorrowSummaryCycle(a, component, declarationDiagnostics, inventory) {
+			if !r.reanalyzeReturnBorrowSummaryCycle(a, component, replay) {
 				return false
 			}
 		} else if len(component) != 0 && needsReanalysis[component[0]] {
 			fn := component[0]
 			if scoped, live := r.retainedScopedFunction(fn); live && fn.Body != nil {
-				r.reanalyzeSummaryDependentFunction(a, fn, scoped, declarationDiagnostics, inventory)
+				r.reanalyzeSummaryDependentFunction(a, fn, scoped, replay)
 			}
 		}
 		for _, fn := range component {
@@ -370,7 +338,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, b
 	return true
 }
 
-func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, component []*ast.FuncDecl, declarationDiagnostics int, inventory *retainedPermissionInventory) bool {
+func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, component []*ast.FuncDecl, replay *retainedSummaryReplay) bool {
 	for _, fn := range component {
 		resetRetainedCycleFunctionSummary(a, fn)
 	}
@@ -390,7 +358,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, compon
 		}
 		for _, fn := range component {
 			if scoped, live := r.retainedScopedFunction(fn); live && fn.Body != nil {
-				r.reanalyzeSummaryDependentFunction(a, fn, scoped, declarationDiagnostics, inventory)
+				r.reanalyzeSummaryDependentFunction(a, fn, scoped, replay)
 			}
 		}
 		stable := true
@@ -455,11 +423,27 @@ func (r *RetainedAnalysis) retainedScopedFunction(fn *ast.FuncDecl) (scopedDecl,
 	return scopedDecl{}, false
 }
 
-func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *ast.FuncDecl, scoped scopedDecl, declarationDiagnostics int, inventory *retainedPermissionInventory) {
+// retainedSummaryReplay is what the summary re-analyses of one update share.
+type retainedSummaryReplay struct {
+	declarationDiagnostics int
+	inventory              *retainedPermissionInventory
+	// owners indexes the declarations by position. Neither moves while bodies are
+	// re-analyzed, so the first re-analysis that drops diagnostics builds it for all.
+	owners retainedOwnerIndex
+}
+
+func (replay *retainedSummaryReplay) diagnosticOwners(decls []scopedDecl) retainedOwnerIndex {
+	if replay.owners == nil {
+		replay.owners = retainedDiagnosticOwners(decls, nil, func(decl ast.Decl) ast.Decl { return decl })
+	}
+	return replay.owners
+}
+
+func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *ast.FuncDecl, scoped scopedDecl, replay *retainedSummaryReplay) {
 	if r == nil || a == nil || fn == nil {
 		return
 	}
-	start := declarationDiagnostics
+	start := replay.declarationDiagnostics
 	if start < 0 {
 		start = 0
 	}
@@ -470,11 +454,13 @@ func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *as
 	if end > len(a.diagnostics) {
 		end = len(a.diagnostics)
 	}
-	owners := retainedDiagnosticOwners(r.decls, nil, func(decl ast.Decl) ast.Decl { return decl })
 	drop := map[int]bool{}
-	for i := start; i < end; i++ {
-		if owners.owner(a.diagnostics[i].Pos) == fn {
-			drop[i] = true
+	if start < end {
+		owners := replay.diagnosticOwners(r.decls)
+		for i := start; i < end; i++ {
+			if owners.owner(a.diagnostics[i].Pos) == fn {
+				drop[i] = true
+			}
 		}
 	}
 	delete(r.windows, fn)
@@ -519,7 +505,7 @@ func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *as
 	}
 	a.returnBorrowLateFrames = frames
 	a.removeDisjointCallSitesForCaller(fn)
-	r.perms.withInitialRowsUsingInventory(a, r.decls, inventory, func() {
+	r.perms.withInitialRowsUsingInventory(a, r.decls, replay.inventory, func() {
 		a.analyzeScopedDecl(scoped)
 	}, fn)
 	r.bodyEnd = len(a.diagnostics)
