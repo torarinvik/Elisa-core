@@ -311,9 +311,10 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		}
 		if mergedAffine == nil {
 			// Every taken branch diverged and an else covered the remaining
-			// case: code after the if is unreachable. Preserve entry so the
-			// flow state stays non-nil for downstream analysis.
-			mergedAffine = entryAffine
+			// case: code after the if is unreachable. Keep entry's keys so the
+			// flow state stays non-nil for downstream analysis, but nothing is
+			// still owed there: each branch answered for its values as it left.
+			mergedAffine = affineStatesAfterDivergence(entryAffine)
 		}
 		joinedRegions, inconsistentRegions := joinRegionStateBranches(entryRegions, regionBranches)
 		for _, sym := range inconsistentRegions {

@@ -1,5 +1,21 @@
 package semantic
 
+// affineStatesAfterDivergence is the affine state after a statement that leaves on
+// every path (each branch returns, raises, breaks or continues). Nothing after it
+// runs, so no value is still owed there; the keys stay so later lookups find them.
+func affineStatesAfterDivergence(entry map[affineValueKey]affineValueState) map[affineValueKey]affineValueState {
+	if entry == nil {
+		return nil
+	}
+	settled := make(map[affineValueKey]affineValueState, len(entry))
+	for key, state := range entry {
+		state.LiveProtocolType = nil
+		state.LiveProtocolDescription = ""
+		settled[key] = state
+	}
+	return settled
+}
+
 func mergeAffineValueStates(dst map[affineValueKey]affineValueState, src map[affineValueKey]affineValueState) map[affineValueKey]affineValueState {
 	if dst == nil && src == nil {
 		return nil

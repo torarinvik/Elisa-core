@@ -528,11 +528,12 @@ func (a *Analyzer) analyzeContextualTernaryExpr(expr *ast.TernaryExpr, expected 
 	if !IsBoolType(condType) && !IsInvalidType(condType) {
 		a.errorf(expr.Pos(), "ternary condition must be bool, got %s", condType)
 	}
-	mergedAffine := a.cloneAffineValueStates()
+	// Exactly one branch runs: the affine state afterwards is the meet of the two
+	// branches alone, as in analyzeExpr's ternary.
 	mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 	left, leftSnapshot := a.analyzeValueExprInConditionAffineScope(expr.Value, expected, a.currentScope, expr.Cond, true)
 	right, rightSnapshot := a.analyzeValueExprInConditionAffineScope(expr.Alt, expected, a.currentScope, expr.Cond, false)
-	mergedAffine = mergeAffineValueStates(mergedAffine, leftSnapshot.Affine)
+	mergedAffine := mergeAffineValueStates(nil, leftSnapshot.Affine)
 	mergedAffine = mergeAffineValueStates(mergedAffine, rightSnapshot.Affine)
 	mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, leftSnapshot.BorrowedOwnerRefs)
 	mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, rightSnapshot.BorrowedOwnerRefs)
