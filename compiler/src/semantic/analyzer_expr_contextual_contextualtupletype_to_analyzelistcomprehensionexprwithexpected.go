@@ -528,7 +528,12 @@ func (a *Analyzer) analyzeContextualTernaryExpr(expr *ast.TernaryExpr, expected 
 	if mergedFunctionValues, ok := a.intersectFunctionValueFlows(leftSnapshot.FunctionValues, rightSnapshot.FunctionValues); ok {
 		a.currentFunctionValues = mergedFunctionValues
 	}
-	if expected != nil && AssignableTo(expected, left) && AssignableTo(expected, right) {
+	// A type parameter a generic call is still inferring (`Result` of `width(1 if c else 0)`)
+	// accepts either branch, so it says nothing about the value: the branches' own type is
+	// what the call binds, as for a bare literal argument. Adopting it typed the conditional
+	// as the unbound parameter, which lowered to a pointer phi of the two integers.
+	_, expectsTypeParam := expected.(*TypeParamType)
+	if expected != nil && !expectsTypeParam && AssignableTo(expected, left) && AssignableTo(expected, right) {
 		a.recordAnalyzedExprType(expr, expected)
 		return expected
 	}
