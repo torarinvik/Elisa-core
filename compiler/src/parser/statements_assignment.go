@@ -10,10 +10,15 @@ import (
 func (p *Parser) parseExprOrAssignStmt() ast.Stmt {
 	pos := p.cur().Pos
 
-	// Discard: _ = expr
+	// Discard: `_ = expr`, or `_ =` followed by an indented block (a wildcard block
+	// assignment): the block's locals end with it and its value is discarded, as for `x =`.
 	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "_" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_ASSIGN {
 		p.advance() // _
 		p.advance() // =
+		if blockValue, ok := p.parseValueBlockRHS(pos); ok {
+			p.expectNewlineAfterValueExpr(blockValue)
+			return &ast.DiscardStmt{Position: pos, Value: blockValue}
+		}
 		value := p.parseValueExprAllowTuple()
 		p.expectNewline()
 		return &ast.DiscardStmt{Position: pos, Value: value}
