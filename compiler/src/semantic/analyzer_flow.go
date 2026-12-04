@@ -498,6 +498,11 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.errorf(n.Pos(), "error union result must be handled with `try`, `match`, or `catch`, or propagated with `return`; it cannot be silently dropped")
 		}
 		a.checkDiscardedValue(n, exprType)
+		if _, bareMove := n.Expr.(*ast.MoveExpr); bareMove {
+			// reportBareMove refuses the statement; the value counts as moved so that the
+			// refusal is not followed by a leak report for the same value.
+			a.consumeAffineValueExpr(n.Expr, exprType, "bare move")
+		}
 	case *ast.StaticIfStmt:
 		for _, stmt := range a.activeStmtBranch(n) {
 			a.analyzeStmt(stmt)

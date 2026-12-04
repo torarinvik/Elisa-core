@@ -26,7 +26,11 @@ import (
 // NOT flagged: a yield that reads only CAPTURED outer bindings (`|table| -> table`). The loop
 // writes the outer binding in place, so dropping the yield loses nothing.
 //
-// stage1 reports the same rule with the same sentence (check_discarded_loop_value.elisa).
+// The same pass refuses a bare `move x` statement that is left as a statement: a function's
+// or a value block's last `move x` is the value given back, but anywhere else the moved
+// value is thrown away (reportBareMove).
+//
+// stage1 reports the same rules with the same sentences (check_discarded_loop_value.elisa).
 func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 	if fn == nil {
 		return
@@ -37,6 +41,7 @@ func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 			if tailFollows || i+1 < len(stmts) {
 				a.reportDiscardedLoopValue(stmt)
 			}
+			a.reportBareMove(stmt)
 		}
 	}
 	// Resolved call arguments share source AST nodes. Visit each node once,
@@ -86,6 +91,22 @@ func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 	if state.reset() {
 		fillMayAdoptSeenPool.Put(state)
 	}
+}
+
+// reportBareMove reports stmt when it is a bare `move x` statement. The tail of a
+// value-returning function is a return by now and the tail of a value block its value, so a
+// bare move that is still a statement throws the moved value away. It is almost never what was
+// written: `move` is a contextual keyword, so a call to a function actually named `move` parses
+// as this operator applied to the parenthesised argument list and would vanish without a word.
+func (a *Analyzer) reportBareMove(stmt ast.Stmt) {
+	exprStmt, ok := stmt.(*ast.ExprStmt)
+	if !ok || exprStmt == nil {
+		return
+	}
+	if _, ok := exprStmt.Expr.(*ast.MoveExpr); !ok {
+		return
+	}
+	a.errorf(exprStmt.Pos(), "a bare `move` statement discards the moved value and compiles to nothing; use `move x in store as pattern`, or -- if this is a call to a function named `move` -- qualify it (`Module::move(...)`) or rename it, because `move` in call position is the ownership operator")
 }
 
 // reportDiscardedLoopValue reports stmt when it is an accumulator loop whose yield reads one of

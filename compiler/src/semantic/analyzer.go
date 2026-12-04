@@ -429,6 +429,10 @@ type Analyzer struct {
 	// (docs/119 E5). A `break`/`continue` whose loopDepth equals the innermost entry depth
 	// has no loop of its own inside the block, so it would jump out of the block.
 	valueBlockLoopDepths []int
+	// valueBlockScopes keeps the scope of each value block analyzed, so the destination that
+	// takes the block's tail value can consume a block-local the tail moves out after the
+	// block's own scope has closed (consumeAffineValueExpr).
+	valueBlockScopes map[*ast.ExprBlock]*Scope
 	// reassignTargets holds the root names on the left of the reassignment statement
 	// currently being analyzed (`p <- …` / `t, p <- …`). docs/120 §10 enforcement exempts
 	// a call that mutates an lmut place named here — the mutation IS reassigned, which is

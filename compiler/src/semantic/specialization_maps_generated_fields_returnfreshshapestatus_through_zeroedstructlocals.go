@@ -242,6 +242,9 @@ func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	case "unsafeLifetimeWidenCasts":
 		dst.unsafeLifetimeWidenCasts = maps.Clone(src.unsafeLifetimeWidenCasts)
 		return true
+	case "valueBlockScopes":
+		dst.valueBlockScopes = maps.Clone(src.valueBlockScopes)
+		return true
 	case "viewEquationCache":
 		dst.viewEquationCache = maps.Clone(src.viewEquationCache)
 		return true
