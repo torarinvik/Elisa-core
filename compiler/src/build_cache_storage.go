@@ -152,6 +152,7 @@ var buildCacheEnvIgnored = map[string]bool{
 	"ELISACORE_BUILD_TIMING":                  true,
 	"ELISACORE_PARTITION_DECLINE_DEBUG":       true,
 	"ELISACORE_CACHE_DEBUG":                   true,
+	"ELISACORE_ANALYSIS_CACHE_MAX_BYTES":      true,
 	"ELISACORE_CPUPROFILE":                    true,
 	"ELISACORE_CPUPROFILE_SECONDS":            true,
 	"ELISACORE_MEMPROFILE":                    true,

@@ -255,6 +255,7 @@ func (a analysisDiskArtifact) read() ([]byte, error) {
 	if !bytes.HasPrefix(data, header) {
 		return nil, fmt.Errorf("analysis cache identity mismatch")
 	}
+	markAnalysisDiskArtifactUsed(a.path)
 	return data[len(header):], nil
 }
 func (a analysisDiskArtifact) publish(data []byte) error {
@@ -279,7 +280,13 @@ func (a analysisDiskArtifact) publish(data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), a.path)
+	if err := os.Rename(f.Name(), a.path); err != nil {
+		return err
+	}
+	if strings.HasSuffix(a.path, analysisDiskCompleteStateSuffix) {
+		evictAnalysisDiskCache(filepath.Dir(a.path), a.path, analysisDiskCacheBudgetBytes())
+	}
+	return nil
 }
 
 // analysisSourceStamp is the digest of the Go inputs that can change analysis

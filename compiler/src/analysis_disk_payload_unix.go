@@ -56,6 +56,7 @@ func (a analysisDiskArtifact) withPayload(fn func([]byte) error) (resultErr erro
 	if !bytes.HasPrefix(mapped, header) {
 		return fmt.Errorf("analysis cache identity mismatch")
 	}
+	markAnalysisDiskArtifactUsed(a.path)
 	return fn(mapped[len(header):])
 }
 

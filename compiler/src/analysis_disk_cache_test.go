@@ -351,7 +351,7 @@ func TestAnalysisDiskCacheUnchangedRevisionDoesNotRewriteState(t *testing.T) {
 	if !strings.Contains(output, "reuse unchanged revision") || strings.Contains(output, "[analysis-disk] store") {
 		t.Fatalf("unchanged state was republished: %s", output)
 	}
-	if !before.ModTime().Equal(after.ModTime()) || !bytes.Equal(content, current) {
+	if !os.SameFile(before, after) || !bytes.Equal(content, current) { // A hit refreshes mtime; a republish renames a new file in.
 		t.Fatal("unchanged state file changed")
 	}
 }
@@ -438,7 +438,7 @@ func TestAnalysisDiskCacheReplaysEditsWithoutRewritingBaseline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(current, baseline) || !after.ModTime().Equal(info.ModTime()) {
+		if !bytes.Equal(current, baseline) || !os.SameFile(after, info) { // A hit refreshes mtime; a rewrite renames a new file in.
 			t.Fatal("source edit rewrote admitted baseline")
 		}
 		cold := map[string]string{"ELISACORE_ANALYSIS_CACHE": "0", "ELISACORE_BUILD_CACHE": "0", "ELISACORE_RETAINED_SERVER": ""}
