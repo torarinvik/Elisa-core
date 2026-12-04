@@ -248,6 +248,9 @@ func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	case "valueBlockScopes":
 		dst.valueBlockScopes = maps.Clone(src.valueBlockScopes)
 		return true
+	case "valueMatchArmTails":
+		dst.valueMatchArmTails = maps.Clone(src.valueMatchArmTails)
+		return true
 	case "viewEquationCache":
 		dst.viewEquationCache = maps.Clone(src.viewEquationCache)
 		return true
