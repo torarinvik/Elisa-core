@@ -10,6 +10,9 @@ func (a *Analyzer) returnBorrowFlowForCall(call *ast.CallExpr, aliases map[strin
 	if builtin, ok := a.exprType(call.Func).(*FuncType); ok && builtin != nil &&
 		(builtin.Name == "darray.sview" || builtin.Name == "darray.cstr") {
 		if field, ok := call.Func.(*ast.FieldExpr); ok {
+			if a.returnBorrowStructLocalDArrayField(field.Object) {
+				return returnBorrowFlow{}
+			}
 			return a.returnBorrowAddressFlow(field.Object, aliases, active, localBindings)
 		}
 	}
@@ -407,4 +410,30 @@ type returnBorrowQueryEntry struct {
 	flow     returnBorrowFlow
 	cutOn    []*ast.FuncDecl
 	depthCut bool
+}
+
+// returnBorrowStructLocalDArrayField reports a byte view's receiver `h.f` where `h` is a by-value
+// struct local and `f` a darray field. The view borrows the darray's buffer, not the struct's
+// frame bytes, and a function returning that view allocates the buffer in its caller's arena
+// (the adopted-escape placement keeps the receiver of a returned view out of scratch), so the
+// view outlives the frame. An explicit local region is still reported by the region checks; a
+// plain darray local and a fixed-array field keep their frame-local borrow.
+func (a *Analyzer) returnBorrowStructLocalDArrayField(receiver ast.Expr) bool {
+	field, ok := returnBorrowStripParens(receiver).(*ast.FieldExpr)
+	if !ok || field == nil {
+		return false
+	}
+	if _, isDArray := a.exprType(field).(*DArrayType); !isDArray {
+		return false
+	}
+	ident, ok := returnBorrowStripParens(field.Object).(*ast.Ident)
+	if !ok || ident == nil || a.currentScope == nil {
+		return false
+	}
+	sym, ok := a.currentScope.Lookup(ident.Name)
+	if !ok || sym == nil || sym.Kind != SymbolLocal {
+		return false
+	}
+	_, isStruct := StripAggregateStateType(sym.Type).(*StructType)
+	return isStruct
 }
