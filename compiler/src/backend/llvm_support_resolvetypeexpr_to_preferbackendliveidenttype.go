@@ -196,7 +196,7 @@ func (s *functionState) resolveTypeExpr(expr ast.TypeExpr) (semantic.Type, error
 		if !ok {
 			return nil, fmt.Errorf("unknown type %q", n.Name)
 		}
-		if arrayExpr, ok := genericTypeAsArrayTypeExpr(n, base); ok {
+		if arrayExpr, ok := s.genericTypeAsArrayTypeExpr(n, base); ok {
 			return s.resolveTypeExpr(arrayExpr)
 		}
 		if storeType, ok := base.(*semantic.PackedEnumStoreType); ok {
@@ -356,17 +356,23 @@ func permissionFamiliesFromTypeExprRefs(refs []ast.PermissionRef) []string {
 // genericTypeAsArrayTypeExpr reads `T[NAME]` over a non-generic `T` as an array of constant size
 // NAME. The parser spells a bracket as an array only when NAME looks constant-styled (`MAX_N`), so
 // `i64[LIMIT]` arrives as a generic application; the analyzer already resolves it as an array
-// (genericTypeAsArrayType) and the backend must agree, or the declaration fails to lower.
-func genericTypeAsArrayTypeExpr(n *ast.GenericType, base semantic.Type) (*ast.ArrayType, bool) {
+// (genericTypeAsArrayType) and the backend must agree, or the declaration fails to lower. A struct
+// without generic parameters has nothing for `Place[COUNT]` to be an argument of, so there the
+// brackets give the length of an array of places when NAME is a constant.
+func (s *functionState) genericTypeAsArrayTypeExpr(n *ast.GenericType, base semantic.Type) (*ast.ArrayType, bool) {
 	if len(n.Args) != 1 {
-		return nil, false
-	}
-	switch base.(type) {
-	case *semantic.StructType, *semantic.OpaqueType, *semantic.PackedEnumStoreType:
 		return nil, false
 	}
 	size, ok := n.Args[0].(*ast.NamedType)
 	if !ok {
+		return nil, false
+	}
+	switch base := base.(type) {
+	case *semantic.StructType:
+		if len(structGenericParams(base)) != 0 || !s.namesArrayLength(size.Name) {
+			return nil, false
+		}
+	case *semantic.OpaqueType, *semantic.PackedEnumStoreType:
 		return nil, false
 	}
 	return &ast.ArrayType{
@@ -374,4 +380,19 @@ func genericTypeAsArrayTypeExpr(n *ast.GenericType, base semantic.Type) (*ast.Ar
 		Elem:     &ast.NamedType{Position: n.Position, Name: n.Name},
 		Size:     &ast.Ident{Position: size.Position, Name: size.Name},
 	}, true
+}
+
+// namesArrayLength reports whether NAME is an integer constant or a constant parameter, which
+// can be an array's length, rather than a type.
+func (s *functionState) namesArrayLength(name string) bool {
+	if _, isType := s.g.lookupNamedType(name); isType {
+		return false
+	}
+	if bound, ok := s.typeMap[name]; ok {
+		if _, isConstParam := bound.(*semantic.ConstParamType); isConstParam {
+			return true
+		}
+	}
+	_, err := s.evalConstIntExpr(&ast.Ident{Name: name})
+	return err == nil
 }

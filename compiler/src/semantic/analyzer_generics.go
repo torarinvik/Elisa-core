@@ -27,20 +27,31 @@ func (a *Analyzer) resolveShapeExpr(expr ast.Expr) Shape {
 	return &NamedShape{Name: name}
 }
 
+// genericTypeAsArrayType reads `T[N]`, with N a name, as the fixed-size array of N values of T
+// (docs/04) wherever T takes no generic argument N could be.
 func (a *Analyzer) genericTypeAsArrayType(expr *ast.GenericType) (*ast.ArrayType, bool) {
 	if len(expr.Args) != 1 {
 		return nil, false
 	}
-	base, ok := a.namedTypes[expr.Name]
-	if !ok {
-		return nil, false
-	}
-	switch base.(type) {
-	case *StructType, *OpaqueType, *PackedEnumStoreType:
-		return nil, false
-	}
 	sizeTypeExpr, ok := expr.Args[0].(*ast.NamedType)
 	if !ok {
+		return nil, false
+	}
+	base, ok := a.namedTypes[expr.Name]
+	if !ok {
+		base, _, ok = a.lookupVisibleType(expr.Name)
+	}
+	if !ok {
+		return nil, false
+	}
+	switch base := base.(type) {
+	case *StructType:
+		// A struct without generic parameters has nothing for `Place[COUNT]` to be an argument
+		// of, so the brackets give the length of an array of places, as in `Place[3]`.
+		if len(genericParamsForStructType(base)) != 0 || !a.namesArrayLength(sizeTypeExpr.Name) {
+			return nil, false
+		}
+	case *OpaqueType, *PackedEnumStoreType:
 		return nil, false
 	}
 	return &ast.ArrayType{
@@ -48,6 +59,19 @@ func (a *Analyzer) genericTypeAsArrayType(expr *ast.GenericType) (*ast.ArrayType
 		Elem:     &ast.NamedType{Position: expr.Position, Name: expr.Name},
 		Size:     &ast.Ident{Position: sizeTypeExpr.Position, Name: sizeTypeExpr.Name},
 	}, true
+}
+
+// namesArrayLength reports whether NAME is a constant or a constant parameter, which can be an
+// array's length, rather than a type.
+func (a *Analyzer) namesArrayLength(name string) bool {
+	if _, _, isType := a.lookupVisibleType(name); isType {
+		return false
+	}
+	if _, isConstParam := a.lookupConstParam(name); isConstParam {
+		return true
+	}
+	value, ok := a.evalConstExpr(&ast.Ident{Name: name})
+	return ok && value.Kind == ConstInt
 }
 
 func genericParamsForStructType(base *StructType) []ast.GenericParam {
