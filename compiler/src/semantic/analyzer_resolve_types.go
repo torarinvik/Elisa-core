@@ -318,7 +318,8 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		case *StructType:
 			params := genericParamsForStructType(base)
 			if len(n.Args) != len(params) {
-				a.errorf(n.Pos(), "type %q expects %d %s, got %d", n.Name, len(params), genericArgLabel(params), len(n.Args))
+				// Quoted as written (`Shapes::Boxed`), as the unknown-type message quotes it.
+				a.errorf(n.Pos(), "type %q expects %d %s, got %d", n.SourceSpelling(), len(params), genericArgLabel(params), len(n.Args))
 				return invalidType
 			}
 			for i, arg := range n.Args {
