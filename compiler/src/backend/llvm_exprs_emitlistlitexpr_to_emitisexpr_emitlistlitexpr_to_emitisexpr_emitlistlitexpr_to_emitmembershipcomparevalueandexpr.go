@@ -55,6 +55,14 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 		if hasSpread {
 			return nil, nil, fmt.Errorf("array literal spread requires a darray target")
 		}
+		// `[]` where a fixed-size array is expected is that array filled with zeros.
+		if len(expr.Elems) == 0 {
+			zero, err := s.zeroValue(arrayType)
+			if err != nil {
+				return nil, nil, err
+			}
+			return zero, arrayType, nil
+		}
 		if arrayType.HasConstSize && arrayType.ConstSize != int64(len(expr.Elems)) {
 			return nil, nil, fmt.Errorf("array literal resolved to %s but has %d elements", arrayType.String(), len(expr.Elems))
 		}

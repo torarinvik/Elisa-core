@@ -135,13 +135,17 @@ func (a *Analyzer) consumeAffineValueExpr(expr ast.Expr, expected Type, reason s
 	// A value-position `if` is a TernaryExpr whose branches may be ExprBlocks (docs/119 §4).
 	// Each branch tail is moved into the destination, so each must satisfy the same rule as
 	// a direct value: an explicit move is consumed, a bare affine name is rejected. Without
-	// this, `x <- if k: q else: q` left q live and a later `move q` made two owners.
+	// this, `x <- if k: q else: q` left q live and a later `move q` made two owners. The tail
+	// of each arm of a value-position `match` is moved the same way.
 	switch n := expr.(type) {
 	case *ast.ParenExpr:
 		a.consumeAffineValueExpr(n.Inner, expected, reason)
 		return
 	case *ast.TernaryExpr:
 		a.consumeAffineTernaryBranches(n, expected, reason)
+		return
+	case *ast.MatchExpr:
+		a.consumeAffineMatchArmTails(n, expected, reason)
 		return
 	case *ast.ExprBlock:
 		if n.Value != nil {

@@ -184,7 +184,10 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 			continue
 		}
 		clauseName := "requires"
-		switch a.proveRequiresClause(req, subst) {
+		// A field the clause reads from a literal argument is that literal's element
+		// (analyzer_requires_literal_fields.go).
+		clause, clauseSubst := a.projectLiteralArgumentFields(req, subst)
+		switch a.proveRequiresClause(clause, clauseSubst) {
 		case requiresProven:
 			a.recordProof(call.Pos(), subject, clauseName, ProofProvenLinear)
 			a.recordRequiresReport(declName, req, call.Pos(), true)
@@ -195,11 +198,11 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 			// SMT fallback (docs/90 brick 3): the linear clause prover declined, but the solver may
 			// still discharge a non-linear precondition (e.g. `requires lo * 2 <= cap`) under the
 			// caller's facts. Only `unsat` of the negation concludes — sound, off unless -smt.
-			proven, counterexample := a.trySMTProveCallRequires(req, subst, callPath, params, callee)
+			proven, counterexample := a.trySMTProveCallRequires(clause, clauseSubst, callPath, params, callee)
 			if !proven {
 				// Reported below when it stays unproven: worth the larger budget.
 				a.withSMTEscalation(func() bool {
-					proven, counterexample = a.trySMTProveCallRequires(req, subst, callPath, params, callee)
+					proven, counterexample = a.trySMTProveCallRequires(clause, clauseSubst, callPath, params, callee)
 					return proven
 				})
 			}
@@ -215,7 +218,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 			// origin (requires hypothesis, where refinement, branch guard, etc.).
 			a.recordProof(call.Pos(), subject, clauseName, ProofRuntime)
 			a.recordRequiresReport(declName, req, call.Pos(), false)
-			diag := a.buildRequiresFailureDiagnosticWithProvenance(req, subst, counterexample)
+			diag := a.buildRequiresFailureDiagnosticWithProvenance(clause, clauseSubst, counterexample)
 			a.proofLint(call.Pos(), "%s", diag.Format(declName)+a.solverNote())
 		}
 	}

@@ -72,25 +72,10 @@ func (a *Analyzer) analyzeValueExpr(expr ast.Expr, expected Type) Type {
 			a.recordAnalyzedExprType(expr, invalidType)
 			return invalidType
 		}
-		if a.zeroedContainsProtocolState(expected, 0) {
-			a.errorf(expr.Pos(), "zeroed cannot manufacture a protocol state; use an authorized initial constructor")
+		if !a.checkZeroFill(expr, expected, "zeroed") {
 			a.recordAnalyzedExprType(expr, invalidType)
 			return invalidType
 		}
-		if a.zeroedTypeContainsSView(expected) {
-			a.errorf(expr.Pos(), "`zeroed` cannot construct an `sview`: every view must have a valid, live backing pointer; use an empty string view or a validated byte-view constructor")
-			a.recordAnalyzedExprType(expr, invalidType)
-			return invalidType
-		}
-		// Generic runtime storage may intentionally use a zeroed inactive slot, but
-		// only inside an explicit Unsafe.PointerCast boundary. Keep sview rejected
-		// above even there: its backing-pointer invariant is unconditional.
-		if a.currentUnsafePointerCastGrantDepth == 0 && a.zeroedTypeHasInvalidRepresentation(expected) && !a.zeroedPlaceholderCanDefer(expected) {
-			a.errorf(expr.Pos(), "cannot initialize %s from `zeroed`: its zero representation may contain a non-null reference; provide a valid value or use an optional reference", expected)
-			a.recordAnalyzedExprType(expr, invalidType)
-			return invalidType
-		}
-		a.checkPrivateZeroedType(expected, expr.Pos(), make(map[Type]bool))
 		if dictType, ok := StripAggregateStateType(expected).(*DictType); ok {
 			if !a.ensureRuntimeBackedDictSupported(expr.Pos(), dictType) {
 				a.recordAnalyzedExprType(expr, invalidType)
@@ -543,7 +528,12 @@ func (a *Analyzer) analyzeContextualTernaryExpr(expr *ast.TernaryExpr, expected 
 	if mergedFunctionValues, ok := a.intersectFunctionValueFlows(leftSnapshot.FunctionValues, rightSnapshot.FunctionValues); ok {
 		a.currentFunctionValues = mergedFunctionValues
 	}
-	if expected != nil && AssignableTo(expected, left) && AssignableTo(expected, right) {
+	// A type parameter a generic call is still inferring (`Result` of `width(1 if c else 0)`)
+	// accepts either branch, so it says nothing about the value: the branches' own type is
+	// what the call binds, as for a bare literal argument. Adopting it typed the conditional
+	// as the unbound parameter, which lowered to a pointer phi of the two integers.
+	_, expectsTypeParam := expected.(*TypeParamType)
+	if expected != nil && !expectsTypeParam && AssignableTo(expected, left) && AssignableTo(expected, right) {
 		a.recordAnalyzedExprType(expr, expected)
 		return expected
 	}

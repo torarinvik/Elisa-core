@@ -287,6 +287,7 @@ var specializationOpaqueMapFields = [...]string{
 	"unsafeBufferReinterpretCasts",
 	"unsafeLifetimeWidenCasts",
 	"valueBlockScopes",
+	"valueMatchArmTails",
 	"viewEquationCache",
 	"warnOnceSeen",
 	"zeroedStructLocals",

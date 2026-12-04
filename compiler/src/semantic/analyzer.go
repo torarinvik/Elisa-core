@@ -435,7 +435,11 @@ type Analyzer struct {
 	valueBlockScopes map[*ast.ExprBlock]*Scope
 	// ternaryBranchAffine keeps what each branch of a value-position conditional did to the
 	// affine values before its tail is moved (analyzer_flow_ternary_branches.go).
-	ternaryBranchAffine map[*ast.TernaryExpr]ternaryBranchChanges
+	ternaryBranchAffine map[*ast.TernaryExpr][2]affineStateChanges
+	// valueMatchArmTails keeps, by an arm's tail, what each arm of a value-position match did to
+	// the affine values before its tail is moved, and the arm's scope
+	// (analyzer_flow_match_arm_tails.go).
+	valueMatchArmTails map[*ast.ExprStmt]matchArmTail
 	// reassignTargets holds the root names on the left of the reassignment statement
 	// currently being analyzed (`p <- …` / `t, p <- …`). docs/120 §10 enforcement exempts
 	// a call that mutates an lmut place named here — the mutation IS reassigned, which is

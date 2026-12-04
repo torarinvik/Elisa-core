@@ -27,8 +27,9 @@ import (
 // writes the outer binding in place, so dropping the yield loses nothing.
 //
 // The same pass refuses a bare `move x` statement that is left as a statement: a function's
-// or a value block's last `move x` is the value given back, but anywhere else the moved
-// value is thrown away (reportBareMove).
+// or a value block's last `move x` is the value given back, and so is the last statement of
+// a value-position match's arm, as an `if` value's branch tail is, but anywhere else the
+// moved value is thrown away (reportBareMove).
 //
 // stage1 reports the same rules with the same sentences (check_discarded_loop_value.elisa).
 func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
@@ -36,12 +37,16 @@ func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 		return
 	}
 	stmtList := reflect.TypeOf([]ast.Stmt(nil))
+	// The last statement of each arm of a value-position match is the arm's value.
+	armValues := map[ast.Stmt]bool{}
 	checkList := func(stmts []ast.Stmt, tailFollows bool) {
 		for i, stmt := range stmts {
 			if tailFollows || i+1 < len(stmts) {
 				a.reportDiscardedLoopValue(stmt)
 			}
-			a.reportBareMove(stmt)
+			if !armValues[stmt] {
+				a.reportBareMove(stmt)
+			}
 		}
 	}
 	// Resolved call arguments share source AST nodes. Visit each node once,
@@ -73,6 +78,13 @@ func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 				walk(reflect.ValueOf(block.Value))
 				return
 			}
+			if match, ok := v.Interface().(*ast.MatchExpr); ok {
+				for _, arm := range match.Arms {
+					if len(arm.Body) > 0 {
+						armValues[arm.Body[len(arm.Body)-1]] = true
+					}
+				}
+			}
 			walk(v.Elem())
 		case reflect.Struct:
 			for _, i := range syntaxWalkFields(v.Type()) {
@@ -94,8 +106,9 @@ func (a *Analyzer) checkDiscardedLoopValues(fn *ast.FuncDecl) {
 }
 
 // reportBareMove reports stmt when it is a bare `move x` statement. The tail of a
-// value-returning function is a return by now and the tail of a value block its value, so a
-// bare move that is still a statement throws the moved value away. It is almost never what was
+// value-returning function is a return by now, the tail of a value block its value and a
+// value-position match arm's tail is skipped (checkDiscardedLoopValues), so a bare move that
+// is still a statement throws the moved value away. It is almost never what was
 // written: `move` is a contextual keyword, so a call to a function actually named `move` parses
 // as this operator applied to the parenthesised argument list and would vanish without a word.
 func (a *Analyzer) reportBareMove(stmt ast.Stmt) {
