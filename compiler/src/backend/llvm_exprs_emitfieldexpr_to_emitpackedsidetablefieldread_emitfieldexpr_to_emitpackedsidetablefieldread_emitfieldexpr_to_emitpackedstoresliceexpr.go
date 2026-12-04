@@ -94,6 +94,9 @@ func (s *functionState) emitFieldExpr(expr *ast.FieldExpr) (llvm.ValueRef, seman
 	if value, fieldType, handled, err := s.emitBuiltinSOACountFieldExpr(expr); handled {
 		return value, fieldType, err
 	}
+	if value, fieldType, handled, err := s.emitFixedArrayLengthExpr(expr); handled {
+		return value, fieldType, err
+	}
 	ptr, fieldType, addressErr := s.emitReadableFieldAddress(expr)
 	if addressErr == nil {
 		value, loadErr := s.loadValue(ptr, fieldType, expr.Field)
