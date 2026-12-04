@@ -129,3 +129,24 @@ func TestSMTClampedSliceLengthMatchesExpandedTerm(t *testing.T) {
 		t.Fatalf("slice length terms differ or could not be compared: %v", verdict)
 	}
 }
+
+func TestSMTClampedSliceStartMatchesExpandedTerm(t *testing.T) {
+	if _, err := exec.LookPath(smt.ResolveBinary("")); err != nil {
+		t.Skip("solver unavailable")
+	}
+	solver, err := smt.Open(smt.Options{PerQueryTimeoutMillis: 2000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer solver.Close()
+
+	// The inputs reuse the compact term's binder names, as above.
+	n, start := "(+ n s)", "(- s lo0)"
+	lo0 := "(ite (> " + start + " 0) " + start + " 0)"
+	expanded := "(ite (> " + lo0 + " " + n + ") " + n + " " + lo0 + ")"
+	query := "(declare-const n Int)\n(declare-const s Int)\n(declare-const lo0 Int)\n" +
+		"(assert (not (= " + expanded + " " + smtClampedSliceStart(n, start) + ")))"
+	if verdict, _ := solver.Check(query); verdict != smt.Unsat {
+		t.Fatalf("slice start terms differ or could not be compared: %v", verdict)
+	}
+}

@@ -113,6 +113,13 @@ func smtClampedSliceLength(base, start, end string) string {
 		"(ite (<= n 0) 0 (- (ite (< hi1 lo) lo hi1) lo)))))"
 }
 
+// smtClampedSliceStart is the first index a slice `[start..]` of a view of length base reads,
+// clamped to [0, base]. Like smtClampedSliceLength it binds each caller term once.
+func smtClampedSliceStart(base, start string) string {
+	return "(let ((n " + base + ") (s " + start + ")) " +
+		"(let ((lo0 (ite (> s 0) s 0))) (ite (> lo0 n) n lo0)))"
+}
+
 // linkSViewArrayLength equates the length of a view minted as a byte array (`v_text`, length
 // `v_text_len`) with the view's scope-keyed length symbol, which is what the current function's own
 // `text.len` facts are stated over. Both name the same binding's length, so the equation is a

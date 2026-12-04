@@ -347,7 +347,5 @@ func (tr *smtTranslator) sviewContentParts(expr ast.Expr, env map[string]string)
 	if !ok {
 		return "", "", "", false
 	}
-	lo0 := "(ite (> " + start + " 0) " + start + " 0)"
-	lo = "(ite (> " + lo0 + " " + baseLen + ") " + baseLen + " " + lo0 + ")"
-	return a, lo, l, true
+	return a, smtClampedSliceStart(baseLen, start), l, true
 }
