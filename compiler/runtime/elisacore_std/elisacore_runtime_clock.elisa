@@ -1,0 +1,59 @@
+# ============================================================
+# Elisa core Runtime - monotonic clock
+# ============================================================
+# monotonic_microseconds() reads a clock that only moves forward: microseconds since a
+# fixed point chosen by the system (usually boot), unaffected when someone sets the
+# wall clock. Subtract two readings to measure elapsed time or to enforce a timeout.
+# The clock exists on macOS, Linux, FreeBSD and Windows. Reading it is a Time.Read effect:
+# a local grant stays visible to callers, so a caller grants it too (`can Time.Read:`).
+
+# Reading a clock of the system. The clock calls below require it; monotonic_microseconds
+# grants it around them, and the effect still reaches its callers.
+permission Time:
+	Read
+
+static if ELISA_TARGET_OS_WINDOWS:
+	# The performance counter ticks at a fixed frequency the system reports once. The
+	# Elisa names are the library's own, so a program may declare these calls itself.
+	@callconv(winapi)
+	@link_name("QueryPerformanceCounter")
+	extern monotonic_clock_counter(count: mutable i64&) -> i32 can[Time.Read]
+
+	@callconv(winapi)
+	@link_name("QueryPerformanceFrequency")
+	extern monotonic_clock_frequency(frequency: mutable i64&) -> i32 can[Time.Read]
+
+	def monotonic_microseconds() -> u64:
+		can Time.Read:
+			ticks: mutable i64 = 0
+			ticks_per_second: mutable i64 = 1
+			_ = monotonic_clock_counter(&ticks)
+			_ = monotonic_clock_frequency(&ticks_per_second)
+			# Whole seconds and the remainder separately: ticks * 1000000 overflows
+			# after a few days of uptime at a 10 MHz counter.
+			seconds: i64 = ticks / ticks_per_second
+			remainder_ticks: i64 = ticks % ticks_per_second
+			(seconds * 1000000 + remainder_ticks * 1000000 / ticks_per_second).u64()
+
+static elif ELISA_TARGET_OS_MACOS or ELISA_TARGET_OS_LINUX or ELISA_TARGET_OS_FREEBSD:
+	# `struct timespec` on every 64-bit POSIX target.
+	struct MonotonicClockTime layout(c):
+		seconds: i64
+		nanoseconds: i64
+
+	@link_name("clock_gettime")
+	extern monotonic_clock_read(clock: i32, time: mutable MonotonicClockTime&) -> i32 can[Time.Read]
+
+	# CLOCK_MONOTONIC: each system numbers its clocks differently.
+	static if ELISA_TARGET_OS_MACOS:
+		const MONOTONIC_CLOCK_ID: i32 = 6
+	static elif ELISA_TARGET_OS_FREEBSD:
+		const MONOTONIC_CLOCK_ID: i32 = 4
+	static else:
+		const MONOTONIC_CLOCK_ID: i32 = 1
+
+	def monotonic_microseconds() -> u64:
+		can Time.Read:
+			time: mutable MonotonicClockTime = MonotonicClockTime{seconds: 0, nanoseconds: 0}
+			_ = monotonic_clock_read(MONOTONIC_CLOCK_ID, &time)
+			(time.seconds * 1000000 + time.nanoseconds / 1000).u64()
