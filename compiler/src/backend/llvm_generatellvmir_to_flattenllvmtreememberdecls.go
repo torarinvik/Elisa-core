@@ -264,32 +264,35 @@ type llvmGenerator struct {
 	specializedFuncTypes      map[string]*semantic.FuncType
 	genericSymbolKeys         map[string]string
 	functions                 map[string]llvm.ValueRef
-	globals                   map[string]llvm.ValueRef
-	constEvalScopes           []map[string]semantic.ConstValue
-	staticCallDepth           int
-	noteTypeInProgress        map[typeMemoKey]bool
-	noteTypeDone              map[typeMemoKey]bool
-	cachedVoidRefType         *semantic.RefType
-	cachedArenaRefType        *semantic.RefType
-	syntheticCounter          int
-	partSynthNS               string
-	partLocalHelpers          map[string]bool
-	partUnsafeHelpers         bool
-	partSyntheticDepth        int
-	partSubmitTypes           submitTypeProvenance
-	wordBits                  int
-	emitDebugInfo             bool
-	di                        *debugInfo
-	emitTrace                 bool
-	trace                     *traceState
-	forceBoundsCheck          bool
-	forceContracts            bool
-	globalFastMath            bool
-	strictFP                  bool
-	noaliasMutableRefs        bool
-	profileHotFunctions       map[string]bool
-	perfWarnings              []string
-	transientCStringLifetime  bool
+	// sharedSymbolTypes holds, for a function name whose LLVM symbol an earlier
+	// name already declared with another type, the name's own function type.
+	sharedSymbolTypes        map[string]llvm.TypeRef
+	globals                  map[string]llvm.ValueRef
+	constEvalScopes          []map[string]semantic.ConstValue
+	staticCallDepth          int
+	noteTypeInProgress       map[typeMemoKey]bool
+	noteTypeDone             map[typeMemoKey]bool
+	cachedVoidRefType        *semantic.RefType
+	cachedArenaRefType       *semantic.RefType
+	syntheticCounter         int
+	partSynthNS              string
+	partLocalHelpers         map[string]bool
+	partUnsafeHelpers        bool
+	partSyntheticDepth       int
+	partSubmitTypes          submitTypeProvenance
+	wordBits                 int
+	emitDebugInfo            bool
+	di                       *debugInfo
+	emitTrace                bool
+	trace                    *traceState
+	forceBoundsCheck         bool
+	forceContracts           bool
+	globalFastMath           bool
+	strictFP                 bool
+	noaliasMutableRefs       bool
+	profileHotFunctions      map[string]bool
+	perfWarnings             []string
+	transientCStringLifetime bool
 }
 type typeMemoKey struct {
 	id  semantic.TypeID
