@@ -433,6 +433,9 @@ type Analyzer struct {
 	// takes the block's tail value can consume a block-local the tail moves out after the
 	// block's own scope has closed (consumeAffineValueExpr).
 	valueBlockScopes map[*ast.ExprBlock]*Scope
+	// ternaryBranchAffine keeps what each branch of a value-position conditional did to the
+	// affine values before its tail is moved (analyzer_flow_ternary_branches.go).
+	ternaryBranchAffine map[*ast.TernaryExpr]ternaryBranchChanges
 	// reassignTargets holds the root names on the left of the reassignment statement
 	// currently being analyzed (`p <- …` / `t, p <- …`). docs/120 §10 enforcement exempts
 	// a call that mutates an lmut place named here — the mutation IS reassigned, which is

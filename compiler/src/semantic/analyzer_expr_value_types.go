@@ -282,6 +282,7 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 		mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 		left, leftSnapshot := a.analyzeExprInConditionAffineScope(n.Value, a.currentScope, n.Cond, true)
 		right, rightSnapshot := a.analyzeExprInConditionAffineScope(n.Alt, a.currentScope, n.Cond, false)
+		a.recordTernaryBranchChanges(n, a.currentAffineValues, leftSnapshot.Affine, rightSnapshot.Affine)
 		mergedAffine := mergeAffineValueStates(nil, leftSnapshot.Affine)
 		mergedAffine = mergeAffineValueStates(mergedAffine, rightSnapshot.Affine)
 		mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, leftSnapshot.BorrowedOwnerRefs)

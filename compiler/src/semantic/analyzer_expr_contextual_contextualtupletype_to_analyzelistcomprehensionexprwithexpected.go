@@ -533,6 +533,7 @@ func (a *Analyzer) analyzeContextualTernaryExpr(expr *ast.TernaryExpr, expected 
 	mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 	left, leftSnapshot := a.analyzeValueExprInConditionAffineScope(expr.Value, expected, a.currentScope, expr.Cond, true)
 	right, rightSnapshot := a.analyzeValueExprInConditionAffineScope(expr.Alt, expected, a.currentScope, expr.Cond, false)
+	a.recordTernaryBranchChanges(expr, a.currentAffineValues, leftSnapshot.Affine, rightSnapshot.Affine)
 	mergedAffine := mergeAffineValueStates(nil, leftSnapshot.Affine)
 	mergedAffine = mergeAffineValueStates(mergedAffine, rightSnapshot.Affine)
 	mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, leftSnapshot.BorrowedOwnerRefs)

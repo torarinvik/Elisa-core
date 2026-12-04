@@ -62,3 +62,45 @@ def pick(wide: bool) -> void:
     release(move second)
 `)
 }
+
+// A block branch moves its tail from its own state: a value its statements consumed stays
+// consumed and a local it declared is its own, so neither is owed after the conditional.
+func TestConditionalMoveOfBlockBranchTailsStartsFromEachBranch(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "conditional_move_block_branches.elisa", conditionalMoveGuard+`
+def renew(g: Guard) -> Guard:
+    release(move g)
+    make()
+
+def pick(token: Guard, flag: bool) -> void:
+    chosen: Guard =
+        if flag:
+            raised: Guard = renew(move token)
+            move raised
+        else:
+            move token
+    release(move chosen)
+`)
+	if all := strings.Join(result.Errors(), "\n"); strings.Contains(all, "must be consumed before scope exit") {
+		t.Fatalf("expected every value consumed on both paths; got: %s", all)
+	}
+}
+
+// A value a block branch's tail moves and the other branch keeps is still owed on that path.
+func TestConditionalMoveOfBlockBranchTailsKeepsTheOtherBranchsValue(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "conditional_move_block_branch_leak.elisa", conditionalMoveGuard+`
+def pick(first: Guard, second: Guard, flag: bool) -> void:
+    chosen: Guard =
+        if flag:
+            count: u32 = 1
+            move first
+        else:
+            move second
+    release(move chosen)
+`)
+	all := strings.Join(result.Errors(), "\n")
+	for _, name := range []string{`"first"`, `"second"`} {
+		if !strings.Contains(all, "linear value "+name+" must be consumed before scope exit") {
+			t.Fatalf("expected %s to be owed after the conditional; got: %s", name, all)
+		}
+	}
+}

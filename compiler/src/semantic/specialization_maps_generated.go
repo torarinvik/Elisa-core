@@ -275,6 +275,7 @@ var specializationOpaqueMapFields = [...]string{
 	"symbolFacts",
 	"taskGroupSubmits",
 	"terminationVerified",
+	"ternaryBranchAffine",
 	"treeConstructorCallees",
 	"trustedRuntimeSourceFiles",
 	"typeParamMemo",
