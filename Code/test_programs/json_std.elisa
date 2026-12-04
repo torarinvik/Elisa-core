@@ -1,6 +1,6 @@
-include "../../compiler/runtime/elisacore_std/elisacore_runtime.elisa"
-include "../../compiler/runtime/elisacore_std/test.elisa"
-include "../../compiler/runtime/elisacore_std/elisacore_json.elisa"
+include "std:elisacore_runtime.elisa"
+include "std:test.elisa"
+include "std:elisacore_json.elisa"
 
 # ============================================================
 # elisacore_json - conformance tests
