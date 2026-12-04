@@ -10,7 +10,7 @@ import (
 // Fold / reduce comprehension end to end: `( body for x in src [if p] with acc [: T] = seed )`
 // parses, desugars to a fused accumulator loop (no new AST node), type-checks, lowers, and runs.
 // Covers sum, a typed-accumulator order-sensitive weighted checksum over a range, a filtered
-// fold, product, and a conditional-body running max.
+// fold, product, a conditional-body running max, and folds over fixed-size arrays.
 func TestRunCLIFoldComprehensionRuntimeSmoke(t *testing.T) {
 	t.Parallel()
 	repoRoot := repoRootFromMainTest(t)
@@ -27,5 +27,8 @@ func TestRunCLIFoldComprehensionRuntimeSmoke(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "[       OK ] fold_head_bindings_smoke") {
 		t.Fatalf("expected fold head-bindings smoke to pass, got stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "[       OK ] fold_fixed_array_smoke") {
+		t.Fatalf("expected fold fixed-array smoke to pass, got stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 	}
 }

@@ -50,3 +50,20 @@ def fold_head_bindings_smoke():
 		# multiple bindings, one typed, later binding uses the earlier
 		r: i64 = (y = x + 1, n: i64 = y * 2, acc + n for x in a with acc = 0)
 		assert r == 40
+
+struct FoldPlace:
+	buffer: u32
+
+# A fold over a fixed-size array `T[N]`, of scalars or of structs. The fold reads the
+# source's `.count`, which for a fixed-size array is N: eight lanes from eight elements up,
+# the scalar fold below that.
+@test
+def fold_fixed_array_smoke():
+	can Memory.Allocate, Abort.Panic:
+		nine: u32[9] = [1, 2, 1, 2, 1, 2, 1, 2, 1]
+		assert (acc * x for x in nine with acc: u32 = 1) == 16
+		three: i64[3] = [4, 5, 6]
+		assert (acc + x for x in three with acc = 0) == 15
+		places: FoldPlace[3] = [FoldPlace{buffer: 1}, FoldPlace{buffer: 2}, FoldPlace{buffer: 3}]
+		assert (acc + place.buffer for place in places with acc: u32 = 0) == 6
+		assert nine.count == 9 and three.len == 3
