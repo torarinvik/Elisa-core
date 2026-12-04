@@ -311,6 +311,20 @@ Statement-position loops (no `->`) keep today's semantics entirely — outer mut
 plain `for`/`while` statement stays legal (§7 makes some of it *unidiomatic*, not
 illegal).
 
+A loop expression ends where its body does. The line after the body starts the next
+statement, never an operator applied to the loop, so a value block may end with a value
+that starts with `for`, `(`, `[` or `-` right after a loop expression:
+
+```elisa
+joined, inverted =
+    inverted: i32 = for layer in 0..<3 |status: i32 = 0| -> status:
+        status <- status + layer
+    (inverted * 2, inverted)
+```
+
+The same holds for every block form used as a value (§2, §4): a multi-line `match`, `if`
+or value block ends at the end of its last indented line.
+
 ---
 
 ## 4. Change 4 — `if`/`match` as expressions (multi-line)
