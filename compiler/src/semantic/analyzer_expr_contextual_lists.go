@@ -75,8 +75,11 @@ func (a *Analyzer) analyzeListLitExprWithExpected(expr *ast.ListLitExpr, expecte
 	if len(expr.Elems) == 0 {
 		switch {
 		case useExpectedArray:
-			if expectedArray.HasConstSize && expectedArray.ConstSize != 0 {
-				a.errorf(expr.Pos(), "array literal expects %d elements, got 0", expectedArray.ConstSize)
+			// `[]` where a fixed-size array is expected fills it with zeros, as `zeroed`
+			// does, so its elements must be values `zeroed` may build.
+			if !a.checkZeroFill(expr, expectedArray, "[]") {
+				a.exprTypes[expr] = invalidType
+				return invalidType
 			}
 			a.exprTypes[expr] = expectedArray
 			return expectedArray
