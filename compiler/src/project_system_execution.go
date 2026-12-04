@@ -170,7 +170,9 @@ func writeSourceWithIncludesLabels(out *sourceSplice, filename string, included 
 			}
 			resolved := includePath
 			if options == nil {
-				if !filepath.IsAbs(resolved) {
+				if standard, ok := standardLibraryIncludePath(includePath); ok {
+					resolved = standard
+				} else if !filepath.IsAbs(resolved) {
 					resolved = filepath.Join(filepath.Dir(abs), resolved)
 				}
 			} else {
@@ -235,7 +237,27 @@ func writeSourceWithIncludesLabels(out *sourceSplice, filename string, included 
 	return nil
 }
 
+// standardLibraryIncludePath maps `std:NAME` and `@std/NAME` to NAME in the compiler's own
+// standard library directory, the same spelling Stage1 accepts. The second result is false
+// when the include names an ordinary path.
+func standardLibraryIncludePath(includePath string) (string, bool) {
+	name, ok := strings.CutPrefix(includePath, "std:")
+	if !ok {
+		name, ok = strings.CutPrefix(includePath, "@std/")
+	}
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(compilerStandardLibraryDirectory(), filepath.FromSlash(name)), true
+}
+
 func resolveExpandedIncludePath(currentDir string, includePath string, includeDirs []string) (string, error) {
+	if standard, ok := standardLibraryIncludePath(includePath); ok {
+		if _, err := os.Stat(standard); err == nil {
+			return standard, nil
+		}
+		return "", fmt.Errorf("standard library include %q not found at %s", includePath, standard)
+	}
 	// An absolute include path is used verbatim. filepath.Join(currentDir,
 	// includePath) does NOT honor an absolute second arg — it concatenates — so
 	// without this branch `include "/abs/x.elisa"` would silently resolve to

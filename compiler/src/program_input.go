@@ -265,7 +265,22 @@ func includedTrustedRuntimeSource(program *loadedProgram, requested string) (str
 }
 
 func compilerTaskGroupRuntimeSourcePath() string {
-	const relative = "runtime/elisacore_std/elisacore_runtime_concurrency.elisa"
+	directory := compilerStandardLibraryDirectory()
+	if directory == "" {
+		return ""
+	}
+	candidate := filepath.Join(directory, "elisacore_runtime_concurrency.elisa")
+	if canonical, err := filepath.EvalSymlinks(candidate); err == nil {
+		return filepath.Clean(canonical)
+	}
+	return ""
+}
+
+// compilerStandardLibraryDirectory finds compiler/runtime/elisacore_std of the module this
+// compiler was built from, searching from the source file, the working directory and the
+// executable. It returns "" when no such directory exists.
+func compilerStandardLibraryDirectory() string {
+	const relative = "runtime/elisacore_std"
 	starts := make([]string, 0, 3)
 	if _, sourceFile, _, ok := runtime.Caller(0); ok {
 		starts = append(starts, filepath.Dir(sourceFile))
