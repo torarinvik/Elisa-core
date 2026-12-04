@@ -91,7 +91,7 @@ func (s *functionState) emitCatchExpr(expr *ast.CatchExpr) (llvm.ValueRef, seman
 		if arm.ErrorBinding {
 			continue
 		}
-		matchedTag, ok := semantic.MatchErrorTag(unionType.Errors, arm.Name)
+		matchedTag, ok := semantic.MatchCatchArmTag(unionType.Errors, arm.Name, s.currentNamespace())
 		if !ok {
 			return nil, nil, fmt.Errorf("catch arm %q does not match %s", arm.Name, semantic.ErrorSetDiagnosticName(unionType.Errors))
 		}

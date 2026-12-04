@@ -119,6 +119,30 @@ func MatchErrorTag(dst *ErrorSetType, srcTag string) (string, bool) {
 	return match, true
 }
 
+// MatchCatchArmTag is MatchErrorTag for a catch arm written inside NAMESPACE. An arm
+// that spells a family without its module prefix (`SvcError.Stopped` inside
+// `module Svc`) names the family of the nearest enclosing module that declares it, as
+// a `raise` written there does.
+func MatchCatchArmTag(dst *ErrorSetType, armTag string, namespace string) (string, bool) {
+	if tag, ok := MatchErrorTag(dst, armTag); ok {
+		return tag, true
+	}
+	if dst == nil || !strings.Contains(armTag, ".") {
+		return "", false
+	}
+	for namespace != "" {
+		if candidate := joinQualifiedName(namespace, armTag); dst.HasTag(candidate) {
+			return candidate, true
+		}
+		dot := strings.LastIndexByte(namespace, '.')
+		if dot < 0 {
+			break
+		}
+		namespace = namespace[:dot]
+	}
+	return "", false
+}
+
 func ErrorSetAssignable(dst, src *ErrorSetType) bool {
 	if dst == nil || src == nil {
 		return dst == src
