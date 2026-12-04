@@ -233,6 +233,12 @@ func (g *llvmGenerator) ensureDeclaredFunctionType(name string, value llvm.Value
 	if actualType == expectedType {
 		return nil
 	}
+	// Two externs of one C symbol with different signatures share its first
+	// declaration, and each call passes its own function type, the way C
+	// treats two prototypes of one function.
+	if shared, ok := g.sharedSymbolTypes[name]; ok && shared == expectedType {
+		return nil
+	}
 	actualText := llvm.DisposeLLVMMessage(llvm.PrintTypeToString(actualType), "<unknown>")
 	expectedText := llvm.DisposeLLVMMessage(llvm.PrintTypeToString(expectedType), "<unknown>")
 	if actualText == expectedText {
@@ -280,6 +286,12 @@ func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvm.Va
 	// existing global for the symbol so both names share one import; with
 	// opaque pointers, call sites supply their own lowered function type.
 	if existing := llvm.GetNamedFunction(g.module, nameC); existing != nil {
+		if llvm.GlobalGetValueType(existing) != fnType {
+			if g.sharedSymbolTypes == nil {
+				g.sharedSymbolTypes = map[string]llvm.TypeRef{}
+			}
+			g.sharedSymbolTypes[name] = fnType
+		}
 		return existing, nil
 	}
 	value := llvm.AddFunction(g.module, nameC, fnType)
