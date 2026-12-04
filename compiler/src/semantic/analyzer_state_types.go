@@ -65,7 +65,9 @@ type storageViewDependencyState struct {
 	// (`xs <- [...]`) points the container at a different buffer, and a move (`move xs`) hands
 	// the buffer to a new owner that may free it. A reserve_commit/fixed backing keeps the OLD
 	// base in place across growth, but that does not make the view alias the new contents or
-	// keep a moved buffer alive, so the stable-backing post-pass must not drop it.
+	// keep a moved buffer alive, so the stable-backing post-pass must not drop it. Growth that
+	// reaches the view through a shallow darray copy sharing its buffer is marked the same way:
+	// the copy grows in its own arena, so no reserve_commit base keeps the shared buffer in place.
 	Replaced bool
 }
 

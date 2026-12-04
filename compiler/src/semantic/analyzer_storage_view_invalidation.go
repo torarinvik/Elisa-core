@@ -103,7 +103,12 @@ func (a *Analyzer) invalidateStorageViewsForSourceScoped(source ast.Expr, reason
 		for _, root := range a.mutationRootsForTarget(source) {
 			mutatedSources[root] = true
 		}
+		directSources := len(mutatedSources)
 		a.expandStorageViewMutationAliases(mutatedSources)
+		// The expansion adds shallow darray copies that share the mutated buffer. A copy grows
+		// in its own arena, so a reserve_commit backing cannot keep the shared base in place:
+		// the stable-backing post-pass must not drop this invalidation (see Replaced).
+		replaced = replaced || len(mutatedSources) > directSources
 	}
 	// Iterator invalidation: relocating the buffer of a container that is being iterated
 	// would leave the live iteration reading freed/stale memory. Reject it at this single
