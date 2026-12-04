@@ -182,6 +182,11 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 	if expr == nil {
 		return invalidType
 	}
+	if target, ok := fixedArrayComprehensionTarget(expected); ok {
+		if result, filled := a.analyzeFixedArrayComprehension(expr, target); filled {
+			return result
+		}
+	}
 	expectedDArray, useExpectedDArray := contextualDArrayLiteralType(expected)
 	expectedDict, useExpectedDict := contextualDictLiteralType(expected)
 	expectedSet, useExpectedSet := contextualSetLiteralType(expected)

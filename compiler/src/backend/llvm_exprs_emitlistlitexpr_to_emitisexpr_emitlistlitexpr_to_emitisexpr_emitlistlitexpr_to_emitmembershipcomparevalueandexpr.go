@@ -256,6 +256,9 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 	if expr.Set {
 		return s.emitSetComprehensionExpr(expr)
 	}
+	if target, ok := s.exprType(expr).(*semantic.ArrayType); ok && target != nil {
+		return s.emitFixedArrayComprehension(expr, target)
+	}
 	resultType, ok := s.exprType(expr).(*semantic.DArrayType)
 	if !ok || resultType == nil {
 		return nil, nil, fmt.Errorf("list comprehension requires a resolved darray result type")
