@@ -75,6 +75,25 @@ def xoshiro256_next_below(rng: mutable Xoshiro256&, bound: u64) -> u64:
         return x % bound if x >= threshold
     return 0
 
+# Uniform f64 in [lo, hi): lo + (hi - lo) * next_f64.
+def xoshiro256_uniform(rng: mutable Xoshiro256&, lo: f64, hi: f64) -> f64:
+    lo + (hi - lo) * xoshiro256_next_f64(rng)
+
+# Unbiased uniform integer in [lo, hi); lo for an empty range.
+def xoshiro256_range_i64(rng: mutable Xoshiro256&, lo: i64, hi: i64) -> i64:
+    return lo if hi <= lo
+    lo + xoshiro256_next_below(rng, (hi - lo).u64()).i64()
+
+# In-place Fisher-Yates shuffle: from the last index down, swap each element with a
+# uniformly chosen one at or below it (the order Python's random.shuffle uses).
+def xoshiro256_shuffle_i64(rng: mutable Xoshiro256&, items: mutable view[i64]) -> void:
+    for offset in 0..<(items.len - 1) |rng, items|:
+        index: i64 = items.len - 1 - offset
+        chosen: i64 = xoshiro256_next_below(rng, (index + 1).u64()).i64()
+        held: i64 = items[index]
+        items[index] <- items[chosen]
+        items[chosen] <- held
+
 # ------------------------------------------------------------
 # MT19937 (Mersenne Twister, 32-bit)
 # ------------------------------------------------------------
