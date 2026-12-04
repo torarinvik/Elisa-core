@@ -185,7 +185,7 @@ func (p *Parser) parseStructIsTestExpr() ast.Expr {
 func (p *Parser) parseBitwiseOr() ast.Expr {
 	left := p.parseBitwiseXor()
 	chain := 0
-	for p.peek() == lexer.TOKEN_PIPE {
+	for !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_PIPE {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -198,7 +198,7 @@ func (p *Parser) parseBitwiseOr() ast.Expr {
 func (p *Parser) parseBitwiseXor() ast.Expr {
 	left := p.parseBitwiseAnd()
 	chain := 0
-	for p.peek() == lexer.TOKEN_CARET {
+	for !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_CARET {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -211,7 +211,7 @@ func (p *Parser) parseBitwiseXor() ast.Expr {
 func (p *Parser) parseBitwiseAnd() ast.Expr {
 	left := p.parseShift()
 	chain := 0
-	for p.peek() == lexer.TOKEN_AMPERSAND {
+	for !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_AMPERSAND {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -224,7 +224,7 @@ func (p *Parser) parseBitwiseAnd() ast.Expr {
 func (p *Parser) parseShift() ast.Expr {
 	left := p.parseAddSub()
 	chain := 0
-	for p.peek() == lexer.TOKEN_LSHIFT || p.peek() == lexer.TOKEN_RSHIFT {
+	for !p.prevTokenIsDedent() && (p.peek() == lexer.TOKEN_LSHIFT || p.peek() == lexer.TOKEN_RSHIFT) {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -237,7 +237,7 @@ func (p *Parser) parseShift() ast.Expr {
 func (p *Parser) parseAddSub() ast.Expr {
 	left := p.parseMulDiv()
 	chain := 0
-	for p.peek() == lexer.TOKEN_PLUS || p.peek() == lexer.TOKEN_MINUS {
+	for !p.prevTokenIsDedent() && (p.peek() == lexer.TOKEN_PLUS || p.peek() == lexer.TOKEN_MINUS) {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -250,7 +250,7 @@ func (p *Parser) parseAddSub() ast.Expr {
 func (p *Parser) parseMulDiv() ast.Expr {
 	left := p.parseUnary()
 	chain := 0
-	for p.peek() == lexer.TOKEN_STAR || p.peek() == lexer.TOKEN_SLASH || p.peek() == lexer.TOKEN_PERCENT {
+	for !p.prevTokenIsDedent() && (p.peek() == lexer.TOKEN_STAR || p.peek() == lexer.TOKEN_SLASH || p.peek() == lexer.TOKEN_PERCENT) {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -432,9 +432,12 @@ func (p *Parser) parseCatchExpr() ast.Expr {
 }
 
 // prevTokenIsDedent reports whether the token consumed immediately before the current
-// position was a DEDENT — the boundary a multi-line block expression (match arms, an
-// indented value block) leaves behind. A postfix-ternary `if` directly after that
-// boundary belongs to the NEXT statement.
+// position was a DEDENT — the boundary an indented block form used as a value (a loop
+// expression, match arms, an indented value block) leaves behind. That boundary ends the
+// expression: the token after it opens the NEXT statement, so no infix or postfix operator
+// continues the block there. A value block whose last value follows a loop expression
+// starts that value with `for`, `(`, `[` or `-` as any statement may, and none of them is
+// a projection, call, index or subtraction of the loop.
 func (p *Parser) prevTokenIsDedent() bool {
 	return p.pos > 0 && p.tokenAt(p.pos-1).Kind == lexer.TOKEN_DEDENT
 }

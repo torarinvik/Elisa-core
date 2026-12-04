@@ -250,18 +250,21 @@ func (s *functionState) evalConstExpr(expr ast.Expr) (semantic.ConstValue, bool)
 
 // scopedConstValue is the const lookup for an expression inside this function: a name (or the
 // root of a dotted name) bound in the function's scope chain shadows every const of that name,
-// and the generator's const table knows nothing of those bindings.
+// and the generator's const table knows nothing of those bindings. Any other name is looked up
+// as the function's module sees it, so `COUNT` inside `module Places` is `Places.COUNT`.
 func (s *functionState) scopedConstValue(name string) (semantic.ConstValue, bool) {
-	if !strings.HasPrefix(name, "$consteval.") {
-		root := name
-		if idx := strings.Index(root, "."); idx > 0 {
-			root = root[:idx]
-		}
-		if s.nameIsRuntimeBinding(root) {
-			return semantic.ConstValue{}, false
-		}
+	if strings.HasPrefix(name, "$consteval.") {
+		return s.g.constValue(name)
 	}
-	return s.g.constValue(name)
+	root := name
+	if idx := strings.Index(root, "."); idx > 0 {
+		root = root[:idx]
+	}
+	if s.nameIsRuntimeBinding(root) {
+		return semantic.ConstValue{}, false
+	}
+	value, _, ok := s.visibleConstValue(name)
+	return value, ok
 }
 
 // evalStaticFunctionCall evaluates a static call made from this function; its ARGUMENTS are

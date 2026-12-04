@@ -21,6 +21,30 @@ The implementation goal is deliberately narrow: a reader should be able to
 predict the lowering as a single loop without inventing an iterator pipeline.
 When a transformation stops being that simple, write the loop by hand.
 
+## Filling a fixed-size array
+
+Where a fixed-size array `T[N]` is expected, a comprehension over `start..<end`
+whose bounds are compile-time integers fills the array in place, with no region
+and no `darray` in between. Every position that expects `T[N]` works this way:
+a typed binding, an assignment to one, a return, a function's last value, an
+argument for a `T[N]` parameter and a struct field.
+
+```elisa
+module Places:
+    public:
+        const COUNT: u32 = 5
+
+        def offsets(base: u32) -> u32[COUNT]:
+            values: u32[COUNT] = [base + index for index in 0..<COUNT]
+            values
+```
+
+The range must make exactly `N` values. Otherwise the comprehension is refused
+with both lengths: `array comprehension expects 5 elements, got 4`. A
+comprehension with a filter, a step, `by par`, or a range whose length is known
+only at run time still builds a `darray`, and a fixed-size array does not take
+one: `variable "values" expects u32[4], got darray[u32]`.
+
 ## Vectorization is the default
 
 Comprehensions are designed to vectorize without ceremony. There is **no

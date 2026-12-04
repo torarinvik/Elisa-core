@@ -373,7 +373,7 @@ func recoveryFallbackExpr(recovery *ast.RecoveryClause) ast.Expr {
 func (p *Parser) parseOr() ast.Expr {
 	left := p.parseAnd()
 	chain := 0
-	for p.peek() == lexer.TOKEN_OR {
+	for !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_OR {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -386,7 +386,7 @@ func (p *Parser) parseOr() ast.Expr {
 func (p *Parser) parseAnd() ast.Expr {
 	left := p.parseNot()
 	chain := 0
-	for p.peek() == lexer.TOKEN_AND {
+	for !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_AND {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos
@@ -415,10 +415,10 @@ func (p *Parser) parseNot() ast.Expr {
 func (p *Parser) parseComparison() ast.Expr {
 	left := p.parseAs()
 	chain := 0
-	for p.peek() == lexer.TOKEN_EQEQ || p.peek() == lexer.TOKEN_BANGEQ ||
+	for !p.prevTokenIsDedent() && (p.peek() == lexer.TOKEN_EQEQ || p.peek() == lexer.TOKEN_BANGEQ ||
 		p.peek() == lexer.TOKEN_LT || p.peek() == lexer.TOKEN_GT ||
 		p.peek() == lexer.TOKEN_LTEQ || p.peek() == lexer.TOKEN_GTEQ ||
-		(!p.disallowIsComparison && p.peek() == lexer.TOKEN_IS) || p.membershipLiteralAhead() || p.notInMembershipAhead() {
+		(!p.disallowIsComparison && p.peek() == lexer.TOKEN_IS) || p.membershipLiteralAhead() || p.notInMembershipAhead()) {
 		chain++
 		p.checkChainDepth(chain)
 		pos := p.cur().Pos

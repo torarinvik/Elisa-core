@@ -120,7 +120,7 @@ func (p *Parser) parseExpr() ast.Expr {
 		return expr
 	}
 
-	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "for" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && (p.tokenAt(p.pos+1).Text == "first" || p.tokenAt(p.pos+1).Text == "each") {
+	if !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "for" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && (p.tokenAt(p.pos+1).Text == "first" || p.tokenAt(p.pos+1).Text == "each") {
 		return p.parseProjectionQueryExpr(expr)
 	}
 	if p.allowWhereExpr && p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "where" {

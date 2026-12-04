@@ -12,6 +12,13 @@ func (p *Parser) parsePostfix() ast.Expr {
 		// chain counts the postfix operators already applied; the iteration that finds none exits.
 		p.checkChainDepth(chain)
 		chain++
+		// An indented block form ends the expression on its DEDENT (prevTokenIsDedent): a
+		// `(`, `[`, `{` or `->` after that boundary opens the next statement — a value
+		// block's last value `(a, b)` after a loop expression, or a machine arm's `-> State`
+		// transition after a block — and is not a call, index, update or cast of the block.
+		if p.prevTokenIsDedent() {
+			return expr
+		}
 		// Column scan: `<EnumName> of .field` (docs/76 §5). Tightly guarded —
 		// only when the left side is a bare type name, the soft keyword `of`
 		// follows, and a `.field` selector comes next. This sequence is not
@@ -152,18 +159,6 @@ func (p *Parser) parsePostfix() ast.Expr {
 			expr = p.newField(ast.FieldExpr{Position: pos, Object: expr, Field: field})
 
 		case lexer.TOKEN_ARROW:
-			// A multi-line block expression (catch/match arms, an indented value block)
-			// ends on a DEDENT. An `->` directly after that boundary opens the NEXT
-			// statement — a machine arm's `-> State` transition — and is not a cast of
-			// the block. Claiming it here SWALLOWED the transition: the arm then reported
-			// the removed `expr -> T` cast plus a spurious "arm makes no decision", for
-			// source the arm law itself accepts (and which parses once any plain statement
-			// sits in between). Same boundary rule the postfix ternary `if` already uses.
-			// Safe by construction: `expr -> T` is a REMOVED form that only ever produces
-			// an error here, so declining it cannot change any accepted program.
-			if p.prevTokenIsDedent() {
-				return expr
-			}
 			pos := p.cur().Pos
 			p.advance()
 			target := p.parseTypeExpr()
