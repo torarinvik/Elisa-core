@@ -171,7 +171,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 			a.errorf(n.Pos(), "unknown region qualifier %q", region)
 		}
 		elemType := a.resolveType(n.Elem)
-		if a.containsAffineHandleValues(elemType, map[string]bool{}) && !isBorrowableAffineOwnerType(elemType) {
+		if a.rejectsLinearHandleReference(elemType) {
 			a.errorf(n.Pos(), "references to values containing linear handles are not supported; got %s&", elemType)
 		}
 		// "Region belongs to the container, not the reference": a `@r` on a
@@ -257,7 +257,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		return a.resolveType(n.Elem)
 	case *ast.TailType:
 		elemType := a.resolveType(n.Elem)
-		if a.containsAffineHandleValues(elemType, map[string]bool{}) && !isBorrowableAffineOwnerType(elemType) {
+		if a.rejectsLinearHandleReference(elemType) {
 			a.errorf(n.Pos(), "references to values containing linear handles are not supported; got %s&", elemType)
 		}
 		return &RefType{Elem: elemType, State: RefStateNonNull, Storage: RefStorageAny}
@@ -420,4 +420,18 @@ func (a *Analyzer) rejectUnknownStringRegion(n *ast.NamedType) {
 	if n.Region != "" && !a.regionQualifierDefined(n.Region) {
 		a.errorf(n.Pos(), "unknown region qualifier %q", n.Region)
 	}
+}
+
+// rejectsLinearHandleReference reports a written reference type whose referent holds linear
+// handles it cannot lend. The rule is about the type as the source spells it: a generic
+// declaration is checked once in its own form, and a specialization only substitutes its
+// type arguments. Inside a specialization the substituted referent is reachable only through
+// a builtin lowering (`d.put(k, move h)` specializes the std dict helpers with the handle as
+// T), because taking such an address is refused at the call site, so the private pass does
+// not repeat the check.
+func (a *Analyzer) rejectsLinearHandleReference(elemType Type) bool {
+	if a.parallel != nil && a.parallel.specialization != nil {
+		return false
+	}
+	return a.containsAffineHandleValues(elemType, map[string]bool{}) && !isBorrowableAffineOwnerType(elemType)
 }
