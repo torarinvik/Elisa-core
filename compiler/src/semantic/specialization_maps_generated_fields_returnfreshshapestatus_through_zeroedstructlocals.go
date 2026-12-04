@@ -212,6 +212,9 @@ func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	case "terminationVerified":
 		dst.terminationVerified = maps.Clone(src.terminationVerified)
 		return true
+	case "ternaryBranchAffine":
+		dst.ternaryBranchAffine = maps.Clone(src.ternaryBranchAffine)
+		return true
 	case "treeConstructorCallees":
 		dst.treeConstructorCallees = maps.Clone(src.treeConstructorCallees)
 		return true

@@ -22,8 +22,9 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	var rangeEnd ast.Expr
 	var rangeStep ast.Expr
 	rangeOp := lexer.TOKEN_EOF
+	var rangePos lexer.Pos
 	if p.peek() == lexer.TOKEN_RANGE || p.peek() == lexer.TOKEN_RANGE_LT || p.peek() == lexer.TOKEN_RANGE_GT || p.peek() == lexer.TOKEN_RANGE_LE {
-		rangeOp, _ = p.consumeValueRangeOp()
+		rangeOp, rangePos = p.consumeValueRangeOp()
 		rangeEnd = p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
 		if p.match(lexer.TOKEN_RANGE) {
 			rangeStep = p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
@@ -91,7 +92,9 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 		// reduction that fails to vectorize is a real perf defect worth surfacing. A filter or a body
 		// call legitimately blocks vectorization, so those stay unmarked (no noise).
 		autovec := filter == nil && foldBodyCallFree(body, bindings)
-		loopStmt = &ast.ForStmt{Position: pos, Name: name, Start: source, End: rangeEnd, Step: rangeStep, Op: rangeOp, Body: loopBody, AutovecExpected: autovec, AutovecReason: "fold reduction"}
+		// An inclusive range counts upward only, as the same range in a `for` loop does.
+		loopOp, loopEnd := ast.HalfOpenRangeLoop(rangeOp, rangeEnd, rangePos)
+		loopStmt = &ast.ForStmt{Position: pos, Name: name, Start: source, End: loopEnd, Step: rangeStep, Op: loopOp, Body: loopBody, AutovecExpected: autovec, AutovecReason: "fold reduction"}
 	} else {
 		loopStmt = &ast.IterForStmt{Position: pos, Pattern: &ast.MoveBindNamePattern{Position: pos, Name: name}, Mode: ast.IterBindValue, Source: source, Body: loopBody}
 	}

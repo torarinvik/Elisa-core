@@ -248,7 +248,9 @@ func comprehensionLoopStmt(expr *ast.ListComprehensionExpr, sink ast.Expr) ast.S
 		loopBody = append(loopBody, sinkStmt)
 	}
 	if expr.RangeEnd != nil {
-		return &ast.ForStmt{Position: expr.Position, Name: expr.Name, Start: expr.Source, End: expr.RangeEnd, Step: expr.RangeStep, Op: expr.RangeOp, Body: loopBody}
+		// An inclusive head counts upward only, as the same range in a `for` loop does.
+		op, end := ast.HalfOpenRangeLoop(expr.RangeOp, expr.RangeEnd, expr.Position)
+		return &ast.ForStmt{Position: expr.Position, Name: expr.Name, Start: expr.Source, End: end, Step: expr.RangeStep, Op: op, Body: loopBody}
 	}
 	return &ast.IterForStmt{Position: expr.Position, Pattern: comprehensionBindPattern(expr), Mode: ast.IterBindValue, Source: expr.Source, Body: loopBody}
 }

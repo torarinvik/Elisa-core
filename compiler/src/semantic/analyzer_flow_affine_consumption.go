@@ -141,8 +141,7 @@ func (a *Analyzer) consumeAffineValueExpr(expr ast.Expr, expected Type, reason s
 		a.consumeAffineValueExpr(n.Inner, expected, reason)
 		return
 	case *ast.TernaryExpr:
-		a.consumeAffineValueExpr(n.Value, expected, reason)
-		a.consumeAffineValueExpr(n.Alt, expected, reason)
+		a.consumeAffineTernaryBranches(n, expected, reason)
 		return
 	case *ast.ExprBlock:
 		if n.Value != nil {
@@ -165,6 +164,30 @@ func (a *Analyzer) consumeAffineValueExpr(expr ast.Expr, expected Type, reason s
 		}
 		a.errorf(expr.Pos(), "%s %q must be moved explicitly before %s", affineHandleKind(affineType), affineValueDisplayName(expr), reason)
 	}
+}
+
+// consumeAffineTernaryBranches moves the branch of `x if cond else y` that runs into the
+// destination. Exactly one branch runs, so each branch's tail is consumed from that branch's own
+// state (ternaryBranchStart) and the two outcomes meet afterwards, as an `if` statement's
+// branches do: a value only one branch moves is still owed on the path that took the other. A
+// constant condition runs one branch only, and the other moves nothing.
+func (a *Analyzer) consumeAffineTernaryBranches(n *ast.TernaryExpr, expected Type, reason string) {
+	if constant, isConstant := a.evalConstBoolExpr(n.Cond); isConstant {
+		if constant {
+			a.consumeAffineValueExpr(n.Value, expected, reason)
+		} else {
+			a.consumeAffineValueExpr(n.Alt, expected, reason)
+		}
+		return
+	}
+	joined := a.cloneAffineValueStates()
+	a.currentAffineValues = a.ternaryBranchStart(n, 0, joined)
+	a.consumeAffineValueExpr(n.Value, expected, reason)
+	valueBranch := a.currentAffineValues
+	a.currentAffineValues = a.ternaryBranchStart(n, 1, joined)
+	a.consumeAffineValueExpr(n.Alt, expected, reason)
+	altBranch := a.currentAffineValues
+	a.currentAffineValues = mergeAffineValueStates(mergeAffineValueStates(nil, valueBranch), altBranch)
 }
 
 func (a *Analyzer) recordAffineConsumption(key affineValueKey, reason string) {

@@ -64,13 +64,10 @@ func (p *Parser) parseForStmt() ast.Stmt {
 			p.errorAt(op.Pos, ambiguousBareRangeMsg)
 			op.Kind = lexer.TOKEN_RANGE_LE
 		}
-		end := p.parseForHeaderExpr()
-		if op.Kind == lexer.TOKEN_RANGE_LE {
-			// Inclusive `lo ..= hi` desugars to the half-open `lo ..< (hi + 1)`, so everything
-			// downstream (step, `by par`, the ForStmt lowering) treats it as the existing `..<` form.
-			end = &ast.BinaryExpr{Position: op.Pos, Op: lexer.TOKEN_PLUS, Left: end, Right: &ast.IntLit{Position: op.Pos, Value: "1"}}
-			op.Kind = lexer.TOKEN_RANGE_LT
-		}
+		// Inclusive `lo ..= hi` desugars to the half-open `lo ..< (hi + 1)`, so everything
+		// downstream (step, `by par`, the ForStmt lowering) treats it as the existing `..<` form.
+		var end ast.Expr
+		op.Kind, end = ast.HalfOpenRangeLoop(op.Kind, p.parseForHeaderExpr(), op.Pos)
 		var step ast.Expr
 		if p.match(lexer.TOKEN_RANGE) {
 			step = p.parseForHeaderExpr()

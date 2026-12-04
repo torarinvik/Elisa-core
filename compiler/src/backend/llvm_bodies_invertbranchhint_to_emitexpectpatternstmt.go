@@ -450,7 +450,13 @@ func (s *functionState) forLoopValueType(stmt *ast.ForStmt) semantic.Type {
 	if stmt == nil {
 		return nil
 	}
-	loopType := semantic.CommonNumericType(s.exprType(stmt.Start), s.exprType(stmt.End))
+	// An inclusive loop's synthesized `hi + 1` may have been built after analysis and carry no
+	// type of its own; the written bound has the same one.
+	end := stmt.End
+	if written, inclusive := forLoopInclusiveEnd(stmt); inclusive {
+		end = written
+	}
+	loopType := semantic.CommonNumericType(s.exprType(stmt.Start), s.exprType(end))
 	if stmt.Step != nil {
 		loopType = semantic.CommonNumericType(loopType, s.exprType(stmt.Step))
 	}

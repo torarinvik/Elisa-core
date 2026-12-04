@@ -199,6 +199,19 @@ type ForStmt struct {
 	// vectorize rather than describing it generically. Only meaningful when AutovecExpected is set.
 	AutovecReason string
 }
+
+// HalfOpenRangeLoop gives the operator and end a ForStmt uses for a range written with `op`
+// and `end`. An inclusive range, `lo ..= hi` (or a bare `..` recovered as inclusive), counts
+// upward only and becomes `lo ..< (hi + 1)`. The sum and its literal both take position `pos`,
+// which no written `hi + 1` can share, so the backend can still compare against `hi` itself
+// and stop after the type's maximum. Every other operator is returned unchanged.
+func HalfOpenRangeLoop(op lexer.TokenKind, end Expr, pos lexer.Pos) (lexer.TokenKind, Expr) {
+	if op != lexer.TOKEN_RANGE && op != lexer.TOKEN_RANGE_LE {
+		return op, end
+	}
+	return lexer.TOKEN_RANGE_LT, &BinaryExpr{Position: pos, Op: lexer.TOKEN_PLUS, Left: end, Right: &IntLit{Position: pos, Value: "1"}}
+}
+
 type IterBindMode int
 
 const (
