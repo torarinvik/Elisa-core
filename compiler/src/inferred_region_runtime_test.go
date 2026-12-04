@@ -117,3 +117,79 @@ def struct_field_escape_test() -> void:
 		}
 	}
 }
+
+// A by-value darray parameter that the function grows and then returns (the build-and-return
+// idiom `def add(xs: mutable darray[T]) -> darray[T]`) must grow into the CALLER's region. The
+// inference gives the parameter and the return one region parameter, the form a user could write
+// as `[@r](xs: mutable darray[T] @r) -> darray[T] @r`.
+//
+// Both spellings used to go wrong. With a body-local container (`scratch`), the body was wrapped
+// in a synthesized `__auto_*` region, the push grew the parameter there, and that region was freed
+// on return: the third call's `any` scan read freed storage and a duplicate key was pushed again
+// (count 3, not 2). Without one, the push was rejected with "darray push has no region to grow
+// into" although the idiom is legal.
+const byValueGrownReturnBody = `
+struct Pair:
+    input: u64
+    frozen: u64
+
+def add_with_scratch(entries: mutable darray[Pair], key: u64) -> darray[Pair] can[Abort.Panic, Memory.Allocate]:
+    return entries if any entry in entries where entry.input == key
+    scratch: mutable darray[u8] = []
+    scratch.push(1)
+    entries.push(Pair{input: key, frozen: key * 10 + scratch.count.u64() - 1})
+    entries
+
+def add_plain(entries: mutable darray[Pair], key: u64) -> darray[Pair] can[Abort.Panic, Memory.Allocate]:
+    return entries if any entry in entries where entry.input == key
+    entries.push(Pair{input: key, frozen: key * 10})
+    entries
+
+# Forwards its own by-value parameter to a grower, so it needs the region too.
+def add_pair(entries: mutable darray[Pair], key: u64) -> darray[Pair] can[Abort.Panic, Memory.Allocate]:
+    entries <- add_with_scratch(entries, key)
+    entries <- add_plain(entries, key + 1)
+    entries
+
+def frozen_sum(entries: darray[Pair]) -> u64:
+    total: mutable u64 = 0
+    for entry in entries |total|:
+        total <- total + entry.frozen
+    total
+
+@test
+def by_value_grown_return_with_scratch() -> void:
+    can Abort.Panic, Memory.Allocate:
+        entries: mutable darray[Pair] = []
+        for key in [3.u64(), 5.u64(), 3.u64(), 7.u64(), 5.u64()] |entries|:
+            entries <- add_with_scratch(entries, key)
+        if entries.count != 3 or frozen_sum(entries) != 150:
+            panic("by-value grown return with scratch: entries lost or duplicated")
+
+@test
+def by_value_grown_return_plain() -> void:
+    can Abort.Panic, Memory.Allocate:
+        entries: mutable darray[Pair] = []
+        for key in [3.u64(), 5.u64(), 3.u64(), 7.u64(), 5.u64()] |entries|:
+            entries <- add_plain(entries, key)
+        if entries.count != 3 or frozen_sum(entries) != 150:
+            panic("by-value grown return: entries lost or duplicated")
+
+@test
+def by_value_grown_return_forwarded() -> void:
+    can Abort.Panic, Memory.Allocate:
+        entries: mutable darray[Pair] = []
+        for key in [3.u64(), 5.u64(), 3.u64()] |entries|:
+            entries <- add_pair(entries, key)
+        if entries.count != 4 or frozen_sum(entries) != 3 * 10 + 4 * 10 + 5 * 10 + 6 * 10:
+            panic("forwarded by-value grown return: entries lost or duplicated")
+`
+
+func TestRunCLIByValueGrownReturnGrowsInCallerRegion(t *testing.T) {
+	t.Setenv("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=1")
+	exit, stdout, stderr := runStressProgram(t, "by_value_grown_return", byValueGrownReturnBody, "-link", "-fsanitize=address")
+	if strings.Contains(stderr, "clang not available") {
+		t.Skip("clang not available")
+	}
+	assertAllPassed(t, exit, stdout, stderr, "by_value_grown_return_with_scratch", "by_value_grown_return_plain", "by_value_grown_return_forwarded")
+}

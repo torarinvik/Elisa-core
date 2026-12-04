@@ -122,7 +122,8 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 			for _, param := range fn.Params {
 				_, container := regionlessRefContainer(param.Type)
 				_, structure := regionlessRefStruct(param.Type)
-				if container || structure {
+				_, _, byValue := regionframesyntax.RegionlessByValueContainer(&param)
+				if container || structure || byValue {
 					inferable = append(inferable, fn)
 					break
 				}
@@ -275,6 +276,14 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 	// Only a MUTABLE container reference can receive a stored value; a read-only `darray[T]&`
 	// is never a second target, so it does not count against the single-target restriction.
 	containerParamCount := 0
+	byValueParam := ""
+	if len(fn.RegionParams) == 0 {
+		byValueParam = a.byValueReturnedGrownContainerParam(fn, permRoots, forwarding)
+	}
+	if byValueParam != "" {
+		// The returned by-value container is another writable target for stored values.
+		containerParamCount++
+	}
 	for i := range fn.Params {
 		if _, ok := regionlessRefContainer(fn.Params[i].Type); ok {
 			if _, mutable := fn.Params[i].Type.(*ast.MutableType); mutable {
@@ -285,7 +294,10 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 	for i := range fn.Params {
 		p := &fn.Params[i]
 		var stamp *string
-		if cstamp, ok := regionlessRefContainer(p.Type); ok {
+		byValueKind := ""
+		if p.Name == byValueParam {
+			stamp, byValueKind, _ = regionframesyntax.RegionlessByValueContainer(p)
+		} else if cstamp, ok := regionlessRefContainer(p.Type); ok {
 			// A grown / literal-reassigned container ref param, OR one merely FORWARDED to a callee that
 			// requires a region there (so the region must thread through this function too).
 			grownWithRegionValue := false
@@ -360,6 +372,12 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 		fn.InferredRegionParams = append(fn.InferredRegionParams, name)
 		inferred[p.Name] = name
 		changed = true
+		if byValueKind != "" {
+			// The grown copy is handed back, so the result lives in the parameter's region.
+			if ret, ok := regionframesyntax.RegionlessReturnContainer(fn, byValueKind); ok {
+				*ret = name
+			}
+		}
 	}
 	if len(inferred) > 0 {
 		inferReturnViewRegion(fn, inferred)

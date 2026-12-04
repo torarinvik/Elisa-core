@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestMutualGenericValueCycleReportsCallbackSpecializationLimit(t *testing.T) {
+// A mutual by-value cycle between generic structs is rejected at the declarations, and the
+// fields that close it are cut, so callback-carrying specialization never walks the cycle.
+func TestMutualGenericValueCycleIsRejectedBeforeSpecialization(t *testing.T) {
 	result := analyzeTreeTestSourceWithSemanticErrors(t, "mutual_generic_cycle.elisa", `
 struct First[T]:
     value: T
@@ -20,12 +22,15 @@ struct Second[T]:
 def read(value: First[i64]) -> i64:
     return 42
 `)
-	for _, diagnostic := range result.Errors() {
-		if strings.Contains(diagnostic, "callback-carrying type specialization recursion limit") {
-			return
+	errors := strings.Join(result.Errors(), "\n")
+	for _, want := range []string{`struct "First" cannot contain "First" by value`, `struct "Second" cannot contain "Second" by value`} {
+		if !strings.Contains(errors, want) {
+			t.Fatalf("expected %q, got:\n%s", want, errors)
 		}
 	}
-	t.Fatalf("expected bounded callback-specialization rejection, got %v", result.Errors())
+	if strings.Contains(errors, "recursion limit") {
+		t.Fatalf("by-value cycle still reached a depth-limited walk:\n%s", errors)
+	}
 }
 
 func TestMutualGenericReferenceCycleRemainsValid(t *testing.T) {

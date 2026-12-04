@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/regionframesyntax"
 )
 
 // warnOnByValueGrownContainerParams flags the by-value-grown-container footgun: a function that
@@ -93,5 +94,38 @@ func paramReturnedBare(stmts []ast.Stmt, name string) bool {
 		}
 		return true
 	})
+	return found
+}
+
+// byValueReturnedGrownContainerParam names the one by-value container parameter of a
+// build-and-return function (`def add(xs: mutable darray[T]) -> darray[T]: xs.push(..); xs`)
+// whose growth needs a region. The parameter and the return then share an inferred region
+// parameter, the `[@r](xs: mutable darray[T] @r) -> darray[T] @r` form a user could write: the
+// growth lands in the caller's region instead of this function's own auto region, which is freed
+// when the function returns. Only a function without written region parameters, a region-less
+// return of the same container kind, and returns that all yield the parameter qualify.
+func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, permRoots map[string]bool, forwarding regionParamForwarding) string {
+	found := ""
+	for i := range fn.Params {
+		p := &fn.Params[i]
+		_, kind, ok := regionframesyntax.RegionlessByValueContainer(p)
+		if !ok {
+			continue
+		}
+		if _, ok := regionframesyntax.RegionlessReturnContainer(fn, kind); !ok {
+			continue
+		}
+		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name) {
+			continue
+		}
+		if !regionframesyntax.ParamContainerGrownNeedingRegion(fn.Body, p.Name, permRoots, containerGrowthMethods, storeRegionRootName) &&
+			!a.forwardTargetsRequireRegion(forwarding.direct[p.Name]) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = p.Name
+	}
 	return found
 }
