@@ -216,7 +216,8 @@ func (p *Parser) parsePostfix() ast.Expr {
 			}
 			p.advance()
 			start := p.parseExpr()
-			if p.match(lexer.TOKEN_COLON) {
+			// A half-open range as the subscript, `a[lo..<hi]`, is the slice `a[lo:hi]`.
+			if p.match(lexer.TOKEN_COLON) || p.match(lexer.TOKEN_RANGE_LT) {
 				end := p.parseExpr()
 				p.expect(lexer.TOKEN_RBRACKET)
 				expr = &ast.SliceExpr{Position: pos, Object: expr, Start: start, End: end}
