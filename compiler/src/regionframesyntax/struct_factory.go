@@ -6,6 +6,19 @@ func BuildsAndReturnsLocalStruct(fn *ast.FuncDecl, unwrap func(ast.Expr) ast.Exp
 	hasAuto := false
 	constructed := map[string]bool{}
 	var collect func(stmts []ast.Stmt, inAuto bool)
+	// yieldsConstructed records the block chain's declarations and reports whether the chain
+	// finally yields a constructed local.
+	var yieldsConstructed func(block *ast.ExprBlock, inAuto bool) bool
+	yieldsConstructed = func(block *ast.ExprBlock, inAuto bool) bool {
+		collect(block.Stmts, inAuto)
+		switch value := unwrap(block.Value).(type) {
+		case *ast.ExprBlock:
+			return yieldsConstructed(value, inAuto)
+		case *ast.Ident:
+			return constructed[value.Name]
+		}
+		return false
+	}
 	collect = func(stmts []ast.Stmt, inAuto bool) {
 		for _, stmt := range stmts {
 			switch s := stmt.(type) {
@@ -18,6 +31,14 @@ func BuildsAndReturnsLocalStruct(fn *ast.FuncDecl, unwrap func(ast.Expr) ast.Exp
 					constructed[s.Name] = true
 				case *ast.Ident:
 					if constructed[v.Name] {
+						constructed[s.Name] = true
+					}
+				case *ast.ExprBlock:
+					// A loop with header accumulators (`s: T = for x in xs |s: mutable T = T{}| -> s:`)
+					// is parsed as a block (possibly yielding a further block) that declares the
+					// accumulator, runs the loop and yields it. The local bound to that block is
+					// the constructed accumulator.
+					if yieldsConstructed(v, inAuto) {
 						constructed[s.Name] = true
 					}
 				}

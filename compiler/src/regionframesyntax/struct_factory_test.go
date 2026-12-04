@@ -32,3 +32,27 @@ func TestStructFactoryChecksFreshnessWithoutAutoRegion(t *testing.T) {
 		t.Fatal("explicit region must not be inferred as auto")
 	}
 }
+
+// `rows: T = for x in xs |rows: mutable T = T{}| -> rows:` parses to a block that declares the
+// accumulator from a struct literal, runs the loop and yields the accumulator. The local bound to
+// that block is a constructed struct, so a function returning it is a struct factory; otherwise
+// its pushes grow into a function-local auto region that is freed on return.
+func TestStructFactoryFollowsLoopHeaderAccumulator(t *testing.T) {
+	accumulator := &ast.VarDeclStmt{Name: "accumulated", Mutable: true, Value: &ast.StructLitExpr{}}
+	loop := &ast.IterForStmt{}
+	block := &ast.ExprBlock{Stmts: []ast.Stmt{accumulator, loop}, Value: &ast.Ident{Name: "accumulated"}}
+	// The parser wraps the accumulator block in an outer block that yields it.
+	bound := &ast.VarDeclStmt{Name: "rows", Value: &ast.ExprBlock{Value: block}}
+	ret := &ast.ReturnStmt{Value: &ast.Ident{Name: "rows"}}
+	fn := &ast.FuncDecl{Body: []ast.Stmt{&ast.RegionStmt{Name: "auto", Body: []ast.Stmt{bound, ret}}}}
+	unwrap := func(e ast.Expr) ast.Expr { return e }
+	auto := func(r *ast.RegionStmt) bool { return r.Name == "auto" }
+	accepts := func(_ []ast.Stmt, _ map[string]bool) bool { return true }
+	if !BuildsAndReturnsLocalStruct(fn, unwrap, auto, accepts) {
+		t.Fatal("a returned loop-header accumulator built from a struct literal should qualify")
+	}
+	block.Value = &ast.Ident{Name: "other"}
+	if BuildsAndReturnsLocalStruct(fn, unwrap, auto, accepts) {
+		t.Fatal("a block yielding a name that is not the accumulator must not qualify")
+	}
+}
