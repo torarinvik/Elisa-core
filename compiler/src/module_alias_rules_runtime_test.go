@@ -165,3 +165,22 @@ def main() -> i32:
     First::Mode.High.i64().i32()
 `, "85")
 }
+
+// Two wildcard imports that both supply a type leave its bare name unknown.
+func TestTypeFromTwoWildcardUsingsIsRefused(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramRefused(t, `module A:
+    public:
+        const enum Mode of i64:
+            High = 4
+module B:
+    public:
+        const enum Mode of i64:
+            High = 5
+using A
+using B
+
+def main() -> i32:
+    Mode.High.i64().i32()
+`, `undefined identifier "Mode"`)
+}

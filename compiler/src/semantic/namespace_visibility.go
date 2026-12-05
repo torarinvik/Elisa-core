@@ -109,10 +109,37 @@ func (a *Analyzer) lookupVisibleType(name string) (Type, string, bool) {
 			reads = appendLookupCandidate(reads, lookupCandidateRead{candidate, present, visible})
 		}
 		if visible {
+			if a.typeSuppliedByTwoUsings(name, candidate) {
+				return nil, "", false
+			}
 			return t, candidate, true
 		}
 	}
 	return nil, "", false
+}
+
+// typeSuppliedByTwoUsings reports whether the bare type name, found as
+// candidate through a wildcard `using`, is also supplied by another `using` as
+// a different type. Neither one is then chosen, so the name is unknown and has
+// to be qualified.
+func (a *Analyzer) typeSuppliedByTwoUsings(name, candidate string) bool {
+	if strings.Contains(name, ".") || len(a.currentUsings) < 2 {
+		return false
+	}
+	fromUsing := false
+	for _, usingName := range a.currentUsings {
+		fromUsing = fromUsing || joinQualifiedName(usingName, name) == candidate
+	}
+	if !fromUsing {
+		return false
+	}
+	for _, usingName := range a.currentUsings {
+		other := joinQualifiedName(usingName, name)
+		if _, present := a.namedTypes[other]; present && other != candidate && a.typeNameIsVisible(other) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) lookupVisiblePermission(name string) (*PermissionSet, string, bool) {
