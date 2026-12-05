@@ -68,3 +68,78 @@ def main() -> i32:
     Holder::pick().i32()
 `, `undefined identifier "X.Mode"`)
 }
+
+func TestNearerAliasHidesOuterModuleInDefault(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Outer:
+    module Mode:
+        public:
+            const enum Kind of i64:
+                High = 11
+    module Inner:
+        module Actual:
+            public:
+                const enum Kind of i64:
+                    High = 73
+        using Actual as Mode
+        def pick(value: i64 = Mode::Kind.High.i64()) -> i64:
+            value
+
+def main() -> i32:
+    Outer::Inner::pick().i32()
+`, "73")
+}
+
+func TestAliasDefaultResolvesWhereDeclaredNotAtCallSite(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Target:
+    public:
+        const enum Mode of i64:
+            High = 41
+
+module Scope:
+    using Target as Shared
+    def pick(value: i64 = Shared::Mode.High.i64()) -> i64:
+        value
+
+def main() -> i32:
+    Scope::pick().i32()
+`, "41")
+}
+
+func TestAliasDefaultValueUsesSameTargetAsParameterType(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module ScopeAliasTarget:
+    public:
+        const enum Mode of i64:
+            High = 10
+
+module FallbackAlias:
+    public:
+        const enum Mode of i64:
+            High = 20
+
+module Scope:
+    using ScopeAliasTarget as FallbackAlias
+    def pick(value: FallbackAlias::Mode = FallbackAlias::Mode.High) -> i64:
+        value.i64()
+
+def main() -> i32:
+    Scope::pick().i32()
+`, "10")
+}
+
+func TestModuleRelativeDefaultResolvesWhereDeclared(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Scope:
+    module Inner:
+        public:
+            const enum Kind of i64:
+                High = 7
+    def pick(value: i64 = Inner::Kind.High.i64()) -> i64:
+        value
+
+def main() -> i32:
+    Scope::pick().i32()
+`, "7")
+}
