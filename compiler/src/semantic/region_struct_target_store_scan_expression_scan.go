@@ -427,16 +427,20 @@ var storeScanTrace = os.Getenv("ELISA_STORESCAN_TRACE") != "" || storeChainTrace
 //	CHAIN <fn>(<src>-><tgt>) -> <callee>(<src>-><tgt>) at <pos>
 var storeChainTrace = os.Getenv("ELISA_STORE_TRACE") != ""
 
-// storeScanTraceOther / storeScanTraceTarget name the source and target parameters of the body
-// scan in progress (trace only).
-var storeScanTraceOther, storeScanTraceTarget string
+// storeScanTraceParameterNames names the source and target parameters of the body scan in
+// progress (trace only). It lives on the Analyzer so each parallel body worker labels its own
+// scan.
+type storeScanTraceParameterNames struct {
+	source string
+	target string
+}
 
-func storeScanRaise(decl *ast.FuncDecl, rule int, node ast.Node, mode, next storeMode) storeMode {
+func (a *Analyzer) storeScanRaise(decl *ast.FuncDecl, rule int, node ast.Node, mode, next storeMode) storeMode {
 	if next > mode && storeScanTrace && node != nil {
 		if storeChainTrace {
-			fmt.Fprintf(os.Stderr, "RAISE %s rule=%d mode=%d src=%s->%s at %s\n", decl.Name, rule, next, storeScanTraceOther, storeScanTraceTarget, node.Pos())
+			fmt.Fprintf(os.Stderr, "RAISE %s rule=%d mode=%d src=%s->%s at %s\n", decl.Name, rule, next, a.storeScanTraceParameters.source, a.storeScanTraceParameters.target, node.Pos())
 		} else {
-			fmt.Fprintf(os.Stderr, "STORESCAN %s rule=%d mode=%d src=%s at %s\n", decl.Name, rule, next, storeScanTraceOther, node.Pos())
+			fmt.Fprintf(os.Stderr, "STORESCAN %s rule=%d mode=%d src=%s at %s\n", decl.Name, rule, next, a.storeScanTraceParameters.source, node.Pos())
 		}
 	}
 	return maxStoreMode(mode, next)

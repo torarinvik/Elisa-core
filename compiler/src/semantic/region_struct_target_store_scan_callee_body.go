@@ -26,9 +26,9 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	seen[key] = true
 	defer delete(seen, key)
 	if storeScanTrace {
-		savedOther, savedTarget := storeScanTraceOther, storeScanTraceTarget
-		storeScanTraceOther, storeScanTraceTarget = decl.Params[other].Name, decl.Params[index].Name
-		defer func() { storeScanTraceOther, storeScanTraceTarget = savedOther, savedTarget }()
+		saved := a.storeScanTraceParameters
+		a.storeScanTraceParameters = storeScanTraceParameterNames{source: decl.Params[other].Name, target: decl.Params[index].Name}
+		defer func() { a.storeScanTraceParameters = saved }()
 	}
 	scanIdx := a.storeScanIndex(decl)
 	// The directed result is raised only by assignments or calls. For bodies
@@ -362,7 +362,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 							continue
 						}
 						inner := narrowStoreMode(argMode, a.calleeReturnModeOf(callee, i, seen))
-						mode = storeScanRaise(decl, 160, n, mode, inner)
+						mode = a.storeScanRaise(decl, 160, n, mode, inner)
 						if mode == storeHeader {
 							return
 						}
@@ -370,7 +370,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 					return
 				}
 			}
-			mode = storeScanRaise(decl, 167, n, mode, valueMode(n.Value))
+			mode = a.storeScanRaise(decl, 167, n, mode, valueMode(n.Value))
 		case *ast.CallExpr:
 			if n == nil {
 				return
@@ -394,7 +394,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						if copiesReceiverElements() {
 							argMode = a.storeScanExtendArgMode(decl, arg, argMode)
 						}
-						mode = storeScanRaise(decl, 177, n, mode, argMode)
+						mode = a.storeScanRaise(decl, 177, n, mode, argMode)
 						if mode == storeHeader {
 							return
 						}
@@ -450,14 +450,14 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						if copiesReceiverElements() {
 							argMode = a.storeScanExtendArgMode(decl, n.Args[s.index], argMode)
 						}
-						mode = storeScanRaise(decl, 204, n, mode, argMode)
+						mode = a.storeScanRaise(decl, 204, n, mode, argMode)
 						if mode == storeHeader {
 							return
 						}
 					}
 				}
 				if recvMode != storeNone && len(targetArgs) > 0 {
-					mode = storeScanRaise(decl, 208, n, mode, recvMode)
+					mode = a.storeScanRaise(decl, 208, n, mode, recvMode)
 				}
 				return
 			}
@@ -467,7 +467,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			callee, ok := resolvePayloadCallee(n)
 			if !ok || callee == nil || !storeFlowCallFitsParams(callee, n) || hasArenaParam(callee) {
 				for _, s := range taintedArgs {
-					mode = storeScanRaise(decl, 218, n, mode, s.mode)
+					mode = a.storeScanRaise(decl, 218, n, mode, s.mode)
 					if mode == storeHeader {
 						return
 					}
@@ -489,7 +489,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						// store between them, unless it BUNDLES both into a fresh aggregate the
 						// callee could then split and store.
 						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(args[ti], targetsOrHolders) && !a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
-							mode = storeScanRaise(decl, 225, n, mode, s.mode)
+							mode = a.storeScanRaise(decl, 225, n, mode, s.mode)
 							if mode == storeHeader {
 								return
 							}
@@ -502,7 +502,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 					if storeChainTrace && inner != storeNone && s.index < len(callee.Params) && ti < len(callee.Params) {
 						fmt.Fprintf(os.Stderr, "CHAIN %s(%s->%s) -> %s(%s->%s) at %s\n", decl.Name, decl.Params[other].Name, decl.Params[index].Name, callee.Name, callee.Params[s.index].Name, callee.Params[ti].Name, n.Pos())
 					}
-					mode = storeScanRaise(decl, 233, n, mode, inner)
+					mode = a.storeScanRaise(decl, 233, n, mode, inner)
 					if mode == storeHeader {
 						return
 					}

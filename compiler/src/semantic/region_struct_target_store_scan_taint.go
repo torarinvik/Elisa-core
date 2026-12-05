@@ -37,7 +37,7 @@ func (a *Analyzer) storeScanTaintCallWrites(decl *ast.FuncDecl, call *ast.CallEx
 			shares() && addHolder(w.local) {
 			changed = true
 			if storeScanTrace {
-				fmt.Fprintf(os.Stderr, "TGTHOLD %s src=%s local=%s at %s writer=%s\n", decl.Name, storeScanTraceOther, w.local, call.Pos(), storeScanParamWriterOf[storeScanShareKey(w.callee, w.into, w.from)])
+				fmt.Fprintf(os.Stderr, "TGTHOLD %s src=%s local=%s at %s writer=%s\n", decl.Name, a.storeScanTraceParameters.source, w.local, call.Pos(), a.storeScanParamWriterExplanation(storeScanShareKey(w.callee, w.into, w.from)))
 			}
 		}
 		// Holder discovery above remains necessary, but no call summary can
@@ -66,7 +66,7 @@ func (a *Analyzer) storeScanTaintCallWrites(decl *ast.FuncDecl, call *ast.CallEx
 		if taint(w.local, w.value) {
 			changed = true
 			if storeScanTrace {
-				fmt.Fprintf(os.Stderr, "TAINTW %s src=%s local=%s at %s\n", decl.Name, storeScanTraceOther, w.local, call.Pos())
+				fmt.Fprintf(os.Stderr, "TAINTW %s src=%s local=%s at %s\n", decl.Name, a.storeScanTraceParameters.source, w.local, call.Pos())
 			}
 		}
 	}

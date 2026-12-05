@@ -5,8 +5,13 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_permissionFunctionQueue_through_wpStep() []reflect.Type {
+func semanticStateTypes_pathFrag_through_wrappedBodyFrame() []reflect.Type {
 	return []reflect.Type{
+		reflect.TypeOf((*pathFrag)(nil)).Elem(),
+		reflect.TypeOf((*pendingDisjointCall)(nil)).Elem(),
+		reflect.TypeOf((*pendingLocalBorrowStore)(nil)).Elem(),
+		reflect.TypeOf((*pendingStorageViewError)(nil)).Elem(),
+		reflect.TypeOf((*permissionEffectCollector)(nil)).Elem(),
 		reflect.TypeOf((*permissionFunctionQueue)(nil)).Elem(),
 		reflect.TypeOf((*permissionInferenceObserver)(nil)).Elem(),
 		reflect.TypeOf((*permissionInferenceOutcome)(nil)).Elem(),
@@ -122,8 +127,10 @@ func semanticStateTypes_permissionFunctionQueue_through_wpStep() []reflect.Type 
 		reflect.TypeOf((*retainedPlainIdentityEntry)(nil)).Elem(),
 		reflect.TypeOf((*retainedPlainIdentityLedger)(nil)).Elem(),
 		reflect.TypeOf((*retainedPlainOwnerBaseline)(nil)).Elem(),
+		reflect.TypeOf((*retainedResolvedCallees)(nil)).Elem(),
 		reflect.TypeOf((*retainedSplice)(nil)).Elem(),
 		reflect.TypeOf((*retainedStructEdit)(nil)).Elem(),
+		reflect.TypeOf((*retainedSummaryReplay)(nil)).Elem(),
 		reflect.TypeOf((*retainedUsingChange)(nil)).Elem(),
 		reflect.TypeOf((*retainedValueDependencyPlan)(nil)).Elem(),
 		reflect.TypeOf((*returnBorrowAliasFrame)(nil)).Elem(),
@@ -246,6 +253,8 @@ func semanticStateTypes_permissionFunctionQueue_through_wpStep() []reflect.Type 
 		reflect.TypeOf((*storeScanProvisional)(nil)).Elem(),
 		reflect.TypeOf((*storeScanTaintKey)(nil)).Elem(),
 		reflect.TypeOf((*storeScanTaintResult)(nil)).Elem(),
+		reflect.TypeOf((*storeScanTraceParameterNames)(nil)).Elem(),
+		reflect.TypeOf((*structFieldRef)(nil)).Elem(),
 		reflect.TypeOf((*structLayoutField)(nil)).Elem(),
 		reflect.TypeOf((*structPaddingWarning)(nil)).Elem(),
 		reflect.TypeOf((*summarySnapshot)(nil)).Elem(),
@@ -284,5 +293,6 @@ func semanticStateTypes_permissionFunctionQueue_through_wpStep() []reflect.Type 
 		reflect.TypeOf((*wpCallBinding)(nil)).Elem(),
 		reflect.TypeOf((*wpConditional)(nil)).Elem(),
 		reflect.TypeOf((*wpStep)(nil)).Elem(),
+		reflect.TypeOf((*wrappedBodyFrame)(nil)).Elem(),
 	}
 }

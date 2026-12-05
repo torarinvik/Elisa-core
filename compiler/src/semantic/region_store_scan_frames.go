@@ -125,7 +125,7 @@ func (a *Analyzer) storeScanSettled(query func() storeMode) storeMode {
 	a.storeScanCycleHit = saved || hit
 	if hit {
 		if storeScanTrace && mode < storeHeader {
-			fmt.Fprintf(os.Stderr, "SETTLEDHDR mode=%d src=%s frames=%d\n", mode, storeScanTraceOther, len(a.storeScanFrames))
+			fmt.Fprintf(os.Stderr, "SETTLEDHDR mode=%d src=%s frames=%d\n", mode, a.storeScanTraceParameters.source, len(a.storeScanFrames))
 		}
 		return storeHeader
 	}

@@ -8,7 +8,7 @@ import (
 
 func semanticStateTypes() []reflect.Type {
 	types := statesyntax.Types()
-	types = append(types, semanticStateTypes_AddressSpaceType_through_permissionEffectCollector()...)
-	types = append(types, semanticStateTypes_permissionFunctionQueue_through_wpStep()...)
+	types = append(types, semanticStateTypes_AddressSpaceType_through_parseBuilderField()...)
+	types = append(types, semanticStateTypes_pathFrag_through_wrappedBodyFrame()...)
 	return types
 }

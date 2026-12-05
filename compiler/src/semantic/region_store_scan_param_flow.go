@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"fmt"
 	"strings"
 )
 
@@ -84,8 +85,34 @@ func (a *Analyzer) storeScanFlowsFrom(decl *ast.FuncDecl, idx *storeScanDeclInde
 	}
 }
 
-// storeScanParamWriterOf: trace only -- the writing node behind a true answer.
-var storeScanParamWriterOf = map[storeScanParamKey]string{}
+// storeScanParamWriterExplanation: trace only -- the first writing node breadth-first from
+// start. It walks the local facts afresh instead of reading a memo, so parallel body workers
+// share no state and the explanation does not depend on which questions ran first.
+func (a *Analyzer) storeScanParamWriterExplanation(start storeScanParamKey) string {
+	queue := []storeScanParamKey{start}
+	visited := map[storeScanParamKey]bool{start: true}
+	for head := 0; head < len(queue); head++ {
+		key := queue[head]
+		if key.decl == nil {
+			continue // an unresolved callee has no facts to explain
+		}
+		facts := a.storeScanParamLocalFacts(key)
+		if facts.writes {
+			position := ""
+			if node, ok := facts.at.(ast.Node); ok && node != nil {
+				position = node.Pos().String()
+			}
+			return fmt.Sprintf("%s/%d/%d %s %s", key.decl.Name, key.index, key.mode, facts.why, position)
+		}
+		for _, next := range facts.reach {
+			if !visited[next] {
+				visited[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	return ""
+}
 
 // storeScanIsEnumConstructor: storeFlowEnumVariantConstructor judged inside decl (it consults the
 // current declaration's binders and type parameters).

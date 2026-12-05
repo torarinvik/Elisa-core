@@ -5,7 +5,7 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_AddressSpaceType_through_permissionEffectCollector() []reflect.Type {
+func semanticStateTypes_AddressSpaceType_through_parseBuilderField() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf((*AddressSpaceType)(nil)).Elem(),
 		reflect.TypeOf((*AggregateStateType)(nil)).Elem(),
@@ -216,6 +216,7 @@ func semanticStateTypes_AddressSpaceType_through_permissionEffectCollector() []r
 		reflect.TypeOf((*advanceKey)(nil)).Elem(),
 		reflect.TypeOf((*affineFlowSnapshot)(nil)).Elem(),
 		reflect.TypeOf((*affineForm)(nil)).Elem(),
+		reflect.TypeOf((*affineStateChanges)(nil)).Elem(),
 		reflect.TypeOf((*affineValueKey)(nil)).Elem(),
 		reflect.TypeOf((*affineValueState)(nil)).Elem(),
 		reflect.TypeOf((*aliasAccessBinding)(nil)).Elem(),
@@ -378,6 +379,7 @@ func semanticStateTypes_AddressSpaceType_through_permissionEffectCollector() []r
 		reflect.TypeOf((*loopFlowInfo)(nil)).Elem(),
 		reflect.TypeOf((*loopKind)(nil)).Elem(),
 		reflect.TypeOf((*loopRange)(nil)).Elem(),
+		reflect.TypeOf((*matchArmTail)(nil)).Elem(),
 		reflect.TypeOf((*methodValueContracts)(nil)).Elem(),
 		reflect.TypeOf((*moduleAliasPath)(nil)).Elem(),
 		reflect.TypeOf((*moveBindResolvedField)(nil)).Elem(),
@@ -389,6 +391,9 @@ func semanticStateTypes_AddressSpaceType_through_permissionEffectCollector() []r
 		reflect.TypeOf((*nodeKeyedMap)(nil)).Elem(),
 		reflect.TypeOf((*nodeKeyedMapGroup)(nil)).Elem(),
 		reflect.TypeOf((*numRange)(nil)).Elem(),
+		reflect.TypeOf((*nurseryAccess)(nil)).Elem(),
+		reflect.TypeOf((*nurseryAccesses)(nil)).Elem(),
+		reflect.TypeOf((*nurseryLoop)(nil)).Elem(),
 		reflect.TypeOf((*optimizationAffineExpr)(nil)).Elem(),
 		reflect.TypeOf((*overlaySizeGuardFact)(nil)).Elem(),
 		reflect.TypeOf((*packedStoreDependencyState)(nil)).Elem(),
@@ -402,10 +407,5 @@ func semanticStateTypes_AddressSpaceType_through_permissionEffectCollector() []r
 		reflect.TypeOf((*parametricAliasEntry)(nil)).Elem(),
 		reflect.TypeOf((*parseBuilderConstructorCandidate)(nil)).Elem(),
 		reflect.TypeOf((*parseBuilderField)(nil)).Elem(),
-		reflect.TypeOf((*pathFrag)(nil)).Elem(),
-		reflect.TypeOf((*pendingDisjointCall)(nil)).Elem(),
-		reflect.TypeOf((*pendingLocalBorrowStore)(nil)).Elem(),
-		reflect.TypeOf((*pendingStorageViewError)(nil)).Elem(),
-		reflect.TypeOf((*permissionEffectCollector)(nil)).Elem(),
 	}
 }

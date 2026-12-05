@@ -263,6 +263,7 @@ type Analyzer struct {
 	storeScanLoopDepth       int // storeScanSubjectDeclType's loop-binder recursion depth
 	storeScanParamWriteCache map[storeScanParamKey]bool
 	storeScanLastHolders     map[string]bool // holders of the last storeScanTaint (read at once)
+	storeScanTraceParameters storeScanTraceParameterNames
 
 	noStorageOverlay *analyzerNoStorageOverlay
 

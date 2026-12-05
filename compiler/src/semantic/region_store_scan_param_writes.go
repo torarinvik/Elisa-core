@@ -94,9 +94,6 @@ func (a *Analyzer) storeScanParamReaches(start storeScanParamKey) bool {
 	for head := 0; head < len(queue) && !result; head++ {
 		key := queue[head].key
 		if cached, ok := a.lookupStoreScanParamWriteCache(key); ok {
-			if cached && storeScanTrace {
-				storeScanParamWriterOf[start] = storeScanParamWriterOf[key]
-			}
 			if cached {
 				resultIndex = head
 			}
@@ -114,7 +111,6 @@ func (a *Analyzer) storeScanParamReaches(start storeScanParamKey) bool {
 				if n, ok := facts.at.(ast.Node); ok && n != nil {
 					pos = n.Pos().String()
 				}
-				storeScanParamWriterOf[start] = fmt.Sprintf("%s/%d/%d %s %s", key.decl.Name, key.index, key.mode, facts.why, pos)
 				path := ""
 				for i := head; queue[i].parent >= 0; i = queue[i].parent {
 					k := queue[i].key
@@ -158,9 +154,6 @@ func (a *Analyzer) storeScanParamReaches(start storeScanParamKey) bool {
 		for i := resultIndex; i >= 0; i = queue[i].parent {
 			key := queue[i].key
 			a.setStoreScanParamWriteCache(key, true)
-			if storeScanTrace {
-				storeScanParamWriterOf[key] = storeScanParamWriterOf[start]
-			}
 		}
 	} else {
 		// Nothing reachable writes: the same holds for every node visited.
