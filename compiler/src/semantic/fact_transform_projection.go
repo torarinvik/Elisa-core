@@ -409,6 +409,7 @@ func dedupeAndSortFactTransforms(transforms []FactTransform) []FactTransform {
 	}
 	seen := map[string]bool{}
 	out := make([]FactTransform, 0, len(transforms))
+	keys := make([]string, 0, len(transforms))
 	for _, transform := range transforms {
 		if transform.Kind == "" {
 			continue
@@ -419,8 +420,9 @@ func dedupeAndSortFactTransforms(transforms []FactTransform) []FactTransform {
 		}
 		seen[key] = true
 		out = append(out, transform)
+		keys = append(keys, key)
 	}
-	sort.Slice(out, func(i, j int) bool {
+	sort.Sort(factTransformsByIdentity{transforms: out, keys: keys, less: func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {
 			return out[i].Kind < out[j].Kind
 		}
@@ -433,9 +435,29 @@ func dedupeAndSortFactTransforms(transforms []FactTransform) []FactTransform {
 		if out[i].Reason != out[j].Reason {
 			return out[i].Reason < out[j].Reason
 		}
-		return out[i].Source < out[j].Source
-	})
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		// Transforms equal so far differ in position, kind of source or details. Order them by
+		// their whole identity so the result never depends on the order they were collected in.
+		return keys[i] < keys[j]
+	}})
 	return out
+}
+
+// factTransformsByIdentity sorts transforms together with their identity keys, so a tie broken
+// by the key still reads the key of the transform now at that index.
+type factTransformsByIdentity struct {
+	transforms []FactTransform
+	keys       []string
+	less       func(i, j int) bool
+}
+
+func (s factTransformsByIdentity) Len() int           { return len(s.transforms) }
+func (s factTransformsByIdentity) Less(i, j int) bool { return s.less(i, j) }
+func (s factTransformsByIdentity) Swap(i, j int) {
+	s.transforms[i], s.transforms[j] = s.transforms[j], s.transforms[i]
+	s.keys[i], s.keys[j] = s.keys[j], s.keys[i]
 }
 
 func factTransformDedupeKey(transform FactTransform) string {
