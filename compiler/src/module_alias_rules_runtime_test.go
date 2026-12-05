@@ -143,3 +143,25 @@ def main() -> i32:
     Scope::pick().i32()
 `, "7")
 }
+
+// An alias target names the module of that name before an alias of it, so
+// the two aliases below have one target each and do not conflict.
+func TestAliasTargetNamedLikeAnotherAliasIsNotAConflict(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module ForwardBase:
+    public:
+        const enum Mode of i64:
+            High = 86
+
+module Second:
+    public:
+        const enum Mode of i64:
+            High = 85
+
+using Second as First
+using ForwardBase as Second
+
+def main() -> i32:
+    First::Mode.High.i64().i32()
+`, "85")
+}

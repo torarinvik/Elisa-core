@@ -428,6 +428,26 @@ func (a *Analyzer) lookupModuleAliasTarget(namespace, name string) (string, bool
 	return a.moduleAliases[key], true
 }
 
+// aliasNamedByAliasTarget finds the alias that the first segment of an alias
+// target names, if any. The target is read nearest module first, and in each
+// module a module of that name comes before an alias of it: modules are all
+// known before any alias is registered, so the answer does not depend on the
+// order in which aliases are written.
+func (a *Analyzer) aliasNamedByAliasTarget(namespace, root string) (string, bool) {
+	for scope := namespace; ; scope = privateOwnerNamespace(scope) {
+		key := joinQualifiedName(scope, root)
+		if a.declaredModules[key] {
+			return "", false
+		}
+		if _, found := a.moduleAliases[key]; found {
+			return key, true
+		}
+		if scope == "" {
+			return "", false
+		}
+	}
+}
+
 // registerModuleAlias retains the original lexical target until active module
 // declarations are known. Alias chains preserve the scope of their first target.
 func (a *Analyzer) registerModuleAlias(n *ast.UsingDecl, namespace string) {
@@ -439,7 +459,7 @@ func (a *Analyzer) registerModuleAlias(n *ast.UsingDecl, namespace string) {
 	}
 	path := moduleAliasPath{scope: namespace, name: n.Name}
 	root, suffix, qualified := strings.Cut(n.Name, ".")
-	if key, ok := moduleAliasKey(a.moduleAliases, namespace, root); ok {
+	if key, ok := a.aliasNamedByAliasTarget(namespace, root); ok {
 		if pending, exists := a.moduleAliasPaths[key]; exists {
 			path = pending
 		} else {
