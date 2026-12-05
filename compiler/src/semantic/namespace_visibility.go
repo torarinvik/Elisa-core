@@ -69,6 +69,11 @@ func (a *Analyzer) visibleNameCandidates(name string) []string {
 }
 
 func (a *Analyzer) buildVisibleNameCandidates(namespace, name string) []string {
+	if strings.Contains(name, ".") {
+		// Qualified names resolve their first segment nearest first; the
+		// nearest alias of that name wins and hides everything outside it.
+		return dedupeQualifiedNames(QualifiedNameCandidates(namespace, name, a.moduleAliasAt))
+	}
 	candidates := make([]string, 0, len(a.currentUsings)+2)
 	for lexical := namespace; lexical != ""; {
 		candidates = append(candidates, joinQualifiedName(lexical, name))
@@ -78,18 +83,11 @@ func (a *Analyzer) buildVisibleNameCandidates(namespace, name string) []string {
 			lexical = ""
 		}
 	}
-	if !strings.Contains(name, ".") {
-		for _, usingName := range a.currentUsings {
-			candidates = append(candidates, joinQualifiedName(usingName, name))
-		}
-		if target, ok := a.importAliases[name]; ok {
-			candidates = append(candidates, target)
-		}
-	} else if idx := strings.Index(name, "."); idx > 0 {
-		// Module-alias qualifier rewrite: `F.x` (from `using Foo as F`) -> `Foo.x`.
-		if canon, ok := a.lookupModuleAliasTarget(namespace, name[:idx]); ok {
-			candidates = append(candidates, canon+name[idx:])
-		}
+	for _, usingName := range a.currentUsings {
+		candidates = append(candidates, joinQualifiedName(usingName, name))
+	}
+	if target, ok := a.importAliases[name]; ok {
+		candidates = append(candidates, target)
 	}
 	candidates = append(candidates, name)
 	return dedupeQualifiedNames(candidates)

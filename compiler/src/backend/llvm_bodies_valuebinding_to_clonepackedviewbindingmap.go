@@ -280,23 +280,9 @@ func llvmVisibleGlobalNamesWithAliases(name, namespace string, aliases map[strin
 	}
 	// `::` is the surface module separator; symbols are registered joined with `.`.
 	qualified := strings.ReplaceAll(name, "::", ".")
-	candidates := make([]string, 0, 3)
-	// Keep the analyzer's precedence: lexical namespace, canonical alias target,
-	// then the explicitly written path.
-	for lexical := namespace; lexical != ""; {
-		candidates = append(candidates, lexical+"."+qualified)
-		if dot := strings.LastIndex(lexical, "."); dot >= 0 {
-			lexical = lexical[:dot]
-		} else {
-			lexical = ""
-		}
-	}
-	if dot := strings.Index(qualified, "."); dot > 0 {
-		if target, ok := semantic.ScopedModuleAliasTarget(aliases, namespace, qualified[:dot]); ok {
-			candidates = append(candidates, target+qualified[dot:])
-		}
-	}
-	return append(candidates, qualified)
+	// Keep the analyzer's precedence: lexical namespace, nearest alias, then
+	// the written path unless an alias of its first segment hides it.
+	return semantic.QualifiedNameCandidates(namespace, qualified, semantic.MapModuleAliasTarget(aliases))
 }
 
 // lookupVisibleNamedType resolves a (possibly unqualified) type name against the

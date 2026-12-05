@@ -1,0 +1,70 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+// These programs pin the module-alias rules: an alias belongs to the module it
+// is written in, the nearest alias hides outer names, and a name its target
+// lacks is refused rather than read from a same-named top-level module.
+
+// expectAliasProgramExit compiles and runs prog and wants main's exit code.
+func expectAliasProgramExit(t *testing.T, prog string, code string) {
+	t.Helper()
+	status, out := s4CompileRun(t, prog)
+	if status != "RUNERR" || !strings.HasSuffix(out, "exit status "+code) {
+		t.Fatalf("got status=%s output=%q, want exit status %s", status, out, code)
+	}
+}
+
+// expectAliasProgramRefused wants prog refused with a message containing want.
+func expectAliasProgramRefused(t *testing.T, prog string, want string) {
+	t.Helper()
+	status, out := s4CompileRun(t, prog)
+	if status != "REJECTED" || !strings.Contains(out, want) {
+		t.Fatalf("got status=%s output=%q, want refusal containing %q", status, out, want)
+	}
+}
+
+func TestNearerAliasHidesOuterModuleInBody(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Outer:
+    module Mode:
+        public:
+            const enum Kind of i64:
+                High = 11
+    module Inner:
+        module Actual:
+            public:
+                const enum Kind of i64:
+                    High = 73
+        using Actual as Mode
+        def pick() -> i64:
+            Mode::Kind.High.i64()
+
+def main() -> i32:
+    Outer::Inner::pick().i32()
+`, "73")
+}
+
+func TestAliasTargetMissingMemberIsRefused(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramRefused(t, `module X:
+    public:
+        const enum Mode of i64:
+            High = 58
+
+module Holder:
+    module Real:
+        public:
+            const enum OtherMode of i64:
+                Value = 1
+    using Real as X
+    def pick() -> i64:
+        X::Mode.High.i64()
+
+def main() -> i32:
+    Holder::pick().i32()
+`, `undefined identifier "X.Mode"`)
+}
