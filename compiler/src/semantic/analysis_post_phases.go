@@ -31,6 +31,7 @@ func (a *Analyzer) runPostPhase(phase int, decls []scopedDecl, options AnalyzeOp
 			} else {
 				solver(a, decls)
 			}
+			a.refreshFunctionPermissionFacts(decls)
 		case 3:
 			a.validateDeferredBorrowedNurseryShutdownCalls()
 		case 4:
