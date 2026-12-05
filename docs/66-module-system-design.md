@@ -123,6 +123,17 @@ that several distinct concerns kept getting fused; each gets exactly one mechani
    file-independent; a module may span files). `using Geo` brings ALL of Geo's public
    names unqualified (this is the "import *"); `using Geo::{Point, distance}` brings
    SELECTED names. Anything not elided is still reachable as `Geo::name`. Elision ≠ hiding.
+   A module alias (`using Geo as G`) is a second name for the same module, so `using`
+   through it imports from the module it names: `using G` brings in all of Geo's public
+   names and `using G::Point` brings in `Geo::Point`.
+
+   ```elisa
+   module Scope:
+       using Geo as G
+       using G::Point          # the same as `using Geo::Point`
+       def origin() -> Point:
+           Point{x: 0, y: 0}
+   ```
 3. **Encapsulation / hiding** — `private`/`public` inside `module` (already enforced
    cross-namespace via `canAccessPrivateName`). The only hiding mechanism, author-side.
 

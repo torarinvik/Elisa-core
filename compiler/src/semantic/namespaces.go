@@ -104,7 +104,7 @@ func (a *Analyzer) flattenScopedDecls(decls []ast.Decl, namespace string, inheri
 	resolvedMembers := make(map[string]string)
 	for _, deferred := range deferredMembers {
 		member := deferred.member
-		resolved := joinQualifiedName(a.resolveModuleAliasPath(deferred.path), member)
+		resolved := joinQualifiedName(a.resolveUsingPath(deferred.path), member)
 		if !deferred.isUsing {
 			resolved = deferred.provisional
 		}
@@ -138,7 +138,7 @@ func (a *Analyzer) flattenScopedDecls(decls []ast.Decl, namespace string, inheri
 	for i := range result {
 		resolved := make([]string, 0, len(result[i].usingPaths))
 		for _, path := range result[i].usingPaths {
-			resolved = append(resolved, a.resolveModuleAliasPath(path))
+			resolved = append(resolved, a.resolveUsingPath(path))
 		}
 		result[i].Usings = dedupeQualifiedNames(resolved)
 		result[i].usingPaths = nil
@@ -220,7 +220,7 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 		case usingDecl.Member != "":
 			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
 			_, existed := a.importAliases[usingDecl.Member]
-			provisional := joinQualifiedName(a.resolveModuleAliasPath(path), usingDecl.Member)
+			provisional := joinQualifiedName(a.resolveUsingPath(path), usingDecl.Member)
 			if !existed {
 				if a.importAliases == nil {
 					a.importAliases = make(map[string]string)
@@ -231,7 +231,7 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 			*deferredMembers = append(*deferredMembers, deferredUsingMember{member: usingDecl.Member, pos: usingDecl.Pos(), path: path, provisional: provisional, owned: !existed, isUsing: true})
 		default:
 			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
-			blockUsings = append(blockUsings, a.resolveModuleAliasPath(path))
+			blockUsings = append(blockUsings, a.resolveUsingPath(path))
 			blockPaths = append(blockPaths, path)
 		}
 	}
@@ -353,7 +353,7 @@ func (a *Analyzer) registerUsingMember(n *ast.UsingDecl, namespace string) {
 	if a.importAliases == nil {
 		a.importAliases = make(map[string]string)
 	}
-	target := joinQualifiedName(a.resolveModuleAliasPath(moduleAliasPath{scope: namespace, name: n.Name}), n.Member)
+	target := joinQualifiedName(a.resolveUsingPath(moduleAliasPath{scope: namespace, name: n.Name}), n.Member)
 	if existing, ok := a.importAliases[n.Member]; ok && existing != target {
 		a.errorf(n.Pos(), "conflicting using: %q is already brought in as %q, cannot also bring it as %q", n.Member, existing, target)
 		return
@@ -415,6 +415,20 @@ func (a *Analyzer) resolveModuleAliasPath(path moduleAliasPath) string {
 		return path.name
 	}
 	return joinQualifiedName(path.scope, path.name)
+}
+
+// resolveUsingPath names the module a `using` imports from. An alias is a
+// second name for its module, so a first segment that names an alias stands
+// for the module the alias names: `using Short::Count` beside
+// `using Views as Short` imports `Views::Count`.
+func (a *Analyzer) resolveUsingPath(path moduleAliasPath) string {
+	root, suffix, _ := strings.Cut(path.name, ".")
+	if key, ok := a.aliasNamedByAliasTarget(path.scope, root); ok {
+		if target, found := a.moduleAliasAt(key); found {
+			return joinQualifiedName(target, suffix)
+		}
+	}
+	return a.resolveModuleAliasPath(path)
 }
 
 func (a *Analyzer) lookupModuleAliasTarget(namespace, name string) (string, bool) {

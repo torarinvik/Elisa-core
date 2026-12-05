@@ -184,3 +184,41 @@ def main() -> i32:
     Mode.High.i64().i32()
 `, `undefined identifier "Mode"`)
 }
+
+// An alias is a second name for its module, so importing through it imports
+// from the module it names.
+func TestWildcardImportThroughAlias(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Settings:
+    public:
+        const enum AliasMode of i64:
+            High = 33
+
+module Scope:
+    using Settings as Config
+    using Config
+    def pick() -> i64:
+        AliasMode.High.i64()
+
+def main() -> i32:
+    Scope::pick().i32()
+`, "33")
+}
+
+func TestSelectiveImportThroughAlias(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Settings:
+    public:
+        const enum AliasMode of i64:
+            High = 34
+
+module Scope:
+    using Settings as Config
+    using Config::AliasMode
+    def pick() -> i64:
+        AliasMode.High.i64()
+
+def main() -> i32:
+    Scope::pick().i32()
+`, "34")
+}
