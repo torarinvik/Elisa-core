@@ -319,5 +319,3 @@ def arena_reserve_cache_try_park(r: heap Region&) -> bool:
                     parked_ok <- true
         __elisa_arena_cache_lock_release() can Global{Read,Write}, Atomics.Store
         return parked_ok
-
-@internal

@@ -1,3 +1,4 @@
+@internal
 def arena_checked_add_usize(left: usize, right: usize) -> usize:
     can Abort.Panic:
         result: usize = left + right
