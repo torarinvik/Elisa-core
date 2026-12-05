@@ -220,7 +220,7 @@ def arena_dict_put[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, valu
             if growth_probe.found:
                 assert m.items != null
                 growth_items: mutable DictBucket[K, T]& = m.items
-                growth_items[growth_probe.index].value <- value
+                growth_items[growth_probe.index].value <- move value
                 return &growth_items[growth_probe.index].value
             # Reusing a tombstone does not increase `used`, so the table remains at
             # its current non-empty load. Avoid a rehash when this key's probe path
@@ -229,7 +229,7 @@ def arena_dict_put[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, valu
                 tombstone_items: mutable DictBucket[K, T]& = m.items
                 if tombstone_items[growth_probe.index].state == COLLECTION_BUCKET_TOMBSTONE:
                     tombstone_items[growth_probe.index].key <- key
-                    tombstone_items[growth_probe.index].value <- value
+                    tombstone_items[growth_probe.index].value <- move value
                     tombstone_items[growth_probe.index].state <- COLLECTION_BUCKET_OCCUPIED
                     m.count <- m.count + 1.usize()
                     return &tombstone_items[growth_probe.index].value
@@ -242,12 +242,12 @@ def arena_dict_put[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, valu
         items: mutable DictBucket[K, T]& = m.items
         probe: DictProbeResult = arena_dict_find_index(m, key)
         if probe.found:
-            items[probe.index].value <- value
+            items[probe.index].value <- move value
             return &items[probe.index].value
 
         reused_tombstone: bool = items[probe.index].state == COLLECTION_BUCKET_TOMBSTONE
         items[probe.index].key <- key
-        items[probe.index].value <- value
+        items[probe.index].value <- move value
         items[probe.index].state <- COLLECTION_BUCKET_OCCUPIED
         m.count <- m.count + 1.usize()
         m.used <- m.used + 1.usize() if not reused_tombstone
@@ -289,7 +289,7 @@ def arena_dict_reserve_checked[K, T](a: mutable Arena&, m: mutable dict[K, T]&, 
 # OOM use the error-returning arena_dict_put directly.
 def arena_dict_put_or_panic[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, value: T) -> T&?:
     can Abort.Panic, Atomics{Exchange,Load,Store}, Memory.Allocate, Unsafe{Alias,PointerCast,RawExtern,UncheckedIndex}:
-        catch (arena_dict_put(a, m, key, value) can Global{Read,Write}, Atomics.Load):
+        catch (arena_dict_put(a, m, key, move value) can Global{Read,Write}, Atomics.Load):
             slot:
                 return slot
             error e:
