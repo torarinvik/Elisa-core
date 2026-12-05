@@ -178,13 +178,13 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			}
 			mentionsChecked = true
 		}
-		// A value whose (already analyzed) type cannot hold region storage carries none.
+		// A value whose declared type (storeScanExprType) cannot hold region storage carries none.
 		// Probe the cached storage property before walking generic enum payloads.
-		knownType, typeKnown := a.lookupExprType(inner)
+		knownType, typeKnown := a.storeScanExprType(decl, inner)
 		if typeKnown && a.storeScanTypeIsPlainValue(knownType) {
 			return storeNone
 		}
-		// The callee may not be analyzed yet (no exprTypes): a parameter field chain still has a
+		// Projections storeScanExprType leaves untyped: a parameter projection still has a
 		// declared type (`scope.deferred.count` is a usize).
 		if !typeKnown {
 			t, ok := a.storeScanDeclTypeOf(decl, inner)
@@ -222,13 +222,13 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 		// Unknown-type resolution above can populate expression types, so only
 		// recheck in that case. Already-known types need no repeated map lookup.
 		if !typeKnown {
-			knownType, typeKnown = a.lookupExprType(inner)
+			knownType, typeKnown = a.storeScanExprType(decl, inner)
 		}
 		if typeKnown && a.storeScanTypeIsProgramLivedForStoreProof(knownType) {
 			return storeNone
 		}
 		// A local declared `sview @source` (every declaration) views only program-region bytes.
-		// Spelled-type check: the callee body may not be analyzed yet (exprTypes empty).
+		// Spelled-type check, independent of whether the callee body has been analysed.
 		if id, isIdent := inner.(*ast.Ident); isIdent && id != nil && a.storeScanLocalIsProgramView(decl, id.Name) {
 			return storeNone
 		}
@@ -298,7 +298,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 		if views != nil {
 			isView := false
 			if typeKnown && knownType != nil {
-				// The value's analyzed type was already looked up above. Keep the
+				// The value's declared type was already looked up above. Keep the
 				// declaration-read observation made by storeScanValueIsView, but
 				// avoid looking up the same expression type a second time.
 				a.readDecl(decl)
@@ -488,7 +488,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						// One argument derived from both sides (`f(table.types[id])`) is not a
 						// store between them, unless it BUNDLES both into a fresh aggregate the
 						// callee could then split and store.
-						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(args[ti], targetsOrHolders) && !a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
+						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(decl, args[ti], targetsOrHolders) && !a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
 							mode = a.storeScanRaise(decl, 225, n, mode, s.mode)
 							if mode == storeHeader {
 								return

@@ -201,7 +201,7 @@ func (a *Analyzer) storeScanLocalIsFilled(decl *ast.FuncDecl, name string, conte
 		case ast.Stmt:
 			// A loop / match binder over X may alias its parts.
 			if a.storeScanIndex(decl).headerMentions(n, map[string]bool{name: true}) && len(a.storeScanIndex(decl).boundNames(n)) > 0 {
-				if _, isVar := node.(*ast.VarDeclStmt); !isVar && !a.storeScanBindsNoStorage(n) {
+				if _, isVar := node.(*ast.VarDeclStmt); !isVar && !a.storeScanBindsNoStorage(decl, n) {
 					ok = false
 					a.storeScanFillWhy = "L187"
 				}
@@ -363,12 +363,12 @@ func storeScanRootedAtFilled(value ast.Expr, lazy *lazyFilledLocalSet) bool {
 
 // storeScanBindsNoStorage: a destructuring bind whose value's type shares no storage (`slot,
 // found = probe(x.slots, ..)` binds two scalars): its binders alias nothing of the header.
-func (a *Analyzer) storeScanBindsNoStorage(stmt ast.Stmt) bool {
+func (a *Analyzer) storeScanBindsNoStorage(decl *ast.FuncDecl, stmt ast.Stmt) bool {
 	tb, ok := stmt.(*ast.TupleBindStmt)
 	if !ok || tb == nil || tb.ArgManifest || tb.Value == nil {
 		return false
 	}
-	t := a.exprType(tb.Value)
+	t := a.storeScanExprTypeOrNil(decl, tb.Value)
 	if t == nil {
 		if call, isCall := storeScanUnwrap(tb.Value).(*ast.CallExpr); isCall && call != nil {
 			t = a.storeScanCallReturnType(call)

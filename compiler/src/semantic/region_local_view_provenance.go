@@ -2,7 +2,6 @@ package semantic
 
 import (
 	"elisacore/src/ast"
-	"elisacore/src/lexer"
 	"fmt"
 	"os"
 	"reflect"
@@ -222,32 +221,10 @@ var storeScanReadOnlyMethods = map[string]bool{
 	"count": true, "len": true, "contains": true, "index_of": true, "is_empty": true, "as_sview": true,
 }
 
-// storeScanStaticType: the analyzed type of expr, or one derived from declarations (param or
-// literal-initialized local field chains, indexes into them, `.count`).
+// storeScanStaticType: the declaration-only type of expr (storeScanExprType), never the
+// expression types of a body another worker may or may not have analysed yet.
 func (a *Analyzer) storeScanStaticType(fn *ast.FuncDecl, expr ast.Expr) (Type, bool) {
-	if t, known := a.lookupExprType(expr); known && t != nil {
-		return t, true
-	}
-	// Comparisons and Boolean connectives produce a Boolean, independently of
-	// the storage read by their operands. Read-only callee copies have no body
-	// expression types, but must still distinguish these values from borrows.
-	if binary, ok := storeScanUnwrap(expr).(*ast.BinaryExpr); ok && binary != nil {
-		switch binary.Op {
-		case lexer.TOKEN_EQEQ, lexer.TOKEN_BANGEQ, lexer.TOKEN_LT, lexer.TOKEN_GT, lexer.TOKEN_LTEQ, lexer.TOKEN_GTEQ, lexer.TOKEN_AND, lexer.TOKEN_OR:
-			if boolean := a.namedTypes["bool"]; boolean != nil {
-				return boolean, true
-			}
-		}
-	}
-	if f, isField := expr.(*ast.FieldExpr); isField && f != nil && (f.Field == "count" || f.Field == "len") {
-		if t, ok := a.storeScanDeclTypeOf(fn, storeScanUnwrap(f.Object)); ok {
-			switch stripRefForBounds(t).(type) {
-			case *DArrayType, *ArrayType, *SViewType:
-				return a.namedTypes["usize"], a.namedTypes["usize"] != nil
-			}
-		}
-	}
-	return a.storeScanDeclTypeOf(fn, expr)
+	return a.storeScanExprType(fn, expr)
 }
 
 // storeScanIdentsNamed: the identifier nodes naming name in node (field selectors are not names).

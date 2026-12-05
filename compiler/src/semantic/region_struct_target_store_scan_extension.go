@@ -16,7 +16,7 @@ func (a *Analyzer) storeScanExtendArgMode(decl *ast.FuncDecl, arg ast.Expr, mode
 	if mode == storeNone {
 		return mode
 	}
-	t, known := a.lookupExprType(storeScanUnwrap(arg))
+	t, known := a.storeScanExprType(decl, storeScanUnwrap(arg))
 	if !known {
 		// The callee may not be typed yet: a field chain of a parameter or of an explicitly
 		// typed local still has its declared type.

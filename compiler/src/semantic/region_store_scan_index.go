@@ -320,6 +320,11 @@ type storeScanDeclIndex struct {
 	bodyIdentCounts map[string]int
 	kindScopes      *storeFlowKindScopes
 	paramAliases    map[storeScanAliasKey]storeScanAliasResult
+	// armBinders: each use of a match-arm binder, with the arm that binds it (storeScanArmBinderUse).
+	armBinders      map[*ast.Ident]storeScanArmBinding
+	armBindersReady bool
+	// declaredTypes memoizes storeScanExprType's top-level answers (declaration-only, so final).
+	declaredTypes map[ast.Expr]storeScanDeclaredType
 }
 
 // View-local scans inspect statements and calls, but never other expression
