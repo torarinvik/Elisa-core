@@ -62,7 +62,7 @@ func TestRegionStateBlockMutationAndBorrowedOwnershipRestore(t *testing.T) {
 	if caller[sym].Destroyed || !a.currentRegionsBorrowed {
 		t.Fatal("discarded block changed caller or lost borrowed ownership")
 	}
-	captured := a.analyzeBlockWithRegionCloneCapture(stmts, scope)
+	captured, _ := a.analyzeBlockWithRegionCloneCapture(stmts, scope)
 	if !captured[sym].Destroyed || caller[sym].Destroyed || !a.currentRegionsBorrowed {
 		t.Fatal("captured branch lost its own state or changed caller ownership")
 	}

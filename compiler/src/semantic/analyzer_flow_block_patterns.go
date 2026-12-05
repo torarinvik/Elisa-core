@@ -117,11 +117,13 @@ func (a *Analyzer) analyzeBlockWithRegionClone(stmts []ast.Stmt, scope *Scope) {
 // Region ownership is path-sensitive: restoring only the caller's state after a
 // branch used to erase `destroy`/`adopt` effects and could make a dead region look
 // live after control-flow joined.
-func (a *Analyzer) analyzeBlockWithRegionCloneCapture(stmts []ast.Stmt, scope *Scope) map[*Symbol]regionState {
+// The second result is the branch's view-provenance map at its fallthrough, which
+// the caller joins with its sibling paths (analyzer_flow_region_ref_join.go).
+func (a *Analyzer) analyzeBlockWithRegionCloneCapture(stmts []ast.Stmt, scope *Scope) (map[*Symbol]regionState, map[*Symbol]regionRefState) {
 	return a.analyzeBlockWithRegionScope(stmts, scope, true)
 }
 
-func (a *Analyzer) analyzeBlockWithRegionScope(stmts []ast.Stmt, scope *Scope, capture bool) map[*Symbol]regionState {
+func (a *Analyzer) analyzeBlockWithRegionScope(stmts []ast.Stmt, scope *Scope, capture bool) (map[*Symbol]regionState, map[*Symbol]regionRefState) {
 	savedRegions := a.currentRegions
 	savedRegionsBorrowed := a.currentRegionsBorrowed
 	savedRegionMarks := a.currentRegionMarks
@@ -140,7 +142,10 @@ func (a *Analyzer) analyzeBlockWithRegionScope(stmts []ast.Stmt, scope *Scope, c
 	a.currentPackedStoreResolutions = a.clonePackedStoreResolutions()
 	a.analyzeBlockInScope(stmts, scope)
 	var branchRegions map[*Symbol]regionState
+	var branchRegionRefs map[*Symbol]regionRefState
 	if capture {
+		// A read-only branch still shares its caller's map; the join only reads it.
+		branchRegionRefs = a.currentRegionRefs
 		// Captured branches remain independently mutable. A branch that wrote already
 		// owns its map; a read-only branch must detach before returning a snapshot.
 		if a.currentRegionsBorrowed {
@@ -158,7 +163,7 @@ func (a *Analyzer) analyzeBlockWithRegionScope(stmts []ast.Stmt, scope *Scope, c
 	a.currentPackedVariantViews = savedPackedVariantViews
 	a.currentPackedStores = savedPackedStores
 	a.currentPackedStoreResolutions = savedPackedStoreResolutions
-	return branchRegions
+	return branchRegions, branchRegionRefs
 }
 
 type affineFlowSnapshot struct {
@@ -169,6 +174,7 @@ type affineFlowSnapshot struct {
 	SpecializedValueTypes      map[*Symbol]Type
 	ValueBindings              map[*Symbol]ast.Expr
 	RangeFacts                 map[string]numRange
+	RegionRefs                 map[*Symbol]regionRefState
 	StorageViewDeps            map[*Symbol]storageViewDependencyState
 	AliasCarriers              map[string][]string
 	AliasCarrierFieldOverrides map[string]map[string][]string

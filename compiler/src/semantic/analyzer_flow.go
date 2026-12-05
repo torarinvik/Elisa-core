@@ -220,6 +220,8 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		entryRegions := a.cloneRegionStates()
 		var mergedAffine map[affineValueKey]affineValueState
 		regionBranches := make([]map[*Symbol]regionState, 0, len(n.Elifs)+2)
+		entryRegionRefs := a.currentRegionRefs
+		regionRefPaths := make([]map[*Symbol]regionRefState, 0, len(n.Elifs)+2)
 		constantCondition, conditionIsConstant := a.evalConstBoolExpr(n.Cond)
 		mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 		mergedStorageViewDeps := a.cloneStorageViewDeps()
@@ -239,6 +241,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			survivorBranches = append(survivorBranches, thenSurvivors)
 			mergedAffine = mergeAffineValueStates(mergedAffine, thenSnapshot.Affine)
 			regionBranches = append(regionBranches, thenSnapshot.Regions)
+			regionRefPaths = append(regionRefPaths, thenSnapshot.RegionRefs)
 			mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, thenSnapshot.BorrowedOwnerRefs)
 			mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, thenSnapshot.StorageViewDeps)
 			mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, thenSnapshot.AliasCarriers, thenSnapshot.AliasCarrierFieldOverrides)
@@ -259,6 +262,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				survivorBranches = append(survivorBranches, elifSurvivors)
 				mergedAffine = mergeAffineValueStates(mergedAffine, elifSnapshot.Affine)
 				regionBranches = append(regionBranches, elifSnapshot.Regions)
+				regionRefPaths = append(regionRefPaths, elifSnapshot.RegionRefs)
 				mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, elifSnapshot.BorrowedOwnerRefs)
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elifSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elifSnapshot.AliasCarriers, elifSnapshot.AliasCarrierFieldOverrides)
@@ -276,6 +280,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				survivorBranches = append(survivorBranches, elseSurvivors)
 				mergedAffine = mergeAffineValueStates(mergedAffine, elseSnapshot.Affine)
 				regionBranches = append(regionBranches, elseSnapshot.Regions)
+				regionRefPaths = append(regionRefPaths, elseSnapshot.RegionRefs)
 				mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, elseSnapshot.BorrowedOwnerRefs)
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elseSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elseSnapshot.AliasCarriers, elseSnapshot.AliasCarrierFieldOverrides)
@@ -292,6 +297,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				survivorBranches = append(survivorBranches, elseSurvivors)
 				mergedAffine = mergeAffineValueStates(mergedAffine, elseSnapshot.Affine)
 				regionBranches = append(regionBranches, elseSnapshot.Regions)
+				regionRefPaths = append(regionRefPaths, elseSnapshot.RegionRefs)
 				mergedBorrowedOwnerRefs = mergeBorrowedOwnerRefBindings(mergedBorrowedOwnerRefs, elseSnapshot.BorrowedOwnerRefs)
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elseSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elseSnapshot.AliasCarriers, elseSnapshot.AliasCarrierFieldOverrides)
@@ -304,6 +310,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		if len(n.Else) == 0 {
 			if !conditionIsConstant || !constantCondition {
 				regionBranches = append(regionBranches, entryRegions)
+				regionRefPaths = append(regionRefPaths, entryRegionRefs)
 				functionValueBranches = append(functionValueBranches, a.currentFunctionValues)
 				specializedValueTypeBranches = append(specializedValueTypeBranches, a.currentSpecializedValueTypes)
 				rangeBranches = append(rangeBranches, entryRangeFacts)
@@ -321,6 +328,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.errorf(n.Pos(), "region %q is destroyed on some control-flow paths and remains live on others; consume it consistently before the paths join", sym.Name)
 		}
 		a.currentRegions = joinedRegions
+		a.joinCurrentRegionRefs(regionRefPaths)
 		a.currentRegionsBorrowed = false
 		a.currentAffineValues = mergedAffine
 		a.currentBorrowedOwnerRefs = mergedBorrowedOwnerRefs
@@ -405,6 +413,10 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		a.activeOuterLoopInvariants = a.activeOuterLoopInvariants[:outerBase]
 		a.loopDepth--
 		a.checkStorageViewLoopBackEdge(bodySnapshot.StorageViewDeps, blockDefinitelyExits(n.Body))
+		// A literal-false body is checked but never runs, so it cannot taint a view.
+		if cond, literal := n.Cond.(*ast.BoolLit); !literal || cond.Value {
+			a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
+		}
 		if cond, literal := n.Cond.(*ast.BoolLit); !literal || cond.Value {
 			mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 			mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)

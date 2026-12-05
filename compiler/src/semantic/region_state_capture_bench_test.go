@@ -26,7 +26,7 @@ func TestRegionStateCaptureKeepsCallerAndBranchIsolated(t *testing.T) {
 		analyzerFunctionRegionState: analyzerFunctionRegionState{
 			currentRegions: caller,
 		}}
-	branch := a.analyzeBlockWithRegionCloneCapture(nil, scope)
+	branch, _ := a.analyzeBlockWithRegionCloneCapture(nil, scope)
 	branch[sym] = regionState{Generation: 1, Destroyed: true}
 	if caller[sym].Destroyed {
 		t.Fatal("branch changed caller")
