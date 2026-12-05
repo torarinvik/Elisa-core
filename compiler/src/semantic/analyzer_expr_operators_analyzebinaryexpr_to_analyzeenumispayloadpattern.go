@@ -257,11 +257,17 @@ func (a *Analyzer) analyzeShortCircuitChain(expr *ast.BinaryExpr) Type {
 	}
 	left := valueContextOperandType(a.analyzeExpr(first))
 	scope := NewScope(a.currentScope)
+	restoreIndexBounds := a.saveIndexBoundsForShortCircuit()
+	defer restoreIndexBounds()
 	previous := first
 	for i := len(chain) - 1; i >= 0; i-- {
 		node := chain[i]
 		if a.shortCircuitStablePredicate(previous) {
 			a.recordSMTAssertFactInScope(scope, smtFactExprForCondition(previous, expr.Op == lexer.TOKEN_AND))
+			// The right operand runs only when this operand decided nothing, so its
+			// index bounds hold there: `i < xs.count and xs[i]`, and the range guard
+			// `not (0 <= k and k < n) or P` of a bounded quantifier.
+			a.applyIndexBoundsFactsForCondition(previous, expr.Op == lexer.TOKEN_AND)
 		}
 		right := valueContextOperandType(a.analyzeExprInScope(node.Right, scope))
 		if !IsBoolType(left) || !IsBoolType(right) {

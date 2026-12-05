@@ -276,6 +276,37 @@ func (a *Analyzer) sliceSourceWritable(source ast.Expr) bool {
 	return a.mutationPathWritable(source)
 }
 
+// saveIndexBoundsForShortCircuit keeps the index facts a logical chain adds to its
+// right operands inside that chain. The returned function restores the outer facts,
+// minus any that a write inside the chain invalidated.
+func (a *Analyzer) saveIndexBoundsForShortCircuit() func() {
+	savedIndexBounds, savedIndexBoundsShared := a.currentIndexBounds, a.indexBoundsShared
+	savedBoundEqual, savedBoundEqualShared := a.currentBoundEqual, a.boundEqualShared
+	a.indexBoundsShared, a.boundEqualShared = true, true
+	return func() {
+		chainIndexBounds, chainBoundEqual := a.currentIndexBounds, a.currentBoundEqual
+		a.currentIndexBounds, a.indexBoundsShared = savedIndexBounds, savedIndexBoundsShared
+		a.currentBoundEqual, a.boundEqualShared = savedBoundEqual, savedBoundEqualShared
+		for name, fact := range savedIndexBounds {
+			if survived, ok := chainIndexBounds[name]; !ok || survived != fact {
+				a.ownIndexBounds()
+				delete(a.currentIndexBounds, name)
+			}
+		}
+		for key, neighbors := range savedBoundEqual {
+			for neighbor := range neighbors {
+				if !chainBoundEqual[key][neighbor] {
+					a.ownBoundEqual()
+					delete(a.currentBoundEqual[key], neighbor)
+				}
+			}
+			if len(a.currentBoundEqual[key]) == 0 {
+				delete(a.currentBoundEqual, key)
+			}
+		}
+	}
+}
+
 func (a *Analyzer) applyIndexBoundsFactsForCondition(cond ast.Expr, truthy bool) {
 	a.collectBoundEqualitiesForCondition(cond, truthy)
 	facts := indexBoundsFactsForCondition(cond, truthy)
