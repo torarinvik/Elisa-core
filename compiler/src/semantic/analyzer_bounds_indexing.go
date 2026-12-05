@@ -276,6 +276,22 @@ func (a *Analyzer) sliceSourceWritable(source ast.Expr) bool {
 	return a.mutationPathWritable(source)
 }
 
+// rangeEndIndexUpperBound is the upper bound a `0..<end` loop variable inherits. For
+// `end = x + 1` with a proven `x < bound`, the variable is at most x, so it is below
+// bound too; x + 1 cannot overflow because x is below a container length.
+func (a *Analyzer) rangeEndIndexUpperBound(end ast.Expr) string {
+	if sum, ok := stripOptimizationParens(end).(*ast.BinaryExpr); ok && sum != nil && sum.Op == lexer.TOKEN_PLUS {
+		if one, constant := a.constIntValue(sum.Right); constant && one == 1 {
+			if last, isName := stripOptimizationParens(sum.Left).(*ast.Ident); isName && last != nil {
+				if fact, known := a.currentIndexBounds[last.Name]; known && fact.Upper != "" {
+					return fact.Upper
+				}
+			}
+		}
+	}
+	return optimizationExprString(end)
+}
+
 // saveIndexBoundsForShortCircuit keeps the index facts a logical chain adds to its
 // right operands inside that chain. The returned function restores the outer facts,
 // minus any that a write inside the chain invalidated.
