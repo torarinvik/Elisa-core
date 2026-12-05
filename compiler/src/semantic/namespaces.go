@@ -528,6 +528,11 @@ func (a *Analyzer) usingAmbiguityMatches(name string) []string {
 			return nil
 		}
 	}
+	// A declaration on the lexical chain or a selective import comes before
+	// every wildcard import, so the wildcards cannot be ambiguous then.
+	if _, winner, ok := a.lookupVisibleGlobal(name); ok && !a.nameComesFromWildcard(name, winner) {
+		return nil
+	}
 	seen := map[string]bool{}
 	matches := make([]string, 0, 2)
 	for _, usingName := range a.currentUsings {
@@ -548,6 +553,17 @@ func (a *Analyzer) usingAmbiguityMatches(name string) []string {
 		return matches
 	}
 	return nil
+}
+
+// nameComesFromWildcard reports whether candidate is the bare name read
+// through one of the current wildcard imports.
+func (a *Analyzer) nameComesFromWildcard(name, candidate string) bool {
+	for _, usingName := range a.currentUsings {
+		if joinQualifiedName(usingName, name) == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) withResolutionContext(namespace string, usings []string, fn func()) {

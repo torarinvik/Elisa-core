@@ -83,13 +83,15 @@ func (a *Analyzer) buildVisibleNameCandidates(namespace, name string) []string {
 			lexical = ""
 		}
 	}
-	for _, usingName := range a.currentUsings {
-		candidates = append(candidates, joinQualifiedName(usingName, name))
-	}
+	// Declarations on the lexical chain, the top level included, come before
+	// imports; a selective import comes before a wildcard one.
+	candidates = append(candidates, name)
 	if target, ok := a.importAliases[name]; ok {
 		candidates = append(candidates, target)
 	}
-	candidates = append(candidates, name)
+	for _, usingName := range a.currentUsings {
+		candidates = append(candidates, joinQualifiedName(usingName, name))
+	}
 	return dedupeQualifiedNames(candidates)
 }
 
@@ -126,11 +128,7 @@ func (a *Analyzer) typeSuppliedByTwoUsings(name, candidate string) bool {
 	if strings.Contains(name, ".") || len(a.currentUsings) < 2 {
 		return false
 	}
-	fromUsing := false
-	for _, usingName := range a.currentUsings {
-		fromUsing = fromUsing || joinQualifiedName(usingName, name) == candidate
-	}
-	if !fromUsing {
+	if !a.nameComesFromWildcard(name, candidate) {
 		return false
 	}
 	for _, usingName := range a.currentUsings {
