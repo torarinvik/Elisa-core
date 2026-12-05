@@ -3374,3 +3374,37 @@ This is sugar for the explicit region-plus-`in` shape:
 - `owner` is bound inside the body as a `mutable Arena&`
 - allocation ownership stays visible at the statement boundary
 - the lower-level `region` and `in` forms remain available when tests or runtime code need to inspect or control the pieces separately
+
+## Optional borrows and references to optional cells
+
+`T&?` is an optional borrow: maybe a reference to a `T`. The suffixes read left to right, so
+`mutable darray[usize]&?` is a mutable borrow of a `darray[usize]` that may be absent.
+
+`T?&` is rejected with:
+
+```text
+`?&` is not a type suffix: write `&?` for an optional borrow (`T&?`, a reference that may be null)
+```
+
+Sometimes you want the opposite: a reference that is always there, to a place that holds an
+optional value. Write it with parentheses, `(T?)&`. The parentheses make the order explicit:
+first `T?`, an optional `T`, then `&`, a borrow of it.
+
+```elisa
+struct Ledger:
+    count: i64
+
+global mutable ledger: Ledger? = null
+
+def maybe_count(value: Ledger&?) -> i64:     # the reference may be null
+    if value is present:
+        return present.count
+    return 0
+
+def cell_is_set(cell: (Ledger?)&) -> bool:   # the reference is never null; the value may be
+    return cell != null
+```
+
+`maybe_count` receives either a pointer to a `Ledger` or nothing. `cell_is_set` always
+receives a pointer, to storage such as the global `ledger` above, and that storage may hold no
+value.

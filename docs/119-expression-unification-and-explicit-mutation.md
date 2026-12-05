@@ -151,6 +151,12 @@ lo, hi =
 
 1. **Locals die at block end.** Bindings introduced inside the block are scoped to it.
    Shadowing an outer name is legal (existing Elisa block-scoping semantics).
+   A shadowing declaration must carry a written type (`name: T = value`). An untyped
+   `name = value` in a nested block, where `name` already names an outer local or
+   parameter, is an error: it reads like an update but would leave the outer variable
+   unchanged. Write `name <- value` to update the outer variable, or give the new local a
+   type to shadow it on purpose. Loop-header and pattern bindings are new bindings and may
+   shadow freely.
 2. **Outer variables are read-only inside a value block.** Any mutation of a
    non-block-local — direct (`outer <- …`, `outer.field <- …`, `outer[i] <- …`,
    `outer.push(…)`) or through a call (passing a non-block-local as `mutable T&`) —
