@@ -1,9 +1,6 @@
 # 129 — Which declaration a name means when imports are involved
 
-> Status: **rule, decided.** Stage0 does not follow it everywhere yet: in a type position it
-> prefers an import over a top-level declaration, it does not prefer a selective import over a
-> wildcard import, and it reads a default argument where the function is called. Those are
-> bugs to fix. Stage1 documents the same rule in
+> Status: **rule, implemented in both compilers.** Stage1 documents the same rule in
 > docs/language/types_and_control_flow/imports.md.
 
 A name such as `Mode` can be declared in several places and also brought in by imports:
