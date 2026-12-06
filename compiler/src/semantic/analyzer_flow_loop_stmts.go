@@ -385,6 +385,7 @@ func (a *Analyzer) analyzeForStmt(stmt *ast.ForStmt) {
 	a.activeOuterLoopInvariants = a.activeOuterLoopInvariants[:outerInvariantBase]
 	a.loopDepth--
 	a.checkStorageViewLoopBackEdge(bodySnapshot.StorageViewDeps, blockDefinitelyExits(stmt.Body))
+	a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
 	if !emptyRange {
 		mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 		mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)

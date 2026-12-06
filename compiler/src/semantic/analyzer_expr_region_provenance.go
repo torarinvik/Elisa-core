@@ -369,6 +369,16 @@ unwrapped:
 		return a.regionRefStateForRecoveredExpr(n.Value, n.Fallback)
 	case *ast.GetExpr:
 		return a.regionRefStateForRecoveredExpr(n.Value, n.Fallback)
+	case *ast.MatchExpr:
+		return a.regionRefStateForMatchArms(n)
+	case *ast.ExprBlock:
+		// A value block yields its tail value (a `match` written as a binding's value is one).
+		// The tail is resolved in the enclosing scope, so a block with its own statements
+		// (which could shadow what the tail reads) is not traced.
+		if len(n.Stmts) != 0 {
+			return regionRefState{}, false
+		}
+		return a.regionRefStateForExpr(n.Value)
 	case *ast.TernaryExpr:
 		left, leftOK := a.regionRefStateForExpr(n.Value)
 		right, rightOK := a.regionRefStateForExpr(n.Alt)
