@@ -150,3 +150,94 @@ def main() -> i32:
     pick().i32()
 `, "33")
 }
+
+func TestDefaultReadsWildcardImportWhereDeclared(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Storage:
+    module Views:
+        public:
+            const enum Mode of i64:
+                High = 3
+
+    using Views as Short
+    using Short
+
+    def level(value: i64 = Mode.High.i64()) -> i64:
+        value
+
+def main() -> i32:
+    Storage::level().i32()
+`, "3")
+}
+
+func TestDefaultModuleEnumBeatsImports(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module SelectiveSource:
+    public:
+        const enum Mode of i64:
+            High = 33
+            OnlyS = 133
+module WildcardSource:
+    public:
+        const enum Mode of i64:
+            High = 44
+            OnlyW = 144
+module Outer:
+    const enum Mode of i64:
+        High = 11
+        OnlyL = 111
+    using SelectiveSource::Mode
+    using WildcardSource
+    def pick(value: i64 = Mode.High.i64()) -> i64:
+        value
+def main() -> i32:
+    Outer::pick().i32()
+`, "11")
+}
+
+func TestDefaultEnclosingEnumBeatsImports(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module SelectiveSource:
+    public:
+        const enum Mode of i64:
+            High = 33
+            OnlyS = 133
+module WildcardSource:
+    public:
+        const enum Mode of i64:
+            High = 44
+            OnlyW = 144
+module Outer:
+    const enum Mode of i64:
+        High = 22
+        OnlyE = 122
+    module Inner:
+        using SelectiveSource::Mode
+        using WildcardSource
+        def pick(value: i64 = Mode.High.i64()) -> i64:
+            value
+def main() -> i32:
+    Outer::Inner::pick().i32()
+`, "22")
+}
+
+func TestDefaultSelectiveImportBeatsWildcard(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module SelectiveSource:
+    public:
+        const enum Mode of i64:
+            High = 33
+            OnlyS = 133
+module WildcardSource:
+    public:
+        const enum Mode of i64:
+            High = 44
+            OnlyW = 144
+using SelectiveSource::Mode
+using WildcardSource
+def pick(value: i64 = Mode.High.i64()) -> i64:
+    value
+def main() -> i32:
+    pick().i32()
+`, "33")
+}

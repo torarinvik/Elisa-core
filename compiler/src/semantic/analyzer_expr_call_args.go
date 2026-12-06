@@ -187,7 +187,7 @@ func (a *Analyzer) fillMissingDefaultCallArgs(expr *ast.CallExpr, ft *FuncType, 
 				ok = false
 				continue
 			}
-			a.qualifyDefaultArgPaths(defaultExpr, privateOwnerNamespace(ft.Name), ft.ExplicitParamNames)
+			a.qualifyDefaultArgPaths(defaultExpr, privateOwnerNamespace(ft.Name), nil, ft.ExplicitParamNames)
 			ordered[i] = defaultExpr
 			if i < len(filled) {
 				filled[i] = true

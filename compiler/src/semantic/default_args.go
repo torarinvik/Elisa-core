@@ -368,6 +368,7 @@ func (a *Analyzer) validateExpandedFuncParamDefaults(name string, specs []explic
 		if !valid {
 			continue
 		}
+		a.qualifyDeclaredDefault(param.DefaultValue, spec, specs)
 		defaultExprs[i] = param.DefaultValue
 		hasDefaults[i] = true
 	}
@@ -434,4 +435,19 @@ func (a *Analyzer) validateParamDefaultExpr(expr ast.Expr, expected Type) bool {
 		return false
 	}
 	return true
+}
+
+// qualifyDeclaredDefault spells the default's path roots as the full names
+// they have where the function is declared, imports included, so a call from
+// another module reads the same declarations.
+func (a *Analyzer) qualifyDeclaredDefault(expr ast.Expr, spec explicitParamSpec, specs []explicitParamSpec) {
+	params := make([]string, 0, len(specs))
+	for _, other := range specs {
+		params = append(params, other.Decl.Name)
+	}
+	namespace, usings := a.currentNamespace, a.currentUsings
+	if spec.DefaultNamespace != "" || len(spec.DefaultUsings) != 0 {
+		namespace, usings = spec.DefaultNamespace, spec.DefaultUsings
+	}
+	a.qualifyDefaultArgPaths(expr, namespace, usings, params)
 }

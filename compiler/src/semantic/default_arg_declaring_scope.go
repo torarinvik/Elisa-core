@@ -14,10 +14,11 @@ import (
 // first segment of every qualified path in such a copy to the full name it has
 // where the function is declared, so the caller reads the same declaration.
 
-// qualifyDefaultArgPaths rewrites the copy expr of a default declared in
-// namespace. Names in params are the function's own parameters and stay as
-// written.
-func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, params []string) {
+// qualifyDefaultArgPaths rewrites expr, a default declared in namespace with
+// the wildcard imports usings. It runs on the declaration once it has been
+// checked there, and again on each copy a call makes. Names in params are the
+// function's own parameters and stay as written.
+func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, usings []string, params []string) {
 	if a == nil || expr == nil {
 		return
 	}
@@ -30,7 +31,11 @@ func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, param
 		if shadowed[root] {
 			return
 		}
-		if canonical, found := a.declaringScopePathRoot(namespace, root); found && canonical != root {
+		canonical, found := a.declaringScopePathRoot(namespace, root)
+		if !found {
+			canonical, found = a.importedPathRoot(usings, root)
+		}
+		if found && canonical != root {
 			path.Name = joinQualifiedName(canonical, rest)
 		}
 	})
@@ -60,6 +65,31 @@ func (a *Analyzer) declaringScopePathRoot(namespace, root string) (string, bool)
 			return "", false
 		}
 	}
+}
+
+// importedPathRoot resolves a first segment that no declaration on the
+// lexical chain has: a selective import first, then a wildcard import when
+// exactly one of usings supplies the name.
+func (a *Analyzer) importedPathRoot(usings []string, root string) (string, bool) {
+	if target, found := a.importAliases[root]; found {
+		return target, true
+	}
+	supplied := ""
+	for _, usingName := range usings {
+		candidate := joinQualifiedName(usingName, root)
+		_, isType := a.namedTypes[candidate]
+		isGlobal := false
+		if a.globalScope != nil {
+			_, isGlobal = a.globalScope.Lookup(candidate)
+		}
+		if (isType || isGlobal) && candidate != supplied {
+			if supplied != "" {
+				return "", false
+			}
+			supplied = candidate
+		}
+	}
+	return supplied, supplied != ""
 }
 
 // visitDefaultArgPathRoots calls visit for every identifier that starts a
