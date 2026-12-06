@@ -110,8 +110,17 @@ match node:
 
 ### 2.3 Refinement binding outside `match`
 
-`if EXPR is PATTERN:` (docs/80) is the one-armed form — refine-and-bind without a full
-`match`. It shares the pattern grammar above:
+`if EXPR is TARGET:` (docs/80) is the one-armed form — refine-and-bind without a full
+`match`. Its target is a test, not every pattern above:
+
+- a variant or struct pattern, whose payload names bind (`Expr.Binary(l, op, r)`);
+- a type, variant or comparable value (`is Expr.Int`, `is i64`, `is null`);
+- a bare lowercase name, which binds an optional's payload (docs/80);
+- a bracketed list of alternatives, `is [A | B | C]` (docs/18).
+
+List and tuple patterns are `match`-only. `[...]` after `is` is always the alternative list,
+so `value is [x]` tests against a type named `x` and is refused when there is none; write a
+`match` arm `[x]:` to destructure a sequence.
 
 ```
 if node is Expr.Binary(l, op, r):
@@ -123,7 +132,7 @@ if node is Expr.Binary(l, op, r):
 ## 3. Where patterns are accepted
 
 - `match` statements and match-expressions.
-- `if … is PATTERN:` / `value in store is PATTERN:` refinement binds.
+- `if … is TARGET:` / `value in store is TARGET:` refinement binds (the test targets of §2.3).
 - `expect let PATTERN = …` and `catch` arms (error-set patterns; `error e:` catch-all).
 - `for PATTERN in …` destructuring (tuple/list binding positions).
 
