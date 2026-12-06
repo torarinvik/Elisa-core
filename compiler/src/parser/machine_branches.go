@@ -375,9 +375,19 @@ func (p *Parser) desugarMachine(pos lexer.Pos, suffix string, input, cond, yield
 	if loopCond == nil {
 		loopCond = &ast.BoolLit{Position: pos, Value: true}
 	}
-	loopBody := []ast.Stmt{
-		&ast.VarDeclStmt{Position: pos, Name: inputVar, Value: input},
+	// The input is read once per step. When no arm reads it (no literal, range or input
+	// binder), the step still evaluates it for its effects but binds nothing: a binding of
+	// `machine over rows` would hold a borrow of rows across every arm body, which may
+	// mutate the roots it drives.
+	inputRead := false
+	for i := range arms {
+		inputRead = inputRead || len(arms[i].inputs) > 0 || len(arms[i].inputRanges) > 0 || arms[i].inputBind != ""
 	}
+	var readInput ast.Stmt = &ast.DiscardStmt{Position: pos, Value: input}
+	if inputRead {
+		readInput = &ast.VarDeclStmt{Position: pos, Name: inputVar, Value: input}
+	}
+	loopBody := []ast.Stmt{readInput}
 	// The coverage obligation reads the input's resolved type (docs/125 §9): it sits after
 	// the input var decl so `input` is analyzed first, and carries no runtime effect.
 	if len(coverageStates) > 0 {
