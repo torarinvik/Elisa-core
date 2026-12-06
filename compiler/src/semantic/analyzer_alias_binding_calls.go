@@ -289,7 +289,13 @@ func (a *Analyzer) liveAliasAccessStateForArg(root string, arg ast.Expr) aliasAc
 		return aliasAccessState{}
 	}
 	state := a.currentAliasAccesses[root]
-	if sym := a.aliasBindingSymbolForExpr(arg); sym != nil {
+	// `&r` passes the reference slot r itself: the callee reaches r's target only through r,
+	// so r's own borrow is discounted the same as for a bare `r`.
+	owner := arg
+	if addressOf, ok := stripOptimizationParens(arg).(*ast.AddrOfExpr); ok && addressOf != nil {
+		owner = addressOf.Operand
+	}
+	if sym := a.aliasBindingSymbolForExpr(owner); sym != nil {
 		if binding, ok := a.currentAliasBindings[sym]; ok {
 			for _, bound := range binding.Roots {
 				if bound == root {
