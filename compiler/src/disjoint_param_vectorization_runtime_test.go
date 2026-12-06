@@ -112,7 +112,7 @@ def build_aliased() -> f64:
     c: mutable darray[f64] = []
     for i in 0..<2051:
         c.push(i.f64() + 0.25)
-    axpy_aliased(&c, &c)
+    axpy_aliased(&c, &c) can Unsafe.Alias
     return checksum(c)
 
 # Forwarder: passes its own params straight to the kernel. The interprocedural fixpoint must
@@ -144,7 +144,7 @@ def build_aliased_stencil() -> f64:
     c: mutable darray[f64] = []
     for i in 0..<1027:
         c.push((i.f64() + 3.0) * 0.75)
-    aliased_stencil(&c, &c)
+    aliased_stencil(&c, &c) can Unsafe.Alias
     return checksum(c)
 
 def build_fluid_frame() -> f64:
