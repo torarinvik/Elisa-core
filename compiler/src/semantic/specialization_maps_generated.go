@@ -131,6 +131,7 @@ var specializationOpaqueMapFields = [...]string{
 	"loopRepeatReported",
 	"loweredInitCalls",
 	"moduleAliasPaths",
+	"moduleAliasWritten",
 	"moduleAliases",
 	"mutableBorrowCapabilityMemo",
 	"mutableGlobalBorrowAssignRefs",

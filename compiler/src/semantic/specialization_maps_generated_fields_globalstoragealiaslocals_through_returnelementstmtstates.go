@@ -80,6 +80,9 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 	case "moduleAliasPaths":
 		dst.moduleAliasPaths = maps.Clone(src.moduleAliasPaths)
 		return true
+	case "moduleAliasWritten":
+		dst.moduleAliasWritten = maps.Clone(src.moduleAliasWritten)
+		return true
 	case "moduleAliases":
 		dst.moduleAliases = maps.Clone(src.moduleAliases)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 		return true
 	case "returnElementStmtStates":
 		dst.returnElementStmtStates = maps.Clone(src.returnElementStmtStates)
-		return true
-	case "returnElementStmtUnknown":
-		dst.returnElementStmtUnknown = maps.Clone(src.returnElementStmtUnknown)
 		return true
 	default:
 		return false

@@ -3,6 +3,7 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/easm"
+	"elisacore/src/lexer"
 	"sync/atomic"
 )
 
@@ -562,6 +563,9 @@ type Analyzer struct {
 	importAliases               map[string]string
 	moduleAliases               map[string]string
 	moduleAliasPaths            map[string]moduleAliasPath
+	// moduleAliasWritten is where each module alias is first declared, so a module
+	// path read before it in the same file does not see it (aliasNamedByAliasTarget).
+	moduleAliasWritten map[string]lexer.Pos
 	// visibleAliasGen counts alias registrations (invalidates visibleCandidates).
 	visibleAliasGen   int
 	visibleCandidates visibleCandidateCache

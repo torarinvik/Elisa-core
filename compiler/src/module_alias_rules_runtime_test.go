@@ -222,3 +222,32 @@ def main() -> i32:
     Scope::pick().i32()
 `, "34")
 }
+
+// An alias written before a module path shadows a module of the same name in
+// it, as it does in an expression: `P::Inner` below names `Parent::Inner`, not
+// the top-level module `P`'s `Inner`.
+func TestAliasTargetReadsAnEarlierAliasBeforeAModule(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module Parent:
+    public:
+        module Inner:
+            public:
+                module Deep:
+                    public:
+                        def deep_load() -> i64:
+                            return 41
+
+module P:
+    public:
+        module Inner:
+            public:
+                def shallow_load() -> i64:
+                    return 7
+
+using Parent as P
+using P::Inner as PI
+
+def main() -> i32:
+    PI::Deep::deep_load().i32() + P::Inner::Deep::deep_load().i32() - 40
+`, "42")
+}

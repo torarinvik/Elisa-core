@@ -187,13 +187,13 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 		case usingDecl.Alias != "":
 			a.registerModuleAlias(usingDecl, namespace)
 		case usingDecl.Member != "":
-			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
+			path := moduleAliasPath{scope: namespace, name: usingDecl.Name, written: usingDecl.Pos()}
 			if _, existed := a.importAliasIn(namespace, usingDecl.Member); !existed {
 				a.setImportAlias(namespace, usingDecl.Member, joinQualifiedName(a.resolveUsingPath(path), usingDecl.Member))
 			}
 			*deferredMembers = append(*deferredMembers, deferredUsingMember{member: usingDecl.Member, scope: namespace, pos: usingDecl.Pos(), path: path, isUsing: true})
 		default:
-			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
+			path := moduleAliasPath{scope: namespace, name: usingDecl.Name, written: usingDecl.Pos()}
 			blockUsings = append(blockUsings, a.resolveUsingPath(path))
 			blockPaths = append(blockPaths, path)
 		}
@@ -226,7 +226,7 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 		case *ast.ImportDecl:
 			// The source module is a module path, read nearest module first like the
 			// source of `using Module::name`.
-			path := moduleAliasPath{scope: namespace, name: n.Module}
+			path := moduleAliasPath{scope: namespace, name: n.Module, written: n.Pos()}
 			for _, name := range n.Names {
 				if name == "" {
 					continue
@@ -308,7 +308,7 @@ func (a *Analyzer) registerUsingMember(n *ast.UsingDecl, namespace string) {
 	if a == nil || n == nil || n.Member == "" {
 		return
 	}
-	target := joinQualifiedName(a.resolveUsingPath(moduleAliasPath{scope: namespace, name: n.Name}), n.Member)
+	target := joinQualifiedName(a.resolveUsingPath(moduleAliasPath{scope: namespace, name: n.Name, written: n.Pos()}), n.Member)
 	if existing, ok := a.importAliasIn(namespace, n.Member); ok && existing != target {
 		a.errorf(n.Pos(), "conflicting using: %q is already brought in as %q, cannot also bring it as %q", n.Member, existing, target)
 		return
@@ -319,6 +319,9 @@ func (a *Analyzer) registerUsingMember(n *ast.UsingDecl, namespace string) {
 type moduleAliasPath struct {
 	scope string
 	name  string
+	// written is where the `using` or `import` that reads this path is written.
+	// An alias declared after it in the same file does not apply to it.
+	written lexer.Pos
 }
 
 func (a *Analyzer) indexUnconditionalModuleNames(decls []ast.Decl, namespace string) {
@@ -377,7 +380,7 @@ func (a *Analyzer) resolveModuleAliasPath(path moduleAliasPath) string {
 // `using Views as Short` imports `Views::Count`.
 func (a *Analyzer) resolveUsingPath(path moduleAliasPath) string {
 	root, suffix, _ := strings.Cut(path.name, ".")
-	if key, ok := a.aliasNamedByAliasTarget(path.scope, root); ok {
+	if key, ok := a.aliasNamedByAliasTarget(path.scope, root, path.written); ok {
 		if target, found := a.moduleAliasAt(key); found {
 			return joinQualifiedName(target, suffix)
 		}
@@ -396,24 +399,38 @@ func (a *Analyzer) lookupModuleAliasTarget(namespace, name string) (string, bool
 	return a.moduleAliases[key], true
 }
 
-// aliasNamedByAliasTarget finds the alias that the first segment of an alias
-// target names, if any. The target is read nearest module first, and in each
-// module a module of that name comes before an alias of it: modules are all
-// known before any alias is registered, so the answer does not depend on the
-// order in which aliases are written.
-func (a *Analyzer) aliasNamedByAliasTarget(namespace, root string) (string, bool) {
+// aliasNamedByAliasTarget finds the alias that the first segment of a module
+// path names, if any. The path is read nearest module first, the same way a
+// qualified name in an expression is: in each module an alias of the name
+// comes before a module of it, so `using Parent as P` beside `module P` makes
+// `P::Inner` mean `Parent::Inner`. An alias written after the path in the same
+// file does not apply yet, so `using Second as First` before
+// `using ForwardBase as Second` still names the module `Second`, however many
+// times the declarations are read.
+func (a *Analyzer) aliasNamedByAliasTarget(namespace, root string, written lexer.Pos) (string, bool) {
 	for scope := namespace; ; scope = privateOwnerNamespace(scope) {
 		key := joinQualifiedName(scope, root)
-		if a.declaredModules[key] {
-			return "", false
-		}
-		if _, found := a.moduleAliases[key]; found {
+		if _, found := a.moduleAliases[key]; found && a.aliasWrittenBefore(key, written) {
 			return key, true
 		}
-		if scope == "" {
+		if a.declaredModules[key] || scope == "" {
 			return "", false
 		}
 	}
+}
+
+// aliasWrittenBefore reports whether the alias stored at key is written before
+// position written. Positions in different files, or a path with no position,
+// do not order the two, so the alias applies.
+func (a *Analyzer) aliasWrittenBefore(key string, written lexer.Pos) bool {
+	declared, ok := a.moduleAliasWritten[key]
+	if !ok || written.File == "" || declared.File != written.File {
+		return true
+	}
+	if declared.Line != written.Line {
+		return declared.Line < written.Line
+	}
+	return declared.Col < written.Col
 }
 
 // registerModuleAlias retains the original lexical target until active module
@@ -425,9 +442,9 @@ func (a *Analyzer) registerModuleAlias(n *ast.UsingDecl, namespace string) {
 	if a.moduleAliases == nil {
 		a.moduleAliases = make(map[string]string)
 	}
-	path := moduleAliasPath{scope: namespace, name: n.Name}
+	path := moduleAliasPath{scope: namespace, name: n.Name, written: n.Pos()}
 	root, suffix, qualified := strings.Cut(n.Name, ".")
-	if key, ok := a.aliasNamedByAliasTarget(namespace, root); ok {
+	if key, ok := a.aliasNamedByAliasTarget(namespace, root, n.Pos()); ok {
 		if pending, exists := a.moduleAliasPaths[key]; exists {
 			path = pending
 		} else {
@@ -436,6 +453,7 @@ func (a *Analyzer) registerModuleAlias(n *ast.UsingDecl, namespace string) {
 		if qualified {
 			path.name = joinQualifiedName(path.name, suffix)
 		}
+		path.written = n.Pos()
 	}
 	key := joinQualifiedName(namespace, n.Alias)
 	target := a.resolveModuleAliasPath(path)
@@ -453,6 +471,12 @@ func (a *Analyzer) registerModuleAlias(n *ast.UsingDecl, namespace string) {
 	}
 	a.moduleAliasPaths[key] = path
 	a.moduleAliases[key] = target
+	if a.moduleAliasWritten == nil {
+		a.moduleAliasWritten = make(map[string]lexer.Pos)
+	}
+	if _, recorded := a.moduleAliasWritten[key]; !recorded {
+		a.moduleAliasWritten[key] = n.Pos()
+	}
 	a.visibleAliasGen++
 }
 
