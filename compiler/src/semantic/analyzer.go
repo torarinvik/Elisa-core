@@ -399,6 +399,9 @@ type Analyzer struct {
 	// filled. It does not permit invalid zeroed values in returns, call arguments,
 	// nested fields, or aggregates whose field initialization is not path-sensitive.
 	zeroedPlaceholderExpected Type
+	// zeroedDeclarationName names the local whose `= zeroed` initializer is being analyzed,
+	// for the declaration-site diagnostics.
+	zeroedDeclarationName string
 	suppressGlobalReadCheck   int
 	currentPoolScopes         []poolScopeState
 	analyzerControlFlowState

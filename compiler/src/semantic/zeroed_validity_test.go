@@ -24,7 +24,7 @@ func TestZeroedCannotMaterializeInvalidReferenceRepresentations(t *testing.T) {
 	value: i64& = zeroed
 	return value
 `,
-			want: "use of uninitialized variable",
+			want: `cannot initialize non-null reference "value" from zeroed`,
 		},
 		{
 			name: "returned reference",
@@ -39,7 +39,7 @@ func TestZeroedCannotMaterializeInvalidReferenceRepresentations(t *testing.T) {
 	value: T = zeroed
 	return value
 `,
-			want: "use of uninitialized variable",
+			want: `cannot initialize aggregate "value" from zeroed: field "T"`,
 		},
 		{
 			name: "generic aggregate field",
@@ -201,20 +201,20 @@ def raw_handle() -> LLVMValueRef:
 `)
 }
 
-func TestZeroedGenericPlaceholderMustBeWrittenBeforeRead(t *testing.T) {
-	result := analyzeTreeTestSourceWithSemanticErrors(t, "zeroed_generic_uninitialized.elisa", `def bad[T]() -> T:
-	value: T = zeroed
-	return value
-`)
-	diagnostics := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(diagnostics, "use of uninitialized variable") {
-		t.Fatalf("expected the generic zeroed placeholder read to be rejected, got:\n%s", diagnostics)
+// A type parameter may be instantiated with a non-null reference, so `zeroed` is no valid value
+// for an unknown T: the placeholder is refused whether or not it is written before a read
+// (Stage1 docs/language/memory_and_ownership/zero-filled-arrays.md).
+func TestZeroedGenericPlaceholderIsRefused(t *testing.T) {
+	for name, source := range map[string]string{
+		"read": "def bad[T]() -> T:\n\tvalue: T = zeroed\n\treturn value\n",
+		"written before read": "def bad[T](seed: T) -> T:\n\tmutable value: T = zeroed\n\tvalue <- seed\n\treturn value\n",
+	} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "zeroed_generic_placeholder.elisa", source)
+		diagnostics := strings.Join(result.Errors(), "\n")
+		if !strings.Contains(diagnostics, `cannot initialize aggregate "value" from zeroed: field "T" requires a valid non-null value`) {
+			t.Fatalf("%s: expected the generic zeroed placeholder to be refused, got:\n%s", name, diagnostics)
+		}
 	}
-	analyzeTreeTestSource(t, "zeroed_generic_initialized.elisa", `def good[T](seed: T) -> T:
-	mutable value: T = zeroed
-	value <- seed
-	return value
-`)
 }
 
 func TestZeroedGenericAggregateWithReferenceFieldIsRejected(t *testing.T) {

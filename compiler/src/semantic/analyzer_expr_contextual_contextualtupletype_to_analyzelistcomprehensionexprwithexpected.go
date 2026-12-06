@@ -205,12 +205,13 @@ func (a *Analyzer) zeroedPlaceholderCanDefer(expected Type) bool {
 	if !SameType(expected, a.zeroedPlaceholderExpected) {
 		return false
 	}
-	// The existing definite-assignment lattice tracks a whole local, not individual
-	// invalid aggregate fields. Only scalar placeholders can use that proof. An
-	// aggregate stays rejected even with one invalid field because a write to a
-	// different field would otherwise clear the whole-local uninitialized bit.
+	// A C string or handle local may be staged: `= zeroed` leaves it uninitialized and the
+	// definite-assignment check refuses reads until a whole-value assignment. A non-null
+	// reference, a generic placeholder and any aggregate are refused outright, read or not:
+	// `zeroed` is never a valid value for them (Stage1 docs/language/memory_and_ownership/
+	// zero-filled-arrays.md).
 	switch StripAggregateStateType(expected).(type) {
-	case *RefType, *IDType, *CStrType, *TypeParamType:
+	case *IDType, *CStrType:
 		return a.zeroedInvalidRepresentationCountAtDepth(expected, 0) == 1
 	default:
 		return false

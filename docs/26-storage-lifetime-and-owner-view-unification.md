@@ -80,7 +80,11 @@ Everything reduces to one rule:
 The three landed features are corollaries:
 
 - **zeroed/invalid-zero**: a borrow whose storage is the zero value points at no
-  live storage → violates the invariant at use.
+  live storage → violates the invariant at use. `zeroed` is therefore refused
+  outright, read or not, for a non-null reference, an `sview`, a value of an
+  unknown type parameter `T`, and any struct, tuple or array holding one. Only a
+  `cstr` or a handle local may start as `zeroed`; it then counts as uninitialized
+  until a whole-value assignment, and reading it before that is an error.
 - **darray-region escape**: returning a `darray` grown in `region R` past R's
   reset is a borrow (the darray's interior pointer) outliving its storage.
 - **buffer-overcast / unbounded-cstr**: erases the length of a bounded borrow,
