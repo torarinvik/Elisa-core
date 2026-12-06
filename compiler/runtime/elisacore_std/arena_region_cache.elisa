@@ -197,8 +197,7 @@ def arena_cache_record_reclaim(owner: uintptr, region: mutable heap Region&?):
 def arena_region_cache_try_park(r: heap Region&) -> bool:
     can Abort.Panic:
         return false if r.capacity > REGION_CACHE_MAX_SLOTS
-        if r.count > r.capacity:
-            panic("arena cursor exceeds region capacity")
+        panic("arena cursor exceeds region capacity") if r.count > r.capacity
 
         # Zero before publishing the block in the shared list. The region is still
         # exclusively owned by this release operation and this work need not extend the
@@ -286,8 +285,7 @@ def arena_reserve_cache_take(capacity: usize, owner_tag: uintptr) -> mutable hea
 def arena_reserve_cache_try_park(r: heap Region&) -> bool:
     can Abort.Panic:
         return false if r.capacity <= REGION_CACHE_MAX_SLOTS
-        if r.count > r.capacity:
-            panic("arena cursor exceeds region capacity")
+        panic("arena cursor exceeds region capacity") if r.count > r.capacity
         return false if r.count > RESERVE_CACHE_MAX_USED_SLOTS
 
         room: mutable bool = false

@@ -79,8 +79,7 @@ def bytes_view(buf: darray[u8]) -> sview:
             n == 0
             buf.items == null or n > buf.capacity
         signed_len: i64 = n.i64()
-        if signed_len < 0 or signed_len.usize() != n:
-            return sview("", 0, 0)
+        return sview("", 0, 0) if signed_len < 0 or signed_len.usize() != n
         trusted Unsafe.UncheckedIndex:
             trusted Unsafe.PointerCast:
                 return StringView{data: &buf[0], len: signed_len}
@@ -247,8 +246,7 @@ def sview_find_last_byte(view: sview, byte: u8) -> i64:
             invariant 0 <= i and i <= view.len
             invariant forall later in i..<view.len: string_view_index(view, later) != byte.i64()
             candidate: i64 = i - 1
-            if string_view_index(view, candidate) == byte.i64():
-                return candidate
+            return candidate if string_view_index(view, candidate) == byte.i64()
             i <- candidate
         return -1
 

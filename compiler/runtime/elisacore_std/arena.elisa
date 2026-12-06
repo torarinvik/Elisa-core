@@ -108,8 +108,7 @@ def arena_profile_allocation_supported() -> bool:
     # Status cell layout: bits 0-1 allocation-hook status, bits 2-3 region-layout status;
     # per field 0 = not negotiated, 1 = unsupported, 2 = supported.
     cached: mutable i32 = (arena_profile_allocation_status_load() can Global.Read, Atomics.Load) & 3
-    if cached != 0:
-        return cached == 2
+    return cached == 2 if cached != 0
 
     # The bundled profiler initializes shared state during negotiation, so only
     # one thread may enter it. Keep the initialized event path to one atomic load.
@@ -130,8 +129,7 @@ def arena_profile_allocation_supported() -> bool:
 @internal
 def arena_profile_region_layout_supported() -> bool:
     cached: mutable i32 = ((arena_profile_allocation_status_load() can Global.Read, Atomics.Load) >> 2) & 3
-    if cached != 0:
-        return cached == 2
+    return cached == 2 if cached != 0
     (arena_profile_allocation_lock_acquire() can Global{Read,Write}, Atomics.Exchange)
     word: mutable i32 = (arena_profile_allocation_status_load() can Global.Read, Atomics.Load)
     cached <- (word >> 2) & 3
