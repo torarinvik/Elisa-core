@@ -314,7 +314,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 	a.warnOnLegacyRawAtomicFenceCall(expr.Pos(), ft)
 	callAliasArgs := append([]ast.Expr(nil), orderedArgs...)
 	callAliasArgs = append(callAliasArgs, expr.ResolvedImplicitArgs...)
-	a.validateCallArgAliasAccess(expr, appliedType.Params, callAliasArgs)
+	a.validateCallArgAliasAccess(expr, appliedType.Params, callAliasArgs, len(orderedArgs))
 	a.checkLinearMutableCallArgs(appliedType.Params, callAliasArgs)
 	a.checkLmutThreadClaims(expr, callAliasArgs)
 	a.recordCallArgDisjoint(expr, appliedType.Params, callAliasArgs)

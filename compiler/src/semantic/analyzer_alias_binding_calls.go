@@ -199,7 +199,13 @@ func aliasExprIsExplicitBorrow(expr ast.Expr) bool {
 	}
 }
 
-func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []Type, args []ast.Expr) {
+// validateCallArgAliasAccess records a call whose mutable arguments overlap, which needs an
+// explicit `can Unsafe.Alias`. ARGS lists the written arguments first and then the implicit ones
+// the compiler supplies (a region's arena, a packed store), counted by WRITTEN. An implicit
+// argument is checked against the written arguments, but not against live borrows: it is the
+// allocator of a region the caller is already working in, and a handle the caller holds to that
+// region (`with arena scratch(n) as owner`) names the same allocator, not separate storage.
+func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []Type, args []ast.Expr, written int) {
 	if call == nil {
 		return
 	}
@@ -230,15 +236,16 @@ func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []T
 			continue
 		}
 		conflict := false
+		implicit := i >= written
 		for _, root := range roots {
 			// Exact-root live state, discounting the arg's own outstanding binding so
 			// `&x` doesn't self-conflict with x's own borrow.
-			if existingLive := a.liveAliasAccessStateForArg(root, args[i]); aliasAccessConflicts(existingLive, mode) {
+			if existingLive := a.liveAliasAccessStateForArg(root, args[i]); !implicit && aliasAccessConflicts(existingLive, mode) {
 				conflict = true
 				break
 			}
 			// Overlapping (whole-object vs field) live borrows on a DIFFERENT root.
-			if a.overlappingAliasConflict(root, mode, args[i]) {
+			if !implicit && a.overlappingAliasConflict(root, mode, args[i]) {
 				conflict = true
 				break
 			}
