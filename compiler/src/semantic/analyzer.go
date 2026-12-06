@@ -330,6 +330,8 @@ type Analyzer struct {
 	interfaceAssocTypeScopes   []map[string]Type
 	constParamScopes           []map[string]Type
 	constEvalScopes            []map[string]ConstValue
+	// generateTimeFunctions is set only while static generate blocks expand.
+	generateTimeFunctions *generateTimeFunctionIndex
 	constEvalDepth             int
 	constInitDepth             int
 	staticContextDepth         int

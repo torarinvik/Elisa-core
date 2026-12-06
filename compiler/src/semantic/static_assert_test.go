@@ -290,6 +290,45 @@ module Second:
 	}
 }
 
+// An interpolation may call a static function, found nearest module first like any
+// call: a nearer runtime function of the same name is the callee and is refused.
+func TestAnalyzeStaticGenerateInterpolationCallsNearestStaticFunction(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "static_generate_interp_static_call.elisa", `enum Kind:
+	One
+
+module RuntimeParent:
+	def local_build() -> i64:
+		return 1
+	module Child:
+		static def local_build() -> i64:
+			return 2
+		static generate:
+			for variant in variants(Kind):
+				emit def generated_${local_build()}() -> i64:
+					return 0
+
+module StaticParent:
+	static def local_build() -> i64:
+		return 2
+	module Child:
+		def local_build() -> i64:
+			return 1
+		static generate:
+			for variant in variants(Kind):
+				emit def generated_${local_build()}() -> i64:
+					return 0
+`)
+	var rows []string
+	for _, message := range result.Errors() {
+		if strings.Contains(message, "static generate interpolation must evaluate at compile time") {
+			rows = append(rows, message)
+		}
+	}
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], "static_generate_interp_static_call.elisa:23:") {
+		t.Fatalf("expected only the runtime-shadowed interpolation to be refused, got:\n%s", strings.Join(result.Errors(), "\n"))
+	}
+}
+
 func TestAnalyzeStaticGenerateRejectsNonConstInterpolation(t *testing.T) {
 	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "static_generate_bad_interp.elisa", `enum Expr:
 	Int(value: i64)

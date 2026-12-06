@@ -18,6 +18,9 @@ func (a *Analyzer) evalStaticFunctionCall(expr *ast.CallExpr) (ConstValue, bool)
 	}
 	sym, _, ok := a.lookupVisibleGlobal(ident.Name)
 	if !ok || sym == nil {
+		if decl, found := a.generateTimeFunction(ident.Name); found {
+			return a.evalGenerateTimeStaticCall(expr, decl)
+		}
 		return ConstValue{}, false
 	}
 	fnType, ok := sym.Type.(*FuncType)

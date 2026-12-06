@@ -260,7 +260,9 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	a.assignHierarchyEnumTags(activeDecls)
 	a.inheritHierarchyCommonFields(activeDecls)
 	generatedDecls := make(map[ast.Decl]bool)
+	a.generateTimeFunctions = indexGenerateTimeFunctions(activeDecls)
 	expandedDecls := a.expandActiveAndGeneratedDecls(activeFile.Decls, generatedDecls)
+	a.generateTimeFunctions = nil
 	if len(generatedDecls) != 0 {
 		activeFile = &ast.File{Filename: activeFile.Filename, Decls: expandedDecls, DeclVisibility: activeFile.DeclVisibility}
 		loweredFile = activeFile
