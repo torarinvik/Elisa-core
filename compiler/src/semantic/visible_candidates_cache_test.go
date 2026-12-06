@@ -12,7 +12,7 @@ import (
 func TestVisibleNameCandidatesMemoized(t *testing.T) {
 	a := &Analyzer{currentNamespace: "App.Core", currentUsings: []string{"Std", "Util"}}
 	first := a.visibleNameCandidates("foo")
-	want := []string{"App.Core.foo", "App.foo", "Std.foo", "Util.foo", "foo"}
+	want := []string{"App.Core.foo", "App.foo", "foo", "Std.foo", "Util.foo"}
 	if !slices.Equal(first, want) {
 		t.Fatalf("candidates = %v, want %v", first, want)
 	}
@@ -29,11 +29,11 @@ func TestVisibleNameCandidatesMemoized(t *testing.T) {
 
 	// Context switch: different usings (fresh slice, as the analyzer assigns them).
 	a.currentUsings = []string{"Other"}
-	if got := a.visibleNameCandidates("foo"); !slices.Equal(got, []string{"App.Core.foo", "App.foo", "Other.foo", "foo"}) {
+	if got := a.visibleNameCandidates("foo"); !slices.Equal(got, []string{"App.Core.foo", "App.foo", "foo", "Other.foo"}) {
 		t.Fatalf("usings change not reflected: %v", got)
 	}
 	a.currentNamespace = ""
-	if got := a.visibleNameCandidates("foo"); !slices.Equal(got, []string{"Other.foo", "foo"}) {
+	if got := a.visibleNameCandidates("foo"); !slices.Equal(got, []string{"foo", "Other.foo"}) {
 		t.Fatalf("namespace change not reflected: %v", got)
 	}
 

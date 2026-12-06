@@ -58,8 +58,12 @@ func TestLookupSelectionCurrentEnvironmentMatchesResolvers(t *testing.T) {
 			}
 			if kind == "value" || kind == "type" {
 				want := "Public.target"
-				if step == 1 {
+				if step == 1 && kind == "value" {
 					want = "Hidden.Inner.target"
+				}
+				if step == 1 && kind == "type" {
+					// Both wildcard imports now supply a visible type: ambiguous.
+					want = ""
 				}
 				if name != want {
 					t.Fatalf("%s step%d did not exercise visibility transition: %q", kind, step, name)

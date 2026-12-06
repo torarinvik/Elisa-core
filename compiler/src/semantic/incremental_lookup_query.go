@@ -166,7 +166,13 @@ func evaluateLookupSelection(r *incremental.Reader, name string) (string, error)
 	}
 	product := lookupSelectionProduct{}
 	if !recipe.LocalShadowed {
+		wildcards := lookupSelectionWildcardTypeNames(spec)
 		for _, candidate := range recipe.Candidates {
+			// Past the selection only another wildcard import of a type is
+			// read, since it alone can make the selection ambiguous.
+			if product.Found && !wildcards[candidate] {
+				continue
+			}
 			state, present := r.Input(lookupBindingInput(key, candidate))
 			visible := false
 			if present {
@@ -178,9 +184,16 @@ func evaluateLookupSelection(r *incremental.Reader, name string) (string, error)
 					return "", fmt.Errorf("invalid published lookup binding")
 				}
 			}
-			if visible {
-				product.Name = candidate
-				product.Found = true
+			if !visible {
+				continue
+			}
+			if product.Found {
+				product = lookupSelectionProduct{}
+				break
+			}
+			product.Name = candidate
+			product.Found = true
+			if !wildcards[candidate] {
 				break
 			}
 		}
@@ -331,4 +344,18 @@ func (a *Analyzer) preflightLookupSelectionCandidates(spec lookupSelectionSpec) 
 		return fail()
 	}
 	return nil
+}
+
+// lookupSelectionWildcardTypeNames lists the candidates a bare type name has
+// through wildcard imports. As in typeSuppliedByTwoUsings, a type selected
+// through one of them is not chosen when another supplies a visible type too.
+func lookupSelectionWildcardTypeNames(spec lookupSelectionSpec) map[string]bool {
+	if spec.Kind != "type" || strings.Contains(spec.Request, ".") {
+		return nil
+	}
+	wildcards := map[string]bool{}
+	for _, usingName := range spec.Context.Usings {
+		wildcards[joinQualifiedName(usingName, spec.Request)] = true
+	}
+	return wildcards
 }

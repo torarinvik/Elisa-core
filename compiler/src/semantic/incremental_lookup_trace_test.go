@@ -49,7 +49,7 @@ func TestLookupTraceRecordsMissingAndInvisibleCandidates(t *testing.T) {
 		t.Fatal("resolution changed")
 	}
 	records := decodeLookupTrace(t, a.lookupTrace.snapshot())
-	want := []lookupCandidateRead{{"Local.target", false, false}, {"Hidden.Inner.target", true, false}, {"Public.target", true, true}}
+	want := []lookupCandidateRead{{"Local.target", false, false}, {"target", false, false}, {"Hidden.Inner.target", true, false}, {"Public.target", true, true}}
 	if len(records) != 1 || !reflect.DeepEqual(records[0].Candidates, want) || records[0].Function != "Local.caller" || records[0].Origin != "authority.elisa" {
 		t.Fatalf("incomplete candidate trace: %+v", records)
 	}
@@ -104,7 +104,7 @@ func TestLookupTraceTypesAndEnclosingShadow(t *testing.T) {
 	for _, record := range records {
 		switch record.Kind {
 		case "type":
-			types = reflect.DeepEqual(record.Candidates, []lookupCandidateRead{{"Local.Item", false, false}, {"Hidden.Item", true, false}, {"Public.Item", true, true}})
+			types = reflect.DeepEqual(record.Candidates, []lookupCandidateRead{{"Local.Item", false, false}, {"Item", false, false}, {"Hidden.Item", true, false}, {"Public.Item", true, true}})
 		case "enclosing":
 			if record.LocalShadowed {
 				shadowed = true
