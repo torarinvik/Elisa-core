@@ -446,3 +446,23 @@ func (a *Analyzer) regionRefStateForThreadHandleCall(call *ast.CallExpr) (region
 	}
 	return mergeRegionRefStates(states...)
 }
+
+// regionRefStateForMatchArms is the provenance of a match used as a value: it may yield
+// any arm's tail value, so it depends on every region those tails depend on.
+func (a *Analyzer) regionRefStateForMatchArms(match *ast.MatchExpr) (regionRefState, bool) {
+	states := make([]regionRefState, 0, len(match.Arms))
+	for _, arm := range match.Arms {
+		// The tail is resolved in the enclosing scope: an arm that binds names (a pattern
+		// binder or a local) could shadow what the tail reads, so it is not traced.
+		if len(arm.Body) != 1 || matchPatternHasNamedBindings(arm.Pattern) {
+			continue
+		}
+		if state, ok := a.regionRefStateForExpr(matchArmTailExpr(arm.Body)); ok && hasRegionProvenance(state) {
+			states = append(states, state)
+		}
+	}
+	if len(states) == 0 {
+		return regionRefState{}, false
+	}
+	return mergeRegionRefStates(states...)
+}
