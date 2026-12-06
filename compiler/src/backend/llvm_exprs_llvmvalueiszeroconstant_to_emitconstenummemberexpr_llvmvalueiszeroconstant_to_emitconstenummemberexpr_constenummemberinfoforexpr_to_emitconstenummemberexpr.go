@@ -15,6 +15,9 @@ func (s *functionState) constEnumMemberInfoForExpr(expr ast.Expr) (*semantic.Con
 	if !ok || len(parts) < 2 {
 		return nil, "", nil, false
 	}
+	if canonical := s.resolvedPathRootName(expr); canonical != "" {
+		parts = append(strings.Split(canonical, "."), parts[1:]...)
+	}
 	fullName := strings.Join(parts, ".")
 	if !ok || fullName == "" {
 		return nil, "", nil, false
@@ -116,4 +119,25 @@ func (s *functionState) emitConstEnumMemberExpr(constEnumType *semantic.ConstEnu
 		return nil, nil, err
 	}
 	return llvm.ConstInt(llvmType, llvm.UnsignedLongLong(member.Value), boolToLLVMBool(member.Value < 0)), constEnumType, nil
+}
+
+// resolvedPathRootName is the declaration the analyzer resolved the bare root
+// of a qualified path to, or "" when it recorded none.
+func (s *functionState) resolvedPathRootName(expr ast.Expr) string {
+	for {
+		switch n := expr.(type) {
+		case *ast.FieldExpr:
+			expr = n.Object
+		case *ast.ParenExpr:
+			expr = n.Inner
+		case *ast.Ident:
+			if s == nil || s.g == nil || s.g.result == nil || !s.g.semanticReadView().HasOwnResolvedValueNamesMap() {
+				return ""
+			}
+			canonical, _ := s.g.semanticReadView().LookupResolvedValueNames(n)
+			return canonical
+		default:
+			return ""
+		}
+	}
 }

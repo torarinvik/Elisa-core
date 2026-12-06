@@ -108,3 +108,45 @@ def main() -> i32:
     pick().i32()
 `, "133")
 }
+
+func TestSelectiveImportValueBeatsWildcard(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module SelectiveSource:
+    public:
+        const enum Mode of i64:
+            High = 33
+            OnlyS = 133
+module WildcardSource:
+    public:
+        const enum Mode of i64:
+            High = 44
+            OnlyW = 144
+using SelectiveSource::Mode
+using WildcardSource
+def pick() -> i64:
+    Mode.High.i64()
+def main() -> i32:
+    pick().i32()
+`, "33")
+}
+
+func TestSelectiveImportValueBeatsEarlierWildcard(t *testing.T) {
+	t.Parallel()
+	expectAliasProgramExit(t, `module SelectiveSource:
+    public:
+        const enum Mode of i64:
+            High = 33
+            OnlyS = 133
+module WildcardSource:
+    public:
+        const enum Mode of i64:
+            High = 44
+            OnlyW = 144
+using WildcardSource
+using SelectiveSource::Mode
+def pick() -> i64:
+    Mode.High.i64()
+def main() -> i32:
+    pick().i32()
+`, "33")
+}

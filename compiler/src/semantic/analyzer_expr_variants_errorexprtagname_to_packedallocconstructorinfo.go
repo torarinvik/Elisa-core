@@ -239,7 +239,7 @@ func (a *Analyzer) constEnumMemberInfoForExpr(expr ast.Expr) (*ConstEnumType, st
 	var matchedMemberName string
 	for i := len(parts) - 1; i >= 1; i-- {
 		baseName := strings.Join(parts[:i], ".")
-		base, _, ok := a.lookupVisibleType(baseName)
+		base, canonical, ok := a.lookupVisibleType(baseName)
 		if !ok {
 			continue
 		}
@@ -253,6 +253,7 @@ func (a *Analyzer) constEnumMemberInfoForExpr(expr ast.Expr) (*ConstEnumType, st
 			matchedMemberName = memberName
 		}
 		if member, ok := constEnumType.Member(memberName); ok {
+			a.recordResolvedEnumRoot(expr, baseName, canonical)
 			return constEnumType, memberName, member, true
 		}
 	}
@@ -501,5 +502,29 @@ func (a *Analyzer) packedAllocConstructorInfo(expr ast.Expr) (*EnumType, *EnumVa
 		return a.enumConstructorCall(n)
 	default:
 		return nil, nil, false
+	}
+}
+
+// recordResolvedEnumRoot records which enum a bare root name such as `Mode` in
+// `Mode.High` resolved to, so lowering reads the same declaration when imports
+// or the lexical chain supply more than one `Mode`.
+func (a *Analyzer) recordResolvedEnumRoot(expr ast.Expr, baseName, canonical string) {
+	if a.resolvedValueNames == nil || canonical == "" || canonical == baseName || strings.Contains(baseName, ".") {
+		return
+	}
+	for {
+		switch n := expr.(type) {
+		case *ast.FieldExpr:
+			expr = n.Object
+		case *ast.ParenExpr:
+			expr = n.Inner
+		case *ast.Ident:
+			if n.Name == baseName {
+				a.resolvedValueNames[n] = canonical
+			}
+			return
+		default:
+			return
+		}
 	}
 }
