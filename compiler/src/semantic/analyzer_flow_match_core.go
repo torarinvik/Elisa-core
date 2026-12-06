@@ -138,7 +138,9 @@ func (a *Analyzer) analyzeTopLevelOrPattern(pattern *ast.MatchOrPattern, analyze
 	return wildcard
 }
 
-func (a *Analyzer) analyzeMatchStmt(stmt *ast.MatchStmt) {
+// analyzeMatchStmtArms dispatches on the scrutinee kind; analyzeMatchStmt
+// (analyzer_flow_match_region_ref_join.go) joins the arms' view provenance.
+func (a *Analyzer) analyzeMatchStmtArms(stmt *ast.MatchStmt) {
 	valueType := a.analyzeExpr(stmt.Value)
 	enumType, _, ok := resolveMatchableEnumType(valueType)
 	if ok {

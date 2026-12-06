@@ -37,6 +37,9 @@ type analyzerFunctionRegionState struct {
 	// arenaReferenceOwners maps each `mutable Arena&` local to the owner symbol that
 	// stands for its arena (region_arena_reference_owners.go).
 	arenaReferenceOwners map[*Symbol]*Symbol
+	// matchArmRegionRefs collects the fallthrough provenance of the arms of the match
+	// statement being analyzed (analyzer_flow_match_region_ref_join.go).
+	matchArmRegionRefs *[]matchArmRegionRefPath
 	// currentStructInteriorRegionTaint records, per region-less aggregate local,
 	// the innermost (shortest-lived) region name that one of its interior
 	// container/view fields was stored a value from. A struct's TYPE never carries
