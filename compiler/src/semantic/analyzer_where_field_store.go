@@ -34,8 +34,9 @@ func (a *Analyzer) dischargeFieldStoreWhere(recv ast.Expr, fieldName string, val
 	recvType := a.analyzeExpr(recv)
 	a.ghostReadAllowed--
 
-	// Strip any aggregate-state wrapper to reach the underlying struct.
-	recvType = StripAggregateStateType(recvType)
+	// Peel references (`target: mutable Positive&`) and any aggregate-state wrapper to reach the
+	// underlying struct: a store through a reference writes the referenced struct's field.
+	recvType = StripAggregateStateType(peelRefType(StripAggregateStateType(recvType)))
 
 	// Walk through GenericInstanceType to reach the underlying StructType.
 	var structType *StructType

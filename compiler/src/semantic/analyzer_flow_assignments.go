@@ -297,6 +297,14 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 				a.errorf(n.Pos(), "augmented assignment requires numeric operands")
 			}
 		}
+		// A compound field store (`recv.field += v`) stores `recv.field + v`, so it re-proves the
+		// field's where-predicate exactly as the plain store above does.
+		if fe, ok := n.Target.(*ast.FieldExpr); ok && n.CollectionAppend == nil {
+			if op, ok := augAssignBaseOp(n.Op); ok {
+				stored := &ast.BinaryExpr{Position: n.Pos(), Op: op, Left: n.Target, Right: n.Value}
+				a.dischargeFieldStoreWhere(fe.Object, fe.Field, stored, n.Pos())
+			}
+		}
 		a.recordNamedStateAugAssignTarget(n.Target)
 		a.invalidatePredFactsForTarget(n.Target)
 		a.invalidateRangeFactsForTarget(n.Target)
