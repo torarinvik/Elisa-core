@@ -116,9 +116,11 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 			// Unsafe.GuestHostPointerCast, so a guest address can never be
 			// silently dereferenced as a host pointer.
 			a.warnOnMissingLocalGrant(n.Pos(), "guest-host pointer cast", unsafeGuestHostPointerCastRefs(n.Position), granted)
-		} else if kind := a.castForgesOrUpgradesReference(n, src, dst); !n.Origin.NeedsNoUnsafeGrant() && kind != "" {
+		} else if kind := a.castForgesOrUpgradesReference(n, src, dst); !n.Origin.NeedsNoUnsafeGrant() && kind != "" && !(kind == "cstr" && a.currentFunctionDeclaresPermission(unsafePointerCastRefs(n.Position))) {
 			// Inventing provenance or write capability is never a default-mode warning: it
-			// hard-errors without an Unsafe.PointerCast grant in every mode.
+			// hard-errors without an Unsafe.PointerCast grant in every mode. A C-string cast in
+			// a function whose signature declares Unsafe.PointerCast falls through to the
+			// ordinary pointer-cast rule below: the signature already makes the unsafety loud.
 			a.errorOnMissingLocalGrant(n.Pos(), referenceAuthorityCastLabel(kind), unsafePointerCastRefs(n.Position), granted)
 		} else if !n.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(src, dst) {
 			// Memory-safety opt-out: hard-errors under enforcement, warns in permissive
@@ -381,4 +383,25 @@ func (a *Analyzer) validateLocalPermissionRowGrant(pos lexer.Pos, label string, 
 			a.errorOnMissingLocalGrant(pos, label, []ast.PermissionRef{ref}, granted)
 		}
 	}
+}
+
+// currentFunctionDeclaresPermission reports whether the analyzed function's signature declares
+// every permission in refs (`-> T can[Unsafe.PointerCast]`, or the whole `can[Unsafe]` family).
+func (a *Analyzer) currentFunctionDeclaresPermission(refs []ast.PermissionRef) bool {
+	if a == nil || a.currentFuncType == nil {
+		return false
+	}
+	for _, ref := range refs {
+		covered := false
+		for _, declared := range a.currentFuncType.DeclaredPermissionRefs {
+			if declared.Name == ref.Name && (declared.Member == "" || declared.Member == ref.Member) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
+	}
+	return true
 }

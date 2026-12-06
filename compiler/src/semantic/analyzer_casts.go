@@ -457,7 +457,7 @@ func (a *Analyzer) exprSummary(expr ast.Expr) string {
 	}
 }
 
-// castForgesOrUpgradesReference reports the two pointer casts that manufacture authority the
+// castForgesOrUpgradesReference reports the three pointer casts that manufacture authority the
 // source never had, and that therefore ALWAYS require Unsafe.PointerCast (a hard error in every
 // mode, not the default-mode warning other pointer reinterprets get):
 //
@@ -466,6 +466,8 @@ func (a *Analyzer) exprSummary(expr ast.Expr) string {
 //   - "upgrade": a read-only reference reinterpreted as a mutable one (`r.cast[mutable T&]` or
 //     the reborrow `(&r).cast[mutable T&]` with `r: T&`) — write capability over storage
 //     this function does not own is invented.
+//   - "cstr": the address of program storage or a number reinterpreted as a `cstr` — the
+//     NUL-terminated, live byte-string invariant is invented.
 //
 // The reborrow idiom `(&r).cast[U]` (r already a reference; the cast yields the REFERENT) is
 // judged by the referent, so `(&self).cast[mutable T&]` with `self: mutable T&` stays a sound
@@ -475,6 +477,16 @@ func (a *Analyzer) castForgesOrUpgradesReference(cast *ast.CastExpr, src, dst Ty
 		return ""
 	}
 	if containsTypeParam(src) || containsTypeParam(dst) {
+		return ""
+	}
+	if _, toCString := dst.(*CStrType); toCString {
+		// A `cstr` promises a live, NUL-terminated byte string. The address of program storage
+		// (`(&byte).cast[cstr]`, `(&buffer[0]).cast[cstr]`) or a number carries no such bound,
+		// so the cast invents that invariant just as a forged reference invents provenance. A
+		// reference received from foreign code (`getenv(...)`) keeps the ordinary rule.
+		if _, fromAddress := stripOptimizationParens(cast.Operand).(*ast.AddrOfExpr); fromAddress || (IsNumericType(src) && !isStorageTagType(src)) {
+			return "cstr"
+		}
 		return ""
 	}
 	dstRef, ok := dst.(*RefType)
@@ -510,6 +522,9 @@ func (a *Analyzer) castForgesOrUpgradesReference(cast *ast.CastExpr, src, dst Ty
 }
 
 func referenceAuthorityCastLabel(kind string) string {
+	if kind == "cstr" {
+		return "forging a C string from a pointer (`.cast[cstr]` of an address or number)"
+	}
 	if kind == "forge" {
 		return "forging a reference from an integer (`.cast` of a number to a reference type)"
 	}
