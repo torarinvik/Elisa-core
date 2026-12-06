@@ -257,6 +257,39 @@ def keep(expr: Expr) -> bool:
 `)
 }
 
+// A non-constant interpolation is reported where it is written, so two of them in
+// different modules are two diagnostics, each on its own source line.
+func TestAnalyzeStaticGenerateInterpolationErrorsUseSourcePositions(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "static_generate_interp_positions.elisa", `enum Kind:
+	One
+
+module First:
+	def runtime_name() -> i64:
+		return 1
+	static generate:
+		for variant in variants(Kind):
+			emit def first_${runtime_name()}() -> i64:
+				return 0
+
+module Second:
+	def runtime_name() -> i64:
+		return 1
+	static generate:
+		for variant in variants(Kind):
+			emit def second_${runtime_name()}() -> i64:
+				return 0
+`)
+	var lines []string
+	for _, message := range result.Errors() {
+		if strings.Contains(message, "static generate interpolation must evaluate at compile time") {
+			lines = append(lines, message)
+		}
+	}
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "static_generate_interp_positions.elisa:9:") || !strings.HasPrefix(lines[1], "static_generate_interp_positions.elisa:17:") {
+		t.Fatalf("expected one interpolation diagnostic on each emit line, got:\n%s", strings.Join(result.Errors(), "\n"))
+	}
+}
+
 func TestAnalyzeStaticGenerateRejectsNonConstInterpolation(t *testing.T) {
 	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "static_generate_bad_interp.elisa", `enum Expr:
 	Int(value: i64)

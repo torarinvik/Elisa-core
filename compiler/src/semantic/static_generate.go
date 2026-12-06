@@ -244,9 +244,13 @@ func (a *Analyzer) evalStaticGenerateTemplateExpr(tokens []lexer.Token) (string,
 		a.errorf(firstTokenPos(tokens), "invalid static generate interpolation expression")
 		return "", false
 	}
+	// The expression is re-parsed from rendered text, so its own positions name a
+	// synthetic fragment. Report at the interpolation as written in the source; two
+	// interpolations then never share one fragment position and collapse into one row.
+	at := firstTokenPos(tokens)
 	value, ok := a.evalConstExpr(expr)
 	if !ok {
-		a.errorf(expr.Pos(), "static generate interpolation must evaluate at compile time")
+		a.errorf(at, "static generate interpolation must evaluate at compile time")
 		return "", false
 	}
 	switch value.Kind {
@@ -259,7 +263,7 @@ func (a *Analyzer) evalStaticGenerateTemplateExpr(tokens []lexer.Token) (string,
 			return name.String, true
 		}
 	}
-	a.errorf(expr.Pos(), "static generate interpolation must be a string, integer, or reflection record with a name")
+	a.errorf(at, "static generate interpolation must be a string, integer, or reflection record with a name")
 	return "", false
 }
 
