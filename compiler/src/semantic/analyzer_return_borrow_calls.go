@@ -207,13 +207,41 @@ func (a *Analyzer) returnBorrowAddressFlow(arg ast.Expr, aliases map[string]retu
 		}
 		return returnBorrowFlow{Local: true}
 	case SymbolLocal:
-		switch sym.Type.(type) {
+		switch t := sym.Type.(type) {
 		case *RefType, *ViewType, *SViewType:
 			return a.returnBorrowFlowForExpr(ident, aliases, active, localBindings)
+		case *DArrayType:
+			// A local darray allocated in a region that outlives this call keeps its
+			// backing there, not in this frame. Returning a view of it is checked
+			// against the function's declared return region instead.
+			if a.regionOutlivesCurrentCall(t.Region) {
+				return returnBorrowFlow{}
+			}
 		}
 		return returnBorrowFlow{Local: true}
 	}
 	return returnBorrowFlow{}
+}
+
+// regionOutlivesCurrentCall reports whether storage allocated in REGION survives the current
+// function's return: a region parameter of the function (the caller's region, written or
+// inferred), a program-lived region, or perm.
+func (a *Analyzer) regionOutlivesCurrentCall(region string) bool {
+	if a == nil || region == "" {
+		return false
+	}
+	if region == "perm" || a.isProgramRegion(region) {
+		return true
+	}
+	if a.currentFuncDecl == nil {
+		return false
+	}
+	for _, parameter := range a.currentFuncDecl.RegionParams {
+		if parameter == region {
+			return true
+		}
+	}
+	return false
 }
 
 // returnBorrowFlowForSlice: a slice of an owned container borrows that container's storage and

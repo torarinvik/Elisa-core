@@ -180,3 +180,48 @@ def forward(bytes: darray[u8]&) -> sview:
 		t.Fatalf("expected only the local backing storage to be rejected, got: %v", errs)
 	}
 }
+
+// A darray allocated in the caller's region `@r` keeps its backing there, so a view of it may be
+// returned as `sview @r`. Views of frame storage, of a region declared in the body, or tied to a
+// different region parameter than the declared return region stay refused.
+func TestReturnDArrayViewOfCallerRegionBacking(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "darray_region_view_return.elisa", `
+def caller_region[@r](text: sview) -> sview @r:
+    can Memory.Allocate:
+        bytes: mutable darray[u8] @r = []
+        for b in text:
+            bytes.push(b)
+        return bytes.as_sview()
+
+def frame_local() -> sview:
+    can Memory.Allocate:
+        bytes: mutable dstr = [65, 66]
+        return bytes.as_sview()
+
+def inner_region() -> sview:
+    can Memory.Allocate:
+        region inner(4096):
+            bytes: mutable darray[u8] @inner = []
+            bytes.push(65)
+            return bytes.as_sview()
+        ""
+
+def wrong_return_region[@r, @s](text: sview) -> sview @s:
+    can Memory.Allocate:
+        bytes: mutable darray[u8] @r = []
+        for b in text:
+            bytes.push(b)
+        return bytes.as_sview()
+`)
+	lines := map[string]bool{}
+	for _, err := range result.Errors() {
+		for _, line := range []string{":7:", ":12:", ":19:", ":27:"} {
+			if strings.Contains(err, line) {
+				lines[line] = true
+			}
+		}
+	}
+	if lines[":7:"] || !lines[":12:"] || !lines[":19:"] || !lines[":27:"] {
+		t.Fatalf("expected only the caller-region view to be accepted, got: %v", result.Errors())
+	}
+}
