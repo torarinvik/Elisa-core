@@ -2,16 +2,14 @@
 def arena_checked_add_usize(left: usize, right: usize) -> usize:
     can Abort.Panic:
         result: usize = left + right
-        if result < left:
-            panic("arena size addition overflow")
+        panic("arena size addition overflow") if result < left
         return result
 
 @internal
 def arena_checked_mul_usize(left: usize, right: usize) -> usize:
     can Abort.Panic:
         result: usize = left * right
-        if left != 0 and result / left != right:
-            panic("arena size multiplication overflow")
+        panic("arena size multiplication overflow") if left != 0 and result / left != right
         return result
 
 @internal
@@ -26,26 +24,21 @@ def arena_region_total_bytes(capacity_slots: usize) -> usize:
 def arena_size_bytes_to_slots(size_bytes: usize) -> usize:
     can Abort.Panic:
         word_bytes: usize = size_of(uintptr)
-        if word_bytes == 0:
-            panic("arena has zero-sized allocation words")
+        panic("arena has zero-sized allocation words") if word_bytes == 0
 
         slots: mutable usize = size_bytes / word_bytes
-        if size_bytes % word_bytes != 0:
-            slots <- arena_checked_add_usize(slots, 1)
+        slots <- arena_checked_add_usize(slots, 1) if size_bytes % word_bytes != 0
         slots <- 1 if slots == 0
 
         rounded_bytes: usize = slots * word_bytes
-        if slots != 0 and rounded_bytes / slots != word_bytes:
-            panic("arena allocation size overflow")
-        if rounded_bytes < size_bytes:
-            panic("arena allocation size overflow")
+        panic("arena allocation size overflow") if slots != 0 and rounded_bytes / slots != word_bytes
+        panic("arena allocation size overflow") if rounded_bytes < size_bytes
         return slots
 
 @internal
 def arena_region_can_fit(r: Region&, requested_slots: usize) -> bool:
     can Abort.Panic:
-        if r.count > r.capacity:
-            panic("arena cursor exceeds region capacity")
+        panic("arena cursor exceeds region capacity") if r.count > r.capacity
         return requested_slots <= r.capacity - r.count
 
 
@@ -149,8 +142,7 @@ def new_region_malloc(capacity: usize) -> mutable heap Region&:
         raw: mutable heap void&? = null
         trusted Unsafe.RawExtern:
             raw <- malloc(size_bytes)
-        if raw == null:
-            panic("arena allocation failed")
+        panic("arena allocation failed") if raw == null
         r: mutable heap Region& = arena_region_from_raw(raw)
         r.next <- null
         r.count <- 0
@@ -450,8 +442,7 @@ def arena_reclaim_allocation(a: mutable Arena&, oldptr: mutable void&, old_slots
             if arena_region_contains_address(cursor, raw):
                 trusted Unsafe.PointerCast:
                     base: uintptr = arena_heap_u8_from_region_data(cursor).uintptr()
-                    if cursor.count > cursor.capacity:
-                        panic("arena cursor exceeds region capacity")
+                    panic("arena cursor exceeds region capacity") if cursor.count > cursor.capacity
                     payload_bytes: usize = arena_region_payload_bytes(cursor.capacity)
                     used_bytes: usize = arena_region_payload_bytes(cursor.count)
                     allocation_bytes: usize = arena_region_payload_bytes(old_slots)

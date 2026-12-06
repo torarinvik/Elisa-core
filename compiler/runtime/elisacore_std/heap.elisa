@@ -27,8 +27,7 @@ def fixed_buffer_allocator_init(buffer: u8&, size: usize) -> FixedBufferAllocato
 def fixed_buffer_checked_add_usize(left: usize, right: usize) -> usize:
     can Abort.Panic:
         result: usize = left + right
-        if result < left:
-            panic("fixed-buffer size arithmetic overflow")
+        panic("fixed-buffer size arithmetic overflow") if result < left
         return result
 
 def fixed_buffer_align_forward(value: usize, alignment: usize) -> usize:
@@ -74,12 +73,9 @@ def fixed_buffer_snapshot(a: FixedBufferAllocator&) -> FixedBufferMark:
 
 def fixed_buffer_rewind(a: mutable FixedBufferAllocator&, mark: FixedBufferMark):
     can Abort.Panic:
-        if a.end_index > a.capacity:
-            panic("fixed-buffer cursor exceeds allocator capacity")
-        if mark.end_index > a.capacity:
-            panic("fixed-buffer rewind mark exceeds allocator capacity")
-        if mark.end_index > a.end_index:
-            panic("fixed-buffer rewind mark advances the allocator")
+        panic("fixed-buffer cursor exceeds allocator capacity") if a.end_index > a.capacity
+        panic("fixed-buffer rewind mark exceeds allocator capacity") if mark.end_index > a.capacity
+        panic("fixed-buffer rewind mark advances the allocator") if mark.end_index > a.end_index
         a.end_index <- mark.end_index
 
 def fixed_buffer_reset(a: mutable FixedBufferAllocator&):
@@ -112,16 +108,14 @@ def fixed_buffer_alloc(a: mutable FixedBufferAllocator&, size_bytes: usize) -> m
 def fixed_buffer_alloc_align_or_panic(a: mutable FixedBufferAllocator&, size_bytes: usize, alignment: usize) -> mutable void&:
     can Abort.Panic:
         raw: mutable void&? = fixed_buffer_alloc_align(a, size_bytes, alignment)
-        if raw == null:
-            panic("fixed-buffer allocation failed")
+        panic("fixed-buffer allocation failed") if raw == null
         trusted Unsafe.PointerCast:
             return raw.cast[void&]
 
 def fixed_buffer_alloc_or_panic(a: mutable FixedBufferAllocator&, size_bytes: usize) -> mutable void&:
     can Abort.Panic:
         raw: mutable void&? = fixed_buffer_alloc(a, size_bytes)
-        if raw == null:
-            panic("fixed-buffer allocation failed")
+        panic("fixed-buffer allocation failed") if raw == null
         trusted Unsafe.PointerCast:
             return raw.cast[void&]
 

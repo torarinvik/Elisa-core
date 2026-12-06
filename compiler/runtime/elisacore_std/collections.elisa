@@ -123,8 +123,7 @@ def collections_void_from_items_opt[T](items: T&?) -> void&?:
 def collections_table_slots(bytes: usize) -> usize:
     word_bytes: usize = size_of(uintptr)
     slots: mutable usize = bytes / word_bytes
-    if bytes % word_bytes != 0:
-        slots <- slots + 1
+    slots <- slots + 1 if bytes % word_bytes != 0
     slots <- 1 if slots == 0
     return slots
 

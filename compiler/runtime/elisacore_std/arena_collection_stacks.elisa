@@ -85,8 +85,7 @@ def collection_stack_memo_get(a: Arena&, key: uintptr) -> mutable heap Region&?:
         trusted Unsafe.MutableGlobal:
             entry: CollectionStackMemoEntry& = &__elisa_collection_stack_memo[slot] can Global.Read
             can Global.Read:
-                if entry.table == key and entry.arena == arena_key and entry.begin == begin_key:
-                    result <- entry.region
+                result <- entry.region if entry.table == key and entry.arena == arena_key and entry.begin == begin_key
         __elisa_arena_cache_lock_release() can Global{Read,Write}, Atomics.Store
         return result
 
@@ -121,8 +120,7 @@ def collection_arena_memo_last_table(a: Arena&) -> uintptr:
         trusted Unsafe.MutableGlobal:
             entry: CollectionArenaMemoEntry& = &__elisa_collection_arena_memo[slot] can Global.Read
             can Global.Read:
-                if entry.arena == arena_key and entry.begin == begin_key:
-                    result <- entry.last_table
+                result <- entry.last_table if entry.arena == arena_key and entry.begin == begin_key
         __elisa_arena_cache_lock_release() can Global{Read,Write}, Atomics.Store
         return result
 
@@ -137,8 +135,7 @@ def collection_arena_memo_no_pooled(a: Arena&) -> bool:
         trusted Unsafe.MutableGlobal:
             entry: CollectionArenaMemoEntry& = &__elisa_collection_arena_memo[slot] can Global.Read
             can Global.Read:
-                if entry.arena == arena_key and entry.begin == begin_key:
-                    result <- entry.no_pooled
+                result <- entry.no_pooled if entry.arena == arena_key and entry.begin == begin_key
         __elisa_arena_cache_lock_release() can Global{Read,Write}, Atomics.Store
         return result
 
@@ -329,8 +326,7 @@ def collection_stack_acquire(a: mutable Arena&, live_table: void&?, needed_slots
         # to return.
         if chosen == null:
             capacity: mutable usize = COLLECTION_STACK_RESERVE_SLOTS
-            if needed_slots > capacity / 2:
-                capacity <- arena_checked_mul_usize(needed_slots, 2)
+            capacity <- arena_checked_mul_usize(needed_slots, 2) if needed_slots > capacity / 2
             fresh: mutable heap Region& = (new_region_backend(capacity, a.strategy) can Global{Read,Write})
             fresh.owner_tag <- ARENA_OWNER_TAG_COLLECTION.uintptr()
             (collection_stack_link(a, fresh) can Global{Read,Write})

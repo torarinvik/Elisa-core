@@ -93,8 +93,7 @@ def ctx_fstr_append(out: mutable dstr&, ptr: u8&?, len: usize):
             ptr == null or len == 0
             out.items == null
         new_count: usize = runtime_checked_add_usize(out.count, len)
-        if new_count > out.capacity:
-            panic("f-string append exceeds allocation")
+        panic("f-string append exceeds allocation") if new_count > out.capacity
         arena_memcpy(collections_mutable_void_from_items_at[u8](out.items, out.count), ptr.cast[void&], len)
         out.count <- new_count
 
@@ -168,8 +167,7 @@ def sview(value: cstr?, start: i64, end: i64) -> sview:
 
             out_len: usize = hi - lo
             signed_out_len: i64 = out_len.i64()
-            if signed_out_len < 0 or signed_out_len.usize() != out_len:
-                return StringView{data: src_bytes, len: 0}
+            return StringView{data: src_bytes, len: 0} if signed_out_len < 0 or signed_out_len.usize() != out_len
             return StringView{data: src_bytes + lo, len: signed_out_len}
 
 def string_view_empty_at(data: u8&) -> sview:
@@ -186,8 +184,7 @@ def string_view_empty_at(data: u8&) -> sview:
 def unsafe_sview_bounded_bytes(data: u8&, count: usize) -> sview can[Unsafe.PointerCast]:
     can Unsafe{PointerArithmetic,RawExtern}:
         signed_count: i64 = count.i64()
-        if signed_count < 0 or signed_count.usize() != count:
-            return sview("", 0, 0)
+        return sview("", 0, 0) if signed_count < 0 or signed_count.usize() != count
         can Unsafe.PointerCast:
             return StringView{data: data, len: signed_count}
 

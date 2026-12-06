@@ -41,8 +41,7 @@ def arena_alloc(a: mutable Arena&, size_bytes: usize) -> mutable heap void&:
                 ) can Global{Read,Write}, Atomics{Exchange,Load,Store}
                 current_bump_can_fit <- arena_region_can_fit(a.end, size)
             assert a.end != null
-            if not current_bump_can_fit:
-                panic("region overflow: reservation exhausted (reserve_commit/fixed)")
+            panic("region overflow: reservation exhausted (reserve_commit/fixed)") if not current_bump_can_fit
             data_base: heap u8& = arena_heap_u8_from_region_data(a.end)
             (arena_profile_region_layout(a, a.end) can Global{Read,Write}) if a.end.count == 0
             offset_bytes: usize = arena_region_payload_bytes(a.end.count)
@@ -146,25 +145,19 @@ def arena_region_is_tail_allocation(r: heap Region&, ptr: void&, size_bytes: usi
         trusted Unsafe.PointerCast:
             base <- arena_heap_u8_from_region_data(r).uintptr()
             raw <- ptr.cast[heap u8&].uintptr()
-        if raw < base:
-            return false
-        if r.count > r.capacity:
-            panic("arena cursor exceeds region capacity")
+        return false if raw < base
+        panic("arena cursor exceeds region capacity") if r.count > r.capacity
         offset_bytes: usize = (raw - base).usize()
-        if offset_bytes % size_of(uintptr) != 0:
-            return false
+        return false if offset_bytes % size_of(uintptr) != 0
         capacity_bytes: usize = arena_region_payload_bytes(r.capacity)
         used_bytes: usize = arena_region_payload_bytes(r.count)
-        if offset_bytes > capacity_bytes or size_bytes > capacity_bytes - offset_bytes:
-            return false
-        if offset_bytes > used_bytes:
-            return false
+        return false if offset_bytes > capacity_bytes or size_bytes > capacity_bytes - offset_bytes
+        return false if offset_bytes > used_bytes
         return size_bytes == used_bytes - offset_bytes
 
 def arena_realloc(a: mutable Arena&, oldptr: mutable void&, oldsz: usize, newsz: usize) -> mutable heap void&:
     can Abort.Panic, Atomics{Exchange,Load,Store}, Memory.Allocate, Unsafe{Alias,PointerCast,RawExtern}:
-        if newsz <= oldsz:
-            return arena_heap_void_from_mutable(oldptr)
+        return arena_heap_void_from_mutable(oldptr) if newsz <= oldsz
 
         old_slots: usize = arena_size_bytes_to_slots(oldsz)
         new_slots: usize = arena_size_bytes_to_slots(newsz)
@@ -200,8 +193,7 @@ def arena_realloc(a: mutable Arena&, oldptr: mutable void&, oldsz: usize, newsz:
         if a.strategy == ARENA_STRATEGY_RESERVE_COMMIT or a.strategy == ARENA_STRATEGY_FIXED:
             assert a.end != null
             if arena_region_is_tail_allocation(a.end, oldptr, allocation_bytes):
-                if not arena_region_can_fit(a.end, growth_slots):
-                    panic("region overflow: reservation exhausted (reserve_commit/fixed grow)")
+                panic("region overflow: reservation exhausted (reserve_commit/fixed grow)") if not arena_region_can_fit(a.end, growth_slots)
                 # The successful tail case returns above; this branch is retained as
                 # an explicit invariant guard if the allocator representation changes.
                 a.end.count <- arena_checked_add_usize(a.end.count, growth_slots)
