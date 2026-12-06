@@ -155,7 +155,7 @@ extern elisa_trace_record_value_id(name: cstr, line: u32, var_name: cstr, value:
 
 extern elisa_trace_count() -> u64
 
-extern elisa_trace_fault_handler(sig: i32, info: uintptr, uctx: uintptr) -> void
+extern elisa_trace_fault_handler(sig: i32, info: uintptr, uctx: uintptr) -> void can[Global.Read]
 
 extern elisa_trace_install_one(sig: int) -> void
 
@@ -229,10 +229,10 @@ extern debug_trace_mix_word(word: uintptr) can[Debug.Trace]
 
 extern debug_trace_record(kind: int, label: cstr, a: uintptr, b: uintptr, c: uintptr) can[Debug.Trace]
 
-extern debug_trace_checkpoint(label: cstr) can[Debug.Trace]
+extern debug_trace_checkpoint(label: cstr) can[Debug.Trace, Global{Read,Write}]
 
-extern debug_trace_value(label: cstr, value: uintptr) can[Debug.Trace]
+extern debug_trace_value(label: cstr, value: uintptr) can[Debug.Trace, Global{Read,Write}]
 
-extern debug_trace_boundary(label: cstr, a: uintptr, b: uintptr, c: uintptr) can[Debug.Trace]
+extern debug_trace_boundary(label: cstr, a: uintptr, b: uintptr, c: uintptr) can[Debug.Trace, Global{Read,Write}]
 
 extern debug_trace_assert_fingerprint(expected: u64) can[Debug.Trace, Abort.Panic]
