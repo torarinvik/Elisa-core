@@ -5,6 +5,9 @@ import "maps"
 
 func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 	switch name {
+	case "globalStorageAliasLocals":
+		dst.globalStorageAliasLocals = maps.Clone(src.globalStorageAliasLocals)
+		return true
 	case "headerStabilityCompleted":
 		dst.headerStabilityCompleted = maps.Clone(src.headerStabilityCompleted)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 		return true
 	case "returnElementStmtUnknown":
 		dst.returnElementStmtUnknown = maps.Clone(src.returnElementStmtUnknown)
-		return true
-	case "returnElementSummaries":
-		dst.returnElementSummaries = maps.Clone(src.returnElementSummaries)
 		return true
 	default:
 		return false

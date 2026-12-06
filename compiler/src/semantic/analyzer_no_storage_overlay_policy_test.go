@@ -25,9 +25,9 @@ func TestNoStorageOverlayClosedAccessPolicy(t *testing.T) {
 		"parallel_bodies.go":               {"analyzeDeclsParallel": true},
 		"parallel_body_worker_clone.go":    {"cloneAnalyzerValueForParallelPolicy": true, "cloneSpecializationStoreScanBoolSetCache": true},
 		"specialization_maps_generated.go": {"cloneSpecializationOpaqueMap": true},
-		"specialization_maps_generated_fields_abstractparamregionrefmemo_through_globalstoragealiaslocals.go": {"cloneSpecializationOpaqueMapPart0": true},
-		"specialization_maps_generated_fields_headerstabilitycompleted_through_returnelementsummaries.go":     {"cloneSpecializationOpaqueMapPart1": true},
-		"specialization_maps_generated_fields_returnfreshshapestatus_through_zeroedstructlocals.go":           {"cloneSpecializationOpaqueMapPart2": true},
+		"specialization_maps_generated_fields_abstractparamregionrefmemo_through_ghostdecls.go":             {"cloneSpecializationOpaqueMapPart0": true},
+		"specialization_maps_generated_fields_globalstoragealiaslocals_through_returnelementstmtunknown.go": {"cloneSpecializationOpaqueMapPart1": true},
+		"specialization_maps_generated_fields_returnelementsummaries_through_zeroedstructlocals.go":         {"cloneSpecializationOpaqueMapPart2": true},
 		"shared_codegen.go":                 {"BeginSharedCodegen": true},
 		"optimization_result_api.go":        {"IsCompilerBuiltinHelperCall": true},
 		"retained_plain_default_product.go": {"captureRetainedPlainDefaultProductPhase": true},
@@ -116,7 +116,7 @@ func TestNoStorageOverlayClosedAccessPolicy(t *testing.T) {
 
 // Reviewed generated clone parts are the only typed-copy exemptions.
 func isGeneratedSpecializationClone(file, function string) bool {
-	return (file == "specialization_maps_generated_fields_abstractparamregionrefmemo_through_globalstoragealiaslocals.go" && function == "cloneSpecializationOpaqueMapPart0") ||
-		(file == "specialization_maps_generated_fields_headerstabilitycompleted_through_returnelementsummaries.go" && function == "cloneSpecializationOpaqueMapPart1") ||
-		(file == "specialization_maps_generated_fields_returnfreshshapestatus_through_zeroedstructlocals.go" && function == "cloneSpecializationOpaqueMapPart2")
+	return (file == "specialization_maps_generated_fields_abstractparamregionrefmemo_through_ghostdecls.go" && function == "cloneSpecializationOpaqueMapPart0") ||
+		(file == "specialization_maps_generated_fields_globalstoragealiaslocals_through_returnelementstmtunknown.go" && function == "cloneSpecializationOpaqueMapPart1") ||
+		(file == "specialization_maps_generated_fields_returnelementsummaries_through_zeroedstructlocals.go" && function == "cloneSpecializationOpaqueMapPart2")
 }

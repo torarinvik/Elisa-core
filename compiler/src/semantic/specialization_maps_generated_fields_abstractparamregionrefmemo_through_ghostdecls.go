@@ -35,6 +35,9 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 	case "ambiguousDArrayBuilders":
 		dst.ambiguousDArrayBuilders = maps.Clone(src.ambiguousDArrayBuilders)
 		return true
+	case "arenaReferenceOwners":
+		dst.arenaReferenceOwners = maps.Clone(src.arenaReferenceOwners)
+		return true
 	case "borrowedOwnerRefMemo":
 		dst.borrowedOwnerRefMemo = maps.Clone(src.borrowedOwnerRefMemo)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 		return true
 	case "ghostDecls":
 		dst.ghostDecls = maps.Clone(src.ghostDecls)
-		return true
-	case "globalStorageAliasLocals":
-		dst.globalStorageAliasLocals = maps.Clone(src.globalStorageAliasLocals)
 		return true
 	default:
 		return false

@@ -16,6 +16,7 @@ var specializationOpaqueMapFields = [...]string{
 	"ambientFillFreshParams",
 	"ambientGrownCalleeParamIndex",
 	"ambiguousDArrayBuilders",
+	"arenaReferenceOwners",
 	"borrowedOwnerRefMemo",
 	"builtinModularLaws",
 	"callAlignedAliasArgs",
