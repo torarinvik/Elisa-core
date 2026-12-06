@@ -50,6 +50,33 @@ func (a *Analyzer) regionRefStateForLambdaCaptures(expr *ast.LambdaExpr) (region
 	return mergeRegionRefStates(states...)
 }
 
+// checkLambdaCapturesStillValid rejects a closure that captures a value whose region was
+// destroyed or reset: the body runs against its own provenance map, so the capture is
+// checked here, where the closure copies the captured value.
+func (a *Analyzer) checkLambdaCapturesStillValid(expr *ast.LambdaExpr) {
+	if a == nil || expr == nil || a.currentScope == nil || a.lambdaInfo == nil || a.currentRegionRefs == nil {
+		return
+	}
+	info, ok := a.lambdaInfo[expr]
+	if !ok || info == nil {
+		return
+	}
+	for _, name := range info.Captures {
+		sym, found := a.currentScope.Lookup(name)
+		if !found || sym == nil {
+			continue
+		}
+		state, tracked := a.currentRegionRefs[sym]
+		if !tracked {
+			continue
+		}
+		if _, dep, invalid := firstInvalidRegionDependency(state); invalid {
+			a.errorf(expr.Pos(), invalidatedRegionFactUseMessage("value", name, dep.InvalidatedBy))
+			return
+		}
+	}
+}
+
 func (a *Analyzer) regionRefStateForProofCarryingViewCall(call *ast.CallExpr) (regionRefState, bool) {
 	if a == nil || call == nil || len(call.Args) == 0 {
 		return regionRefState{}, false

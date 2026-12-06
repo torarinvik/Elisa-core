@@ -394,6 +394,7 @@ func (a *Analyzer) analyzeLambdaExpr(expr *ast.LambdaExpr, expected Type) Type {
 	a.currentRegionMarks = savedRegionMarks
 	a.currentRegionRefs = savedRegionRefs
 	a.currentRegionRefsBorrowed = savedRegionRefsBorrowed
+	a.checkLambdaCapturesStillValid(expr)
 	a.currentAffineValues = savedAffineValues
 	a.currentBorrowedOwnerRefs = savedBorrowedOwnerRefs
 	a.currentFunctionValues = savedFunctionValues
