@@ -126,7 +126,10 @@ func (a *Analyzer) containerRegionDependency(typ Type) (regionRefState, bool) {
 		return regionRefState{}, false
 	}
 	sym, state := a.lookupRegionState(region)
-	if sym == nil || state.Destroyed {
+	if sym == nil {
+		return a.arenaReferenceRegionDependency(region)
+	}
+	if state.Destroyed {
 		return regionRefState{}, false
 	}
 	return regionRefStateFromDependency(sym, state.Generation), true

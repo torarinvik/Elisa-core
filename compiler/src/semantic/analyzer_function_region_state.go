@@ -34,6 +34,9 @@ type analyzerFunctionRegionState struct {
 	currentRegionRefs       map[*Symbol]regionRefState
 	// A scoped block borrows its caller map until the first binding write.
 	currentRegionRefsBorrowed bool
+	// arenaReferenceOwners maps each `mutable Arena&` local to the owner symbol that
+	// stands for its arena (region_arena_reference_owners.go).
+	arenaReferenceOwners map[*Symbol]*Symbol
 	// currentStructInteriorRegionTaint records, per region-less aggregate local,
 	// the innermost (shortest-lived) region name that one of its interior
 	// container/view fields was stored a value from. A struct's TYPE never carries

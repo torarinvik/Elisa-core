@@ -256,6 +256,7 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 	a.recordViewStaticLenBinding(n.Name, n.Value, bindingType)
 	a.markCreatedProtocolSymbol(sym, n.Value)
 	a.markReceivedOwnedRegion(sym, n.Value)
+	a.recordArenaReferenceOwner(sym, n.Value)
 	if isOwnedTypeExpr(n.Type) {
 		// An owned region is move-only: rebinding it to another `owned`
 		// binding must transfer it (consume the source), never copy the
