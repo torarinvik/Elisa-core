@@ -10,7 +10,7 @@ import (
 )
 
 func specializationVisibleCandidateFixture(names int) *Analyzer {
-	a := &Analyzer{currentNamespace: "App.Inner", currentUsings: []string{"Library", "Other"}, importAliases: map[string]string{"Thing": "Hidden.Thing"}, moduleAliases: map[string]string{"M": "Module"}, visibleAliasGen: 2}
+	a := &Analyzer{currentNamespace: "App.Inner", currentUsings: []string{"Library", "Other"}, importAliases: map[string]string{importAliasKey("", "Thing"): "Hidden.Thing"}, moduleAliases: map[string]string{"M": "Module"}, visibleAliasGen: 2}
 	for _, namespace := range []string{"App.Inner", "Library", "Other"} {
 		a.currentNamespace = namespace
 		for i := 0; i < names; i++ {

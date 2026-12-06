@@ -33,7 +33,7 @@ func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, using
 		}
 		canonical, found := a.declaringScopePathRoot(namespace, root)
 		if !found {
-			canonical, found = a.importedPathRoot(usings, root)
+			canonical, found = a.importedPathRoot(namespace, usings, root)
 		}
 		if found && canonical != root {
 			path.Name = joinQualifiedName(canonical, rest)
@@ -70,8 +70,8 @@ func (a *Analyzer) declaringScopePathRoot(namespace, root string) (string, bool)
 // importedPathRoot resolves a first segment that no declaration on the
 // lexical chain has: a selective import first, then a wildcard import when
 // exactly one of usings supplies the name.
-func (a *Analyzer) importedPathRoot(usings []string, root string) (string, bool) {
-	if target, found := a.importAliases[root]; found {
+func (a *Analyzer) importedPathRoot(namespace string, usings []string, root string) (string, bool) {
+	if target, found := a.importAliasAt(namespace, root); found {
 		return target, true
 	}
 	supplied := ""

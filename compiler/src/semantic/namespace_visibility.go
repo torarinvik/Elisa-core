@@ -52,12 +52,7 @@ func (a *Analyzer) visibleNameCandidates(name string) []string {
 	if name == "" {
 		return nil
 	}
-	namespace := a.currentNamespace
-	if namespace == "" && a.currentFuncType != nil {
-		if idx := strings.LastIndex(a.currentFuncType.Name, "."); idx >= 0 {
-			namespace = a.currentFuncType.Name[:idx]
-		}
-	}
+	namespace := a.resolutionNamespace()
 	table := a.visibleCandidateTable(namespace)
 	if cached, ok := table[name]; ok {
 		return cached
@@ -86,7 +81,7 @@ func (a *Analyzer) buildVisibleNameCandidates(namespace, name string) []string {
 	// Declarations on the lexical chain, the top level included, come before
 	// imports; a selective import comes before a wildcard one.
 	candidates = append(candidates, name)
-	if target, ok := a.importAliases[name]; ok {
+	if target, ok := a.importAliasAt(namespace, name); ok {
 		candidates = append(candidates, target)
 	}
 	for _, usingName := range a.currentUsings {

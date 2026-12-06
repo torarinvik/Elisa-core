@@ -110,3 +110,87 @@ def run() -> i64:
 		t.Fatalf("expected conflicting-import diagnostic, got:\n%s", all)
 	}
 }
+
+// A selective import counts only in its own module and the modules inside it, so two
+// sibling modules may import the same name from different modules.
+func TestSelectiveImportsInSiblingModulesDoNotConflict(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "selective_import_sibling_modules.elisa", `
+module RuntimeFirst:
+    public:
+        def build() -> i64:
+            return 1
+
+module RuntimeSecond:
+    public:
+        def build() -> i64:
+            return 2
+
+module First:
+    from RuntimeFirst import build
+
+    def run() -> i64:
+        return build()
+
+    module Inner:
+        def run_inner() -> i64:
+            return build()
+
+module Second:
+    from RuntimeSecond import build
+
+    def run() -> i64:
+        return build()
+`)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatalf("unexpected semantic errors: %v", errs)
+	}
+}
+
+// A module's selective import does not reach a sibling module or the top level.
+func TestSelectiveImportDoesNotReachSiblingModule(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "selective_import_sibling_scope.elisa", `
+module Runtime:
+    public:
+        def build() -> i64:
+            return 1
+
+module First:
+    from Runtime import build
+
+module Second:
+    def run() -> i64:
+        return build()
+`)
+	all := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(all, `undefined identifier "build"`) {
+		t.Fatalf("expected the sibling module's import to stay out of scope, got:\n%s", all)
+	}
+}
+
+// An import counts in the modules inside its own module too, so an inner module's
+// import of the same name from another module is two visible imports and refused.
+func TestNestedSelectiveImportsOfOneNameConflict(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "selective_import_nested_conflict.elisa", `
+module A:
+    public:
+        def thing() -> i64:
+            return 1
+
+module B:
+    public:
+        def thing() -> i64:
+            return 2
+
+from A import thing
+
+module Inner:
+    from B import thing
+
+    def run() -> i64:
+        return thing()
+`)
+	all := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(all, "conflicting import") {
+		t.Fatalf("expected conflicting-import diagnostic, got:\n%s", all)
+	}
+}

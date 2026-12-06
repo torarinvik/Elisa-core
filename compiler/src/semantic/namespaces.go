@@ -8,13 +8,15 @@ import (
 	"strings"
 )
 
+// deferredUsingMember is one selective import (`using Module::member` or
+// `from Module import member`) written in module scope, waiting for every module
+// declaration to be known before its source module path is read.
 type deferredUsingMember struct {
-	member      string
-	pos         lexer.Pos
-	path        moduleAliasPath
-	provisional string
-	owned       bool
-	isUsing     bool
+	member  string
+	scope   string
+	pos     lexer.Pos
+	path    moduleAliasPath
+	isUsing bool
 }
 
 type scopedDecl struct {
@@ -99,40 +101,7 @@ func (a *Analyzer) flattenScopedDecls(decls []ast.Decl, namespace string, inheri
 	}
 	var deferredMembers []deferredUsingMember
 	result := a.flattenScopedDeclsWithVisibility(decls, namespace, inheritedUsings, paths, &deferredMembers, false)
-	// A using member is program-wide. Reconcile its target after static branch
-	// discovery, then diagnose conflicts against the first resolved target.
-	resolvedMembers := make(map[string]string)
-	for _, deferred := range deferredMembers {
-		member := deferred.member
-		resolved := joinQualifiedName(a.resolveUsingPath(deferred.path), member)
-		if !deferred.isUsing {
-			resolved = deferred.provisional
-		}
-		if earlier, seen := resolvedMembers[member]; seen {
-			if earlier != resolved {
-				if deferred.isUsing {
-					a.errorf(deferred.pos, "conflicting using: %q is already brought in as %q, cannot also bring it as %q", member, earlier, resolved)
-				} else {
-					a.errorf(deferred.pos, "conflicting import: %q is already imported as %q, cannot also import it as %q", member, earlier, resolved)
-				}
-			}
-			continue
-		}
-		if deferred.owned && a.importAliases[member] == deferred.provisional {
-			if resolved != deferred.provisional {
-				a.importAliases[member] = resolved
-				a.visibleAliasGen++
-			}
-		} else if existing, ok := a.importAliases[member]; ok && existing != resolved {
-			if deferred.isUsing {
-				a.errorf(deferred.pos, "conflicting using: %q is already brought in as %q, cannot also bring it as %q", member, existing, resolved)
-			} else {
-				a.errorf(deferred.pos, "conflicting import: %q is already imported as %q, cannot also import it as %q", member, existing, resolved)
-			}
-			resolved = existing
-		}
-		resolvedMembers[member] = resolved
-	}
+	a.reconcileSelectiveImports(deferredMembers)
 	// Active static branches may have introduced a nearer module after an
 	// enclosing block was visited. Resolve using targets only after the walk.
 	for i := range result {
@@ -219,16 +188,10 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 			a.registerModuleAlias(usingDecl, namespace)
 		case usingDecl.Member != "":
 			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
-			_, existed := a.importAliases[usingDecl.Member]
-			provisional := joinQualifiedName(a.resolveUsingPath(path), usingDecl.Member)
-			if !existed {
-				if a.importAliases == nil {
-					a.importAliases = make(map[string]string)
-				}
-				a.importAliases[usingDecl.Member] = provisional
-				a.visibleAliasGen++
+			if _, existed := a.importAliasIn(namespace, usingDecl.Member); !existed {
+				a.setImportAlias(namespace, usingDecl.Member, joinQualifiedName(a.resolveUsingPath(path), usingDecl.Member))
 			}
-			*deferredMembers = append(*deferredMembers, deferredUsingMember{member: usingDecl.Member, pos: usingDecl.Pos(), path: path, provisional: provisional, owned: !existed, isUsing: true})
+			*deferredMembers = append(*deferredMembers, deferredUsingMember{member: usingDecl.Member, scope: namespace, pos: usingDecl.Pos(), path: path, isUsing: true})
 		default:
 			path := moduleAliasPath{scope: namespace, name: usingDecl.Name}
 			blockUsings = append(blockUsings, a.resolveUsingPath(path))
@@ -261,20 +224,17 @@ func (a *Analyzer) flattenScopedDeclsWithVisibility(decls []ast.Decl, namespace 
 		case *ast.UsingDecl:
 			continue
 		case *ast.ImportDecl:
+			// The source module is a module path, read nearest module first like the
+			// source of `using Module::name`.
+			path := moduleAliasPath{scope: namespace, name: n.Module}
 			for _, name := range n.Names {
 				if name == "" {
 					continue
 				}
-				target := joinQualifiedName(joinQualifiedName(namespace, n.Module), name)
-				_, existed := a.importAliases[name]
-				if !existed {
-					if a.importAliases == nil {
-						a.importAliases = make(map[string]string)
-					}
-					a.importAliases[name] = target
-					a.visibleAliasGen++
+				if _, existed := a.importAliasIn(namespace, name); !existed {
+					a.setImportAlias(namespace, name, joinQualifiedName(a.resolveUsingPath(path), name))
 				}
-				*deferredMembers = append(*deferredMembers, deferredUsingMember{member: name, pos: n.Pos(), provisional: target, owned: !existed})
+				*deferredMembers = append(*deferredMembers, deferredUsingMember{member: name, scope: namespace, pos: n.Pos(), path: path})
 			}
 			continue
 		default:
@@ -317,16 +277,14 @@ func (a *Analyzer) primeScopedConstValues(decl ast.Decl, namespace string, using
 
 // registerImportAliases records `from Module import a, b` so that the bare names
 // resolve to Module.a / Module.b. The Module is resolved relative to the enclosing
-// namespace, mirroring how `using` qualifies its target. Aliases are program-level
-// (consulted in visibleNameCandidates) and never shadow a same-named declaration in
+// namespace, mirroring how `using` qualifies its target. An alias counts in the
+// importing namespace and the modules inside it (consulted in visibleNameCandidates)
+// and never shadows a same-named declaration in
 // the current namespace, a `using` target, or a bare global — they only add an
 // extra resolution candidate.
 func (a *Analyzer) registerImportAliases(n *ast.ImportDecl, namespace string) {
 	if a == nil || n == nil {
 		return
-	}
-	if a.importAliases == nil {
-		a.importAliases = make(map[string]string)
 	}
 	module := joinQualifiedName(namespace, n.Module)
 	for _, name := range n.Names {
@@ -334,32 +292,28 @@ func (a *Analyzer) registerImportAliases(n *ast.ImportDecl, namespace string) {
 			continue
 		}
 		target := joinQualifiedName(module, name)
-		if existing, ok := a.importAliases[name]; ok && existing != target {
+		if existing, ok := a.importAliasIn(namespace, name); ok && existing != target {
 			a.errorf(n.Pos(), "conflicting import: %q is already imported as %q, cannot also import it as %q", name, existing, target)
 			continue
 		}
-		a.importAliases[name] = target
-		a.visibleAliasGen++
+		a.setImportAlias(namespace, name, target)
 	}
 }
 
 // registerUsingMember records `using Foo::bar` so the bare name `bar` resolves to
-// `Foo.bar`, exactly like `from Foo import bar`. Program-level; only an extra
+// `Foo.bar`, exactly like `from Foo import bar`, in namespace and the modules inside
+// it; only an extra
 // resolution candidate (never shadows a local/namespace/wildcard-using name).
 func (a *Analyzer) registerUsingMember(n *ast.UsingDecl, namespace string) {
 	if a == nil || n == nil || n.Member == "" {
 		return
 	}
-	if a.importAliases == nil {
-		a.importAliases = make(map[string]string)
-	}
 	target := joinQualifiedName(a.resolveUsingPath(moduleAliasPath{scope: namespace, name: n.Name}), n.Member)
-	if existing, ok := a.importAliases[n.Member]; ok && existing != target {
+	if existing, ok := a.importAliasIn(namespace, n.Member); ok && existing != target {
 		a.errorf(n.Pos(), "conflicting using: %q is already brought in as %q, cannot also bring it as %q", n.Member, existing, target)
 		return
 	}
-	a.importAliases[n.Member] = target
-	a.visibleAliasGen++
+	a.setImportAlias(namespace, n.Member, target)
 }
 
 type moduleAliasPath struct {

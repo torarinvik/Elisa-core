@@ -13,7 +13,7 @@ func (a *Analyzer) reportPrivateSelectiveCallCandidate(call *ast.CallExpr, order
 	if !ok || len(call.Args) > len(ordered) || call.HasArgForward || call.NamedArgCount() != 0 || strings.Contains(callee.Name, ".") {
 		return
 	}
-	target := a.importAliases[callee.Name]
+	target, _ := a.importAliasAt(a.resolutionNamespace(), callee.Name)
 	if target == "" {
 		return
 	}

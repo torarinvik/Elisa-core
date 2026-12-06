@@ -328,7 +328,7 @@ func (a *Analyzer) preflightLookupSelectionCandidates(spec lookupSelectionSpec) 
 				return fail()
 			}
 		}
-		if target, ok := a.importAliases[name]; ok {
+		if target, ok := a.importAliasAt(spec.Context.Namespace, name); ok {
 			if !reserve(target, "", false) {
 				return fail()
 			}
