@@ -24,5 +24,6 @@ func (a *Analyzer) checkZeroFill(expr ast.Expr, expected Type, spelling string) 
 		return false
 	}
 	a.checkPrivateZeroedType(expected, expr.Pos(), make(map[Type]bool))
+	a.dischargeZeroedFieldRefinements(expected, expr.Pos())
 	return true
 }

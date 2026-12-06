@@ -244,6 +244,11 @@ func (a *Analyzer) analyzeCatchExpr(expr *ast.CatchExpr) Type {
 	hasFallthrough := false
 	mergeArm := func(pos lexer.Pos, body []ast.Stmt, scope *Scope) {
 		armType, armSnapshot := a.analyzeMatchExprArmBodyWithAffineSnapshot(body, scope)
+		// An arm yielding `zeroed` builds the catch's success value from zero bytes, so it
+		// meets the same zero-fill rules as `zeroed` written where that type is expected.
+		if tail := matchArmTailExpr(body); tail != nil && isZeroedInitializer(tail) {
+			a.checkZeroFill(tail, unionType.Value, "zeroed")
+		}
 		if !blockDefinitelyExits(body) {
 			if !hasFallthrough {
 				mergedAffine = armSnapshot.Affine
