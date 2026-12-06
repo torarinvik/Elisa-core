@@ -96,10 +96,13 @@ def fallible_writable_return_writes_through() -> void:
 # (semantic/nullable_scalar_value_read_test.go).
 @test
 def generic_reference_parameter_binds_referent_or_slot() -> void:
+    # Each argument borrows its own variable: overlapping mutable borrows need Unsafe.Alias.
     v: mutable i32 = 3
+    w: mutable i32 = 4
+    x: mutable i32 = 5
     r: mutable i32& = &v
-    q: mutable i32&? = &v
-    if generic_size(r) != 4 or generic_size(&q) != 8 or generic_size(v) != 4:
+    q: mutable i32&? = &w
+    if generic_size(r) != 4 or generic_size(&q) != 8 or generic_size(x) != 4:
         panic("a generic T& parameter bound the wrong type for a reference argument")
 `
 
