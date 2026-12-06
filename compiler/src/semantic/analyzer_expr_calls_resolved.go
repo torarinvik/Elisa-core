@@ -91,6 +91,15 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			a.collectTypeBindings(ft.Params[i], argType, bindings, shapeBindings, regionBindings, permissionBindings, regionParams)
 			a.collectArenaRegionBinding(ft.Params[i], orderedArgs[i], bindings, regionBindings, regionParams)
 			expectedType = a.substituteType(ft.Params[i], bindings, shapeBindings, regionBindings, permissionBindings)
+			// A region the reference parameter names only through its referent's type
+			// (`index: Index[index_region]&`) is bound by this argument itself, so the borrow of a
+			// plain value argument is decided again against the bound type.
+			if _, borrowed := orderedArgs[i].(*ast.AddrOfExpr); !borrowed && !AssignableTo(expectedType, argType) {
+				if borrowedArg, borrowedType := a.implicitCallLikeArgument(orderedArgs[i], expectedType, argType); borrowedArg != orderedArgs[i] {
+					orderedArgs[i], argType = borrowedArg, borrowedType
+					a.exprTypes[orderedArgs[i]] = argType
+				}
+			}
 			if specializedType, ok := a.specializeFunctionValueType(expectedType, argType); ok {
 				expectedType = specializedType
 				specializedParamTypes[i] = specializedType

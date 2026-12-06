@@ -288,6 +288,12 @@ func implicitCallLikeRefUpcastType(expected *RefType, actual Type) (Type, bool) 
 }
 func (a *Analyzer) analyzeCallLikeValueExpr(expr ast.Expr, expected Type) (ast.Expr, Type) {
 	actual := a.analyzeValueExpr(expr, expected)
+	return a.implicitCallLikeArgument(expr, expected, actual)
+}
+
+// implicitCallLikeArgument passes an already analyzed argument of type ACTUAL as EXPECTED: as
+// itself, as a reference upcast, or by its address when EXPECTED is a reference to its type.
+func (a *Analyzer) implicitCallLikeArgument(expr ast.Expr, expected Type, actual Type) (ast.Expr, Type) {
 	if expected == nil || AssignableTo(expected, actual) {
 		return expr, actual
 	}
