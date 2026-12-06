@@ -82,6 +82,7 @@ func (a *Analyzer) analyzeRecordUpdateExprWithTreeOwnerRequirement(expr *ast.Rec
 	if ok {
 		expr.ResolvedArgsValid = true
 		expr.ResolvedArgs = ordered
+		a.dischargeRecordUpdateWhere(expr, resolvedBaseType)
 		if base, hasStates := namedStateStructBase(resolvedBaseType); hasStates && !base.ProtocolStates {
 			updates := make(map[string]ast.Expr, len(expr.Args))
 			for i, value := range expr.Args {

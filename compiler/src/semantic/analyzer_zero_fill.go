@@ -20,9 +20,43 @@ func (a *Analyzer) checkZeroFill(expr ast.Expr, expected Type, spelling string) 
 	// only inside an explicit Unsafe.PointerCast boundary. Keep sview rejected
 	// above even there: its backing-pointer invariant is unconditional.
 	if a.currentUnsafePointerCastGrantDepth == 0 && a.zeroedTypeHasInvalidRepresentation(expected) && !a.zeroedPlaceholderCanDefer(expected) {
+		if spelling == "zeroed" && a.zeroedDeclarationName != "" && a.zeroedPlaceholderExpected != nil && SameType(expected, a.zeroedPlaceholderExpected) {
+			a.rejectZeroedDeclaration(expr, expected)
+			return false
+		}
 		a.errorf(expr.Pos(), "cannot initialize %s from `%s`: its zero representation may contain a non-null reference; provide a valid value or use an optional reference", expected, spelling)
 		return false
 	}
 	a.checkPrivateZeroedType(expected, expr.Pos(), make(map[Type]bool))
+	a.dischargeZeroedFieldRefinements(expected, expr.Pos())
 	return true
+}
+
+// rejectZeroedDeclaration reports a local declared `= zeroed` whose type has no valid zero:
+// a non-null reference by name, anything else (a generic placeholder or an aggregate) by the
+// first field whose zero is invalid.
+func (a *Analyzer) rejectZeroedDeclaration(expr ast.Expr, expected Type) {
+	name := a.zeroedDeclarationName
+	if ref, ok := StripAggregateStateType(expected).(*RefType); ok && ref != nil && ref.State == RefStateNonNull {
+		a.errorf(expr.Pos(), "cannot initialize non-null reference %q from zeroed; provide a valid reference, or use an optional reference initialized to null", name)
+		return
+	}
+	a.errorf(expr.Pos(), "cannot initialize aggregate %q from zeroed: field %q requires a valid non-null value; initialize it explicitly or make the field optional", name, a.zeroedInvalidFieldName(expected))
+}
+
+// zeroedInvalidFieldName names the first field of t whose zero is invalid: a struct or tuple
+// field, or the type parameter itself for a generic placeholder.
+func (a *Analyzer) zeroedInvalidFieldName(t Type) string {
+	t = StripAggregateStateType(t)
+	if param, ok := t.(*TypeParamType); ok && param != nil {
+		return param.Name
+	}
+	if fields, ok := a.resolvedStructFields(t); ok {
+		for _, field := range fields {
+			if a.zeroedInvalidRepresentationCountAtDepth(field.Type, 1) != 0 {
+				return field.Name
+			}
+		}
+	}
+	return ""
 }

@@ -129,7 +129,7 @@ func TestStringLiteralIsNotAWritableRef(t *testing.T) {
 }
 
 // POSITIVE: writable references keep working -- through a writable initializer, a rebind, an
-// explicit `mutable T&` type, a C-string out-parameter, a `zeroed` placeholder, a ternary of
+// explicit `mutable T&` type, a C-string out-parameter, a ternary of
 // writable arms, a narrowed optional field, and an Unsafe-granted cast.
 func TestWritableRefBindingsStillCompile(t *testing.T) {
 	cases := []struct {
@@ -142,7 +142,6 @@ func TestWritableRefBindingsStillCompile(t *testing.T) {
 		{"explicit_rebind_readonly", "def f() -> i64:\n    mutable x: u8& = \"a\"\n    x <- \"b\"\n    x[0].i64()\n"},
 		{"byte_copy", "def f(r: mutable u8&, s: u8&) -> i64:\n    r <- s[0]\n    0\n"},
 		{"cstr_out_parameter", "def set_name(out: mutable cstr&) -> void:\n    out <- \"hello\"\n\ndef f() -> i64:\n    name: mutable cstr = \"zz\"\n    set_name(&name)\n    name[1].i64()\n"},
-		{"zeroed_placeholder", "struct S:\n    v: mutable i64\n\ndef f() -> i64:\n    s: mutable S = S{v: 1}\n    x: mutable S& = zeroed\n    x as & <- &s\n    x.v <- 7\n    s.v\n"},
 		{"ternary_writable_arms", "struct S:\n    v: mutable i64\n\ndef f(a: mutable S&, b: mutable S&, c: bool) -> i64:\n    mutable x: mutable S& = a if c else b\n    x.v <- 7\n    x.v\n"},
 		{"legacy_ternary_writable_arms", "struct S:\n    v: mutable i64\n\ndef f(a: mutable S&, b: mutable S&, c: bool) -> i64:\n    x: mutable S& = a if c else b\n    x.v <- 7\n    x.v\n"},
 		{"narrowed_field", "struct S:\n    v: mutable i64\n\nstruct H:\n    o: mutable S&?\n\ndef f(h: mutable H&) -> i64:\n    if h.o != null:\n        mutable x: mutable S& = h.o\n        x.v <- 7\n        return x.v\n    0\n"},

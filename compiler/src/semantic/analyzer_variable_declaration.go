@@ -52,16 +52,17 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 			valueType = invalidType
 			a.exprTypes[n.Value] = invalidType
 		} else {
-			previousZeroedPlaceholder := a.zeroedPlaceholderExpected
+			previousZeroedPlaceholder, previousZeroedName := a.zeroedPlaceholderExpected, a.zeroedDeclarationName
 			if isZeroedInitializer(n.Value) {
 				a.zeroedPlaceholderExpected = declType
+				a.zeroedDeclarationName = n.Name
 			}
 			if lambda, isLambda := stripOptimizationParens(n.Value).(*ast.LambdaExpr); isLambda {
 				a.pendingClosureBinding = lambda
 			}
 			valueType = a.analyzeLocalInitializer(n, declType)
 			a.pendingClosureBinding = nil
-			a.zeroedPlaceholderExpected = previousZeroedPlaceholder
+			a.zeroedPlaceholderExpected, a.zeroedDeclarationName = previousZeroedPlaceholder, previousZeroedName
 		}
 		if a.checkVoidBinding(n.Pos(), n.Name, declType, valueType, true) {
 			declType = invalidType

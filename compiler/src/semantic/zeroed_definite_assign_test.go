@@ -128,14 +128,18 @@ func TestOmittedReferenceCannotBeWrittenThroughBeforeRebind(t *testing.T) {
 	}
 }
 
-func TestZeroedReferenceReboundBeforeReadIsAccepted(t *testing.T) {
-	result := analyzeFunctionAnalysisTestSource(t, "zeroed_reference_rebound.elisa", `def ok() -> i64:
+// `zeroed` is never a valid non-null reference, so the declaration is refused even when a
+// rebind would establish the local before any read (Stage1 docs/language/memory_and_ownership/
+// zero-filled-arrays.md).
+func TestZeroedReferenceIsRefusedEvenWhenReboundBeforeRead(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "zeroed_reference_rebound.elisa", `def bad() -> i64:
     backing: mutable i64 = 42
     pointer: mutable i64& = zeroed
     pointer <- &backing
     return pointer[0]
-`)
-	if errs := result.Errors(); len(errs) != 0 {
-		t.Fatalf("expected a valid whole-reference rebind to establish the local, got:\n%s", strings.Join(errs, "\n"))
+`, AnalyzeOptions{})
+	want := `cannot initialize non-null reference "pointer" from zeroed`
+	if joined := strings.Join(result.Errors(), "\n"); !strings.Contains(joined, want) {
+		t.Fatalf("want %q, got:\n%s", want, joined)
 	}
 }
