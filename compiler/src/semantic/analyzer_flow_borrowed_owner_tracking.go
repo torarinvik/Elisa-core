@@ -297,6 +297,11 @@ func (a *Analyzer) recordBorrowedOwnerRefTarget(target ast.Expr, expected Type, 
 		return
 	}
 	if !a.containsBorrowedOwnerRefValues(root.Type) {
+		// A store through a raw interior pointer (`ptr[0] <- v`) writes the pointee; the
+		// pointer still aliases the Pooled slot, so its tie to the handle must survive.
+		if _, isRef := root.Type.(*RefType); isRef && a.currentBorrowedOwnerRefs[root].RawInteriorAffineAlias {
+			return
+		}
 		delete(a.currentBorrowedOwnerRefs, root)
 		return
 	}

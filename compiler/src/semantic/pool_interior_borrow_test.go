@@ -179,3 +179,29 @@ def no_release_valid(flag: bool) -> void:
     release(move h)
 `)
 }
+
+// — A store through the interior pointer keeps its tie to the handle —
+
+// `p.val <- 1` writes the pooled slot; it does not rebind `p`, so a read of `p` after the
+// handle (here a parameter) is released must still be rejected.
+func TestPoolBorrowWrittenThroughThenUsedAfterReleaseIsRejected(t *testing.T) {
+	expectPoolBorrowRejected(t, "pool_borrow_written_through_uaf", `
+def written_through(h: Pooled[Node]) -> i64:
+    p: mutable heap Node& = h.ptr
+    p.val <- 65
+    release(move h)
+    return p.val
+`)
+}
+
+// Writing through the pointer before the release, with no use after it, stays accepted.
+func TestPoolBorrowWrittenThroughBeforeReleaseIsAccepted(t *testing.T) {
+	expectPoolBorrowAccepted(t, "pool_borrow_written_through_ok", `
+def written_through_ok(h: Pooled[Node]) -> i64:
+    p: mutable heap Node& = h.ptr
+    p.val <- 65
+    v: i64 = p.val
+    release(move h)
+    return v
+`)
+}
