@@ -343,14 +343,20 @@ func (a *Analyzer) checkRegionParamReturnEscape(valueExpr ast.Expr, valueType Ty
 	if region == "" && (isBorrowLikeType(valueType) || isRegionBorrowedStringOrViewType(valueType) || isRegionBorrowedAggregateType(valueType)) {
 		region = a.returnBorrowedRegion(valueExpr)
 	}
-	if region == "" || !a.lookupRegionParam(region) {
-		return
-	}
 	declaredReturnRegion := regionParamReturnTypeRegion(a.currentReturn)
 	if a.currentFuncType != nil && a.currentFuncType.ReturnRegion != "" {
 		declaredReturnRegion = a.currentFuncType.ReturnRegion
 	}
+	if region == "" || !a.lookupRegionParam(region) {
+		// An unannotated reference parameter still has the caller's implicit region.
+		a.checkUnannotatedRefParamReturn(valueExpr, valueType, declaredReturnRegion)
+		return
+	}
 	if declaredReturnRegion == region {
+		// The container's own region is carried, but a borrow stored into it may not be.
+		if !isRuntimeStdPermissionInternal(valueExpr.Pos().File) {
+			a.checkStoredBorrowReturn(valueExpr, declaredReturnRegion)
+		}
 		return // the return type carries the same @r — sound, and checked at the call site
 	}
 	a.errorf(valueExpr.Pos(), "value tied to region parameter %q cannot be returned with a region-less type (its lifetime is the caller's %q region); annotate the return type with `@%s` (e.g. `-> view[u8] @%s`) so the borrow stays tied to the caller's region", region, region, region, region)

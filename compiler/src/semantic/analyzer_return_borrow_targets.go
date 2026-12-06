@@ -394,6 +394,49 @@ func (a *Analyzer) sliceViewsFrameArray(n *ast.SliceExpr) bool {
 	return false
 }
 
+// sliceViewsReferentArray returns the reference parameter whose referent holds the inline
+// fixed array a slice views (`a[0:2]` with `a: u8[4]&`, `m.buf[0:2]` with `m: M&` and
+// `buf: u8[4]`). The view points INTO the caller's referent, so a call site that passes
+// `&local` hands back a view of its own frame.
+func (a *Analyzer) sliceViewsReferentArray(n *ast.SliceExpr) *Symbol {
+	if a == nil || n == nil || a.currentScope == nil {
+		return nil
+	}
+	if _, ok := stripRefForBounds(a.exprType(stripParenExpr(n.Object))).(*ArrayType); !ok {
+		return nil
+	}
+	root := stripParenExpr(n.Object)
+	for {
+		switch step := root.(type) {
+		case *ast.FieldExpr:
+			if _, ok := stripRefForBounds(a.exprType(stripParenExpr(step.Object))).(*StructType); !ok {
+				return nil
+			}
+			root = stripParenExpr(step.Object)
+			continue
+		case *ast.IndexExpr:
+			if _, ok := stripRefForBounds(a.exprType(stripParenExpr(step.Object))).(*ArrayType); !ok {
+				return nil
+			}
+			root = stripParenExpr(step.Object)
+			continue
+		}
+		break
+	}
+	ident, ok := root.(*ast.Ident)
+	if !ok || ident == nil {
+		return nil
+	}
+	sym, found := a.currentScope.Lookup(ident.Name)
+	if !found || sym == nil || sym.Kind != SymbolParam {
+		return nil
+	}
+	if _, isRef := sym.Type.(*RefType); !isRef {
+		return nil
+	}
+	return sym
+}
+
 // collectOrPatternTests gathers the `is` tests of an or-chain of pattern conditions.
 func collectOrPatternTests(expr ast.Expr, out *[]*ast.BinaryExpr) {
 	switch n := expr.(type) {

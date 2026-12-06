@@ -366,6 +366,9 @@ func (a *Analyzer) returnBorrowFlowForExprInner(expr ast.Expr, aliases map[strin
 		if a.sliceViewsFrameArray(n) {
 			return returnBorrowFlow{Local: true}
 		}
+		if param := a.sliceViewsReferentArray(n); param != nil {
+			return returnBorrowFlow{Params: map[int]bool{param.ParamIndex: true}}
+		}
 	case *ast.AddrOfExpr:
 		if param := a.borrowedContainerParamRoot(n.Operand); param != nil {
 			return returnBorrowFlow{Params: map[int]bool{param.ParamIndex: true}}
