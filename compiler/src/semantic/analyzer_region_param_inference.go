@@ -278,7 +278,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 	containerParamCount := 0
 	byValueParam := ""
 	if len(fn.RegionParams) == 0 {
-		byValueParam = a.byValueReturnedGrownContainerParam(fn, permRoots, forwarding)
+		byValueParam = a.byValueReturnedGrownContainerParam(fn, funcByName, permRoots, forwarding)
 	}
 	if byValueParam != "" {
 		// The returned by-value container is another writable target for stored values.

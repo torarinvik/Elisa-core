@@ -151,6 +151,13 @@ def add_pair(entries: mutable darray[Pair], key: u64) -> darray[Pair] can[Abort.
     entries <- add_plain(entries, key + 1)
     entries
 
+# Returns what its grower returns, without binding it first: the call's result lives in the
+# region of the container passed in, so this function returns in that region too.
+def add_forwarded(entries: mutable darray[Pair], key: u64) -> darray[Pair] can[Abort.Panic, Memory.Allocate]:
+    if key == 0:
+        return entries
+    add_with_scratch(entries, key)
+
 def frozen_sum(entries: darray[Pair]) -> u64:
     total: mutable u64 = 0
     for entry in entries |total|:
@@ -183,6 +190,15 @@ def by_value_grown_return_forwarded() -> void:
             entries <- add_pair(entries, key)
         if entries.count != 4 or frozen_sum(entries) != 3 * 10 + 4 * 10 + 5 * 10 + 6 * 10:
             panic("forwarded by-value grown return: entries lost or duplicated")
+
+@test
+def by_value_grown_return_returned_call() -> void:
+    can Abort.Panic, Memory.Allocate:
+        entries: mutable darray[Pair] = []
+        for key in [3.u64(), 0.u64(), 5.u64(), 3.u64(), 7.u64()] |entries|:
+            entries <- add_forwarded(entries, key)
+        if entries.count != 3 or frozen_sum(entries) != 150:
+            panic("returned forwarded call: entries lost or duplicated")
 `
 
 func TestRunCLIByValueGrownReturnGrowsInCallerRegion(t *testing.T) {
@@ -191,5 +207,5 @@ func TestRunCLIByValueGrownReturnGrowsInCallerRegion(t *testing.T) {
 	if strings.Contains(stderr, "clang not available") {
 		t.Skip("clang not available")
 	}
-	assertAllPassed(t, exit, stdout, stderr, "by_value_grown_return_with_scratch", "by_value_grown_return_plain", "by_value_grown_return_forwarded")
+	assertAllPassed(t, exit, stdout, stderr, "by_value_grown_return_with_scratch", "by_value_grown_return_plain", "by_value_grown_return_forwarded", "by_value_grown_return_returned_call")
 }

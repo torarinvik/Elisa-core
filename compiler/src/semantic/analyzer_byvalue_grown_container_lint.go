@@ -103,8 +103,9 @@ func paramReturnedBare(stmts []ast.Stmt, name string) bool {
 // parameter, the `[@r](xs: mutable darray[T] @r) -> darray[T] @r` form a user could write: the
 // growth lands in the caller's region instead of this function's own auto region, which is freed
 // when the function returns. Only a function without written region parameters, a region-less
-// return of the same container kind, and returns that all yield the parameter qualify.
-func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, permRoots map[string]bool, forwarding regionParamForwarding) string {
+// return of the same container kind, and returns that all yield the parameter qualify. A return
+// that hands the parameter to a callee which returns it in the same region also yields it.
+func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, permRoots map[string]bool, forwarding regionParamForwarding) string {
 	found := ""
 	for i := range fn.Params {
 		p := &fn.Params[i]
@@ -115,7 +116,11 @@ func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, permRoot
 		if _, ok := regionframesyntax.RegionlessReturnContainer(fn, kind); !ok {
 			continue
 		}
-		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name) {
+		threads := func(value ast.Expr) bool {
+			calleeName, args, isCall := ast.PrepassCallShape(value)
+			return isCall && regionframesyntax.ThreadsReturnedContainer(funcByName[calleeName], args, p.Name)
+		}
+		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name, threads) {
 			continue
 		}
 		if !regionframesyntax.ParamContainerGrownNeedingRegion(fn.Body, p.Name, permRoots, containerGrowthMethods, storeRegionRootName) &&

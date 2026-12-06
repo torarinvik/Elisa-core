@@ -41,10 +41,13 @@ func RegionlessReturnContainer(fn *ast.FuncDecl, kind string) (*string, bool) {
 }
 
 // ReturnsOnlyParam reports whether the body has at least one return and every return yields the
-// named parameter as a bare identifier: the build-and-return idiom
+// named parameter: the build-and-return idiom
 // `def add(xs: mutable darray[T]) -> darray[T]: xs.push(..); xs`. Every path then hands the grown
-// header back, so the result lives exactly where the parameter's backing lives.
-func ReturnsOnlyParam(stmts []ast.Stmt, name string) bool {
+// header back, so the result lives exactly where the parameter's backing lives. A return may also
+// yield a call that THREADS accepts: one that hands the parameter to a callee which returns it
+// again, as in `def add(xs: mutable darray[T]) -> darray[T]: push_twice(xs)`. That result lives
+// where the parameter's backing lives too.
+func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(ast.Expr) bool) bool {
 	returns := 0
 	other := false
 	astprunedscan.WalkPruned(stmts, func(node any) bool {
@@ -56,10 +59,44 @@ func ReturnsOnlyParam(stmts []ast.Stmt, name string) bool {
 			return true
 		}
 		returns++
-		if id, ok := UnwrapRegionValue(ret.Value).(*ast.Ident); !ok || id == nil || id.Name != name {
+		value := UnwrapRegionValue(ret.Value)
+		if id, ok := value.(*ast.Ident); ok && id != nil && id.Name == name {
+			return true
+		}
+		if threads == nil || !threads(value) {
 			other = true
 		}
 		return true
 	})
 	return returns > 0 && !other
+}
+
+// ThreadsReturnedContainer reports whether a call to CALLEE with ARGS passes the parameter NAME,
+// bare, to a by-value container parameter that shares its region with the callee's container
+// return: `[@r](xs: mutable darray[T] @r) -> darray[T] @r`, written or inferred. The call's result
+// then lives in the region of the container passed there. Region inference only uses this to
+// decide which region a function returns in; the call site still checks the region binding.
+func ThreadsReturnedContainer(callee *ast.FuncDecl, args []ast.Expr, name string) bool {
+	if callee == nil || callee.ReturnRegion != "" {
+		return false
+	}
+	returned, ok := callee.ReturnType.(*ast.BuiltinTypeExpr)
+	if !ok || returned == nil || returned.Region == "" {
+		return false
+	}
+	for position, argument := range args {
+		id, ok := UnwrapRegionValue(argument).(*ast.Ident)
+		if !ok || id == nil || id.Name != name || position >= len(callee.Params) {
+			continue
+		}
+		parameter := callee.Params[position].Type
+		if mutable, ok := parameter.(*ast.MutableType); ok && mutable != nil {
+			parameter = mutable.Elem
+		}
+		container, ok := parameter.(*ast.BuiltinTypeExpr)
+		if ok && container != nil && container.Name == returned.Name && container.Region == returned.Region {
+			return true
+		}
+	}
+	return false
 }
