@@ -158,8 +158,10 @@ func (p *Parser) parseExprOrAssignStmt() ast.Stmt {
 	// A catch expression in statement position is always a complete statement: its
 	// arm block terminates it, and postfix forms (`<- x`, `return if`, `as <-`) do
 	// not apply. Return immediately so a following statement is not mis-parsed as a
-	// postfix continuation of the catch.
-	if _, ok := expr.(*ast.CatchExpr); ok {
+	// postfix continuation of the catch. A `try`/`get` whose `else err:` recovery is an
+	// indented block ends the same way: a `return` on the next line is a statement of
+	// its own, not a `value return if` guard.
+	if _, ok := expr.(*ast.CatchExpr); ok || exprHasBlockRecovery(expr) {
 		p.expectNewlineAfterValueExpr(expr)
 		return &ast.ExprStmt{Position: pos, Expr: expr}
 	}
