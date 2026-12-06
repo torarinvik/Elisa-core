@@ -209,7 +209,7 @@ func (a *Analyzer) bodyCallsRegionPolyOutsideRegion(stmts []ast.Stmt) bool {
 		case *ast.InStoreStmt, *ast.LambdaExpr:
 			return false
 		case *ast.CallExpr:
-			if ft := a.regionPolyCalleeFuncType(n); ft != nil && ft.RegionPolymorphic {
+			if ft := a.regionPolyCalleeFuncType(n); ft != nil && (ft.RegionPolymorphic || (len(ft.RegionParams) > 0 && callPassesFreshContainerLiteral(n))) {
 				found = true
 			}
 		case *ast.StructLitExpr:
@@ -226,6 +226,19 @@ func (a *Analyzer) bodyCallsRegionPolyOutsideRegion(stmts []ast.Stmt) bool {
 		return !found
 	})
 	return found
+}
+
+// callPassesFreshContainerLiteral reports whether a call argument is a container literal or
+// comprehension built at the call site (`collect([])`). A callee with region parameters takes
+// that literal's region from the caller, so the caller needs a region of its own to build it in.
+func callPassesFreshContainerLiteral(call *ast.CallExpr) bool {
+	for _, arg := range call.Args {
+		switch stripParenExpr(arg).(type) {
+		case *ast.ListLitExpr, *ast.ListComprehensionExpr:
+			return true
+		}
+	}
+	return false
 }
 
 // regionPolyCalleeFuncType resolves a direct call's callee to its FuncType when the callee is a plain

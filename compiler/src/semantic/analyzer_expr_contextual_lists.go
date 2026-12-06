@@ -38,6 +38,9 @@ func (a *Analyzer) analyzeListLitExprWithExpected(expr *ast.ListLitExpr, expecte
 	}
 	expectedArray, useExpectedArray := contextualArrayLiteralType(expected)
 	expectedDArray, useExpectedDArray := contextualDArrayLiteralType(expected)
+	if useExpectedDArray && expr.Owner == nil {
+		expectedDArray = a.literalInCallerRegion(expectedDArray)
+	}
 	hasSpread := false
 	for _, spread := range expr.Spreads {
 		if spread {
@@ -517,4 +520,25 @@ func (a *Analyzer) widenLiteralElements(elems []ast.Expr, elemType Type, itemTyp
 		a.analyzeValueExpr(elem, wider)
 	}
 	return wider
+}
+
+// literalInCallerRegion: a literal passed straight to a parameter (`collect([])`) is typed
+// from that parameter, whose region names the CALLEE's region parameter. The caller has no
+// such region; the literal is built here, so it lives in the caller's active allocation
+// region, and the call then binds the callee's region to it as it would for a local.
+func (a *Analyzer) literalInCallerRegion(expected *DArrayType) *DArrayType {
+	region := expected.Region
+	if region == "" || region == "perm" || a.lookupRegionParam(region) || a.isProgramRegion(region) {
+		return expected
+	}
+	if sym, _ := a.lookupRegionState(region); sym != nil {
+		return expected
+	}
+	active := a.activeContainerRegionName()
+	if active == "" {
+		return expected
+	}
+	retyped := *expected
+	retyped.Region = active
+	return &retyped
 }
