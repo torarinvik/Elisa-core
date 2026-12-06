@@ -70,7 +70,9 @@ func (a *Analyzer) aliasBorrowRootsForValue(value ast.Expr) []string {
 }
 
 func (a *Analyzer) recordLocalRefAliasAssignment(stmt *ast.AssignStmt, targetType Type) {
-	if stmt == nil || stmt.Optional {
+	// A write through a scalar reference (`alias <- 0`) stores into the referent and keeps the
+	// reference bound to it, so the binding (and the places it aliases) must survive.
+	if stmt == nil || stmt.Optional || stmt.WriteThrough {
 		return
 	}
 	ident, ok := stmt.Target.(*ast.Ident)

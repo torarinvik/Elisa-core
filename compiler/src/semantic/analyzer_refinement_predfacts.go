@@ -238,6 +238,13 @@ func (a *Analyzer) borrowLaunderedRoots(name string, seen map[string]bool) []str
 			continue
 		}
 		out = append(out, root)
+		// A borrow of a field or element (`&target.value`) records the path `target.value`, but
+		// facts depend on the variable `target`: a write through the borrow changes that
+		// variable's storage, so its facts must go too.
+		if base, _, isPath := strings.Cut(root, "."); isPath && base != "" && base != name {
+			out = append(out, base)
+			root = base
+		}
 		out = append(out, a.borrowLaunderedRoots(root, seen)...)
 	}
 	return out
