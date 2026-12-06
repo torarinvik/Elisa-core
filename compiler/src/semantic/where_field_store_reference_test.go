@@ -65,3 +65,27 @@ func hasProofOutcome(result *Result, outcome ProofOutcome) bool {
 	}
 	return false
 }
+
+// A record update replaces a field's value, so it must prove that field's where-predicate as a
+// construction does; an update with a proven value stays accepted.
+func TestWhereRecordUpdateIsChecked(t *testing.T) {
+	src := `
+struct Positive:
+    value: i64 where value > 0
+
+def corrupt(source: Positive) -> Positive:
+    return source{value = 0}
+
+def keep(source: Positive) -> Positive:
+    return source{value = 43}
+`
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(
+		t, "where_record_update.elisa", src, AnalyzeOptions{})
+	diags := allDiagnostics(result)
+	if !strings.Contains(diags, `where refinement on field "value" of Positive is violated`) {
+		t.Fatalf("expected the zero update to violate the field refinement; got %q", diags)
+	}
+	if len(result.Errors()) != 1 {
+		t.Fatalf("expected only the zero update to be rejected; got %v", result.Errors())
+	}
+}

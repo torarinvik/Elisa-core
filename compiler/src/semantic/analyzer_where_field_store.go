@@ -84,3 +84,31 @@ func (a *Analyzer) dischargeFieldStoreWhere(recv ast.Expr, fieldName string, val
 	subject := "where refinement on field \"" + fieldName + "\""
 	a.dischargeWherePredicate(wt.Predicate, subst, pos, subject)
 }
+
+// dischargeRecordUpdateWhere re-proves the where-predicate of every field a record update
+// (`source{value = v}`) replaces. Fields the update keeps read as `source.field`, so a cross-field
+// predicate sees the unchanged sibling; nothing is assumed about them beyond the known facts.
+func (a *Analyzer) dischargeRecordUpdateWhere(expr *ast.RecordUpdateExpr, baseType Type) {
+	structType, _, _, ok := structLiteralBaseAndBindings(baseType)
+	if !ok || structType == nil || structType.Decl == nil || !expr.ResolvedArgsValid {
+		return
+	}
+	declFields := structType.Decl.Fields
+	updated := make(map[string]ast.Expr, len(expr.Args))
+	for i, value := range expr.Args {
+		updated[expr.ArgName(i)] = value
+	}
+	ordered := make([]ast.Expr, len(declFields))
+	for i, field := range declFields {
+		if value, ok := updated[field.Name]; ok {
+			ordered[i] = value
+			continue
+		}
+		ordered[i] = &ast.FieldExpr{Position: expr.Base.Pos(), Object: expr.Base, Field: field.Name}
+	}
+	for i, field := range declFields {
+		if _, ok := updated[field.Name]; ok {
+			a.dischargeStructFieldWhereRefinement(field, i, declFields, ordered, structType.Name)
+		}
+	}
+}
