@@ -38,15 +38,13 @@ def copy_prefix(input: cstr, len: usize) -> cstr:
 	raw: mutable heap void&? = malloc(len + 1)
 	if raw == null:
 		return ""
-	out: mutable heap u8& = zeroed
 	trusted Unsafe.PointerCast:
-		out <- raw.cast[mutable heap u8&]
-	i: mutable usize = 0
-	while i < len:
-		out[i] <- input[i]
-		i <- i + 1
-	out[len] <- 0
-	trusted Unsafe.PointerCast:
+		out: mutable heap u8& = raw.cast[mutable heap u8&]
+		i: mutable usize = 0
+		while i < len:
+			out[i] <- input[i]
+			i <- i + 1
+		out[len] <- 0
 		return out.cast[cstr]
 
 def cstr_eq(lhs: cstr?, rhs: cstr?) -> bool:
