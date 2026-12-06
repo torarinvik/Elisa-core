@@ -92,8 +92,9 @@ struct Other:
 				a.namedTypes["Param"] = original
 				a.namedTypes["OtherModule.Param"] = &StructType{Name: "OtherModule.Param"}
 				a.storeScanStructIndex = nil
-				if _, known := a.storeScanLocalDarrayStructElement(fn, "params"); known {
-					t.Fatal("ambiguous struct name supplied a local type")
+				// Another module's same-named struct does not hide the one this scope declares.
+				if got, known := a.storeScanLocalDarrayStructElement(fn, "params"); !known || got != original {
+					t.Fatal("a same-named struct in another module hid the declared one")
 				}
 			}
 		})
