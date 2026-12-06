@@ -382,7 +382,7 @@ func (a *Analyzer) storeScanMayAllocateInto(decl *ast.FuncDecl, k int, seen map[
 			}
 			switch n := node.(type) {
 			case *ast.VarDeclStmt:
-				if n != nil && a.storeScanDeclMayHoldBytes(n) {
+				if n != nil && a.storeScanDeclMayHoldBytes(decl, n) {
 					result = true
 				}
 			case *ast.AssignStmt:
@@ -433,11 +433,11 @@ func (a *Analyzer) storeScanMayAllocateInto(decl *ast.FuncDecl, k int, seen map[
 
 // storeScanDeclMayHoldBytes: a local declaration whose annotated type may hold bytes (a dstr or
 // u8/i8 anywhere, an unknown named type, or no annotation).
-func (a *Analyzer) storeScanDeclMayHoldBytes(v *ast.VarDeclStmt) bool {
+func (a *Analyzer) storeScanDeclMayHoldBytes(decl *ast.FuncDecl, v *ast.VarDeclStmt) bool {
 	if v.Type == nil {
 		return v.Value != nil && !storeScanEmptyOrScalarLiteral(v.Value)
 	}
-	return a.storeScanTypeExprMayHoldBytes(v.Type)
+	return a.storeScanTypeExprMayHoldBytes(decl, v.Type)
 }
 
 func storeScanEmptyOrScalarLiteral(value ast.Expr) bool {
@@ -448,12 +448,12 @@ func storeScanEmptyOrScalarLiteral(value ast.Expr) bool {
 	return false
 }
 
-func (a *Analyzer) storeScanTypeExprMayHoldBytes(t ast.TypeExpr) bool {
+func (a *Analyzer) storeScanTypeExprMayHoldBytes(decl *ast.FuncDecl, t ast.TypeExpr) bool {
 	switch tt := t.(type) {
 	case nil:
 		return true
 	case *ast.MutableType:
-		return a.storeScanTypeExprMayHoldBytes(tt.Elem)
+		return a.storeScanTypeExprMayHoldBytes(decl, tt.Elem)
 	case *ast.RefType:
 		return false // a reference owns nothing
 	case *ast.BuiltinTypeExpr:
@@ -468,7 +468,7 @@ func (a *Analyzer) storeScanTypeExprMayHoldBytes(t ast.TypeExpr) bool {
 			return false
 		}
 		for _, arg := range tt.TypeArgs {
-			if a.storeScanTypeExprMayHoldBytes(arg) {
+			if a.storeScanTypeExprMayHoldBytes(decl, arg) {
 				return true
 			}
 		}
@@ -486,7 +486,7 @@ func (a *Analyzer) storeScanTypeExprMayHoldBytes(t ast.TypeExpr) bool {
 		if storeScanPlainScalarNames[tt.Name] {
 			return false
 		}
-		if st := a.storeScanUniqueStruct(tt.Name); st != nil {
+		if st := a.storeScanStructNamed(decl, tt.Name); st != nil {
 			return !typeHoldsNoBytes(st, map[Type]bool{})
 		}
 		return true

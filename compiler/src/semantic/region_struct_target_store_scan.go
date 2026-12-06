@@ -173,7 +173,7 @@ func (a *Analyzer) storeScanLocalLiteralType(decl *ast.FuncDecl, name string) (T
 	if !ok || other || litName == "" {
 		return nil, false
 	}
-	st := a.storeScanUniqueStruct(litName)
+	st := a.storeScanStructNamed(decl, litName)
 	return st, st != nil
 }
 
@@ -208,11 +208,10 @@ func (a *Analyzer) storeScanLocalDarrayStructElement(decl *ast.FuncDecl, name st
 	if elementName == "" {
 		return nil, false
 	}
-	st := a.storeScanUniqueStruct(elementName)
-	// A unique suffix is insufficient: an unrelated module may own that name.
-	// Exact declared names also keep shadowed and ambiguous spellings conservative.
-	declared, exact := a.namedTypes[elementName].(*StructType)
-	return st, st != nil && exact && declared == st
+	// A unique suffix is insufficient: an unrelated module may own that name. Only a
+	// name the function's own scope declares counts.
+	st := a.storeScanStructInScope(decl, elementName)
+	return st, st != nil
 }
 
 // storeScanLiteralFieldsProgramLived proves this construction, not every value
@@ -290,23 +289,58 @@ func (a *Analyzer) storeScanDeclaredStructLiteralType(decl *ast.FuncDecl, lit *a
 	if decl == nil || lit == nil || len(lit.TypeArgs) != 0 || len(decl.TypeParams) != 0 || len(decl.GenericParams) != 0 {
 		return nil
 	}
-	lookup := func(name string) Type {
-		st, ok := a.namedTypes[name].(*StructType)
-		if !ok || st == nil || len(st.TypeParams) != 0 {
-			return nil
-		}
+	if st := a.storeScanStructInScope(decl, lit.Name); st != nil {
 		return st
 	}
-	if strings.Contains(lit.Name, ".") {
-		return lookup(lit.Name)
+	return nil
+}
+
+// storeScanStructNamed: the struct a type spelling inside decl names. The spelling
+// resolves in decl's own scope first, so a module's `Scope` is never confused with
+// another module's `Scope`; only a name no enclosing scope declares falls back to the
+// one struct anywhere with that last segment.
+func (a *Analyzer) storeScanStructNamed(decl *ast.FuncDecl, name string) *StructType {
+	if st := a.storeScanStructInScope(decl, name); st != nil {
+		return st
 	}
-	if sym := a.funcDeclSymbols[decl]; sym != nil {
-		name := joinQualifiedName(privateOwnerNamespace(sym.Name), lit.Name)
-		if _, exists := a.namedTypes[name]; exists {
-			return lookup(name)
+	if a.storeScanNameDeclaredInScope(decl, name) {
+		return nil // declared in scope, but generic or not a struct
+	}
+	return a.storeScanUniqueStruct(name)
+}
+
+// storeScanStructInScope: the non-generic struct that name denotes from decl's
+// namespace, searching the enclosing modules from the innermost outward.
+func (a *Analyzer) storeScanStructInScope(decl *ast.FuncDecl, name string) *StructType {
+	qualified, ok := a.storeScanScopedTypeName(decl, name)
+	if !ok {
+		return nil
+	}
+	st, isStruct := a.namedTypes[qualified].(*StructType)
+	if !isStruct || st == nil || len(st.TypeParams) != 0 {
+		return nil
+	}
+	return st
+}
+
+func (a *Analyzer) storeScanNameDeclaredInScope(decl *ast.FuncDecl, name string) bool {
+	_, ok := a.storeScanScopedTypeName(decl, name)
+	return ok
+}
+
+// storeScanScopedTypeName: the declared type name a spelling inside decl refers to.
+func (a *Analyzer) storeScanScopedTypeName(decl *ast.FuncDecl, name string) (string, bool) {
+	if !strings.Contains(name, ".") && decl != nil {
+		if sym := a.funcDeclSymbols[decl]; sym != nil {
+			for namespace := privateOwnerNamespace(sym.Name); namespace != ""; namespace = privateOwnerNamespace(namespace) {
+				if _, exists := a.namedTypes[joinQualifiedName(namespace, name)]; exists {
+					return joinQualifiedName(namespace, name), true
+				}
+			}
 		}
 	}
-	return lookup(lit.Name)
+	_, exists := a.namedTypes[name]
+	return name, exists
 }
 
 // storeScanUniqueStruct: the one struct type whose name is name (unqualified, or its last
