@@ -156,6 +156,20 @@ func (a *Analyzer) resolveDirectCallExternFuncDeclForReport(call *ast.CallExpr) 
 	return ext, ok && ext != nil
 }
 
+// lentReferent is the value a clause reads through a reference parameter. A clause on
+// `source: darray[u8]&` reads `source.count` through the reference, so it states a fact about
+// the value the caller lent. Bound to the borrow `&value` (written, or inserted for a plain
+// value argument), the clause would read `(&value).count`, which no caller fact mentions.
+func lentReferent(param ast.ParamDecl, arg ast.Expr) ast.Expr {
+	if _, reference := param.Type.(*ast.RefType); !reference {
+		return arg
+	}
+	if borrow, ok := arg.(*ast.AddrOfExpr); ok && borrow.Operand != nil {
+		return borrow.Operand
+	}
+	return arg
+}
+
 // checkCalleeRequires discharges/checks a callee's precondition clauses against the caller's
 // arguments — shared by ordinary and extern (FFI boundary) calls.
 func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requires []ast.Expr, params []ast.ParamDecl, args []ast.Expr, callee *ast.FuncDecl) {
@@ -171,7 +185,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		if i >= len(args) || args[i] == nil {
 			continue
 		}
-		subst[param.Name] = args[i]
+		subst[param.Name] = lentReferent(param, args[i])
 	}
 	a.qualifyCalleeClauseConsts(call, requires, subst)
 	// Calls inside a guarded specification only need their contract on paths where the
