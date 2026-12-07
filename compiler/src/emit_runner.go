@@ -191,11 +191,11 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 		if !ok {
 			return 1
 		}
-		result := semantic.AnalyzeWithOptions(file, semantic.AnalyzeOptions{
-			EnforceUnsafePermissions: true,
-			TargetTriple:             options.targetTriple,
-			TargetDebug:              effectiveOptimizationLevel(options) == backend.OptimizationLevel0,
-		})
+		// The audit describes a program the compiler accepts, so it analyzes with the same
+		// proof and policy options as a build, and always enforces unsafe permissions.
+		analysisOptions := semanticOptionsForCLI(options)
+		analysisOptions.EnforceUnsafePermissions = true
+		result := semantic.AnalyzeWithOptions(file, analysisOptions)
 		if errs := result.Errors(); len(errs) > 0 {
 			for _, e := range errs {
 				fmt.Fprintf(stderr, "%s\n", e)
@@ -222,11 +222,11 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 		if !ok {
 			return 1
 		}
-		result := semantic.AnalyzeWithOptions(file, semantic.AnalyzeOptions{
-			EnforceProgressSafety: true,
-			TargetTriple:          options.targetTriple,
-			TargetDebug:           effectiveOptimizationLevel(options) == backend.OptimizationLevel0,
-		})
+		// Like the unsafe audit, the progress report describes a program the compiler
+		// accepts: a build's proof and policy options, with progress safety enforced.
+		analysisOptions := semanticOptionsForCLI(options)
+		analysisOptions.EnforceProgressSafety = true
+		result := semantic.AnalyzeWithOptions(file, analysisOptions)
 		if errs := result.Errors(); len(errs) > 0 {
 			for _, e := range errs {
 				fmt.Fprintf(stderr, "%s\n", e)
