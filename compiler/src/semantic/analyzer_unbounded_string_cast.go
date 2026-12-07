@@ -218,6 +218,12 @@ func sizedBufferKindAndElem(t Type) (string, Type, bool) {
 		return "array", tt.Elem, true
 	case *ViewType:
 		return "view", tt.Elem, true
+	case *RefType:
+		// Indexing through a reference to a buffer (`wire: u8[64]&`, then `wire[offset]`)
+		// indexes the buffer itself.
+		if tt != nil {
+			return sizedBufferKindAndElem(tt.Elem)
+		}
 	}
 	return "", nil, false
 }

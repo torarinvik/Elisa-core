@@ -113,3 +113,18 @@ def first(self: mutable Blob&) -> u8:
 		t.Fatalf("expected no diagnostics for single mutable byte reference, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
+
+// A byte buffer reached through a reference (`wire: mutable u8[64]&`) is still a byte
+// buffer: reading a u32 at `wire[offset]` reads past the indexed byte, needs
+// Unsafe.BufferReinterpret, and is not covered by a grant of the other capabilities.
+func TestReinterpretThroughReferenceToByteArrayRequiresGrant(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "reinterpret_through_array_ref.elisa", `def read_u32(wire: mutable u8[64]&, offset: usize) -> u32:
+    trusted [Unsafe.PointerCast, Unsafe.PointerArithmetic, Unsafe.UncheckedIndex]:
+        slot: u32& = (&wire[offset]).cast[u32&]
+        return slot
+`, AnalyzeOptions{EnforceUnsafePermissions: true})
+	all := allDiagnostics(result)
+	if !strings.Contains(all, "Unsafe.BufferReinterpret") {
+		t.Fatalf("expected the reinterpret through a byte-array reference to require Unsafe.BufferReinterpret, got:\n%s", all)
+	}
+}
