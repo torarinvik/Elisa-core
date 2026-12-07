@@ -42,7 +42,10 @@ func formatCatchExpr(expr *ast.CatchExpr) string {
 		if arm.ErrorBinding {
 			builder.WriteString("error ")
 		}
-		builder.WriteString(arm.Name)
+		builder.WriteString(formatCatchArmName(arm.Name))
+		if len(arm.Payload) != 0 {
+			builder.WriteString("(" + strings.Join(arm.Payload, ", ") + ")")
+		}
 		builder.WriteString(":")
 		for _, stmt := range arm.Body {
 			builder.WriteByte('\n')
@@ -55,6 +58,18 @@ func formatCatchExpr(expr *ast.CatchExpr) string {
 		writeArm(arm)
 	}
 	return builder.String()
+}
+
+// formatCatchArmName spells a catch arm's error variant as the source does: the error
+// set is reached through a module path (`::`) and the variant with `.`. The parser keeps
+// the whole name dotted (`Local.Fault.Broken`). A success binder or a bare name has no
+// dot and prints as it is.
+func formatCatchArmName(name string) string {
+	variantDot := strings.LastIndex(name, ".")
+	if variantDot <= 0 {
+		return name
+	}
+	return ast.ModulePathSpelling(name[:variantDot]) + name[variantDot:]
 }
 func formatFoldExpr(expr *ast.FoldExpr) string {
 	if expr == nil {
