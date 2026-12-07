@@ -86,7 +86,12 @@ func normalizeFunctionTailStatement(statement ast.Stmt) ast.Stmt {
 	}
 }
 
+// A `raise` statement parses to a RaiseExpr, not a call, so it is matched by node kind;
+// the name test below covers the call spellings of panic and error.
 func isNonReturningFunctionTailCall(expr ast.Expr) bool {
+	if _, ok := expr.(*ast.RaiseExpr); ok {
+		return true
+	}
 	call, ok := expr.(*ast.CallExpr)
 	if !ok || call == nil {
 		return false

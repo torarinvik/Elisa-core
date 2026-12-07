@@ -22,4 +22,8 @@ func TestNormalizeFunctionTailReturns(t *testing.T) {
 	if got := NormalizeFunctionTailReturns([]ast.Stmt{panicCall}, &ast.NamedType{Name: "i64"}); got[0] != panicCall {
 		t.Fatal("rewrote panic")
 	}
+	raiseStatement := &ast.ExprStmt{Expr: &ast.RaiseExpr{Error: &ast.Ident{Name: "Fault"}}}
+	if got := NormalizeFunctionTailReturns([]ast.Stmt{raiseStatement}, &ast.NamedType{Name: "i64"}); got[0] != raiseStatement {
+		t.Fatal("rewrote a raise statement into a return")
+	}
 }
