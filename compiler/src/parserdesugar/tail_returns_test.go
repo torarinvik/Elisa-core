@@ -27,3 +27,34 @@ func TestNormalizeFunctionTailReturns(t *testing.T) {
 		t.Fatal("rewrote a raise statement into a return")
 	}
 }
+
+// A final catch passes the return into its arms, as a final match does, and keeps an arm
+// that already returns as it is.
+func TestNormalizeFunctionTailReturnsInCatchArms(t *testing.T) {
+	successValue := &ast.Ident{Name: "value"}
+	alreadyReturns := &ast.ReturnStmt{Value: &ast.Ident{Name: "zero"}}
+	catch := &ast.CatchExpr{
+		Value:   &ast.CallExpr{Func: &ast.Ident{Name: "load"}},
+		Success: ast.CatchArm{Name: "value", Body: []ast.Stmt{&ast.ExprStmt{Expr: successValue}}},
+		Arms:    []ast.CatchArm{{Name: "fault", ErrorBinding: true, Body: []ast.Stmt{alreadyReturns}}},
+	}
+	original := []ast.Stmt{&ast.ExprStmt{Expr: catch}}
+	got := NormalizeFunctionTailReturns(original, &ast.NamedType{Name: "i64"})
+	statement, ok := got[0].(*ast.ExprStmt)
+	if !ok {
+		t.Fatalf("a final catch became %T, want it to stay a catch statement", got[0])
+	}
+	normalized, ok := statement.Expr.(*ast.CatchExpr)
+	if !ok {
+		t.Fatalf("a final catch statement holds %T", statement.Expr)
+	}
+	if ret, ok := normalized.Success.Body[0].(*ast.ReturnStmt); !ok || ret.Value != successValue {
+		t.Fatal("the success arm's value was not returned")
+	}
+	if normalized.Arms[0].Body[0] != alreadyReturns {
+		t.Fatal("an arm that already returns was rewritten")
+	}
+	if _, ok := catch.Success.Body[0].(*ast.ExprStmt); !ok {
+		t.Fatal("mutated the original catch")
+	}
+}

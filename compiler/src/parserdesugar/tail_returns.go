@@ -6,7 +6,7 @@ import (
 
 // normalizeFunctionTailReturns gives block-bodied value functions the same tail
 // semantics as an explicit return.  A final expression in the function body is
-// a return value; a final if/match inherits that meaning in each branch/arm, and a
+// a return value; a final if/match/catch inherits that meaning in each branch/arm, and a
 // final permission-only `can` block (which runs its body once, in place) in its tail.
 // Loops and other nested blocks deliberately do not inherit it: an expression
 // inside a loop is not proof that the function returns after the loop.
@@ -49,6 +49,12 @@ func normalizeFunctionTailStatement(statement ast.Stmt) ast.Stmt {
 		if isNonReturningFunctionTailCall(node.Expr) {
 			return statement
 		}
+		if catch, ok := node.Expr.(*ast.CatchExpr); ok && catch != nil {
+			// A catch chooses among arms like a match, so each arm's tail is the
+			// function's tail. Wrapping the whole catch in a return also wrapped arms
+			// that already return.
+			return &ast.ExprStmt{Position: node.Position, Expr: normalizeCatchTailReturns(catch)}
+		}
 		return &ast.ReturnStmt{Position: node.Position, Value: node.Expr}
 	case *ast.IfStmt:
 		if node == nil {
@@ -84,6 +90,17 @@ func normalizeFunctionTailStatement(statement ast.Stmt) ast.Stmt {
 	default:
 		return statement
 	}
+}
+
+// A copy of catch whose success arm and error arms end in the function's tail return.
+func normalizeCatchTailReturns(catch *ast.CatchExpr) *ast.CatchExpr {
+	copy := *catch
+	copy.Success.Body = normalizeFunctionTailReturnsInBlock(catch.Success.Body)
+	copy.Arms = append([]ast.CatchArm(nil), catch.Arms...)
+	for index := range copy.Arms {
+		copy.Arms[index].Body = normalizeFunctionTailReturnsInBlock(copy.Arms[index].Body)
+	}
+	return &copy
 }
 
 // A `raise` statement parses to a RaiseExpr, not a call, so it is matched by node kind;
