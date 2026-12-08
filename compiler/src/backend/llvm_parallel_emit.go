@@ -77,7 +77,7 @@ func runPartitionWorkers(parent context.Context, count int, commandFor func(cont
 const parallelEmitMinWeight = 2000
 
 // codegenJobs reads ELISACORE_CODEGEN_JOBS (clamped to 1..64); the default is
-// min(NumCPU, 16).
+// min(GOMAXPROCS, 16), so a caller that limits GOMAXPROCS limits code generation too.
 func codegenJobs() int {
 	if text := strings.TrimSpace(os.Getenv("ELISACORE_CODEGEN_JOBS")); text != "" {
 		if jobs, err := strconv.Atoi(text); err == nil {
@@ -90,7 +90,7 @@ func codegenJobs() int {
 			return jobs
 		}
 	}
-	jobs := runtime.NumCPU()
+	jobs := runtime.GOMAXPROCS(0)
 	if jobs > 16 {
 		jobs = 16
 	}

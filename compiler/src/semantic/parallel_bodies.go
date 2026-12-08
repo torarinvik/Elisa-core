@@ -16,7 +16,8 @@ import (
 
 // parallelBodyWorkers is the number of workers that analyze function bodies
 // concurrently: ELISA_PARALLEL_BODIES when set (<= 1 keeps the serial path),
-// otherwise one per CPU up to eight, past which the seed stops scaling.
+// otherwise one per CPU this process may use (GOMAXPROCS) up to eight, past which the
+// seed stops scaling.
 func parallelBodyWorkers() int {
 	if v, set := os.LookupEnv("ELISA_PARALLEL_BODIES"); set {
 		n, _ := strconv.Atoi(v)
@@ -26,9 +27,9 @@ func parallelBodyWorkers() int {
 	// performance-core workers down more than they add. Keep one worker per P core;
 	// the extra worker increased map-copy and GC pressure on the Stage1 seed workload.
 	if p := performanceCores(); p > 0 {
-		return min(p, runtime.NumCPU())
+		return min(p, runtime.GOMAXPROCS(0))
 	}
-	return min(runtime.NumCPU(), 8)
+	return min(runtime.GOMAXPROCS(0), 8)
 }
 
 // analyzeDeclsParallel analyzes non-function declarations serially, then splits

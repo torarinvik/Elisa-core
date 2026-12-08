@@ -303,7 +303,7 @@ func buildCacheMayUseObjectMerger(options cliOptions) bool {
 		strings.TrimSpace(os.Getenv("ELISACORE_PARALLEL_OPT")) == "1"
 }
 
-// Keep this in step with backend.codegenJobs: default min(NumCPU, 16), explicit
+// Keep this in step with backend.codegenJobs: default min(GOMAXPROCS, 16), explicit
 // values clamped to 1..64, and invalid values falling back to the default.
 func buildCacheCodegenJobs() int {
 	if text := strings.TrimSpace(os.Getenv("ELISACORE_CODEGEN_JOBS")); text != "" {
@@ -317,7 +317,7 @@ func buildCacheCodegenJobs() int {
 			return jobs
 		}
 	}
-	jobs := runtime.NumCPU()
+	jobs := runtime.GOMAXPROCS(0)
 	if jobs > 16 {
 		jobs = 16
 	}
