@@ -365,7 +365,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 	case lexer.TOKEN_LPAREN:
 		pos := p.cur().Pos
 		p.advance()
-		inner := p.withInMembershipEnabled(p.parseExpr)
+		inner := p.withConditionalGuard(false, func() ast.Expr { return p.withInMembershipEnabled(p.parseExpr) })
 		if _, ok := inner.(*ast.Ident); ok && p.peek() == lexer.TOKEN_COLON && p.namedTupleValueAhead() {
 			return p.parseNamedTupleExprFromFirst(pos)
 		}

@@ -226,7 +226,7 @@ func TestSyntaxTraceTokenReadChannelsAreClosed(t *testing.T) {
 	}
 	// A new parser field needs an explicit checkpoint/quiescence audit.
 	// expressionStorage owns allocation blocks only, so replay does not restore it.
-	want := strings.Fields("trace readThrough readLength readFrom suffixReplay borrowedTokens expressionStorage tokens pos errors notices exprBlockDepth nestDepth rebindCounter poolScopes nurseryGroupByPool nurseryCounter declVisibility currentVisibility allowInMembership allowTernary allowWhereExpr allowQuantifiers disallowIsComparison staticFunctionDepth pendingStmts byParSeq contentNames pendingDecls foreignEnumErrorSetEmitted pendingStateDecls stmtGuardArmed stmtGuardCond stmtGuardBlockEnd loopBreakTargets")
+	want := strings.Fields("trace readThrough readLength readFrom suffixReplay borrowedTokens expressionStorage tokens pos errors notices exprBlockDepth nestDepth rebindCounter poolScopes nurseryGroupByPool nurseryCounter declVisibility currentVisibility allowInMembership allowTernary allowWhereExpr inConditionalGuard allowQuantifiers disallowIsComparison staticFunctionDepth pendingStmts byParSeq contentNames pendingDecls foreignEnumErrorSetEmitted pendingStateDecls stmtGuardArmed stmtGuardCond stmtGuardBlockEnd loopBreakTargets")
 	typ := reflect.TypeOf(Parser{})
 	if typ.NumField() != len(want) {
 		t.Fatal("Parser state changed; audit syntax checkpoint coverage")

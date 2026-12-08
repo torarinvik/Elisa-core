@@ -70,3 +70,44 @@ def compare(a: u8, b: u8) -> int:
 		t.Fatalf("expected canonical ternary, got %q", got)
 	}
 }
+
+// The `else` after a subscript that ends a conditional's condition is the conditional's, as in
+// Stage1's parser; inside parentheses the subscript keeps its (rejected) legacy fallback.
+func TestParseConditionalElseAfterSubscriptCondition(t *testing.T) {
+	file, errs := parseSourceFile(t, `
+def pick(flags: darray[bool], i: usize) -> int:
+    return 1 if flags[i] else 2
+
+def grouped(flags: darray[bool], i: usize) -> int:
+    return 1 if (flags[i] else false) else 2
+`)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected parser errors: %v", errs)
+	}
+	condition := func(index int) ast.Expr {
+		t.Helper()
+		funcDecl, ok := file.Decls[index].(*ast.FuncDecl)
+		if !ok {
+			t.Fatalf("expected function decl, got %T", file.Decls[index])
+		}
+		ret, ok := funcDecl.Body[0].(*ast.ReturnStmt)
+		if !ok {
+			t.Fatalf("expected return stmt, got %T", funcDecl.Body[0])
+		}
+		ternary, ok := ret.Value.(*ast.TernaryExpr)
+		if !ok {
+			t.Fatalf("expected ternary expr, got %T", ret.Value)
+		}
+		return ternary.Cond
+	}
+	if indexExpr, ok := condition(0).(*ast.IndexExpr); !ok || indexExpr.Fallback != nil {
+		t.Fatalf("the conditional's else was taken as a subscript fallback: %#v", condition(0))
+	}
+	paren, ok := condition(1).(*ast.ParenExpr)
+	if !ok {
+		t.Fatalf("expected parenthesized condition, got %T", condition(1))
+	}
+	if indexExpr, ok := paren.Inner.(*ast.IndexExpr); !ok || indexExpr.Fallback == nil || !indexExpr.LegacyElseFallback {
+		t.Fatalf("a parenthesized subscript lost its legacy fallback: %#v", paren.Inner)
+	}
+}

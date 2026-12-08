@@ -23,6 +23,10 @@ type Parser struct {
 	allowInMembership  bool
 	allowTernary       bool
 	allowWhereExpr     bool
+	// inConditionalGuard is set while the condition of `VALUE if COND else ALT` is parsed:
+	// there a trailing `else` belongs to the conditional, never to a subscript inside COND
+	// (`x if xs[i] else y`). A parenthesized group clears it, as Stage1's parser does.
+	inConditionalGuard bool
 	// allowQuantifiers enables `forall`/`exists` prefix and `implies` infix in expression position.
 	// Set only while parsing law/spec bodies (docs/90 brick 90-4), so ordinary code may keep using
 	// `forall`/`exists`/`implies` as identifiers.
@@ -187,6 +191,16 @@ func (p *Parser) withInMembershipEnabled(parse func() ast.Expr) ast.Expr {
 	p.allowInMembership = true
 	defer func() {
 		p.allowInMembership = saved
+	}()
+	return parse()
+}
+
+// withConditionalGuard parses with inConditionalGuard set to GUARDED, and restores it after.
+func (p *Parser) withConditionalGuard(guarded bool, parse func() ast.Expr) ast.Expr {
+	saved := p.inConditionalGuard
+	p.inConditionalGuard = guarded
+	defer func() {
+		p.inConditionalGuard = saved
 	}()
 	return parse()
 }

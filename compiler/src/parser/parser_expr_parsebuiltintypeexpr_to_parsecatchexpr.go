@@ -139,12 +139,12 @@ func (p *Parser) parseExpr() ast.Expr {
 		pos := p.cur().Pos
 		p.advance()
 		if p.stmtGuardArmed && p.guardConditionListAhead() {
-			cond := p.parseGuardCondition()
+			cond := p.withConditionalGuard(true, p.parseGuardCondition)
 			p.stmtGuardArmed = false
 			p.stmtGuardCond = cond
 			return expr
 		}
-		cond := p.parseOr()
+		cond := p.withConditionalGuard(true, p.parseOr)
 		// Generalized postfix statement guard (docs/125 §6b): while the statement parser has
 		// armed the guard window, `EXPR if COND` ending at a statement terminator is a
 		// do-or-skip guard on the enclosing statement, not a malformed ternary. The
@@ -194,12 +194,12 @@ func (p *Parser) parseExpr() ast.Expr {
 		if p.allowTernary && p.peek() == lexer.TOKEN_IF && !p.prevTokenIsDedent() {
 			p.advance()
 			if p.stmtGuardArmed && p.guardConditionListAhead() {
-				cond := p.parseGuardCondition()
+				cond := p.withConditionalGuard(true, p.parseGuardCondition)
 				p.stmtGuardArmed = false
 				p.stmtGuardCond = cond
 				return canExpr
 			}
-			cond := p.parseOr()
+			cond := p.withConditionalGuard(true, p.parseOr)
 			if p.stmtGuardArmed && p.peek() != lexer.TOKEN_ELSE && p.stmtEndAhead() {
 				p.stmtGuardArmed = false
 				p.stmtGuardCond = cond
