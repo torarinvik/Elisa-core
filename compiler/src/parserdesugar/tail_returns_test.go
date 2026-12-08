@@ -18,6 +18,14 @@ func TestNormalizeFunctionTailReturns(t *testing.T) {
 	if _, ok := NormalizeFunctionTailReturns(original, &ast.NamedType{Name: "void"})[0].(*ast.ExprStmt); !ok {
 		t.Fatal("rewrote void tail")
 	}
+	voidFallible := &ast.ErrorUnionTypeExpr{Value: &ast.NamedType{Name: "void"}, Errors: &ast.NamedType{Name: "Fault"}}
+	if _, ok := NormalizeFunctionTailReturns(original, voidFallible)[0].(*ast.ExprStmt); !ok {
+		t.Fatal("rewrote the tail of a void error[...] function")
+	}
+	valueFallible := &ast.ErrorUnionTypeExpr{Value: &ast.NamedType{Name: "i64"}, Errors: &ast.NamedType{Name: "Fault"}}
+	if _, ok := NormalizeFunctionTailReturns(original, valueFallible)[0].(*ast.ReturnStmt); !ok {
+		t.Fatal("did not return the tail of an i64 error[...] function")
+	}
 	panicCall := &ast.ExprStmt{Expr: &ast.CallExpr{Func: &ast.Ident{Name: "panic"}}}
 	if got := NormalizeFunctionTailReturns([]ast.Stmt{panicCall}, &ast.NamedType{Name: "i64"}); got[0] != panicCall {
 		t.Fatal("rewrote panic")

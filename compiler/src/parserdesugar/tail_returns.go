@@ -23,9 +23,14 @@ func NormalizeFunctionTailReturns(body []ast.Stmt, returnType ast.TypeExpr) []as
 	return normalized
 }
 
+// A function returns no value when its return type is void, including a fallible
+// `void error[E]`: its error travels by raise, not by a tail expression.
 func functionReturnTypeIsVoid(returnType ast.TypeExpr) bool {
 	if returnType == nil {
 		return true
+	}
+	if union, ok := returnType.(*ast.ErrorUnionTypeExpr); ok && union != nil {
+		return functionReturnTypeIsVoid(union.Value)
 	}
 	named, ok := returnType.(*ast.NamedType)
 	return ok && named.Name == "void"
