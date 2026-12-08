@@ -136,7 +136,13 @@ func (f *formatter) writeDecl(level int, decl ast.Decl) {
 			if len(tag.Payload) != 0 {
 				parts := make([]string, 0, len(tag.Payload))
 				for _, payload := range tag.Payload {
-					parts = append(parts, payload.Name+": "+formatTypeExpr(payload.Type))
+					// An unnamed payload (`Number(i64)`) prints its type alone, as an enum
+					// variant's does; `Number(: i64)` would not parse back.
+					if payload.Name == "" {
+						parts = append(parts, formatTypeExpr(payload.Type))
+					} else {
+						parts = append(parts, payload.Name+": "+formatTypeExpr(payload.Type))
+					}
 				}
 				line += "(" + strings.Join(parts, ", ") + ")"
 			}
