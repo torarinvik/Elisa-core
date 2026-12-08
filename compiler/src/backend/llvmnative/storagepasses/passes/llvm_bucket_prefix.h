@@ -35,7 +35,9 @@ static std::optional<Slot> slotOf(Value *Index) {
 }
 
 struct Access {
-  Instruction *Instruction;
+  // Qualified: an unqualified `Instruction` here would name the type and then the member,
+  // which C++ forbids (GCC rejects it; clang lets it pass).
+  llvm::Instruction *Instruction;
   Value *Index;
 };
 
