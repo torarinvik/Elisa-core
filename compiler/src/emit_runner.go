@@ -116,15 +116,13 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 		if !ok {
 			return 1
 		}
-		// FORMAT FIRST, then analyse. semantic.Analyze mutates the AST in place, so running
-		// it before FormatFile made the FORMATTER emit desugared code: `b.add(7)` came back
-		// as `add(b, 7)`, and an overloaded call came back as
-		// `__ovl__printr__dstr__printr(value)` — which is not user-writable syntax at all.
-		// `elisac -emit fmt` is meant to round-trip a source file, so writing its output
-		// back over the input silently rewrote the program. The warnings pass still runs,
-		// just after the text has been captured, so stderr is unchanged.
+		// The formatter prints the parsed program back and does not analyse it, like the
+		// self-hosted compiler's formatter. Semantic analysis mutates the AST in place
+		// (`b.add(7)` becomes `add(b, 7)`, overloaded calls get mangled names), so it could
+		// only ever run after the text was captured, and its warnings belong to `check`
+		// and the build modes. On a program that includes a large source tree the analysis
+		// costs far more time and memory than formatting.
 		formatted := unparse.FormatFile(file)
-		emitSemanticWarningsIfNoErrors(file, stderr)
 		if options.output != "" {
 			if err := writeOutputFile(options.output, []byte(formatted)); err != nil {
 				fmt.Fprintf(stderr, "error: %s\n", err)

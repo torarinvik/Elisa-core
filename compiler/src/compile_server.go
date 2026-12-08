@@ -184,7 +184,7 @@ func executeCompileServerRequestWithSessions(req compileServerRequest, sessions 
 		if !ok {
 			return compileServerResponse{OK: false, Error: "frontend parse failed", Stderr: strings.TrimSpace(stderr.String())}, http.StatusBadRequest
 		}
-		emitSemanticWarningsIfNoErrorsWithSession(file, &stderr, session)
+		// Formatting does not analyse the program; see the emitFmt case in emit_runner.go.
 		response.Output = unparse.FormatFile(file)
 	case emitDoc:
 		file, ok := parseLoadedProgram(program, &stderr)
