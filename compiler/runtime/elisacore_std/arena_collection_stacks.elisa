@@ -20,10 +20,13 @@ struct CollectionArenaMemoEntry:
 global mutable __elisa_collection_stack_memo: CollectionStackMemoEntry[COLLECTION_STACK_MEMO_SLOTS] = zeroed
 global mutable __elisa_collection_arena_memo: CollectionArenaMemoEntry[COLLECTION_ARENA_MEMO_SLOTS] = zeroed
 
+# Fibonacci hashing: stacks are separate page-aligned mappings, so their table addresses
+# share their low bits; the multiply spreads every bit of the address over the slot index.
+# SLOTS is a power of two of at most 2^24.
 @internal
 def collection_memo_hash(key: uintptr, slots: usize) -> usize:
-    mixed: uintptr = (key >> 4.uintptr()) ^ (key >> 13.uintptr()) ^ (key >> 22.uintptr())
-    return (mixed & (slots - 1).uintptr()).usize()
+    mixed: u64 = (key.u64() >> 4) * 0x9E3779B97F4A7C15
+    return (mixed >> 40).usize() & (slots - 1)
 
 @internal
 def collection_region_addr(r: heap Region&) -> uintptr:
