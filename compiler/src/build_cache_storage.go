@@ -175,6 +175,10 @@ var buildCacheEnvIgnored = map[string]bool{
 	"ELISA_DUMP_DEATHTIME":                    true,
 	"ELISA_DUMP_REGION_STACKS":                true,
 	"ELISA_REGION_DEBUG":                      true,
+	// Where s0cache asks for this invocation's certificate: a new file for every compile. A
+	// state or object is stored only by a run without a transient solver outcome, so one
+	// restored under another certificate path certifies as the run that stored it.
+	"ELISACORE_CACHE_CERTIFICATE": true,
 }
 
 // buildCacheEnvKey returns the sorted NAME=VALUE pairs of every ELISA_/ELISACORE_ variable

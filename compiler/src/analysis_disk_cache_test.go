@@ -207,6 +207,14 @@ func TestAnalysisDiskCacheKeyTracksSemanticInputs(t *testing.T) {
 		}
 		t.Setenv(name, "")
 	}
+	// s0cache names a new certificate file for every compile it passes on.
+	for _, certificate := range []string{"certificate-a", "certificate-b"} {
+		t.Setenv("ELISACORE_CACHE_CERTIFICATE", filepath.Join(dir, certificate))
+		if key() != original {
+			t.Fatal("the certificate's destination discarded reusable analysis state")
+		}
+	}
+	t.Setenv("ELISACORE_CACHE_CERTIFICATE", "")
 	program.source = []byte("def main() -> i32:\n    return 1\n")
 	if key() != original {
 		t.Fatal("body edit discarded reusable analysis state")

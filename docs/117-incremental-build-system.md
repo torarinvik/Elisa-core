@@ -494,6 +494,10 @@ do not establish that all native caches are ready for Stage 2.
   else a temp dir. Content-addressed: `<root>/<key>/out.o`.
 - Atomic publish: stage into a temp dir, `rename` into place; a lost race that
   finds the object already present is success.
+- The key, and the analysis state's key, hold every `ELISA_`/`ELISACORE_` variable except
+  those that cannot change the object or its transcript (`buildCacheEnvIgnored`): debug and
+  profile switches, cache locations, and `ELISACORE_CACHE_CERTIFICATE`, which only names where
+  s0cache wants this run's certificate written, a new file for every compile.
 - `ELISACORE_BUILD_CACHE=0` disables; `ELISACORE_TEST_CACHE_DEBUG` logs
   hit/miss-store lines. Tests: `build_cache_test.go` (hit, source-change
   invalidation, disabled-is-inert).
