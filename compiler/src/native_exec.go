@@ -257,6 +257,14 @@ func buildNativeExecutableWithClangOptions(clangPath string, result *semantic.Re
 	var objectErr error
 	if lto {
 		objectErr = writeLTOObjectFile(result, objectPath, optLevel, packedProfile, targetTriple, debugInfo, traceInfo, link.LTO, stderr)
+	} else if link.IncrementalObject {
+		objectErr = newPersistentObjectSession().WriteObject(result, objectPath, backend.LLVMObjectEmitOptions{
+			OptLevel:      optLevel,
+			PackedProfile: packedProfile,
+			TargetTriple:  targetTriple,
+			DebugInfo:     debugInfo,
+			Trace:         traceInfo,
+		})
 	} else {
 		objectErr = writeNativeObjectViaClangIR(clangPath, result, objectPath, optLevel, packedProfile, targetTriple, debugInfo, traceInfo, stderr)
 	}

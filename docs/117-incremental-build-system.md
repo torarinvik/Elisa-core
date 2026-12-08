@@ -595,6 +595,23 @@ and filename/authority invalidation. External foreign/runtime/tool inputs still
 need a coherent snapshot through their compilation and cache publication.
 
 
+### Test-runner analysis and objects
+
+The runner that `-emit test` generates is the tested program with one dispatch function per
+selected test added, so it shares nearly all of its analysis and code with the runner of the
+previous run. It is built as a program of its own, named as the tested file with
+`.test-runner` before the extension (`testRunnerProgram`), a name no file has:
+
+- its analysis goes through the portable analysis disk state, so a run after an edit replays
+  the state the previous run's runner stored instead of analysing the runner afresh;
+- its object is written through the persistent object session, as `-emit obj` writes one, so
+  the partitions whose bitcode did not change come from the partition cache.
+
+A runner built without a tested program (`compileTestRunnerExecutable`) is still analysed
+afresh under a temporary name and compiled whole. `TestTestRunnerReplaysItsAnalysisAfterAnEdit`
+checks the replay, and that a cached run reports what a run without caches does.
+
+
 ### Reflection traversal overhead
 
 A local CPU profile of fresh parsing plus cold/warm analysis identified repeated

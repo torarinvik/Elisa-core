@@ -30,6 +30,11 @@ import (
 // nativeLinkOptions carries link-pipeline choices that are not part of code generation.
 type nativeLinkOptions struct {
 	LTO backend.LTOMode
+	// IncrementalObject writes the program's object as `-emit obj` does, through the
+	// persistent object session: partitions whose bitcode an earlier build of a program of
+	// the same name produced come from the partition cache. The program's file name must
+	// then name it alone (see testRunnerProgram).
+	IncrementalObject bool
 }
 
 func buildNativeExecutableWithLinkOptions(result *semantic.Result, foreignFiles []string, linkFlags []string, outputPath string, optLevel backend.OptimizationLevel, packedProfile backend.PackedLoweringProfile, targetTriple string, debugInfo bool, traceInfo bool, link nativeLinkOptions, stderr io.Writer) (string, func(), error) {

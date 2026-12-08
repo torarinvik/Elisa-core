@@ -34,9 +34,24 @@ func formatTestLine(status string, name string, detail string) string {
 	return fmt.Sprintf("[ "+width+" ] %s%s", status, name, detail)
 }
 func compileTestRunnerExecutable(clangPath string, runnerSource string, easmModules []*easm.Module, foreignFiles []string, linkFlags []string, optLevel backend.OptimizationLevel, packedProfile backend.PackedLoweringProfile, targetTriple string, stderr io.Writer) (string, func(), nativeBuildTiming, time.Duration, time.Duration, error) {
-	return compileTestRunnerExecutableWithShim(clangPath, runnerSource, testRunnerRuntimeShimSource(), easmModules, foreignFiles, linkFlags, optLevel, packedProfile, targetTriple, false, false, stderr, false)
+	return compileTestRunnerExecutableWithShim(clangPath, runnerSource, nil, testRunnerRuntimeShimSource(), easmModules, foreignFiles, linkFlags, optLevel, packedProfile, targetTriple, false, false, stderr, false)
 }
-func compileTestRunnerExecutableWithShim(clangPath string, runnerSource string, shimSource string, easmModules []*easm.Module, foreignFiles []string, linkFlags []string, optLevel backend.OptimizationLevel, packedProfile backend.PackedLoweringProfile, targetTriple string, debugInfo bool, traceInfo bool, stderr io.Writer, enableSMT bool, upstreamUncacheable ...bool) (string, func(), nativeBuildTiming, time.Duration, time.Duration, error) {
+
+// testRunnerProgram is the runner generated for TESTED, holding RUNNER_SOURCE, as a program
+// of its own: named as TESTED with ".test-runner" before its extension, a name no file has,
+// and reading the same files. Every run of one test program builds its runner under that
+// name, so the runner's analysis state and object partitions carry over from one run to the
+// next, and a run after an edit re-analyses and recompiles only what the edit changed.
+func testRunnerProgram(tested *loadedProgram, runnerSource string) *loadedProgram {
+	extension := filepath.Ext(tested.filename)
+	name := strings.TrimSuffix(tested.filename, extension) + ".test-runner" + extension
+	return &loadedProgram{filename: name, source: []byte(runnerSource), sourceFiles: tested.sourceFiles}
+}
+
+// compileTestRunnerExecutableWithShim builds the runner RUNNER_SOURCE. With TESTED, the
+// program it was generated from, it builds it as testRunnerProgram does; without, it
+// analyses it afresh under a temporary name and compiles it whole.
+func compileTestRunnerExecutableWithShim(clangPath string, runnerSource string, tested *loadedProgram, shimSource string, easmModules []*easm.Module, foreignFiles []string, linkFlags []string, optLevel backend.OptimizationLevel, packedProfile backend.PackedLoweringProfile, targetTriple string, debugInfo bool, traceInfo bool, stderr io.Writer, enableSMT bool, upstreamUncacheable ...bool) (string, func(), nativeBuildTiming, time.Duration, time.Duration, error) {
 	cacheLookupStart := time.Now()
 	cacheArtifact := testRunnerCacheArtifact{}
 	upstreamTainted := len(upstreamUncacheable) > 0 && upstreamUncacheable[0]
@@ -74,9 +89,15 @@ func compileTestRunnerExecutableWithShim(clangPath string, runnerSource string, 
 		_ = os.RemoveAll(tempDir)
 	}
 
-	runnerPath := filepath.Join(tempDir, "generated_runner.elisa")
 	analyzeStart := time.Now()
-	_, runnerResult, ok := analyzeProgramWithOptions(runnerPath, []byte(runnerSource), stderr, semantic.AnalyzeOptions{TargetTriple: targetTriple, TargetDebug: optLevel == backend.OptimizationLevel0, EnableSMT: enableSMT})
+	analysisOptions := semantic.AnalyzeOptions{TargetTriple: targetTriple, TargetDebug: optLevel == backend.OptimizationLevel0, EnableSMT: enableSMT}
+	var runnerResult *semantic.Result
+	ok := false
+	if tested != nil {
+		_, runnerResult, ok = analyzeLoadedProgramWithOptions(testRunnerProgram(tested, runnerSource), stderr, analysisOptions)
+	} else {
+		_, runnerResult, ok = analyzeProgramWithOptions(filepath.Join(tempDir, "generated_runner.elisa"), []byte(runnerSource), stderr, analysisOptions)
+	}
 	analyzeElapsed := time.Since(analyzeStart)
 	if !ok {
 		return "", cleanup, nativeBuildTiming{CacheLookup: time.Since(cacheLookupStart)}, analyzeElapsed, 0, fmt.Errorf("failed to analyze generated test runner")
@@ -91,7 +112,7 @@ func compileTestRunnerExecutableWithShim(clangPath string, runnerSource string, 
 	}
 	shimElapsed := time.Since(shimStart)
 	linkForeignFiles := append([]string{shimPath}, foreignFiles...)
-	exePath, nativeCleanup, timing, err := buildNativeExecutableWithClang(clangPath, runnerResult, linkForeignFiles, linkFlags, filepath.Join(tempDir, "generated_runner"), optLevel, packedProfile, targetTriple, debugInfo, traceInfo, stderr)
+	exePath, nativeCleanup, timing, err := buildNativeExecutableWithClangOptions(clangPath, runnerResult, linkForeignFiles, linkFlags, filepath.Join(tempDir, "generated_runner"), optLevel, packedProfile, targetTriple, debugInfo, traceInfo, nativeLinkOptions{IncrementalObject: tested != nil}, stderr)
 	timing.CacheLookup = time.Since(cacheLookupStart)
 	timing.UncacheableSMTOutcome = upstreamTainted || runnerResult.HasUncacheableSMTOutcome()
 	if err != nil {
