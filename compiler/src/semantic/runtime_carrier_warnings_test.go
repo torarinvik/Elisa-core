@@ -44,14 +44,21 @@ func TestArenaCarrierReplacementSplitDisplayVsWarning(t *testing.T) {
 }
 
 func TestUserSourceRejectsDirectArenaSurfaceType(t *testing.T) {
-	filename := filepath.Join(".", "arena_surface_user_fixture.elisa")
+	// A directory of this run's own beside the package, not under the system temp folder:
+	// a fixture there is exempt from this diagnostic (runtimeCarrierPathIsTempFixture), and two
+	// runs of this package's tests at once must not share one file.
+	directory, err := os.MkdirTemp(".", "arena_surface_user_fixture_")
+	if err != nil {
+		t.Fatalf("failed to make the fixture directory: %v", err)
+	}
+	defer func() { _ = os.RemoveAll(directory) }()
+	filename := filepath.Join(directory, "arena_surface_user_fixture.elisa")
 	src := `def build(owner: Arena) -> void:
     pass
 `
 	if err := os.WriteFile(filename, []byte(src), 0o644); err != nil {
 		t.Fatalf("failed to write fixture: %v", err)
 	}
-	defer func() { _ = os.Remove(filename) }()
 	l := lexer.New(filename, []byte(src))
 	tokens := l.Tokenize()
 	if errs := l.Errors(); len(errs) != 0 {
