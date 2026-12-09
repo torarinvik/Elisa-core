@@ -82,13 +82,16 @@ func structReachesByValue(from *StructType, target *ast.StructDecl, visited map[
 	return false
 }
 
-// byValueStructField returns the struct a field stores inline: a plain struct type or an
-// instance of a generic struct, seen through a typestate wrapper. References, optionals,
-// containers and type parameters store no struct inline and yield nil.
+// byValueStructField returns the struct a field stores inline: a plain struct type, an
+// instance of a generic struct or a fixed array of either (`Line[2]`), seen through a
+// typestate wrapper. References, optionals, growable containers and type parameters store no
+// struct inline and yield nil.
 func byValueStructField(fieldType Type) *StructType {
 	switch tt := StripAggregateStateType(fieldType).(type) {
 	case *StructType:
 		return tt
+	case *ArrayType:
+		return byValueStructField(tt.Elem)
 	case *GenericInstanceType:
 		base, _ := tt.Base.(*StructType)
 		return base
