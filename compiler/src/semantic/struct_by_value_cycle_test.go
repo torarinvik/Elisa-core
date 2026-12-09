@@ -97,3 +97,62 @@ func TestGenericStructNestedThroughTypeParameterIsAccepted(t *testing.T) {
 		t.Fatalf("finite generic nesting wrongly rejected:\n%s", got)
 	}
 }
+
+func TestValueCycleThroughFixedArrayIsRejected(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "array_value_cycle.elisa", `
+struct Order:
+    first_line: Line
+
+struct Line:
+    orders: Order[2]
+
+def main() -> i32:
+    return 0
+`)
+	errors := strings.Join(result.Errors(), "\n")
+	for _, want := range []string{`struct "Order" cannot contain "Order" by value`, `struct "Line" cannot contain "Line" by value`} {
+		if !strings.Contains(errors, want) {
+			t.Fatalf("expected %q, got:\n%s", want, errors)
+		}
+	}
+}
+
+func TestGrowableArrayOfOwnStructRemainsValid(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "darray_of_own_struct.elisa", `
+struct Tree:
+    children: darray[Tree]
+
+def main() -> i32:
+    return 0
+`)
+	if errors := strings.Join(result.Errors(), "\n"); strings.Contains(errors, "by value") {
+		t.Fatalf("a growable array stores its elements elsewhere:\n%s", errors)
+	}
+}
+
+func TestFixedArrayOfLinearValuesMustBeConsumed(t *testing.T) {
+	const declarations = `
+linear struct Token:
+    value: u32
+
+def hand_over(items: Token[2]) -> void:
+    _ = move items
+`
+	leaked := analyzeTreeTestSourceWithSemanticErrors(t, "linear_array_leak.elisa", declarations+`
+def make() -> u32:
+    items: Token[2] = [Token{value: 1}, Token{value: 2}]
+    3
+`)
+	if errors := strings.Join(leaked.Errors(), "\n"); !strings.Contains(errors, `linear value "items" must be consumed before scope exit`) {
+		t.Fatalf("a dropped fixed array of linear values leaks them, got:\n%s", errors)
+	}
+	moved := analyzeTreeTestSourceWithSemanticErrors(t, "linear_array_moved.elisa", declarations+`
+def make() -> u32:
+    items: Token[2] = [Token{value: 1}, Token{value: 2}]
+    hand_over(move items)
+    3
+`)
+	if errors := strings.Join(moved.Errors(), "\n"); strings.Contains(errors, "must be consumed") {
+		t.Fatalf("moving the array to a callee consumes it:\n%s", errors)
+	}
+}

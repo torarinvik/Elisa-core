@@ -145,6 +145,13 @@ func (a *Analyzer) protocolLiveLeafPaths(t Type, prefix string, seen map[string]
 		if a.containsAffineHandleValues(tt.Elem, map[string]bool{}) {
 			return map[string]Type{prefix: t}
 		}
+	// A fixed array holds its elements inline, so one of must-consume values is must-consume
+	// as a whole, exactly as a single such value is: `items: Token[2]` dropped at scope exit
+	// would leak both tokens. Its elements cannot be named statically either.
+	case *ArrayType:
+		if a.containsAffineHandleValues(tt.Elem, map[string]bool{}) {
+			return map[string]Type{prefix: t}
+		}
 	}
 	if a.containsProtocolLeakValues(t) {
 		return map[string]Type{prefix: t}
