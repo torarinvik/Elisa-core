@@ -63,7 +63,7 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 		if _, ok := inner.(*ast.StructLitExpr); ok {
 			// Omitted/default fields can carry region storage too. Accept this literal only
 			// when its complete declared type is program-lived.
-			t, known := a.storeScanExprType(decl, inner)
+			t, known := a.lookupExprType(inner)
 			if !known || t == nil {
 				t = a.storeScanDeclaredStructLiteralType(decl, inner.(*ast.StructLitExpr))
 				known = t != nil
@@ -270,7 +270,7 @@ func (a *Analyzer) storeScanStoredElementExprProgramLivedSeen(decl *ast.FuncDecl
 			}
 		}
 	}
-	t, known := a.storeScanExprType(decl, inner)
+	t, known := a.lookupExprType(inner)
 	if !known || t == nil {
 		if call, ok := inner.(*ast.CallExpr); ok && call != nil {
 			t = a.storeScanCallReturnType(call)

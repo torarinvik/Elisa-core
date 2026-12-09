@@ -271,7 +271,7 @@ func (a *Analyzer) calleeReturnModeOf(decl *ast.FuncDecl, other int, seen map[st
 			return maxStoreMode(first, returnedMode(choice.Alt))
 		}
 		if len(a.programRegions) != 0 {
-			t, known := a.storeScanExprType(decl, value)
+			t, known := a.lookupExprType(value)
 			if !known {
 				t, known = a.storeScanDeclTypeOf(decl, value)
 			}

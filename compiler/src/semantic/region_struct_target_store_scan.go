@@ -9,14 +9,14 @@ import (
 )
 
 // storeScanReceiverIsBuiltinDArray reports whether a method receiver is a builtin darray (refs
-// peeled). The declaration-only type (storeScanExprType) answers when known; otherwise it
+// peeled). The analyzed type answers when known; a callee scanned before its body was analyzed
 // falls back to declared syntax: a bare name every one of whose declarations in decl (params and
 // locals) is spelled `darray[..]` / `dstr`. Anything else answers false (the caller then keeps its
 // conservative mode).
 func (a *Analyzer) storeScanReceiverIsBuiltinDArray(decl *ast.FuncDecl, recv ast.Expr) bool {
 	decl = a.readDecl(decl)
 	inner := storeScanUnwrap(recv)
-	if t, known := a.storeScanExprType(decl, inner); known && t != nil {
+	if t, known := a.lookupExprType(inner); known && t != nil {
 		_, ok := stripRefForBounds(t).(*DArrayType)
 		return ok
 	}
@@ -419,9 +419,9 @@ func (a *Analyzer) storeScanViewLocals(decl *ast.FuncDecl) map[string]bool {
 			if n == nil {
 				continue
 			}
-			// Declared `sview`/`cstr`, or initialized from a value whose declared type is built only
+			// Declared `sview`/`cstr`, or initialized from a value whose analyzed type is built only
 			// from scalars and plain views (no container, view[T], reference or pointer).
-			if t, known := a.storeScanExprType(decl, n.Value); storeScanTypeExprIsView(n.Type) || (n.Value != nil && known && t != nil && typeComponentsViewOnly(t)) {
+			if t, known := a.lookupExprType(n.Value); storeScanTypeExprIsView(n.Type) || (n.Value != nil && known && t != nil && typeComponentsViewOnly(t)) {
 				views[n.Name] = true
 			} else {
 				poisoned[n.Name] = true
@@ -482,7 +482,7 @@ func (a *Analyzer) storeScanViewFilledLocals(decl *ast.FuncDecl) map[string]bool
 			}
 			valid := true
 			for _, arg := range n.Args {
-				t, known := a.storeScanExprType(decl, storeScanUnwrap(arg))
+				t, known := a.lookupExprType(storeScanUnwrap(arg))
 				if !known || t == nil {
 					t, known = a.storeScanDeclTypeOf(decl, storeScanUnwrap(arg))
 				}

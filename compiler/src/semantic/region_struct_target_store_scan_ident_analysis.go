@@ -73,7 +73,7 @@ func (a *Analyzer) storeScanViewLocalsCached(decl *ast.FuncDecl, other int) map[
 	return views
 }
 
-// storeScanValueIsView reports whether a value is a plain `sview`/`cstr` (by declared type, or as a
+// storeScanValueIsView reports whether a value is a plain `sview`/`cstr` (by analyzed type, or as a
 // view local from storeScanViewLocals). References and `view[T]` slices are not.
 func (a *Analyzer) storeScanValueIsView(decl *ast.FuncDecl, value ast.Expr, views map[string]bool) bool {
 	decl = a.readDecl(decl)
@@ -81,9 +81,9 @@ func (a *Analyzer) storeScanValueIsView(decl *ast.FuncDecl, value ast.Expr, view
 	if id, ok := inner.(*ast.Ident); ok && id != nil && views[id.Name] {
 		return true
 	}
-	t, known := a.storeScanExprType(decl, inner)
+	t, known := a.lookupExprType(inner)
 	if !known || t == nil {
-		// Untyped above: `p.f[i]` / `p.f` typed from the signature.
+		// Before the body is analyzed: `p.f[i]` / `p.f` typed from the signature.
 		t, known = a.storeScanDeclTypeOf(decl, inner)
 	}
 	if known && t != nil {
