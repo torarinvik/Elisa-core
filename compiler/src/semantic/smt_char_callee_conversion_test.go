@@ -91,6 +91,8 @@ func TestSMTCharCalleeXorPrefixStep(t *testing.T) {
 }
 
 func TestSMTCharCalleeXorPrefixRejectsDifferentByteOrView(t *testing.T) {
+	// Proof-heavy and independent of every other test: it overlaps with them.
+	t.Parallel()
 	for _, other := range []bool{false, true} {
 		source := strings.ReplaceAll(clonedBytePrefixStep, " + ", " ^ ")
 		source = strings.ReplaceAll(source, "index ^ 1.usize()", "index + 1.usize()")

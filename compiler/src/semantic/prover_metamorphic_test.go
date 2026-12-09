@@ -407,6 +407,8 @@ func generateDeterministicCases() []metaCase {
 // It generates a deterministic batch of Elisa programs with `ensure` postconditions
 // and checks that the prover NEVER accepts a claim that is false for some concrete input.
 func TestProverMetamorphicSoundness(t *testing.T) {
+	// Proof-heavy and independent of every other test: it overlaps with them.
+	t.Parallel()
 	cases := generateDeterministicCases()
 
 	type finding struct {
