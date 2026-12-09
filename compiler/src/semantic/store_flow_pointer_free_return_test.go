@@ -153,3 +153,33 @@ func TestStoreFlowCanExprPreservesReturnDependencies(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreFlowCallFitsTrailingOwnTypeMemberDefault(t *testing.T) {
+	call := &ast.CallExpr{Args: []ast.Expr{&ast.Ident{Name: "text"}}}
+	variant := &ast.FieldExpr{Object: &ast.Ident{Name: "Growth"}, Field: "Exact"}
+	decl := &ast.FuncDecl{Params: []ast.ParamDecl{
+		{Name: "source", Type: &ast.NamedType{Name: "sview"}},
+		{Name: "growth", Type: &ast.NamedType{Name: "Growth"}, DefaultValue: variant},
+	}}
+	if !storeFlowCallFitsParams(decl, call) {
+		t.Fatal("an omitted default naming a member of the parameter's own type holds nothing of the caller's")
+	}
+
+	qualified := &ast.FieldExpr{Object: &ast.Ident{Name: "Backend.Growth"}, Field: "Exact"}
+	resolved := &ast.FuncDecl{Params: []ast.ParamDecl{
+		{Name: "source", Type: &ast.NamedType{Name: "sview"}},
+		{Name: "growth", Type: &ast.NamedType{Name: "Growth"}, DefaultValue: qualified},
+	}}
+	if !storeFlowCallFitsParams(resolved, call) {
+		t.Fatal("a default whose owner resolution qualified with its module still names the parameter's type")
+	}
+
+	other := &ast.FieldExpr{Object: &ast.Ident{Name: "holder"}, Field: "items"}
+	foreign := &ast.FuncDecl{Params: []ast.ParamDecl{
+		{Name: "source", Type: &ast.NamedType{Name: "sview"}},
+		{Name: "growth", Type: &ast.NamedType{Name: "Growth"}, DefaultValue: other},
+	}}
+	if storeFlowCallFitsParams(foreign, call) {
+		t.Fatal("a default that reads a field of some other value must stay conservative")
+	}
+}
