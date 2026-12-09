@@ -159,6 +159,34 @@ func TestBuildLocalReturnGenericAdoptedNoUAF(t *testing.T) {
 	assertAllPassed(t, exit, stdout, stderr, "generic_build_local_return_lives")
 }
 
+// A loop expression as the function's tail: its accumulator is the returned container, built
+// in the region the caller threads in. Reads every element back in the caller under ASan.
+const buildLocalReturnTailLoopBody = `
+def doubled(values: darray[u32]&) -> darray[u32]:
+    can Memory.Allocate, Abort.Panic:
+        for position in 0..<values.count |result: mutable darray[u32] = []| -> result:
+            result.push(values[position] * 2)
+
+@test
+def tail_loop_build_local_return_lives() -> void:
+    can Memory.Allocate, Memory.Release, Abort.Panic:
+        values: darray[u32] = [position.u32() for position in 0..<4000]
+        twice: darray[u32] = doubled(&values)
+        total: u64 = for position in 0..<twice.count |sum: mutable u64 = 0| -> sum:
+            sum <- sum + twice[position].u64()
+        if twice.count != 4000 or total != 15996000:
+            panic("tail loop builder corrupted (UAF?)")
+`
+
+func TestBuildLocalReturnTailLoopAdoptedNoUAF(t *testing.T) {
+	t.Setenv("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=1")
+	exit, stdout, stderr := runStressProgram(t, "build_local_return_tail_loop", buildLocalReturnTailLoopBody, "-link", "-fsanitize=address")
+	if strings.Contains(stderr, "clang not available") {
+		t.Skip("clang not available")
+	}
+	assertAllPassed(t, exit, stdout, stderr, "tail_loop_build_local_return_lives")
+}
+
 // CROSS-FN GROWTH of a CALLER-OWNED container through a by-reference region param.
 // `def fill[@r](out: mutable darray[u8]& @r, ...)` grows the caller's darray and
 // the mutation (count + reallocated items pointer across many growths) is visible in the

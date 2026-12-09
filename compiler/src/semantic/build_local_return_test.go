@@ -26,6 +26,19 @@ func TestBuildLocalReturnDarrayIsAccepted(t *testing.T) {
 	}
 }
 
+// A loop expression as the function's tail yields its accumulator: the block it desugars to
+// declares the accumulator, so the function builds and returns a local container exactly as
+// when the loop's value is bound to a local first.
+func TestBuildLocalReturnTailLoopYieldIsAccepted(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "build_local_return_tail_loop.elisa", `def doubled(values: darray[u32]&) -> darray[u32]:
+    for position in 0..<values.count |result: mutable darray[u32] = []| -> result:
+        result.push(values[position] * 2)
+`)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatalf("expected no diagnostics for a loop expression yielding its accumulator as the function's value, got:\n%s", strings.Join(errs, "\n"))
+	}
+}
+
 // The same for an owned string (`dstr` is darray[u8]): a string builder that
 // appends bytes into the inferred region and returns it.
 func TestBuildLocalReturnDstrIsAccepted(t *testing.T) {

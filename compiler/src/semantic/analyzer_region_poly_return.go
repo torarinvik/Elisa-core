@@ -319,6 +319,15 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 						regionLocals[root.Name] = true
 					}
 				}
+			case *ast.ReturnStmt:
+				// A returned block expression declares locals of its own: a loop expression
+				// as a function's tail (`for … |out: mutable darray[T] = []| -> out:`) is a
+				// block that declares the accumulator and yields it. Collect them as for a
+				// binding's value, or the yielded accumulator never registers and the region
+				// it was built in is freed at return.
+				if s.Value != nil {
+					collectValueStmts(s.Value)
+				}
 			case *ast.TupleBindStmt:
 				// A multi-target rebind/tuple bind whose RHS is region-allocated feeds
 				// every bound name (the temps a `rebind a, b = call()` destructures into).
