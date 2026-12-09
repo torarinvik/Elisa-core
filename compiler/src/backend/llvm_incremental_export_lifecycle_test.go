@@ -13,6 +13,7 @@ import (
 // Retaining lowered definitions must not retain revoked public names. This also
 // gates future caches that admit a function by body identity alone.
 func TestIncrementalObjectExportRenameRemovalAndRevert(t *testing.T) {
+	t.Parallel()
 	nm, err := exec.LookPath("nm")
 	if err != nil {
 		t.Fatal("native symbol qualification requires nm:", err)

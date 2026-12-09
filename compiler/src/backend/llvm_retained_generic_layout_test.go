@@ -19,6 +19,7 @@ import (
 )
 
 func TestRetainedGenericRecordDiskLayouts(t *testing.T) {
+	t.Parallel()
 	const base = `struct Pair[T]:
     tag: u8
     value: mutable T
@@ -147,6 +148,7 @@ int main(void) {
 }
 
 func TestRetainedEditedGenericArgumentDiskLayout(t *testing.T) {
+	t.Parallel()
 	const base = `struct Record layout(c):
     value: i64
 struct Wrapper[T] layout(c):

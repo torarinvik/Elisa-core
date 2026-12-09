@@ -18,6 +18,7 @@ import (
 )
 
 func TestRetainedGenericStructDiskInstancesAndABI(t *testing.T) {
+	t.Parallel()
 	const base = `struct Box[T] layout(c):
     value: T
 

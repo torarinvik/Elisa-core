@@ -11,6 +11,7 @@ import (
 // Type declarations affect lowered bodies even when function source is stable:
 // field indices, layout constants, and aggregate calling conventions can change.
 func TestIncrementalObjectNominalLayoutEditRevert(t *testing.T) {
+	t.Parallel()
 	for _, level := range []OptimizationLevel{OptimizationLevel0, OptimizationLevel2} {
 		t.Run(fmt.Sprintf("O%d", level), func(t *testing.T) {
 			session := NewIncrementalObjectSession(4, 1<<20)

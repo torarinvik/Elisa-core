@@ -14,6 +14,7 @@ import (
 )
 
 func TestIncrementalObjectRotateEditRevertFullWidth(t *testing.T) {
+	t.Parallel()
 	clang, err := exec.LookPath("clang")
 	if err != nil {
 		t.Fatal(err)

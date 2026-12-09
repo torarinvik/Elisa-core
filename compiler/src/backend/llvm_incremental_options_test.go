@@ -9,6 +9,7 @@ import (
 )
 
 func TestIncrementalObjectOptimizationChangesAndReverts(t *testing.T) {
+	t.Parallel()
 	session := NewIncrementalObjectSession(4, 1<<20)
 	session.minWeight = 0
 	result := parseAndAnalyzeBackendTest(t, "options.elisa", incrementalObjectFixture(32))

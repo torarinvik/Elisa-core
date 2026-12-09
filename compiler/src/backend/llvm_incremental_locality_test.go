@@ -29,6 +29,7 @@ func nativeLocalityFixture(terms int) string {
 }
 
 func TestIncrementalObjectEditLocality(t *testing.T) {
+	t.Parallel()
 	base := nativeLocalityFixture(32)
 	extra := "def inserted(value: i64) -> i64:\n    return value + 9\n\n"
 	for _, tc := range []struct {

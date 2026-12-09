@@ -18,6 +18,7 @@ import (
 )
 
 func TestRetainedAlignmentDiskStorage(t *testing.T) {
+	t.Parallel()
 	const base = `struct Pair:
     value: i64
 

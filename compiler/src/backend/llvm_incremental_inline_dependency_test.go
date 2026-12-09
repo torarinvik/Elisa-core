@@ -11,6 +11,7 @@ import (
 )
 
 func TestIncrementalObjectInlineCalleeInvalidatesUntouchedCaller(t *testing.T) {
+	t.Parallel()
 	session := NewIncrementalObjectSession(4, 1<<20)
 	session.minWeight = 0
 	dir := t.TempDir()

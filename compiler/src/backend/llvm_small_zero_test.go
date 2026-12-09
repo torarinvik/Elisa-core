@@ -73,6 +73,7 @@ func TestSmallZeroFillsDeclineUnsupportedOperations(t *testing.T) {
 }
 
 func TestSmallZeroFillsNativeBoundaries(t *testing.T) {
+	t.Parallel()
 	if runtime.GOARCH != "arm64" {
 		t.Skip("AArch64 transform")
 	}

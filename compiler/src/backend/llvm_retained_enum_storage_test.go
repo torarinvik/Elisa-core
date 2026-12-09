@@ -19,6 +19,7 @@ import (
 )
 
 func TestRetainedEnumStorageDiskABI(t *testing.T) {
+	t.Parallel()
 	const before = `const enum Choice of u8:
     First
     Second
@@ -187,6 +188,7 @@ export fn caller() -> i64 = caller
 }
 
 func TestRetainedExplicitEnumDiskIRAndNative(t *testing.T) {
+	t.Parallel()
 	const base = `const enum Choice of u16:
     First
     Second

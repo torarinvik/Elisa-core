@@ -15,6 +15,7 @@ import (
 )
 
 func TestIncrementalSessionNativeAndLLVMParity(t *testing.T) {
+	t.Parallel()
 	for _, integer := range []string{"i64", "int"} {
 		for _, audit := range []bool{false, true} {
 			name := integer

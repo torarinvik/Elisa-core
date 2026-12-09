@@ -22,6 +22,7 @@ import (
 // Packet itself. Internal non-inlined echoes exercise aggregate ABI lowering
 // as Packet grows from 12 to 24 bytes across the 16-byte threshold.
 func TestRetainedInlineBitGroupDiskABIThreshold(t *testing.T) {
+	t.Parallel()
 	const base = `const enum Mode of u4:
     Off = 0
     Fast = 3

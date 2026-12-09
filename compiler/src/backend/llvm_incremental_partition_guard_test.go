@@ -16,6 +16,7 @@ import (
 // Exercise IR constructs the source frontend does not currently expose. Native
 // ctor/dtor registration arrays must not be duplicated across object partitions.
 func TestIncrementalObjectPartitionDefinitionGuards(t *testing.T) {
+	t.Parallel()
 	config := os.Getenv("LLVM_CONFIG")
 	if config == "" {
 		config, _ = exec.LookPath("llvm-config")

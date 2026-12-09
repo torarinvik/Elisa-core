@@ -49,6 +49,7 @@ func incrementalObjectNativeStatus(t *testing.T, object string) int {
 }
 
 func TestIncrementalObjectPartialReuseAndNativeParity(t *testing.T) {
+	t.Parallel()
 	session := NewIncrementalObjectSession(4, 1<<20)
 	session.minWeight = 0
 	base := incrementalObjectFixture(32)
@@ -227,6 +228,7 @@ func BenchmarkIncrementalNativeObjectBodyEdit(b *testing.B) {
 }
 
 func TestIncrementalObjectLanguageAndOptimizationParity(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, source, old, new string
 		before, after          int
@@ -468,6 +470,7 @@ export fn %s(value: i64) -> i64 = %s
 }
 
 func TestIncrementalObjectConcurrentMissesAndHits(t *testing.T) {
+	t.Parallel()
 	session := NewIncrementalObjectSession(4, 1<<20)
 	session.minWeight = 0
 	source := incrementalObjectFixture(16)

@@ -19,6 +19,7 @@ import (
 )
 
 func TestRetainedPackedRecordDiskLayouts(t *testing.T) {
+	t.Parallel()
 	const base = `struct Pair:
     tag: u8
     value: mutable i64

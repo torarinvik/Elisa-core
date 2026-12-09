@@ -12,6 +12,7 @@ import (
 // A private constant is shared across partitions. Its payload can change while
 // every function body stays identical, so body-only reuse would be unsound.
 func TestIncrementalObjectPrivateConstantEditRevert(t *testing.T) {
+	t.Parallel()
 	session := NewIncrementalObjectSession(2, 1<<20)
 	session.minWeight = 0
 	dir := t.TempDir()

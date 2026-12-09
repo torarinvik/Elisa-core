@@ -15,6 +15,7 @@ import (
 // Exit statuses alone lose the high 56 bits of a native result. Keep the C ABI
 // boundary observable and compare full-width values with an independent oracle.
 func TestIncrementalObjectFullWidthKernelParity(t *testing.T) {
+	t.Parallel()
 	clang, err := exec.LookPath("clang")
 	if err != nil {
 		t.Fatal(err)

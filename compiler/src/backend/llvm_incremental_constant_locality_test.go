@@ -10,6 +10,7 @@ import (
 
 // A literal edit in left must not invalidate right's unrelated shard.
 func TestIncrementalUnnamedConstantEditLocality(t *testing.T) {
+	t.Parallel()
 	base := `extern atoi(value: cstr) -> int
 
 def left(value: int) -> int:

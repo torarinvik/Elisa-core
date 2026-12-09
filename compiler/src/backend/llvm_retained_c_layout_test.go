@@ -19,6 +19,7 @@ import (
 )
 
 func TestRetainedCRecordDiskABIThreshold(t *testing.T) {
+	t.Parallel()
 	const base = `struct Pair layout(c):
     left: i64
     right: i64
