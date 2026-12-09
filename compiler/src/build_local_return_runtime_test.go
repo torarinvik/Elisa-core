@@ -187,6 +187,37 @@ func TestBuildLocalReturnTailLoopAdoptedNoUAF(t *testing.T) {
 	assertAllPassed(t, exit, stdout, stderr, "tail_loop_build_local_return_lives")
 }
 
+// A loop expression as the tail that carries a by-value PARAMETER as its accumulator: the pushes
+// grow the caller's container in the caller's region, through the recursion too.
+const threadedParamTailLoopBody = `
+def long_names(names: darray[sview]&, depth: u32, found: mutable darray[sview]) -> darray[sview]:
+    can Memory.Allocate, Abort.Panic:
+        for name in names |found| -> found:
+            if name.len > 3:
+                found.push(name)
+            elif depth > 0:
+                found <- long_names(names, depth - 1, found)
+
+@test
+def threaded_param_tail_loop_lives() -> void:
+    can Memory.Allocate, Memory.Release, Abort.Panic:
+        names: darray[sview] = ["alpha", "be", "gamma", "pi"]
+        found: darray[sview] = long_names(&names, 6, [])
+        total: u64 = for position in 0..<found.count |sum: mutable u64 = 0| -> sum:
+            sum <- sum + found[position].len.u64()
+        if found.count < 2 or total != found.count.u64() * 5:
+            panic("threaded parameter accumulator corrupted (UAF?)")
+`
+
+func TestThreadedParamTailLoopAdoptedNoUAF(t *testing.T) {
+	t.Setenv("ASAN_OPTIONS", "detect_leaks=0:abort_on_error=1")
+	exit, stdout, stderr := runStressProgram(t, "threaded_param_tail_loop", threadedParamTailLoopBody, "-link", "-fsanitize=address")
+	if strings.Contains(stderr, "clang not available") {
+		t.Skip("clang not available")
+	}
+	assertAllPassed(t, exit, stdout, stderr, "threaded_param_tail_loop_lives")
+}
+
 // CROSS-FN GROWTH of a CALLER-OWNED container through a by-reference region param.
 // `def fill[@r](out: mutable darray[u8]& @r, ...)` grows the caller's darray and
 // the mutation (count + reallocated items pointer across many growths) is visible in the

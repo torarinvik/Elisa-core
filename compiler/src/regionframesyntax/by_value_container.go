@@ -41,7 +41,7 @@ func RegionlessReturnContainer(fn *ast.FuncDecl, kind string) (*string, bool) {
 }
 
 // ReturnsOnlyParam reports whether the body has at least one return and every return yields the
-// named parameter: the build-and-return idiom
+// named parameter, bare or as the value of a block expression: the build-and-return idiom
 // `def add(xs: mutable darray[T]) -> darray[T]: xs.push(..); xs`. Every path then hands the grown
 // header back, so the result lives exactly where the parameter's backing lives. A return may also
 // yield a call that THREADS accepts: one that hands the parameter to a callee which returns it
@@ -60,7 +60,7 @@ func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(ast.Expr) bool
 		}
 		returns++
 		value := UnwrapRegionValue(ret.Value)
-		if id, ok := value.(*ast.Ident); ok && id != nil && id.Name == name {
+		if yieldsParam(value, name) {
 			return true
 		}
 		if threads == nil || !threads(value) {
@@ -69,6 +69,28 @@ func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(ast.Expr) bool
 		return true
 	})
 	return returns > 0 && !other
+}
+
+// yieldsParam reports whether VALUE is the parameter NAME itself, or a block expression that ends
+// in it: a loop expression that carries the parameter as its accumulator
+// (`for x in xs |out| -> out:`) is a block of statements whose value is `out`. A block that
+// declares a local of the same name yields that local instead.
+func yieldsParam(value ast.Expr, name string) bool {
+	switch e := UnwrapRegionValue(value).(type) {
+	case *ast.Ident:
+		return e != nil && e.Name == name
+	case *ast.ExprBlock:
+		if e == nil {
+			return false
+		}
+		for _, stmt := range e.Stmts {
+			if decl, ok := stmt.(*ast.VarDeclStmt); ok && decl != nil && decl.Name == name {
+				return false
+			}
+		}
+		return yieldsParam(e.Value, name)
+	}
+	return false
 }
 
 // ThreadsReturnedContainer reports whether a call to CALLEE with ARGS passes the parameter NAME,
