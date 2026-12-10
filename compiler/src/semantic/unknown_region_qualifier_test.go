@@ -48,3 +48,22 @@ func TestValidRegionQualifierStillReachesEscapeCheck(t *testing.T) {
 		t.Fatalf("expected nested-region escape diagnostic for @outer store; got:\n%s", all)
 	}
 }
+
+// A bare `region NAME(...)` names its region for the rest of the block, including the
+// explicitly typed locals that the block prepass resolves before the statement walk.
+func TestBareRegionQualifierKnownToLaterLocals(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "bare_region_later_local.elisa", `def inner_move[@r](anchor: i64& @r) -> darray[i64] @r:
+    region inner(4096)
+    values: mutable darray[i64] @r = []
+    inner_values: mutable darray[i64] @inner = []
+    values <- move inner_values
+    return move values
+`)
+	all := strings.Join(result.Errors(), "\n")
+	if strings.Contains(all, "unknown region qualifier") {
+		t.Fatalf("declared region @inner must not be flagged unknown; got:\n%s", all)
+	}
+	if !strings.Contains(all, "freed first") {
+		t.Fatalf("expected nested-region escape diagnostic for the move into @r; got:\n%s", all)
+	}
+}
