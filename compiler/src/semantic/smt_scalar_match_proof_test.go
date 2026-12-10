@@ -114,7 +114,7 @@ def invalid(value: MaybeBool) -> void:
 }
 
 func TestSMTMatchLocalResultDoesNotSkipVoidEnsure(t *testing.T) {
-	source := `def invalid(x: bool) -> void:
+	source := `def invalid(x: i64) -> void:
     ensure match x:
         _:
             result: bool = false

@@ -164,7 +164,7 @@ func (a *Analyzer) dischargeEnsureBooleansAtVoidExit(pos lexer.Pos) {
 		if exprReferencesResult(clause) && !SameType(a.currentReturn, a.namedTypes["void"]) {
 			continue
 		}
-		if proofAt(a.currentFuncDecl.EnsureProofs, i) != nil {
+		if proofAt(a.currentFuncDecl.EnsureProofs, i) != nil || a.failedEnsureClauses[clause] {
 			continue
 		}
 		// Refutation gate (always on): a void-exit postcondition over params PROVABLY FALSE here is a

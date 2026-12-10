@@ -120,3 +120,21 @@ def f(i: mutable i64) -> i64:
 		t.Fatalf("a count-up with a proven entry bound `i <= 5` discharges `result <= 5`; got: %v", errs)
 	}
 }
+
+// A void function has no `result`, so a clause reading it is an undefined-name error. That
+// clause states nothing to prove, so no unprovable-postcondition error follows it.
+func TestEnsureReadingResultInVoidFunctionReportsOnlyTheName(t *testing.T) {
+	src := `
+def f(x: i64) -> void:
+    ensure result > 0
+    return
+`
+	result := analyzeContractStrict(t, "ensure_result_void.elisa", src)
+	got := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(got, `undefined identifier "result"`) {
+		t.Fatalf("expected the undefined `result` error, got: %s", got)
+	}
+	if strings.Contains(got, "could not be proven statically") {
+		t.Fatalf("unexpected proof error after the undefined `result`, got: %s", got)
+	}
+}

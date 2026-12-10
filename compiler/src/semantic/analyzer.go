@@ -188,6 +188,8 @@ type Analyzer struct {
 	unsafeAliasStmts             map[ast.Stmt]bool
 	progressSummaries            map[*ast.FuncDecl]*FunctionProgressSummary
 	numericLiteralSuffixWarnings map[ast.Expr]bool
+	failedEnsureClauses          map[ast.Expr]bool
+	unresolvedNames              int
 	ambiguousDArrayBuilders      map[*ast.VarDeclStmt]bool
 	treeConstructorCallees       map[ast.Expr]bool
 	resolvedCastHooks            map[ast.Expr]*Symbol

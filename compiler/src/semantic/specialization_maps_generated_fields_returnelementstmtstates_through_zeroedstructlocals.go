@@ -5,6 +5,9 @@ import "maps"
 
 func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	switch name {
+	case "returnElementStmtStates":
+		dst.returnElementStmtStates = maps.Clone(src.returnElementStmtStates)
+		return true
 	case "returnElementStmtUnknown":
 		dst.returnElementStmtUnknown = maps.Clone(src.returnElementStmtUnknown)
 		return true

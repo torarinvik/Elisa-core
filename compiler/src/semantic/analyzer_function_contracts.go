@@ -85,9 +85,13 @@ func (a *Analyzer) analyzeEnsureClauses(fn *ast.FuncDecl, fnType *FuncType) {
 		if e == nil {
 			continue
 		}
+		unresolvedBefore := a.unresolvedNames
 		t := a.analyzeSpecClauseExpr(e, "ensure")
 		if t != nil && !IsBoolType(t) {
 			a.errorf(e.Pos(), "ensure clause must be bool, got %s", t)
+		}
+		if a.unresolvedNames > unresolvedBefore {
+			a.markFailedEnsureClause(e)
 		}
 		if proof := proofAt(fn.EnsureProofs, i); proof != nil {
 			a.analyzeScopedProofGoal(proof.Pos(), proof.Goal, proof.Proof, true, "", "ensure by scoped")
@@ -102,6 +106,16 @@ func (a *Analyzer) analyzeEnsureClauses(fn *ast.FuncDecl, fnType *FuncType) {
 		}
 	}
 	a.currentScope = saved
+}
+
+// markFailedEnsureClause records an ensure clause that reads a name that does not resolve, such as
+// `result` in a void function. That error is reported already and the clause states nothing the
+// prover can check, so the return sites skip it instead of adding an unprovable-postcondition error.
+func (a *Analyzer) markFailedEnsureClause(clause ast.Expr) {
+	if a.failedEnsureClauses == nil {
+		a.failedEnsureClauses = map[ast.Expr]bool{}
+	}
+	a.failedEnsureClauses[clause] = true
 }
 
 // analyzeSpecClauseExpr type-checks a `requires`/`ensure` clause expression AND enforces that it is
