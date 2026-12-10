@@ -3,6 +3,7 @@ package semantic
 import (
 	"sort"
 	"strconv"
+	"strings"
 
 	"elisacore/src/ast"
 )
@@ -15,12 +16,51 @@ import (
 // `region "__auto_140"`. A diagnostic that changes with the containing directory cannot be
 // asserted by any test and tells the reader nothing, so the inferred region reports under a
 // fixed placeholder that no identifier can collide with. Every region the programmer named
-// renders exactly as before.
+// renders exactly as before. A parameter's implicit `__rg_<parameter>` region names the
+// parameter it belongs to, and a value with no region at all is likewise inferred.
 func (a *Analyzer) regionDisplayName(name string) string {
-	if a.isCompilerGeneratedAutoRegion(name) {
+	if name == "" || a.isCompilerGeneratedAutoRegion(name) {
 		return "<inferred>"
 	}
+	var regionParams, inferredParams []string
+	if a.currentFuncDecl != nil {
+		regionParams, inferredParams = a.currentFuncDecl.RegionParams, a.currentFuncDecl.InferredRegionParams
+	}
+	if parameter, ok := implicitParameterRegionOwner(name, regionParams, inferredParams); ok {
+		return "<region of " + parameter + ">"
+	}
 	return name
+}
+
+// implicitParameterRegionOwner names the parameter whose implicit region binder
+// `__rg_<parameter>` this is. When the binder collided with a declared one, the compiler
+// appended `_<n>`; that suffix is not part of the parameter's name. A region parameter the
+// source declares under such a name is not implicit.
+func implicitParameterRegionOwner(name string, regionParams []string, inferredParams []string) (string, bool) {
+	const prefix = "__rg_"
+	if len(name) <= len(prefix) || name[:len(prefix)] != prefix {
+		return "", false
+	}
+	if containsString(regionParams, name) && !containsString(inferredParams, name) {
+		return "", false
+	}
+	parameter := name[len(prefix):]
+	if cut := strings.LastIndexByte(parameter, '_'); cut > 0 && allDecimalDigits(parameter[cut+1:]) && containsString(regionParams, prefix+parameter[:cut]) {
+		parameter = parameter[:cut]
+	}
+	return parameter, true
+}
+
+func allDecimalDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // regionLifetimeOrdinal returns a region's position in the outlives-lattice: a

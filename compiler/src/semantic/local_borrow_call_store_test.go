@@ -538,7 +538,7 @@ def main() -> i32:
 			found := false
 			for _, err := range errs {
 				localBorrow := strings.Contains(err, "function-local storage") ||
-					strings.Contains(err, "region dependency facts include local region")
+					strings.Contains(err, "region dependency facts include")
 				localRegionStore := strings.Contains(err, `call may store a value in region "<inferred>"`) &&
 					strings.Contains(err, "freed first, leaving a dangling reference")
 				if strings.Contains(err, fmt.Sprintf(".elisa:%d:", line)) && (localBorrow || localRegionStore) {

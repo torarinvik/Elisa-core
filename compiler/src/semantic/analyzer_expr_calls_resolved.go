@@ -244,7 +244,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			}
 		}
 		if _, ok := regionBindings[name]; !ok {
-			a.errorf(expr.Pos(), "cannot infer region parameter %q for call to %q", name, ft.Name)
+			a.errorf(expr.Pos(), "%s for call to %q", a.uninferredRegionParameterMessage(ft, name), ft.Name)
 		}
 	}
 	a.checkRegionParamViewArgs(ft, orderedArgs, regionBindings)
@@ -514,4 +514,17 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 		resultType = callback
 	}
 	return resultType
+}
+
+// uninferredRegionParameterMessage says which region a call left unbound, in the words
+// of the source: a parameter's implicit region by its parameter, an inferred allocation
+// region as such, and a declared region parameter by its name.
+func (a *Analyzer) uninferredRegionParameterMessage(ft *FuncType, name string) string {
+	if parameter, ok := implicitParameterRegionOwner(name, ft.RegionParams, ft.InferredRegionParams); ok {
+		return "cannot infer the region of parameter " + strconv.Quote(parameter)
+	}
+	if a.isCompilerGeneratedAutoRegion(name) || isSynthesizedAutoRegion(name) {
+		return "cannot choose an allocation region"
+	}
+	return "cannot infer region parameter " + strconv.Quote(name)
 }

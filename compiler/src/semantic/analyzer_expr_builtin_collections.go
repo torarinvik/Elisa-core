@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"strconv"
 )
 
 // checkDarrayGrowthRegionEscape rejects growing a darray whose storage outlives
@@ -62,7 +63,11 @@ func (a *Analyzer) checkContainerGrowthStoreEscape(receiver ast.Expr, operation 
 	if storeRegion == containerRegion || (!a.containerReceiverStorageOutlivesFunction(receiver) && !a.regionOutlives(containerRegion, storeRegion)) {
 		return false
 	}
-	a.errorf(receiver.Pos(), "%s allocates into function-scoped region %q while growing non-local storage in region %q; this would leave the container pointing at freed memory", operation, storeRegion, a.regionDisplayName(containerRegion))
+	grown := "a container whose storage outlives that region"
+	if summary := a.exprSummary(receiver); summary != "?" {
+		grown = strconv.Quote(summary) + ", whose storage outlives that region"
+	}
+	a.errorf(receiver.Pos(), "%s allocates into function-scoped region %q while growing %s; this would leave the container pointing at freed memory", operation, storeRegion, grown)
 	return true
 }
 

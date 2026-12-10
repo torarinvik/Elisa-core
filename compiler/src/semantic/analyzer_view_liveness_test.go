@@ -82,7 +82,7 @@ func TestAnalyzeRejectsClosureInReturnedTupleCapturingLocal(t *testing.T) {
     return (1, fn() => r[0])
 `)
 	all := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(all, "cannot return value: region dependency facts include local region") {
+	if !strings.Contains(all, "cannot return value: region dependency facts include") {
 		t.Fatalf("expected the tuple-wrapped closure return to be rejected, got:\n%s", all)
 	}
 }
@@ -281,7 +281,7 @@ def leak() -> sview:
 `
 	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "generic_identity_local_view.elisa", src)
 	all := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(all, "cannot return value: region dependency facts include local region") {
+	if !strings.Contains(all, "cannot return value: region dependency facts include") {
 		t.Fatalf("missing local-region escape in:\n%s", all)
 	}
 }

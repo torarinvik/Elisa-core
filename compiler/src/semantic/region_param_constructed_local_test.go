@@ -64,7 +64,7 @@ func TestConstructedLocalNestedModuleForwardedInferred(t *testing.T) {
             consume(&workspace)
             return workspace.nodes.count
 `).Errors(), " | ")
-	if strings.Contains(errs, "cannot infer region parameter") {
+	if mentionsUninferredRegion(errs) {
 		t.Fatalf("constructed workspace locals in a nested module must thread their inferred region, got: %s", errs)
 	}
 }
@@ -130,7 +130,7 @@ def use(seed: darray[i64]) -> void:
     bag: mutable Bag = wrap(seed)
     bag.grow(7)
 `).Errors(), " | ")
-	if !strings.Contains(errs, "cannot infer region parameter") {
+	if !mentionsUninferredRegion(errs) {
 		t.Fatalf("UFCS must not thread non-region-poly builder results with ambient regions, got: %s", errs)
 	}
 }

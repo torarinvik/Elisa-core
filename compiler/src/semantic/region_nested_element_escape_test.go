@@ -267,7 +267,7 @@ def grow_two(out: mutable darray[Item]&, tally: mutable darray[i64]&) -> void:
     out.push(Item.Row(make_vals(10)))
     tally.push(7)
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"__rg_out\"") {
+	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"<region of out>\"") {
 		t.Fatalf("enum-ctor-wrapped inner-region payload pushed into a multi-container grower must be rejected; got: %s", all)
 	}
 }
@@ -294,7 +294,7 @@ def grow_two(out: mutable darray[Node]&, tally: mutable darray[i64]&) -> void ca
     tally.push(7)
     return
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"__rg_out\"") {
+	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"<region of out>\"") {
 		t.Fatalf("packed-ctor container payload pushed into a multi-container grower must be rejected; got: %s", all)
 	}
 }
@@ -316,7 +316,7 @@ def grow_two(out: mutable darray[Holder]&, tally: mutable darray[i64]&) -> void 
     tally.push(7)
     return
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"__rg_out\"") {
+	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"<region of out>\"") {
 		t.Fatalf("struct-literal payload in a multi-container grower must stay rejected; got: %s", all)
 	}
 }
@@ -340,7 +340,7 @@ def grow_two(out: mutable darray[Item]&, tally: mutable darray[i64]&) -> void ca
     tally.push(7)
     return
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"__rg_out\"") {
+	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"<region of out>\"") {
 		t.Fatalf("enum-ctor element extended into a multi-container grower must be rejected; got: %s", all)
 	}
 }
@@ -367,7 +367,7 @@ def grow_two(out: mutable darray[Item]&, tally: mutable darray[i64]&) -> void ca
     tally.push(7)
     return
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"__rg_out\"") {
+	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "longer-lived region \"<region of out>\"") {
 		t.Fatalf("ident-bound enum ctor pushed into a multi-container grower must be rejected; got: %s", all)
 	}
 }

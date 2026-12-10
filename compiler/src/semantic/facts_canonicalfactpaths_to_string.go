@@ -62,10 +62,20 @@ func invalidatedRegionFactUseMessage(label string, name string, reason string) s
 	return label + " " + quoteFactTarget(name) + " cannot be used: region dependency facts were " + FactTransformInvalidate.String() + "d by " + reason
 }
 func localRegionEscapeMessage(label string, regionName string) string {
-	return "cannot return " + label + ": region dependency facts include local region " + quoteFactTarget(regionName)
+	return "cannot return " + label + ": region dependency facts include " + localRegionPhrase(regionName)
 }
 func threadLocalRegionDependencyMessage(callName string, regionName string) string {
-	return "argument to " + quoteFactTarget(callName) + " cannot cross thread boundary: region dependency facts include local region " + quoteFactTarget(regionName)
+	return "argument to " + quoteFactTarget(callName) + " cannot cross thread boundary: region dependency facts include " + localRegionPhrase(regionName)
+}
+
+// localRegionPhrase names a function-local region as the source does: a declared region
+// by its name, and a region the compiler inferred for a local value in words, since the
+// compiler's name for it is not in the source and differs between compilations.
+func localRegionPhrase(regionName string) string {
+	if regionName == "" || isSynthesizedAutoRegion(regionName) {
+		return "an inferred local region"
+	}
+	return "local region " + quoteFactTarget(regionName)
 }
 func threadUnpublishedStoreDependencyMessage(callName string, storeName string) string {
 	return "argument to " + quoteFactTarget(callName) + " cannot cross thread boundary: store dependency facts require " + FactTransformRebase.String() + " to frozen/public store, got " + quoteFactTarget(storeName)

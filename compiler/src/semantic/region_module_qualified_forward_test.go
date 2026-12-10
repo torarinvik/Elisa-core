@@ -31,7 +31,7 @@ func TestRegionParamForwardsThroughModuleQualifiedCall(t *testing.T) {
 def fill(bag: mutable Box::Sack&) -> void:
     Box::stow(bag, 12)
 `)
-	if all := strings.Join(qualified.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(qualified.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("forwarding to a module member by qualified name must thread the region; got: %s", all)
 	}
 
@@ -47,7 +47,7 @@ def fill(bag: mutable Box::Sack&) -> void:
     def fill(bag: mutable Sack&) -> void:
         stow(bag, 12)
 `)
-	if all := strings.Join(sibling.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(sibling.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("an unqualified sibling forward must keep threading the region; got: %s", all)
 	}
 
@@ -60,7 +60,7 @@ def stow(s: mutable Sack&, v: i64) -> void:
 def fill(bag: mutable Sack&) -> void:
     stow(bag, 12)
 `)
-	if all := strings.Join(topLevel.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(topLevel.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("a plain top-level forward must keep threading the region; got: %s", all)
 	}
 }
@@ -78,7 +78,7 @@ module Crate:
     def fill(bag: mutable Box::Sack&) -> void:
         Box::stow(bag, 12)
 `)
-	if all := strings.Join(res.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(res.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("a cross-module qualified forward must thread the region; got: %s", all)
 	}
 }
@@ -101,7 +101,7 @@ module Bin:
 def fill(bag: mutable Box::Sack&) -> void:
     Box::stow(bag, 12)
 `)
-	if all := strings.Join(res.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(res.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("a same-named member in another module must not shadow the qualified target; got: %s", all)
 	}
 }
