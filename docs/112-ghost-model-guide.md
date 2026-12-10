@@ -165,7 +165,7 @@ def pop[T](self: mutable Stack[T]&) -> T:
     requires self.items.count > 0
     ensure   old(self.model) == self.model ++ [result]
     
-    let v = self.items.pop()
+    v = self.items.pop()
     # Ghost invariant holds: model shrank by one element
     return v
 
