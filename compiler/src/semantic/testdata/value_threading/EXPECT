@@ -1,0 +1,3 @@
+nested_thread_refill.neg.elisa	"prefix" was moved into "with_mark" at nested_thread_refill.neg.elisa:10:38-44 (which takes it by value and hands back the updated value) and cannot be used afterwards; use the call's result, or keep "prefix" by writing prefix <- with_mark(prefix, 1.u8())
+loop_branch_move.neg.elisa	"buf" was moved into "add_one" at loop_branch_move.neg.elisa:14:45-48
+tuple_declare_move.neg.elisa	"xs" was moved into "pop_last" at tuple_declare_move.neg.elisa:11:30-32

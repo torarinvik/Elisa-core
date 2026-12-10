@@ -1,0 +1,12 @@
+# A two-result threaded call moves its argument unless the first target takes it back.
+def pop_last(items: mutable darray[i64]) -> (rest: darray[i64], last: i64) can[Memory.Allocate, Abort.Panic]:
+    last: i64 = items.pop()
+    return items, last
+
+def main() -> i32:
+    can Memory.Allocate, Abort.Panic:
+        xs: mutable darray[i64] = [1, 2, 3]
+        last: mutable i64 = 0
+        xs, last <- pop_last(xs)
+        ys, other = pop_last(xs)
+        return (xs.count + ys.count).i32() + last.i32() + other.i32()

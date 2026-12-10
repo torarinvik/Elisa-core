@@ -1,0 +1,14 @@
+# A move in a branch that returns never reaches the code after it, and a call written back
+# to the same local through a method spelling keeps it.
+def add_one(out: mutable darray[u8]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    out.push(1.u8())
+    out
+
+def main() -> i32:
+    can Memory.Allocate, Abort.Panic:
+        buf: mutable darray[u8] = []
+        if buf.count == 0:
+            other: darray[u8] = add_one(buf)
+            return other.count.i32()
+        buf <- buf.add_one()
+        return buf.count.i32()

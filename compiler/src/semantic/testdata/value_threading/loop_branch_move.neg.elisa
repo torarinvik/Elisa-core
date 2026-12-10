@@ -1,0 +1,16 @@
+# A local moved in one loop iteration is rejected where the next iteration reads it.
+def add_one(out: mutable darray[u8]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    out.push(1.u8())
+    out
+
+def main() -> i32:
+    can Memory.Allocate, Abort.Panic:
+        buf: mutable darray[u8] = []
+        total: mutable usize = 0
+        for i in 0..<3:
+            if i == 1:
+                total <- total + buf.count
+            else:
+                other: darray[u8] = add_one(buf)
+                total <- total + other.count
+        return total.i32()
