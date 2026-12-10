@@ -71,9 +71,7 @@ func (a *Analyzer) maybeAutoReserveIterFill(stmt *ast.IterForStmt, sourceType Ty
 		a.lintUninferredAutoReserveIterFill(stmt, sourceName)
 		return
 	}
-	for _, preReserve := range preReserves {
-		a.analyzeStmt(preReserve)
-	}
+	a.analyzeSynthesizedPreReserves(preReserves, stmt.Body)
 	if len(preReserves) == 1 {
 		stmt.PreReserve = preReserves[0]
 		return
@@ -141,9 +139,7 @@ func (a *Analyzer) maybeAutoReserveCountingFill(stmt *ast.ForStmt) {
 	if len(preReserves) == 0 {
 		return
 	}
-	for _, preReserve := range preReserves {
-		a.analyzeStmt(preReserve)
-	}
+	a.analyzeSynthesizedPreReserves(preReserves, stmt.Body)
 	if len(preReserves) == 1 {
 		stmt.PreReserve = preReserves[0]
 		return
@@ -168,6 +164,36 @@ func (a *Analyzer) maybeAutoReserveCountingFill(stmt *ast.ForStmt) {
 // back to the ordinary grow-on-push path and, for iter fills, the perf lint.
 func (a *Analyzer) reserveBoundResolvableHere(bound ast.Expr) bool {
 	return reservebounds.IdentifiersResolvable(bound, func(name string) bool { _, ok := a.currentScope.Lookup(name); return ok })
+}
+
+// analyzeSynthesizedPreReserves analyzes the reserves inserted ahead of a loop, once the loop body
+// shows the growth they serve. A reserve moves the storage, so views into it are stale afterwards,
+// but the user never wrote the reserve: the staleness is described after the growth call in BODY
+// it was inserted for, such as `darray push of storage`. A view the reserve reads as its receiver
+// is not a use the user wrote either, so those uses report nothing.
+func (a *Analyzer) analyzeSynthesizedPreReserves(preReserves []ast.Stmt, body []ast.Stmt) {
+	savedPendingCount := len(a.pendingStorageViewErrors)
+	savedOperation := a.preReserveGrowthOperation
+	for _, preReserve := range preReserves {
+		a.preReserveGrowthOperation = reservebounds.GrowthOperation(body, synthesizedReserveTarget(preReserve))
+		a.analyzeStmt(preReserve)
+	}
+	a.preReserveGrowthOperation = savedOperation
+	a.pendingStorageViewErrors = a.pendingStorageViewErrors[:savedPendingCount]
+}
+
+// synthesizedReserveTarget returns the darray a reserve built by semanticMakeReserveStmt grows.
+func synthesizedReserveTarget(stmt ast.Stmt) string {
+	if exprStmt, ok := stmt.(*ast.ExprStmt); ok {
+		if call, ok := exprStmt.Expr.(*ast.CallExpr); ok {
+			if field, ok := call.Func.(*ast.FieldExpr); ok {
+				if receiver, ok := field.Object.(*ast.Ident); ok {
+					return receiver.Name
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (a *Analyzer) semanticMakeReserveStmt(pos lexer.Pos, target string, bound ast.Expr, analysisOnly bool) ast.Stmt {

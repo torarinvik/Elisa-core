@@ -190,6 +190,7 @@ type Analyzer struct {
 	numericLiteralSuffixWarnings map[ast.Expr]bool
 	failedEnsureClauses          map[ast.Expr]bool
 	unresolvedNames              int
+	preReserveGrowthOperation    string
 	ambiguousDArrayBuilders      map[*ast.VarDeclStmt]bool
 	treeConstructorCallees       map[ast.Expr]bool
 	resolvedCastHooks            map[ast.Expr]*Symbol

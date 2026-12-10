@@ -60,7 +60,11 @@ func (a *Analyzer) analyzeBuiltinDarrayReserveCall(expr *ast.CallExpr) (Type, bo
 		Return: resultType,
 	}
 	a.exprTypes[expr] = resultType
-	a.invalidateStorageViewsForSource(fieldExpr.Object, storageViewMutationReason(fieldExpr.Object, "darray reserve"))
+	operation := "darray reserve"
+	if a.preReserveGrowthOperation != "" {
+		operation = "darray " + a.preReserveGrowthOperation
+	}
+	a.invalidateStorageViewsForSource(fieldExpr.Object, storageViewMutationReason(fieldExpr.Object, operation))
 	a.invalidateIndexBoundsForContainer(fieldExpr.Object)
 	return resultType, true
 }
