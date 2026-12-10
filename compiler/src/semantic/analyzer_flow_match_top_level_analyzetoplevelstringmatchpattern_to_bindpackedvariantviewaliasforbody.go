@@ -350,5 +350,6 @@ func (a *Analyzer) resolveIntegerConstantPattern(pattern ast.MatchPattern) ast.M
 	if literal == nil {
 		literal = &ast.IntLit{Position: pattern.Pos(), Value: spelling, Suffix: suffix}
 	}
+	a.exemptSynthesizedLiteralSuffix(literal)
 	return &ast.MatchLiteralPattern{Position: pattern.Pos(), Value: literal}
 }
