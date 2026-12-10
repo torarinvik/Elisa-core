@@ -34,8 +34,7 @@ func (a *Analyzer) analyzeBuiltinDarrayReserveCall(expr *ast.CallExpr) (Type, bo
 	}
 	if !builtinDArrayPushReceiverWritable(a, fieldExpr.Object, receiverType, receiverRefType) {
 		a.errorf(fieldExpr.Object.Pos(), "darray reserve requires a mutable darray receiver")
-	}
-	if a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
+	} else if a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
 		a.errorf(expr.Pos(), "%s", NoGrowthRegionMessage("darray reserve"))
 	}
 	a.checkDarrayGrowthRegionEscape(fieldExpr.Object, "reserve")
@@ -117,8 +116,7 @@ func (a *Analyzer) analyzeBuiltinDarrayResizeCall(expr *ast.CallExpr) (Type, boo
 	}
 	if !builtinDArrayPushReceiverWritable(a, fieldExpr.Object, receiverType, receiverRefType) {
 		a.errorf(fieldExpr.Object.Pos(), "darray resize requires a mutable darray receiver")
-	}
-	if a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
+	} else if a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
 		a.errorf(expr.Pos(), "%s", NoGrowthRegionMessage("darray resize"))
 	}
 	// resize can shrink (dropping the tail) and, when growing, exposes zero-filled slots as live
