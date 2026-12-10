@@ -112,3 +112,19 @@ def main() -> i64:
 		t.Fatalf("growth after the join must not invalidate the temporary view, got:\n%s", got)
 	}
 }
+
+// A container literal bound to a typed local inside a nursery body lives in the
+// function-body region, like one built in any other nested block.
+func TestNurseryLocalContainerLiteralHasRegion(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "nursery_local_literal.elisa", nurseryViewPrelude+`
+def main() -> i64:
+    can Parallel, Memory.Allocate, Abort.Panic:
+        nursery workers(2):
+            local_bytes: mutable darray[u8] = [65.u8()]
+            local_bytes.push(66.u8())
+        return 0
+`)
+	if got := strings.Join(result.Errors(), "\n"); strings.Contains(got, "has no region") {
+		t.Fatalf("expected the nursery local to take the function-body region, got:\n%s", got)
+	}
+}

@@ -109,6 +109,12 @@ func (scan *Scan) statementBodyNeedsAutoRegion(stmts []ast.Stmt, checkForwarding
 			if scan.statementBodyNeedsAutoRegion(s.Body, checkForwarding) {
 				return true
 			}
+		case *ast.PoolStmt:
+			// A `nursery`/`pool` body runs on the declaring thread; a container built there
+			// lives in the function-body region like one built in any other nested block.
+			if scan.statementBodyNeedsAutoRegion(s.Body, checkForwarding) {
+				return true
+			}
 		case *ast.MatchStmt:
 			for _, arm := range s.Arms {
 				if scan.statementBodyNeedsAutoRegion(arm.Body, checkForwarding) {
