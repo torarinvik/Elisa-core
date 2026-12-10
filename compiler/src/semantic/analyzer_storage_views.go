@@ -324,7 +324,9 @@ func (a *Analyzer) storageViewDependencyForExpr(expr ast.Expr) (storageViewDepen
 		if listComprehensionResultMayContainBorrowedStorage(a.exprType(n)) {
 			if dep, ok := a.storageViewDependencyForExpr(n.Source); ok {
 				deps = append(deps, dep)
-			} else if dep, ok := storageViewDependencyFromSource(n.Source); ok {
+			} else if dep, ok := storageViewDependencyFromSource(n.Source); ok && !listComprehensionCopiesElements(n) {
+				// Copied elements view what the source's elements view, never the
+				// source's own buffer, so only a transformed element can borrow it.
 				deps = append(deps, dep)
 			}
 		}
@@ -448,6 +450,16 @@ func (a *Analyzer) storageViewDependencyForLambda(lambda *ast.LambdaExpr) (stora
 		}
 	}
 	return mergeStorageViewDependencies(dependencies...)
+}
+
+// listComprehensionCopiesElements reports whether a comprehension yields each
+// source element unchanged, as `[name for name in source if ...]` does.
+func listComprehensionCopiesElements(n *ast.ListComprehensionExpr) bool {
+	if n.Key != nil || n.SecondName != "" {
+		return false
+	}
+	value, ok := n.Value.(*ast.Ident)
+	return ok && value.Name == n.Name
 }
 
 func listComprehensionResultMayContainBorrowedStorage(typ Type) bool {
