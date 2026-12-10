@@ -1,6 +1,7 @@
 package lexer
 
 import (
+	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -252,16 +253,12 @@ func (l *Lexer) readNumber() Token {
 		return l.finishToken(Token{Kind: TOKEN_HEX_LIT, Text: text, Pos: p, Suffix: suffix})
 	}
 
-	for l.sourceHas(l.pos) && isDigit(l.peek()) {
-		l.advance()
-	}
+	separated := l.readDecimalDigits()
 	isFloat := false
 	if l.shouldReadFloatFraction() {
 		isFloat = true
 		l.advance()
-		for l.sourceHas(l.pos) && isDigit(l.peek()) {
-			l.advance()
-		}
+		separated = l.readDecimalDigits() || separated
 	}
 	if l.peek() == 'e' || l.peek() == 'E' {
 		offset := 1
@@ -274,12 +271,14 @@ func (l *Lexer) readNumber() Token {
 			if l.peek() == '+' || l.peek() == '-' {
 				l.advance()
 			}
-			for l.sourceHas(l.pos) && isDigit(l.peek()) {
-				l.advance()
-			}
+			separated = l.readDecimalDigits() || separated
 		}
 	}
 	text := bytesToStringView(l.sourceSlice(start, l.pos))
+	if separated {
+		// The value is the digits alone; the token's span still covers the separators.
+		text = strings.ReplaceAll(text, "_", "")
+	}
 	suffix := l.readTypeSuffix()
 	if suffix == NumericSuffixF32 || suffix == NumericSuffixF64 {
 		isFloat = true
@@ -373,4 +372,24 @@ func (l *Lexer) readTypeSuffix() NumericSuffix {
 		l.col -= len(suffix)
 		return NumericSuffixNone
 	}
+}
+
+// readDecimalDigits consumes a run of decimal digits and reports whether it held a separator.
+// An underscore belongs to the run only between two digits, as in `1_000`; a leading,
+// trailing or repeated underscore is left for the next token.
+func (l *Lexer) readDecimalDigits() bool {
+	separated := false
+	for l.sourceHas(l.pos) {
+		if isDigit(l.peek()) {
+			l.advance()
+			continue
+		}
+		if l.peek() == '_' && l.pos > 0 && isDigit(l.sourceByte(l.pos-1)) && isDigit(l.peekAt(1)) {
+			separated = true
+			l.advance()
+			continue
+		}
+		break
+	}
+	return separated
 }
