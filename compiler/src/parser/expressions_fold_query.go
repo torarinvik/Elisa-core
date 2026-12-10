@@ -23,7 +23,7 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	var rangeStep ast.Expr
 	rangeOp := lexer.TOKEN_EOF
 	var rangePos lexer.Pos
-	if p.peek() == lexer.TOKEN_RANGE || p.peek() == lexer.TOKEN_RANGE_LT || p.peek() == lexer.TOKEN_RANGE_GT || p.peek() == lexer.TOKEN_RANGE_LE {
+	if p.peekValueRangeOp() {
 		rangeOp, rangePos = p.consumeValueRangeOp()
 		rangeEnd = p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
 		if p.match(lexer.TOKEN_RANGE) {
@@ -232,6 +232,9 @@ func (p *Parser) parseQueryExpr() ast.Expr {
 	source := p.withInMembershipDisabled(func() ast.Expr {
 		return p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
 	})
+	if p.peekValueRangeOp() {
+		return p.parseRangeQueryTail(pos, kind, kindText, name, pattern, source)
+	}
 	var patternFilter ast.MatchPattern
 	var patternFilterSubject string
 	var filter ast.Expr
