@@ -51,8 +51,8 @@ func TestGetSlicePropagationRequiresOptionalReturn(t *testing.T) {
 // `if arr[a:b] is s:` is a bounds-checked slice binding: it typechecks
 // without an unchecked-slice grant, and inside the block the bounded view's
 // static length makes constant inner indexing zero-cost.
-func TestIfLetSliceBindsBoundedViewAndProvesInnerIndex(t *testing.T) {
-	analyzeFunctionAnalysisTestSourceWithOptions(t, "iflet_slice_ok.elisa", `def f(xs: darray[i32]&) -> i32:
+func TestIfIsSliceBindsBoundedViewAndProvesInnerIndex(t *testing.T) {
+	analyzeFunctionAnalysisTestSourceWithOptions(t, "if_is_slice_ok.elisa", `def f(xs: darray[i32]&) -> i32:
     if xs[0:3] is s:
         return s[0] + s[1] + s[2]
     else:

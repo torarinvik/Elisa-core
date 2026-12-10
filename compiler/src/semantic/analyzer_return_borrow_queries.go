@@ -395,7 +395,7 @@ func (a *Analyzer) computeReturnBorrowFlowForFuncOnce(fn *ast.FuncDecl, active m
 }
 
 // defineReturnBorrowConditionBindings binds the optional unwraps a true condition guarantees
-// (`if let v = x`, `if x is v`, through `and` and parentheses) to the unwrapped value's flow: the
+// (`if x is v`, through `and` and parentheses) to the unwrapped value's flow: the
 // payload is a copy of what x holds. Other condition bindings stay unbound, so a read of one
 // keeps its conservative flow.
 func (a *Analyzer) defineReturnBorrowConditionBindings(cond ast.Expr, aliases map[string]returnBorrowFlow, active map[*ast.FuncDecl]bool, localBindings map[*Symbol]bool) {

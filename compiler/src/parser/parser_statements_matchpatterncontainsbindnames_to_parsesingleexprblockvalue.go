@@ -178,10 +178,6 @@ func lowerIfClauses(clauses []ifClause, elseBlock []ast.Stmt) ast.Stmt {
 			}}
 			continue
 		}
-		if len(clause.OptionalBindings) != 0 {
-			tail = []ast.Stmt{buildOptionalIfLetChain(clause.Position, clause.OptionalBindings, clause.Cond, clause.Body, tail, 0)}
-			continue
-		}
 		// FromSource: this is the ONE site where a written block `if:`/`elif:` becomes an
 		// IfStmt — the strict-flow ban (docs/125 §6b) keys on it (synthetic ifs stay false).
 		tail = []ast.Stmt{&ast.IfStmt{Position: clause.Position, Hint: clause.Hint, Cond: clause.Cond, Then: clause.Body, Else: tail, FromSource: true}}
@@ -190,24 +186,6 @@ func lowerIfClauses(clauses []ifClause, elseBlock []ast.Stmt) ast.Stmt {
 		return &ast.PassStmt{}
 	}
 	return tail[0]
-}
-func buildOptionalIfLetChain(pos lexer.Pos, bindings []optionalIfBinding, cond ast.Expr, body []ast.Stmt, elseBlock []ast.Stmt, index int) ast.Stmt {
-	if index >= len(bindings) {
-		if cond != nil {
-			return &ast.IfStmt{Position: pos, Cond: cond, Then: body, Else: elseBlock}
-		}
-		if len(body) == 1 {
-			return body[0]
-		}
-		return &ast.IfStmt{Position: pos, Cond: &ast.BoolLit{Position: pos, Value: true}, Then: body, Else: elseBlock}
-	}
-	binding := bindings[index]
-	return &ast.IfStmt{
-		Position: pos,
-		Cond:     &ast.OptionalBindExpr{Position: pos, Name: binding.name, Value: binding.value},
-		Then:     []ast.Stmt{buildOptionalIfLetChain(pos, bindings, cond, body, elseBlock, index+1)},
-		Else:     elseBlock,
-	}
 }
 func (p *Parser) parseWhile() ast.Stmt {
 	pos := p.cur().Pos

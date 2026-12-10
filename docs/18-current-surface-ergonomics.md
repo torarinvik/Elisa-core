@@ -666,7 +666,7 @@ Current rules:
 - `value?.(fn)` unwraps `value` only when it is present and calls `fn(unwrapped_value)`
 - the result is optional unless the transform returns `void`, in which case the whole expression is `void`
 - the callable can be a plain function, an extension/UFCS-style member function such as `self.check_expr`, or another normal callable expression
-- optional transform is for one-call argument-position transforms; prefer `if let` when the present case needs several statements or a named payload
+- optional transform is for one-call argument-position transforms; prefer `if EXPR is NAME:` when the present case needs several statements or a named payload
 - use `expr?.field` and `expr?.method(...)` for member access/calls on the optional payload itself
 
 ## Expect pattern binding
