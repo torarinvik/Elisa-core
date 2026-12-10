@@ -95,6 +95,11 @@ func (a *Analyzer) recordRegionRefBinding(sym *Symbol, value ast.Expr) {
 		a.recordResolvedRegionRefBinding(sym, regionRefStateFromPackedStoreDependency(sym, storeType))
 		return
 	}
+	if isScalarValueType(sym.Type) {
+		// A scalar copy holds no address, so freeing the source's region cannot invalidate it.
+		a.deleteCurrentRegionRefState(sym)
+		return
+	}
 	state, ok := a.regionRefStateForExpr(value)
 	if ok && hasRegionProvenance(state) {
 		a.recordResolvedRegionRefBinding(sym, state)
@@ -114,6 +119,17 @@ func (a *Analyzer) recordRegionRefBinding(sym *Symbol, value ast.Expr) {
 		return
 	}
 	a.deleteCurrentRegionRefState(sym)
+}
+
+// isScalarValueType reports a builtin scalar (integer, float, bool or char) value type.
+func isScalarValueType(typ Type) bool {
+	switch scalar := typ.(type) {
+	case *BuiltinType:
+		return scalar != nil && isScalarBuiltinName(scalar.Name)
+	case *BitIntType:
+		return scalar != nil
+	}
+	return false
 }
 
 // containerRegionDependency derives a region dependency from a binding's declared

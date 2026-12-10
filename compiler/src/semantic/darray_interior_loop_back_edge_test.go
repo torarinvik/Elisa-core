@@ -207,3 +207,34 @@ func TestInteriorRefStaleWriteThrough(t *testing.T) {
 		}
 	}
 }
+
+// A view stored on every iteration of a loop that grows its storage is stale after the loop. The
+// reserve inserted ahead of the loop is not in the source, so the error names the push it serves
+// and nothing is reported at the loop header where the reserve sits.
+func TestHeldViewAfterLoopNamesTheSourcePush(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "held_view_after_loop.elisa", `
+def consume(view: sview) -> i64:
+    return 1
+
+def push_holder(n: i64) -> i64:
+    storage: mutable darray[u8] = []
+    held: mutable darray[sview] = []
+    for i in 0..<n |storage, held|:
+        storage.push(97)
+        held.push(storage.as_sview())
+    return consume(held[0])
+`)
+	errs := result.Errors()
+	afterLoop := false
+	for _, err := range errs {
+		if strings.Contains(err, "darray reserve") {
+			t.Fatalf("an inserted reserve is named in a diagnostic: %v", errs)
+		}
+		if strings.Contains(err, ":11:") && strings.Contains(err, "invalidated by darray push of storage (") {
+			afterLoop = true
+		}
+	}
+	if !afterLoop {
+		t.Fatalf("expected the use after the loop to name the push; got %v", errs)
+	}
+}

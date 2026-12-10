@@ -26,7 +26,7 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 		if clause == nil {
 			continue
 		}
-		if proofAt(a.currentFuncDecl.EnsureProofs, i) != nil {
+		if proofAt(a.currentFuncDecl.EnsureProofs, i) != nil || a.failedEnsureClauses[clause] {
 			continue
 		}
 		// Refutation gate (always on, independent of -strict): a postcondition PROVABLY FALSE for the

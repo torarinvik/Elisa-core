@@ -2,7 +2,10 @@
 
 package semantic
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Range-loop invariants are proven inductively (as the equivalent counted while loop) and give
 // inv[i := E] after the loop.
@@ -95,9 +98,15 @@ def endw(n0: i64) -> i64:
 
 `
 	result = analyzeContractStrict(t, "for_range_declined.elisa", declined)
-	for _, name := range []string{"withcontinue", "endw"} {
-		if ensureFailuresFor(result.Errors(), name) == 0 {
-			t.Fatalf("%s: ensure must stay unproven; got %v", name, result.Errors())
-		}
+	if ensureFailuresFor(result.Errors(), "withcontinue") == 0 {
+		t.Fatalf("withcontinue: ensure must stay unproven; got %v", result.Errors())
+	}
+	// endw's clause reads the body local `n`, which a postcondition cannot see: the clause is
+	// rejected by its undefined name and states nothing to prove.
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), `undefined identifier "n"`) {
+		t.Fatalf("endw: the clause must report its undefined name; got %v", result.Errors())
+	}
+	if ensureFailuresFor(result.Errors(), "endw") != 0 {
+		t.Fatalf("endw: a clause that failed to check must not also report a proof failure; got %v", result.Errors())
 	}
 }

@@ -666,7 +666,7 @@ Current rules:
 - `value?.(fn)` unwraps `value` only when it is present and calls `fn(unwrapped_value)`
 - the result is optional unless the transform returns `void`, in which case the whole expression is `void`
 - the callable can be a plain function, an extension/UFCS-style member function such as `self.check_expr`, or another normal callable expression
-- optional transform is for one-call argument-position transforms; prefer `if let` when the present case needs several statements or a named payload
+- optional transform is for one-call argument-position transforms; prefer `if EXPR is NAME:` when the present case needs several statements or a named payload
 - use `expr?.field` and `expr?.method(...)` for member access/calls on the optional payload itself
 
 ## Expect pattern binding
@@ -2039,7 +2039,7 @@ def map_segment() -> i64 can[HostSeg]:    # signature: expands to Segment.Host, 
 
 Current rules:
 
-- `alias Name = ...` is a top-level declaration; the right-hand side is a comma-separated permission-ref list (the same surface as `can[...]`, including brace groups like `Disk{Read, Write}`)
+- `alias Name = ...` is declared at top level or inside a module; the right-hand side is a comma-separated permission-ref list (the same surface as `can[...]`, including brace groups like `Disk{Read, Write}`)
 - an alias expands to its refs wherever permission refs are resolved — local `can <alias>:` / `expr can <alias>` grants and signature `can[<alias>]` clauses alike
 - aliases may reference other aliases (expansion iterates; accidental cycles are broken by a depth cap)
 - an alias name may not collide with a permission family name
@@ -2047,6 +2047,35 @@ Current rules:
 - `-emit fmt` preserves the `alias Name = ...` declaration and still inlines simple one-statement `can <alias>:` blocks into `... can <alias>` form
 
 > (`alias` replaces the former `grant` keyword, which had the same meaning.)
+
+### Type aliases with `alias`
+
+When the right-hand side of `alias` is a single bare name of a type, the declaration is a type
+alias instead of an effect set. The alias is transparent: it is another name for the same type,
+not a new type, so values of the alias and of its target mix freely.
+
+```elisa
+module Units:
+    alias Word = i32
+
+struct Cell:
+    value: Units::Word                    # a field of type i32
+
+def bump(word: Units::Word) -> i32:       # takes and returns i32
+    return word + 1
+```
+
+Rules:
+
+- the target is one bare name: a builtin type, a struct, an enum or another type alias; for a
+  generic application such as `darray[i64]` use `type Name = darray[i64]`
+- the target resolves in the module that declares the alias, and the alias is used like any type
+  declared there: by its plain name inside the module, by its qualified name outside
+- a name that is a permission family, an effect or an effect set keeps the effect-set meaning
+  above, so `alias Mem = Memory` is used with `can[Mem]` and is not a type
+- a name that is both a type and a permission family is an error: `alias "X" is ambiguous`
+- a name that is neither is reported once at the alias as `unknown type "Name"`
+- a type alias is not a constructor: `Word(1)` reports that the target is not a struct
 
 ### Set-polymorphic effects and error sets
 

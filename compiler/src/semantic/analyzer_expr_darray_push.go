@@ -34,10 +34,10 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 	if expr.NamedArgCount() != 0 {
 		a.errorf(expr.Pos(), "darray push does not support named arguments")
 	}
+	// A receiver that cannot be written is reported once; where it would grow is not examined.
 	if !builtinDArrayPushReceiverWritable(a, fieldExpr.Object, receiverType, receiverRefType) {
 		a.errorf(fieldExpr.Object.Pos(), "darray push requires a mutable darray receiver")
-	}
-	if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
+	} else if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
 		a.errorf(expr.Pos(), "%s", NoGrowthRegionMessage("darray push"))
 	}
 	a.checkDarrayGrowthRegionEscape(fieldExpr.Object, "push")
@@ -228,8 +228,7 @@ func (a *Analyzer) analyzeBuiltinDarrayExtendCall(expr *ast.CallExpr) (Type, boo
 	}
 	if !builtinDArrayPushReceiverWritable(a, fieldExpr.Object, receiverType, receiverRefType) {
 		a.errorf(fieldExpr.Object.Pos(), "darray extend requires a mutable darray receiver")
-	}
-	if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
+	} else if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) && !a.growthReceiverIsProgramLifetime(expr, fieldExpr.Object) {
 		a.errorf(expr.Pos(), "%s", NoGrowthRegionMessage("darray extend"))
 	}
 	a.checkDarrayGrowthRegionEscape(fieldExpr.Object, "extend")

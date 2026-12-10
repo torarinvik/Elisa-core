@@ -4,6 +4,7 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 	"fmt"
+	"strings"
 )
 
 func cloneConstValue(value ConstValue) ConstValue {
@@ -172,7 +173,22 @@ func (a *Analyzer) errorf(pos lexer.Pos, format string, args ...interface{}) {
 	if a.suppressDiagnostics {
 		return
 	}
-	a.appendDiagnostic(Diagnostic{Pos: pos, Severity: DiagnosticSeverityError, Message: fmt.Sprintf(format, formatDiagnosticArgs(args)...)})
+	message := fmt.Sprintf(format, formatDiagnosticArgs(args)...)
+	if strings.Contains(message, "<invalid>") && a.hasReportedError() {
+		// An invalid type only follows an earlier error; the error that produced it says what is wrong.
+		return
+	}
+	a.appendDiagnostic(Diagnostic{Pos: pos, Severity: DiagnosticSeverityError, Message: message})
+}
+
+// hasReportedError reports whether an error diagnostic has been recorded.
+func (a *Analyzer) hasReportedError() bool {
+	for _, diagnostic := range a.diagnostics {
+		if diagnostic.Severity == DiagnosticSeverityError {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) warnf(pos lexer.Pos, format string, args ...interface{}) {

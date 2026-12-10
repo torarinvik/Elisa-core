@@ -94,6 +94,7 @@ var specializationOpaqueMapFields = [...]string{
 	"exprNodeTables",
 	"extensionMethodsByName",
 	"externLinkNames",
+	"failedEnsureClauses",
 	"fillMayAdoptSet",
 	"foldInfo",
 	"funcAnalysisActive",

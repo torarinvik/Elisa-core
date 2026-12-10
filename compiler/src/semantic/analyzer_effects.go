@@ -15,6 +15,10 @@ func (a *Analyzer) collectCapabilityAliases(decls []scopedDecl) {
 		}
 		qualifiedName := joinQualifiedName(scoped.Namespace, decl.Name)
 		a.withResolutionContext(scoped.Namespace, scoped.Usings, func() {
+			// A type alias written with `alias` is not an effect set (see analyzer_alias_types.go).
+			if a.isTypeAliasDecl(decl) {
+				return
+			}
 			if _, exists := a.capabilityAliases[qualifiedName]; exists {
 				a.errorf(decl.Pos(), "duplicate alias %q", qualifiedName)
 				return

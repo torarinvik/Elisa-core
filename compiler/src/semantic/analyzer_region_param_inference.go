@@ -33,6 +33,8 @@ var containerGrowthMethods = map[string]bool{
 	"append":  true,
 	"put":     true, // dict
 	"add":     true, // set
+	// as_cstr NUL-terminates the receiver's own buffer, growing it by one slot when full.
+	"as_cstr": true,
 }
 
 // inferRegionParamsForGrownContainerParams is the docs/75 S2 callee-side inference for

@@ -136,3 +136,43 @@ func isLoopNode(node ast.Node) bool {
 	}
 	return false
 }
+
+// GrowthOperation returns the name of the first growth call (`push` or `extend`) on the darray
+// NAME in BODY, or "" when the body grows it with neither. A reserve inserted for that growth is
+// described after it, since the reserve itself is not in the source.
+func GrowthOperation(body []ast.Stmt, name string) string {
+	var find func(v reflect.Value) string
+	find = func(v reflect.Value) string {
+		if !v.IsValid() || !v.CanInterface() {
+			return ""
+		}
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if v.IsNil() {
+				return ""
+			}
+			if call, ok := v.Interface().(*ast.CallExpr); ok {
+				if field, ok := call.Func.(*ast.FieldExpr); ok && (field.Field == "push" || field.Field == "extend") {
+					if receiver, ok := field.Object.(*ast.Ident); ok && receiver.Name == name {
+						return field.Field
+					}
+				}
+			}
+			return find(v.Elem())
+		case reflect.Struct:
+			for i := 0; i < v.NumField(); i++ {
+				if operation := find(v.Field(i)); operation != "" {
+					return operation
+				}
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				if operation := find(v.Index(i)); operation != "" {
+					return operation
+				}
+			}
+		}
+		return ""
+	}
+	return find(reflect.ValueOf(body))
+}

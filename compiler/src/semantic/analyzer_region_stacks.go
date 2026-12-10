@@ -104,7 +104,7 @@ func (a *Analyzer) collectAmbientForwardedContainers(body []ast.Stmt, candidates
 		return out
 	}
 	checkCall := func(expr ast.Expr) {
-		calleeName, args, isCall := ast.PrepassCallShape(expr)
+		calleeName, args, isCall := a.prepassCallArgsByParam(expr)
 		if !isCall {
 			return
 		}
@@ -158,7 +158,7 @@ func (a *Analyzer) collectRegionParamForwardedContainers(body []ast.Stmt, candid
 		return out
 	}
 	checkCall := func(expr ast.Expr) {
-		calleeName, args, isCall := ast.PrepassCallShape(expr)
+		calleeName, args, isCall := a.prepassCallArgsByParam(expr)
 		if !isCall {
 			return
 		}
@@ -320,4 +320,23 @@ func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[str
 	}
 	asn.StackCount = maxStack + 1
 	return asn
+}
+
+// prepassCallArgsByParam is ast.PrepassCallShape with each argument at the index of the
+// parameter it binds, so a named argument lines up with its parameter. A callee that
+// does not resolve to a declared function keeps the positional shape.
+func (a *Analyzer) prepassCallArgsByParam(expr ast.Expr) (string, []ast.Expr, bool) {
+	calleeName, args, isCall := ast.PrepassCallShape(expr)
+	if !isCall || a.globalScope == nil {
+		return calleeName, args, isCall
+	}
+	symbol, found := a.globalScope.Lookup(calleeName)
+	if !found || symbol == nil {
+		return calleeName, args, isCall
+	}
+	callee, isDecl := symbol.Node.(*ast.FuncDecl)
+	if !isDecl || callee == nil {
+		return calleeName, args, isCall
+	}
+	return ast.PrepassCallArgsByParam(expr, callee.Params)
 }

@@ -318,7 +318,9 @@ func (a *Analyzer) analyzeRegionDecl(stmt *ast.RegionStmt) *Symbol {
 	}
 	sym := &Symbol{Name: stmt.Name, Kind: SymbolRegion, Type: arenaType, Node: stmt, Mutable: false}
 	a.defineLocal(sym, stmt.Pos())
-	if a.currentRegions != nil {
+	// A declaration rejected as a duplicate binds nothing, so it owns no region that must be destroyed.
+	rejected := a.currentScope != nil && a.currentScope.Symbols[stmt.Name] != sym
+	if a.currentRegions != nil && !rejected {
 		a.setCurrentRegionState(sym, regionState{Backing: normalizeBacking(stmt.Allocator), DeclScope: a.currentScope})
 	}
 	// Record this region's lifetime ordinal (declaration order == nesting order
@@ -355,7 +357,9 @@ func (a *Analyzer) analyzeRegionDecl(stmt *ast.RegionStmt) *Symbol {
 	// `region NAME(...):` block discharges this automatically at block exit
 	// (see analyzeScopedArenaStmt). This is what makes a forgotten region a
 	// compile error rather than a silent leak.
-	a.markLiveProtocolDescription(affineValueKey{Root: sym}, "region owner")
+	if !rejected {
+		a.markLiveProtocolDescription(affineValueKey{Root: sym}, "region owner")
+	}
 	a.currentAllocExpr = &ast.Ident{Position: stmt.Position, Name: stmt.Name}
 	return sym
 }

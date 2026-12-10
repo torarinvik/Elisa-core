@@ -83,11 +83,11 @@ func (a *Analyzer) analyzeBuiltinDarrayCstrCall(expr *ast.CallExpr) (Type, bool)
 	}
 	// `.cstr()` writes a NUL sentinel at items[count] (growing capacity by one
 	// if needed), so it requires a mutable receiver and a live region — exactly
-	// like a push. `.sview()` (read-only) needs neither.
+	// like a push. `.sview()` (read-only) needs neither. A receiver that cannot be
+	// written is reported once; its region is not examined.
 	if !builtinDArrayPushReceiverWritable(a, fieldExpr.Object, receiverType, receiverRefType) {
 		a.errorf(fieldExpr.Object.Pos(), "darray cstr requires a mutable darray receiver (it NUL-terminates in place)")
-	}
-	if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) {
+	} else if a.staticContextDepth == 0 && a.currentAllocExpr == nil && !a.regionAvailableForContainer(darrayType) {
 		a.errorf(expr.Pos(), "%s", NoCstrCopyRegionMessage())
 	}
 	a.checkDarrayGrowthRegionEscape(fieldExpr.Object, "cstr")

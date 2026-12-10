@@ -47,11 +47,9 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		}
 		switch n.Name {
 		case "cstr":
-			a.rejectUnknownStringRegion(n)
-			return &CStrType{Shape: &WildcardShape{}, SurfaceName: "cstr", Region: n.Region}
+			return &CStrType{Shape: &WildcardShape{}, SurfaceName: "cstr", Region: a.knownStringRegion(n)}
 		case "sview":
-			a.rejectUnknownStringRegion(n)
-			return &SViewType{Region: n.Region}
+			return &SViewType{Region: a.knownStringRegion(n)}
 		case "dstr":
 			// dstr is an owned dynamic string: the u8 specialization of darray
 			// (docs/26). It shares darray's {ptr, count, capacity} representation
@@ -169,6 +167,9 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		region := n.Region
 		if region != "" && !a.regionQualifierDefined(region) {
 			a.errorf(n.Pos(), "unknown region qualifier %q", region)
+			// An unknown region is reported once; the type carries no region, so no
+			// lifetime check reasons about it.
+			region = ""
 		}
 		elemType := a.resolveType(n.Elem)
 		if a.rejectsLinearHandleReference(elemType) {
@@ -199,6 +200,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 				// (`darray[u8] @misnamed = inner_value` was accepted where `@outer` is
 				// rejected). Diagnose it like RefType already does.
 				a.errorf(n.Pos(), "unknown region qualifier %q", n.Region)
+				return withoutContainerRegion(resolved, n.Region)
 			}
 		}
 		return resolved
@@ -413,13 +415,15 @@ func exprContainsIdent(expr ast.Expr) bool {
 	return false
 }
 
-// rejectUnknownStringRegion diagnoses `sview @r` / `cstr @r` naming no region in scope,
-// as every other region-carrying type already does. An unknown name bypassed the
-// region escape checks for borrowed strings.
-func (a *Analyzer) rejectUnknownStringRegion(n *ast.NamedType) {
+// knownStringRegion diagnoses `sview @r` / `cstr @r` naming no region in scope,
+// as every other region-carrying type already does, and returns the region the
+// type carries: none for an unknown name, so no lifetime check reasons about it.
+func (a *Analyzer) knownStringRegion(n *ast.NamedType) string {
 	if n.Region != "" && !a.regionQualifierDefined(n.Region) {
 		a.errorf(n.Pos(), "unknown region qualifier %q", n.Region)
+		return ""
 	}
+	return n.Region
 }
 
 // rejectsLinearHandleReference reports a written reference type whose referent holds linear

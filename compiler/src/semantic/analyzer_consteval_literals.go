@@ -50,6 +50,19 @@ func (a *Analyzer) warnNumericLiteralSuffix(expr ast.Expr, suffix string) {
 	a.warnf(expr.Pos(), "numeric literal suffix %q is discouraged; let the literal type be inferred from context or use an explicit cast", suffix)
 }
 
+// exemptSynthesizedLiteralSuffix keeps the suffix lint off a literal the compiler builds itself,
+// such as the value of a named constant substituted into a match arm. The user never wrote that
+// suffix, so a warning about it would point at source that does not exist.
+func (a *Analyzer) exemptSynthesizedLiteralSuffix(expr ast.Expr) {
+	if unary, ok := expr.(*ast.UnaryExpr); ok {
+		expr = unary.Operand
+	}
+	if a.numericLiteralSuffixWarnings == nil {
+		a.numericLiteralSuffixWarnings = map[ast.Expr]bool{}
+	}
+	a.numericLiteralSuffixWarnings[expr] = true
+}
+
 func (a *Analyzer) deprecatedf(pos lexer.Pos, format string, args ...interface{}) {
 	if a.suppressDiagnostics {
 		return

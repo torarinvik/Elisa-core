@@ -36,16 +36,21 @@ func Scan(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, growthMethods m
 		default:
 			return
 		}
-		calleeName, args, isCall := ast.PrepassCallShape(expr)
+		calleeName, _, isCall := ast.PrepassCallShape(expr)
 		callee := funcByName[calleeName]
 		if !isCall || callee == nil {
 			return
 		}
+		// Each argument is paired with the parameter it binds, by name for a named argument.
+		_, args, _ := ast.PrepassCallArgsByParam(expr, callee.Params)
 		noteCaller(callee)
 		if len(fn.Params) == 0 {
 			return
 		}
 		for argPos, arg := range args {
+			if arg == nil {
+				continue
+			}
 			name, isField, ok := regionframesyntax.RegionForwardedParamPath(arg)
 			if !ok {
 				continue

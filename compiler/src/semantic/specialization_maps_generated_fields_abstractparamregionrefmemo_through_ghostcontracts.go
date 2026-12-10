@@ -269,6 +269,9 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 	case "externLinkNames":
 		dst.externLinkNames = maps.Clone(src.externLinkNames)
 		return true
+	case "failedEnsureClauses":
+		dst.failedEnsureClauses = maps.Clone(src.failedEnsureClauses)
+		return true
 	case "fillMayAdoptSet":
 		dst.fillMayAdoptSet = maps.Clone(src.fillMayAdoptSet)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 		return true
 	case "ghostContracts":
 		dst.ghostContracts = maps.Clone(src.ghostContracts)
-		return true
-	case "ghostDecls":
-		dst.ghostDecls = maps.Clone(src.ghostDecls)
 		return true
 	default:
 		return false

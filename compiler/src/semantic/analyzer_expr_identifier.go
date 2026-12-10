@@ -177,6 +177,7 @@ func (a *Analyzer) analyzeIdentifierExpr(n *ast.Ident) (result Type) {
 	} else {
 		a.errorf(n.Pos(), "%s", UndefinedIdentifierMessage(n.Name))
 	}
+	a.unresolvedNames++
 	result = invalidType
 	return
 }

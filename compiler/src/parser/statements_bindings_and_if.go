@@ -168,19 +168,13 @@ func (p *Parser) parsePanic() ast.Stmt {
 }
 
 type ifClause struct {
-	Position         lexer.Pos
-	Hint             ast.BranchHint
-	Cond             ast.Expr
-	Value            ast.Expr
-	Store            ast.Expr
-	Patterns         []ast.MatchPattern
-	OptionalBindings []optionalIfBinding
-	Body             []ast.Stmt
-}
-
-type optionalIfBinding struct {
-	name  string
-	value ast.Expr
+	Position lexer.Pos
+	Hint     ast.BranchHint
+	Cond     ast.Expr
+	Value    ast.Expr
+	Store    ast.Expr
+	Patterns []ast.MatchPattern
+	Body     []ast.Stmt
 }
 
 func (p *Parser) parseBranchHint() ast.BranchHint {
@@ -233,7 +227,7 @@ func (p *Parser) parseIfClause(isElif bool) ifClause {
 	pos := p.cur().Pos
 	hint := p.parseBranchHint()
 	if p.peekIdentText("let") {
-		return p.parseIfLetClause(pos, hint, isElif)
+		return p.parseIfLetClause(pos)
 	}
 	headStart := p.pos
 	head := p.withInMembershipDisabled(p.parseExpr)
@@ -295,37 +289,18 @@ func (p *Parser) parseIfClause(isElif bool) ifClause {
 	body := p.parseStmtBodyAfterColon()
 	return ifClause{Position: pos, Hint: hint, Cond: head, Body: body}
 }
-func (p *Parser) parseIfLetClause(pos lexer.Pos, hint ast.BranchHint, isElif bool) ifClause {
+
+// parseIfLetClause rejects the removed `if let` form. It skips the header to the
+// clause's `:` and parses the body so the rest of the file stays in step; the
+// clause becomes a never-taken branch with an empty body.
+func (p *Parser) parseIfLetClause(pos lexer.Pos) ifClause {
 	p.errorf("`if let` is no longer supported; use `if EXPR is NAME:` instead (e.g. `if v is value:`)")
-	p.expectIdentText("let")
-	bindings := make([]optionalIfBinding, 0, 2)
-	for {
-		name := p.expect(lexer.TOKEN_IDENT).Text
-		p.expect(lexer.TOKEN_ASSIGN)
-		value := p.parseNot()
-		bindings = append(bindings, optionalIfBinding{name: name, value: value})
-		if !p.match(lexer.TOKEN_COMMA) {
-			break
-		}
-		p.skipOptionalBindingContinuationTrivia()
-	}
-	var cond ast.Expr
-	if p.match(lexer.TOKEN_AND) {
-		cond = p.parseExpr()
+	for p.peek() != lexer.TOKEN_COLON && p.peek() != lexer.TOKEN_NEWLINE && p.peek() != lexer.TOKEN_EOF {
+		p.advance()
 	}
 	p.expect(lexer.TOKEN_COLON)
-	p.expectNewline()
-	for p.peek() == lexer.TOKEN_DEDENT {
-		p.advance()
-	}
-	body := p.parseBlock()
-	return ifClause{Position: pos, Cond: cond, OptionalBindings: bindings, Body: body}
-}
-func (p *Parser) skipOptionalBindingContinuationTrivia() {
-	p.skipNewlines()
-	if p.peek() == lexer.TOKEN_INDENT {
-		p.advance()
-	}
+	p.parseStmtBodyAfterColon()
+	return ifClause{Position: pos, Cond: &ast.BoolLit{Position: pos, Value: false}, Body: []ast.Stmt{&ast.PassStmt{}}}
 }
 func (p *Parser) parseGuardConditionExpr() ast.Expr {
 	depth := 0

@@ -236,9 +236,27 @@ func TestParseIsBindingWithElifIsBinding(t *testing.T) {
 	}
 }
 func TestParseIfLetRejected(t *testing.T) {
-	_, errs := parseSourceFile(t, "def keep(maybe: i64?) -> i64:\n    if let value = maybe:\n        return value\n    return 0\n")
-	if !strings.Contains(strings.Join(errs, "\n"), "`if let` is no longer supported") {
-		t.Fatalf("expected `if let` rejection, got: %v", errs)
+	sources := []string{
+		"def keep(maybe: i64?) -> i64:\n    if let value = maybe:\n        return value\n    return 0\n",
+		"def keep(flag: bool, maybe: i64?) -> i64:\n    if flag:\n        return 1\n    elif let value = maybe, other = maybe and value > 0:\n        return value\n    return 0\n",
+		"def keep(flag: bool, maybe: i64?) -> i64:\n    if flag:\n        return 1\n    else if let value = maybe:\n        return value\n    return 0\n",
+	}
+	for _, source := range sources {
+		_, errs := parseSourceFile(t, source)
+		ifLetErrors := 0
+		for _, err := range errs {
+			if strings.Contains(err, "`if let` is no longer supported") {
+				ifLetErrors++
+			}
+		}
+		if ifLetErrors != 1 {
+			t.Fatalf("expected one `if let` rejection, got: %v", errs)
+		}
+		for _, err := range errs {
+			if !strings.Contains(err, "`if let` is no longer supported") && !strings.Contains(err, "`else if` is not valid") {
+				t.Fatalf("expected recovery after `if let` without further errors, got: %v", errs)
+			}
+		}
 	}
 }
 

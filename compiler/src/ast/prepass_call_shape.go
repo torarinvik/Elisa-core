@@ -70,3 +70,43 @@ func unwrapPrepassParen(expr Expr) Expr {
 		expr = paren.Inner
 	}
 }
+
+// PrepassCallArgsByParam returns the callee name and the call's arguments placed at
+// the index of the parameter each one binds: positional arguments (the receiver first)
+// in order, a named argument at the parameter with its name. A slot no argument binds
+// is nil, and a named argument that names no parameter is dropped.
+func PrepassCallArgsByParam(expr Expr, params []ParamDecl) (string, []Expr, bool) {
+	name, args, ok := PrepassCallShape(expr)
+	call, isCall := unwrapPrepassParen(expr).(*CallExpr)
+	if !ok || !isCall || call == nil || call.NamedArgCount() == 0 {
+		return name, args, ok
+	}
+	receiverOffset := len(args) - len(call.Args)
+	placed := make([]Expr, len(params))
+	next := 0
+	for index, argument := range args {
+		argumentName := ""
+		if index >= receiverOffset {
+			argumentName = call.ArgName(index - receiverOffset)
+		}
+		if argumentName == "" {
+			for next < len(placed) && placed[next] != nil {
+				next++
+			}
+			if next < len(placed) {
+				placed[next] = argument
+			} else {
+				placed = append(placed, argument)
+			}
+			next++
+			continue
+		}
+		for position, param := range params {
+			if param.Name == argumentName {
+				placed[position] = argument
+				break
+			}
+		}
+	}
+	return name, placed, true
+}
