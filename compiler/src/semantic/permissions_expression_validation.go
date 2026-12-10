@@ -108,8 +108,8 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 			break
 		}
 		a.validatePermissionExprWithValueContext(n.Operand, granted, wholeValue)
-		src := a.exprType(n.Operand)
 		dst := a.exprType(n)
+		src := castValueSource(n, a.exprType(n.Operand), dst)
 		if !n.Origin.NeedsNoUnsafeGrant() && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
 			// Address-space crossing: checked regardless of general unsafe
 			// enforcement. warnOnMissingLocalGrant hard-errors a missing

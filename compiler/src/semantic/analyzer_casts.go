@@ -298,6 +298,26 @@ func indexExprRequiresUnsafeUncheckedIndex(obj Type) bool {
 	return IsNumericType(ref.Elem) || IsBoolType(ref.Elem)
 }
 
+// castValueSource returns the type a cast converts. A value conversion (`r.i64()`) on a
+// reference to a number or bool reads the referenced value, so the conversion starts from
+// the pointee and casts no pointer. An explicit `.cast[T]`
+// reinterprets the reference's address, and a `uintptr` target keeps the address bits,
+// so both convert the reference itself.
+func castValueSource(cast *ast.CastExpr, src, dst Type) Type {
+	ref, ok := src.(*RefType)
+	if !ok || ref == nil || cast.Origin == ast.CastExprOriginExplicitCast {
+		return src
+	}
+	if builtin, ok := dst.(*BuiltinType); ok && builtin != nil && builtin.Name == "uintptr" {
+		return src
+	}
+	readsValue := func(t Type) bool { return IsNumericType(t) || IsBoolType(t) }
+	if readsValue(ref.Elem) && readsValue(dst) {
+		return ref.Elem
+	}
+	return src
+}
+
 func castRequiresUnsafePointerCast(src, dst Type) bool {
 	if IsInvalidType(src) || IsInvalidType(dst) || SameType(src, dst) {
 		return false
