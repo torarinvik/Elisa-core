@@ -82,3 +82,28 @@ def g(limit: i64) -> i64:
 		error other: 4
 `)
 }
+
+// An arm that already failed with its own error does not also report the arms as
+// incompatible: the invalid arm type is a consequence, not a second mistake.
+func TestAnalyzeCatchArmInvalidTypeHasNoFollowOn(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "catch_arm_invalid.elisa", `
+error Problem:
+	First
+
+extern fallible(flag: i32) -> i64 error[Problem]
+
+def run(flag: i32) -> i64:
+	catch fallible(flag):
+		value:
+			value
+		Problem.First:
+			return 0 if flag > 5
+`)
+	got := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(got, "match expression arm must end with an expression") {
+		t.Fatalf("expected the arm error; got: %s", got)
+	}
+	if strings.Contains(got, "arms are incompatible") {
+		t.Fatalf("unexpected follow-on incompatibility error; got: %s", got)
+	}
+}
