@@ -33,10 +33,11 @@ func (s *functionState) resolveErrorSetExpr(expr *ast.ErrorSetExpr) (semantic.Ty
 	selectedTags := map[string]map[string]bool{}
 	seenTags := map[string]ast.ErrorTagExpr{}
 	for _, tag := range expr.Tags {
-		_, errSet, err := s.lookupDeclaredErrorSet(tag)
+		setName, errSet, err := s.lookupDeclaredErrorSet(tag)
 		if err != nil {
 			return nil, err
 		}
+		tag.SetName = setName
 		familySets[tag.SetName] = errSet
 		if tag.Tag == "" {
 			fullFamilies[tag.SetName] = true
@@ -65,7 +66,15 @@ func (s *functionState) resolveErrorSetExpr(expr *ast.ErrorSetExpr) (semantic.Ty
 	return semantic.CanonicalizeErrorSetSelections(familySets, fullFamilies, selectedTags), nil
 }
 func (s *functionState) lookupDeclaredErrorSet(tag ast.ErrorTagExpr) (string, *semantic.ErrorSetType, error) {
-	t, ok := s.g.lookupNamedType(tag.SetName)
+	setName := tag.SetName
+	t, ok := s.g.lookupNamedType(setName)
+	if !ok {
+		// A set declared in a module is spelled bare inside that module; resolve it
+		// against the function's namespace as the analyzer does.
+		var resolvedName string
+		t, resolvedName, ok = s.lookupVisibleNamedType(tag.SetName)
+		setName = resolvedName
+	}
 	if !ok {
 		return "", nil, fmt.Errorf("unknown error set %q", tag.SetName)
 	}
@@ -73,7 +82,7 @@ func (s *functionState) lookupDeclaredErrorSet(tag ast.ErrorTagExpr) (string, *s
 	if !ok {
 		return "", nil, fmt.Errorf("%q is not an error set", tag.SetName)
 	}
-	return tag.SetName, errSet, nil
+	return setName, errSet, nil
 }
 func containsWildcardErrorTag(tags []ast.ErrorTagExpr) bool {
 	for _, tag := range tags {
