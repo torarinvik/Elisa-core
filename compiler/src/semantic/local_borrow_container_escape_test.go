@@ -158,7 +158,7 @@ def f(out: mutable darray[M]&, p: i64&) -> void:
         bufs.push(b)
         for x in bufs:
             out.push(x[0:1])
-`, `value in region "<inferred>" is stored into longer-lived region "__rg_out"`},
+`, `value in region "<inferred>" is stored into longer-lived region "<region of out>"`},
 		"return_loop_binding_over_local_holders": {`def f(z: i64&) -> H:
     can Memory.Allocate, Abort.Panic:
         x: i64 = 5

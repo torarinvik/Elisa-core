@@ -72,6 +72,12 @@ func (a *Analyzer) inferUntypedDArrayBuilderLocals(stmts []ast.Stmt, scope *Scop
 		prepassScope.Define(&Symbol{Name: decl.Name, Kind: SymbolLocal, Type: typ, Node: decl, Mutable: decl.Mutable, BindingMutabilityExplicit: decl.BindingExplicit, Ghost: decl.Ghost})
 	}
 	for i, stmt := range stmts {
+		// A bare `region NAME(...)` names a region for the rest of the block, so a
+		// later local spelled `T @NAME` must find it here as the ordinary walk does.
+		if region, ok := stmt.(*ast.RegionStmt); ok && region != nil && len(region.Body) == 0 {
+			prepassScope.Define(&Symbol{Name: region.Name, Kind: SymbolRegion, Node: region})
+			continue
+		}
 		decl, ok := stmt.(*ast.VarDeclStmt)
 		if !ok || decl == nil {
 			continue

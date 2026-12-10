@@ -215,6 +215,7 @@ func (c *syntaxFastCopier) syntaxCapture205(in CatchArm) CatchArm {
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Name = c.syntaxCapture2(in.Name)
 	out.Payload = c.syntaxCapture53(in.Payload)
+	out.Guard = c.syntaxCapture45(in.Guard)
 	out.Body = c.syntaxCapture61(in.Body)
 	return out
 }

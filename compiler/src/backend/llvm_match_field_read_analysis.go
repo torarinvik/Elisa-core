@@ -160,7 +160,7 @@ func exprReadsMatchedValueField(name string, expr ast.Expr) bool {
 			return true
 		}
 		for _, arm := range n.Arms {
-			if stmtsReadMatchedValueField(name, arm.Body) {
+			if exprReadsMatchedValueField(name, arm.Guard) || stmtsReadMatchedValueField(name, arm.Body) {
 				return true
 			}
 		}

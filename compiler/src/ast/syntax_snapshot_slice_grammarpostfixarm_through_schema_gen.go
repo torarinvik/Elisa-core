@@ -244,7 +244,7 @@ var syntaxFastTypes = map[reflect.Type][]string{
 	reflect.TypeOf(CanExpr{}):                   {"Position:lexer.Pos", "Expr:ast.Expr", "Permissions:[]ast.PermissionRef", "SuppressPermissionInference:bool"},
 	reflect.TypeOf(CanStmt{}):                   {"Position:lexer.Pos", "Permissions:[]ast.PermissionRef", "Body:[]ast.Stmt", "SuppressPermissionInference:bool", "As:string", "HandlerName:string", "HandlerArgs:[]ast.Expr"},
 	reflect.TypeOf(CastExpr{}):                  {"Position:lexer.Pos", "Operand:ast.Expr", "Target:ast.TypeExpr", "Origin:ast.CastExprOrigin", "RefShorthand:bool"},
-	reflect.TypeOf(CatchArm{}):                  {"Position:lexer.Pos", "Name:string", "ErrorBinding:bool", "Payload:[]string", "Body:[]ast.Stmt"},
+	reflect.TypeOf(CatchArm{}):                  {"Position:lexer.Pos", "Name:string", "ErrorBinding:bool", "Payload:[]string", "Guard:ast.Expr", "Body:[]ast.Stmt"},
 	reflect.TypeOf(CatchExpr{}):                 {"Position:lexer.Pos", "Value:ast.Expr", "Success:ast.CatchArm", "Arms:[]ast.CatchArm"},
 	reflect.TypeOf(CharLit{}):                   {"Position:lexer.Pos", "Value:string"},
 	reflect.TypeOf(CharsetDecl{}):               {"Position:lexer.Pos", "Name:string", "Terms:[]ast.LexerCharClassTerm"},

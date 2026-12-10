@@ -84,7 +84,7 @@ func diagnosticTypeString(t Type) string {
 			s = RefStorageName(tt.Storage) + " " + s
 		}
 		region := ""
-		if tt.Region != "" {
+		if userWrittenRegionName(tt.Region) {
 			region = " @" + tt.Region
 		}
 		switch tt.State {
@@ -113,7 +113,7 @@ func diagnosticTypeString(t Type) string {
 		if isWildcardShape(tt.Shape) {
 			return fmt.Sprintf("darray[%s]", diagnosticTypeString(tt.Elem))
 		}
-		return fmt.Sprintf("darray[%s, %s]", diagnosticTypeString(tt.Elem), tt.Shape.String())
+		return fmt.Sprintf("darray[%s, %s]", diagnosticTypeString(tt.Elem), diagnosticShapeString(tt.Shape))
 	case *ViewType:
 		if tt == nil || tt.Elem == nil {
 			return "<invalid-view>"
@@ -136,7 +136,7 @@ func diagnosticTypeString(t Type) string {
 		if isWildcardShape(tt.Shape) {
 			return "cstr"
 		}
-		return fmt.Sprintf("cstr[%s]", tt.Shape.String())
+		return fmt.Sprintf("cstr[%s]", diagnosticShapeString(tt.Shape))
 	case *DictType:
 		if tt == nil || tt.Key == nil || tt.Value == nil {
 			return "<invalid-dict>"
@@ -303,4 +303,25 @@ func diagnosticRuntimeCarrierTypeString(t Type) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// diagnosticShapeString spells a shape as the user wrote it. A fresh shape that a call
+// returns prints as the shape name of the callee's declared return type; its instance
+// number and analysis scope are internal and differ between compilations.
+func diagnosticShapeString(shape Shape) string {
+	if fresh, ok := shape.(*FreshShape); ok && fresh != nil {
+		if fresh.Label != "" {
+			return fresh.Label
+		}
+		return "shape"
+	}
+	return shape.String()
+}
+
+// userWrittenRegionName reports whether a region name comes from the source. The
+// compiler names the regions it infers (`__auto_N` for an inferred allocation region,
+// `__rg_<parameter>` for a parameter's implicit region); those never appear in a type
+// spelling, because the user wrote the type without them.
+func userWrittenRegionName(name string) bool {
+	return name != "" && !isSynthesizedAutoRegion(name) && !strings.HasPrefix(name, "__rg_")
 }

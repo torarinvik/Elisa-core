@@ -273,6 +273,7 @@ func (c *deferCaptureCollector) collectExpr(expr ast.Expr, locals map[string]boo
 		}
 		for _, arm := range n.Arms {
 			armLocals := cloneParallelForLocals(locals)
+			c.collectExpr(arm.Guard, catchArmGuardLocals(armLocals, arm))
 			for _, innerStmt := range arm.Body {
 				c.collectStmt(innerStmt, armLocals)
 			}

@@ -9,6 +9,18 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkPtr_ast_EnumColumnExpr(p *ast.EnumColumnExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	proofBindingWalkVal_ast_EnumColumnExpr(p, visit, seen, owner)
+}
+
 func proofBindingWalkVal_ast_EnumColumnExpr(p *ast.EnumColumnExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {
@@ -571,19 +583,5 @@ func proofBindingWalkVal_ast_ExternFuncDecl(p *ast.ExternFuncDecl, visit func(an
 			proofBindingWalkReflect(reflect.ValueOf(p.ReturnType), visit, seen, owner)
 		}
 	}
-}
-
-func proofBindingWalkPtr_ast_ExternTypeDecl(p *ast.ExternTypeDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	owner = p
-	visit(p, reflect.TypeFor[*ast.ExternTypeDecl](), owner, proofBindingVisitNode, "", "", true)
-	proofBindingWalkVal_ast_ExternTypeDecl(p, visit, seen, owner)
 }
 

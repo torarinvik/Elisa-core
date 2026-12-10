@@ -554,6 +554,11 @@ func proofBindingWalkVal_ast_CatchArm(p *ast.CatchArm, visit func(any, reflect.T
 			visit(nil, nil, nil, proofBindingVisitString, "", string(p.Payload[i0]), false)
 		}
 	}
+	if p.Guard != nil {
+		if !proofBindingWalkAny(p.Guard, visit, seen, owner) {
+			proofBindingWalkReflect(reflect.ValueOf(p.Guard), visit, seen, owner)
+		}
+	}
 	for i0 := range p.Body {
 		if p.Body[i0] != nil {
 			if !proofBindingWalkAny(p.Body[i0], visit, seen, owner) {
@@ -573,24 +578,5 @@ func proofBindingWalkPtr_ast_CatchExpr(p *ast.CatchExpr, visit func(any, reflect
 	}
 	seen[k] = true
 	proofBindingWalkVal_ast_CatchExpr(p, visit, seen, owner)
-}
-
-func proofBindingWalkVal_ast_CatchExpr(p *ast.CatchExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if proofBindingPositionSchemaValid {
-		if retainedLocalGensymName(p.Position.File) {
-			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
-		}
-	} else {
-		proofBindingWalkReflect(reflect.ValueOf(&p.Position).Elem(), visit, seen, owner)
-	}
-	if p.Value != nil {
-		if !proofBindingWalkAny(p.Value, visit, seen, owner) {
-			proofBindingWalkReflect(reflect.ValueOf(p.Value), visit, seen, owner)
-		}
-	}
-	proofBindingWalkVal_ast_CatchArm(&p.Success, visit, seen, owner)
-	for i0 := range p.Arms {
-		proofBindingWalkVal_ast_CatchArm(&p.Arms[i0], visit, seen, owner)
-	}
 }
 

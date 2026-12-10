@@ -304,6 +304,8 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	a.collectExportTypeAliases(activeDecls)
 	a.checkAppendOnlyStores(activeDecls)
 	a.induceAppendOnlyAffinity(activeDecls)
+	// Value threading reads parameter types and bodies as written, before they are rewritten.
+	a.checkValueThreadingMoves(activeDecls)
 	// docs/75 S2: rewrite zero-annotation grown container ref params into the explicit
 	// `[@r]`/`@r` form BEFORE FuncTypes are built, so callee-side region inference reuses
 	// the proven S1 region-param threading end-to-end.

@@ -22,6 +22,16 @@ func TestFactDiagnosticMessageVocabulary(t *testing.T) {
 			want: `argument to "spawn1" cannot cross thread boundary: region dependency facts include local region "scratch"`,
 		},
 		{
+			name: "inferred local region escape",
+			got:  localRegionEscapeMessage("value", "__auto_206"),
+			want: `cannot return value: region dependency facts include an inferred local region`,
+		},
+		{
+			name: "thread inferred local region",
+			got:  threadLocalRegionDependencyMessage("spawn1", "__auto_17"),
+			want: `argument to "spawn1" cannot cross thread boundary: region dependency facts include an inferred local region`,
+		},
+		{
 			name: "thread store rebase",
 			got:  threadUnpublishedStoreDependencyMessage("pool_submit1", "Expr.Store[Local]"),
 			want: `argument to "pool_submit1" cannot cross thread boundary: store dependency facts require rebase to frozen/public store, got "Expr.Store[Local]"`,

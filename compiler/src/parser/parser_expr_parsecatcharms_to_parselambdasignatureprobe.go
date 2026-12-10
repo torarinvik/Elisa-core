@@ -20,6 +20,9 @@ func (p *Parser) parseCatchArms() (ast.CatchArm, []ast.CatchArm) {
 	if success.ErrorBinding {
 		p.errorf("catch expression must start with a success arm")
 	}
+	if success.Guard != nil {
+		p.errorAt(success.Position, "the success arm of a catch takes every value and cannot have a guard")
+	}
 	var arms []ast.CatchArm
 	for p.peek() != lexer.TOKEN_DEDENT && p.peek() != lexer.TOKEN_EOF {
 		p.skipNewlines()
@@ -34,21 +37,23 @@ func (p *Parser) parseCatchArms() (ast.CatchArm, []ast.CatchArm) {
 func (p *Parser) parseCatchArm() ast.CatchArm {
 	// `ok value:` binds the successful payload. Keep the legacy
 	// `Variant(value):` spelling below for tagged-union catch arms.
-	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "ok" && p.hasToken(p.pos+2) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.tokenAt(p.pos+2).Kind == lexer.TOKEN_COLON {
+	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "ok" && p.hasToken(p.pos+2) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.catchArmHeadEndsAt(p.pos+2) {
 		pos := p.cur().Pos
 		p.advance()
 		name := p.expect(lexer.TOKEN_IDENT).Text
+		guard := p.parseOptionalMatchArmGuard()
 		p.expect(lexer.TOKEN_COLON)
 		body := p.parseCatchArmBody(pos)
-		return ast.CatchArm{Position: pos, Name: name, Body: body}
+		return ast.CatchArm{Position: pos, Name: name, Guard: guard, Body: body}
 	}
-	if p.peek() == lexer.TOKEN_ERROR && p.hasToken(p.pos+2) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.tokenAt(p.pos+2).Kind == lexer.TOKEN_COLON {
+	if p.peek() == lexer.TOKEN_ERROR && p.hasToken(p.pos+2) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.catchArmHeadEndsAt(p.pos+2) {
 		pos := p.cur().Pos
 		p.advance()
 		name := p.expect(lexer.TOKEN_IDENT).Text
+		guard := p.parseOptionalMatchArmGuard()
 		p.expect(lexer.TOKEN_COLON)
 		body := p.parseCatchArmBody(pos)
-		return ast.CatchArm{Position: pos, Name: name, ErrorBinding: true, Body: body}
+		return ast.CatchArm{Position: pos, Name: name, ErrorBinding: true, Guard: guard, Body: body}
 	}
 	name, pos := p.parseQualifiedTargetName()
 	var payload []string
@@ -61,9 +66,17 @@ func (p *Parser) parseCatchArm() ast.CatchArm {
 		}
 		p.expect(lexer.TOKEN_RPAREN)
 	}
+	guard := p.parseOptionalMatchArmGuard()
 	p.expect(lexer.TOKEN_COLON)
 	body := p.parseCatchArmBody(pos)
-	return ast.CatchArm{Position: pos, Name: name, Payload: payload, Body: body}
+	return ast.CatchArm{Position: pos, Name: name, Payload: payload, Guard: guard, Body: body}
+}
+
+// catchArmHeadEndsAt reports whether the token at index ends a `ok NAME` or
+// `error NAME` arm head: the arm's `:` or the `if` of its guard.
+func (p *Parser) catchArmHeadEndsAt(index int) bool {
+	kind := p.tokenAt(index).Kind
+	return kind == lexer.TOKEN_COLON || kind == lexer.TOKEN_IF
 }
 func (p *Parser) parseCatchArmBody(pos lexer.Pos) []ast.Stmt {
 	if p.match(lexer.TOKEN_NEWLINE) {

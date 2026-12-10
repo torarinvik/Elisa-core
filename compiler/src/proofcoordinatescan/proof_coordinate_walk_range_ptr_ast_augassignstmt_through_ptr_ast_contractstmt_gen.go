@@ -341,6 +341,11 @@ func proofCoordinateWalkPtr_ast_CatchArm(p *ast.CatchArm, add func(lexer.Pos), s
 
 func proofCoordinateWalkVal_ast_CatchArm(p *ast.CatchArm, add func(lexer.Pos), seen map[uintptr]bool) {
 	add(p.Position)
+	if p.Guard != nil {
+		if !proofCoordinateWalkAny(p.Guard, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Guard), add, seen)
+		}
+	}
 	for i0 := range p.Body {
 		if p.Body[i0] != nil {
 			if !proofCoordinateWalkAny(p.Body[i0], add, seen) {

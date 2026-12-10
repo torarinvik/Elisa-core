@@ -59,7 +59,7 @@ def main() -> i32:
 `
 	result := analyzePermissionGrantTestSourceAllowingErrorsWithOptions(t, "trusted_returned_global.elisa", src, AnalyzeOptions{})
 	errors := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(errors, `call to "func" requires can[Global]`) {
+	if !strings.Contains(errors, `call to "f" requires can[Global]`) {
 		t.Fatalf("trusted Global.Write must not hide a returned function's effect at invocation, got:\n%s", errors)
 	}
 	positive := strings.Replace(src, `def main() -> i32:

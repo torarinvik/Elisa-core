@@ -358,7 +358,11 @@ func exprStr(e ast.Expr) string {
 			if arm.ErrorBinding {
 				prefix = "error "
 			}
-			lines = append(lines, "    "+prefix+arm.Name+":")
+			guard := ""
+			if arm.Guard != nil {
+				guard = " if " + exprStr(arm.Guard)
+			}
+			lines = append(lines, "    "+prefix+arm.Name+guard+":")
 			for _, stmt := range arm.Body {
 				lines = append(lines, "        "+strings.ReplaceAll(unparse.FormatStmt(stmt), "\n", "\n        "))
 			}

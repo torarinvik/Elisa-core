@@ -19,7 +19,7 @@ def make(depth: i64) -> Expr:
     if depth <= 0:
         return new Expr.Int(span: 0, value: 1)
     return new Expr.Add(span: 0, left: make(depth - 1), right: make(depth - 1))
-#   error: cannot return value: region dependency facts include local region "__auto_259801"
+#   error: cannot return value: region dependency facts include an inferred local region
 ```
 
 Two failures in one: (a) the returned handle dangles (its region is `make`'s, freed on return), and
@@ -98,7 +98,7 @@ returned value**. Concretely:
 
 1. **Detect.** During the region-provenance pass, if a `return` expression's `deps` include a local
    inferred region (`__auto_*`) — i.e. exactly the case that today raises "cannot return value:
-   region dependency facts include local region" — mark `f` region-polymorphic over `ρ` instead of
+   region dependency facts include an inferred local region" — mark `f` region-polymorphic over `ρ` instead of
    erroring, and rewrite those local-region deps to `ρ`.
 2. **Unify.** All returned values must share one region. If two returns carry deps from two distinct
    local regions that can't be unified (they're used in non-overlapping ways), that's the ambiguous

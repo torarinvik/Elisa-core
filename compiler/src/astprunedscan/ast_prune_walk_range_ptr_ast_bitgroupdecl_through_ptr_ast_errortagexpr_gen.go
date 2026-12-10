@@ -187,6 +187,9 @@ func astPruneWalkPtr_ast_CastExpr(p *ast.CastExpr, visit func(any) bool, seen ma
 
 func astPruneWalkVal_ast_CatchArm(p *ast.CatchArm, visit func(any) bool, seen map[uintptr]bool) {
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Guard != nil {
+		astPruneWalkIface_ast_Expr(p.Guard, visit, seen)
+	}
 	for i0 := range p.Body {
 		if p.Body[i0] != nil {
 			astPruneWalkIface_ast_Stmt(p.Body[i0], visit, seen)

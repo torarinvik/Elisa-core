@@ -179,7 +179,7 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 		}
 		if a.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && a.castRequiresUnsafeGuestHostPointerCast(n, dst) {
 			a.recordFunctionPermissionRefs(unsafeGuestHostPointerCastRefs(n.Position))
-		} else if a.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(src, dst) {
+		} else if a.enforceUnsafePermissions && !n.Origin.NeedsNoUnsafeGrant() && castRequiresUnsafePointerCast(castValueSource(n, src, dst), dst) {
 			a.recordFunctionPermissionRefs(unsafePointerCastRefs(n.Position))
 		}
 		if srcRef, ok := src.(*RefType); ok {

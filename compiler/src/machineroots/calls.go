@@ -270,6 +270,7 @@ func CollectMachineCallArgRoots(stmt ast.Stmt, overRoots, out map[string]bool) {
 			visit(n.Value)
 			visitStatements(n.Success.Body)
 			for _, arm := range n.Arms {
+				visit(arm.Guard)
 				visitStatements(arm.Body)
 			}
 		case *ast.MatchExpr:

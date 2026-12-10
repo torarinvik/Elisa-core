@@ -47,7 +47,7 @@ def work() -> darray[i64]:
 `
 	errs := analyzeTreeTestSourceWithSemanticErrors(t, "record_update_short_region.elisa", source).Errors()
 	diagnostics := strings.Join(errs, " | ")
-	if !strings.Contains(diagnostics, `cannot infer region parameter "__rg_holder"`) ||
+	if !strings.Contains(diagnostics, `cannot infer the region of parameter "holder"`) ||
 		!strings.Contains(diagnostics, `value in region "short" is stored into longer-lived region`) {
 		t.Fatalf("expected the replacement and escape to be rejected, got: %s", diagnostics)
 	}
@@ -98,7 +98,7 @@ def work() -> darray[i64]:
 `
 	errs := analyzeTreeTestSourceWithSemanticErrors(t, "different_nested_update_region.elisa", source).Errors()
 	diagnostics := strings.Join(errs, " | ")
-	if !strings.Contains(diagnostics, `cannot infer region parameter "__rg_holder"`) ||
+	if !strings.Contains(diagnostics, `cannot infer the region of parameter "holder"`) ||
 		!strings.Contains(diagnostics, `value in region "short" is stored into longer-lived region`) {
 		t.Fatalf("expected different-base replacement and escape to be rejected, got: %s", diagnostics)
 	}

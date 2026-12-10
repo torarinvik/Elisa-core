@@ -20,7 +20,7 @@ def check(diags: mutable darray[D]&, other: darray[sview]&) -> void:
 func TestIndexedParamStoreOfLocalBorrowRejected(t *testing.T) {
 	errs := strings.Join(analyzeTreeTestSourceWithSemanticErrors(t, "indexed_store_neg.elisa",
 		indexedParamStoreEscapePrelude+"        diags[0] <- D{name: names[0]}\n").Errors(), " | ")
-	if !strings.Contains(errs, `is stored into longer-lived region "__rg_diags"`) {
+	if !strings.Contains(errs, `is stored into longer-lived region "<region of diags>"`) {
 		t.Fatalf("indexed store of a local-buffer view into a parameter container must be rejected, got: %q", errs)
 	}
 }
@@ -39,7 +39,7 @@ func TestIndexedParamStoreSyntheticRegionDoesNotCollideWithDeclaredRegion(t *tes
 	errs := strings.Join(analyzeTreeTestSourceWithSemanticErrors(t, "indexed_store_region_name_collision.elisa", `def keep[@__rg_diags](diags: mutable darray[sview]&, value: sview @__rg_diags) -> void:
     diags[0] <- value
 `).Errors(), " | ")
-	if !strings.Contains(errs, `is stored into longer-lived region "__rg_diags_1"`) {
+	if !strings.Contains(errs, `is stored into longer-lived region "<region of diags>"`) {
 		t.Fatalf("indexed store must not treat a declared region binder as the container's synthetic region, got: %q", errs)
 	}
 }

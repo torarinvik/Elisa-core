@@ -86,6 +86,13 @@ func (s *functionState) emitCatchExpr(expr *ast.CatchExpr) (llvm.ValueRef, seman
 	s.popScope()
 
 	llvm.PositionBuilderAtEnd(s.builder, dispatchBB)
+	if catchArmsHaveGuard(expr.Arms) {
+		arms := catchArmIncoming{values: incomingValues, blocks: incomingBlocks}
+		if err := s.emitGuardedCatchArms(expr.Arms, unionType, errorValue, errorCode, resultType, mergeBB, failBB, &arms); err != nil {
+			return nil, nil, err
+		}
+		return s.finishCatchMerge(mergeBB, arms.values, arms.blocks, resultType)
+	}
 	switchInst := llvm.BuildSwitch(s.builder, errorCode, failBB, llvm.Unsigned(len(expr.Arms)))
 	for _, arm := range expr.Arms {
 		if arm.ErrorBinding {
@@ -111,30 +118,9 @@ func (s *functionState) emitCatchExpr(expr *ast.CatchExpr) (llvm.ValueRef, seman
 		llvm.AddCase(switchInst, tagConst, bodyBB)
 		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		s.pushScope()
-		// Bind the matched variant's payload (`E.Bad(x, y):`). The error-set value is a
-		// {code, flat-per-variant-payloads} struct (see buildErrorSetValue); this variant's
-		// fields start at base = 1 + the payload counts of all earlier variants.
-		if len(arm.Payload) > 0 && unionType.Errors.HasPayloads() {
-			base := 1
-			for _, candidate := range unionType.Errors.Tags {
-				if candidate == matchedTag {
-					break
-				}
-				base += len(unionType.Errors.PayloadForTag(candidate))
-			}
-			fieldTypes := unionType.Errors.PayloadForTag(matchedTag)
-			for i, binder := range arm.Payload {
-				if binder == "_" || i >= len(fieldTypes) {
-					continue
-				}
-				fieldVal := llvm.BuildExtractValue(s.builder, errorValue, llvm.Unsigned(base+i), cStringFree("catch.payload"))
-				payloadPtr, perr := s.emitStackTempValue(fieldVal, fieldTypes[i], "catch.payload")
-				if perr != nil {
-					s.popScope()
-					return nil, nil, perr
-				}
-				s.defineBinding(binder, valueBinding{ptr: payloadPtr, typ: fieldTypes[i], mutable: false})
-			}
+		if err := s.bindCatchArmPayload(arm, unionType, errorValue, matchedTag); err != nil {
+			s.popScope()
+			return nil, nil, err
 		}
 		armValue, reachable, err := s.emitMatchExprArmBody(arm.Body, resultType)
 		if err != nil {
@@ -190,6 +176,11 @@ func (s *functionState) emitCatchExpr(expr *ast.CatchExpr) (llvm.ValueRef, seman
 		llvm.BuildBr(s.builder, mergeBB)
 	}
 
+	return s.finishCatchMerge(mergeBB, incomingValues, incomingBlocks, resultType)
+}
+
+// finishCatchMerge joins the values of every catch arm that reaches the merge block.
+func (s *functionState) finishCatchMerge(mergeBB llvm.BlockRef, incomingValues []llvm.ValueRef, incomingBlocks []llvm.BlockRef, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
 	if len(incomingBlocks) == 0 {
 		llvm.BuildUnreachable(s.builder)

@@ -1,7 +1,7 @@
 # Growing a struct field through a helper
 
 `helper(&m.bits, x)` — handing a container FIELD of a region-param struct ref
-to a function that grows it — is rejected with "cannot infer region parameter".
+to a function that grows it — is rejected with "cannot infer the region of parameter …".
 Growing the same field *in place* (`m.bits.push(x)`) is fine, and so is
 forwarding a bare container parameter. Only the path through a field fails.
 

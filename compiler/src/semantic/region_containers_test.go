@@ -59,7 +59,7 @@ def build() -> darray[i64]:
     bag_push(bag, 2)
     return bag.items
 `)
-	if all := strings.Join(poly.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(poly.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("local struct should thread its region into the callee's region param; got: %s", all)
 	}
 
@@ -76,7 +76,7 @@ def build() -> i64:
     bag_push(bag, 1)
     return bag.items.count.i64()
 `)
-	if all := strings.Join(nonpoly.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(nonpoly.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("non-region-poly local struct should still thread its region; got: %s", all)
 	}
 
@@ -91,7 +91,7 @@ def build() -> i64:
     bag_push(bag, 1)
     return bag.items.count.i64()
 `)
-	if all := strings.Join(paren.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(paren.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("parenthesized local struct should still thread its region; got: %s", all)
 	}
 }
@@ -134,7 +134,7 @@ def build() -> darray[i64]:
 	if strings.Contains(all, "positional construction") || strings.Contains(all, "empty list literal requires") {
 		t.Fatalf("fixture is not valid in the current spelling, so it does not exercise region inference: %s", all)
 	}
-	if !strings.Contains(all, "cannot infer region parameter") {
+	if !mentionsUninferredRegion(all) {
 		t.Fatalf("a builder-call local whose grown field is returned must be REFUSED (its region is not inferable); accepting it silently miscompiles to a use-after-free. errors: %s", all)
 	}
 }
@@ -164,7 +164,7 @@ def build(seed: darray[i64]) -> i64:
 	all := strings.Join(res.Errors(), "\n")
 	// `wrap` is not region-polymorphic over an ambient region (it forwards a by-value param), so the
 	// ambient-region threading path must NOT fire. The downstream push therefore re-rejects.
-	if !strings.Contains(all, "cannot infer region parameter") {
+	if !mentionsUninferredRegion(all) {
 		t.Fatalf("non-region-poly builder result must not be threaded with the ambient region; got: %s", all)
 	}
 }
@@ -188,7 +188,7 @@ def build() -> darray[i64]:
     bag_push(bag, 1)
     return bag.items
 `)
-	if all := strings.Join(res.Errors(), "\n"); !strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(res.Errors(), "\n"); !mentionsUninferredRegion(all) {
 		t.Fatalf("reassigning a struct local across regions must clear the stale region and re-reject; got: %s", all)
 	}
 }
@@ -216,7 +216,7 @@ def build() -> i64:
             return bag.items.count.i64()
     return 0
 `)
-	if all := strings.Join(destroyed.Errors(), "\n"); !strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(destroyed.Errors(), "\n"); !mentionsUninferredRegion(all) {
 		t.Fatalf("using a struct local after its region was destroyed must not thread the dead region; got: %s", all)
 	}
 
@@ -236,7 +236,7 @@ def build() -> void:
             g <- bag
     bag_push(g, 1)
 `)
-	if all := strings.Join(exited.Errors(), "\n"); !strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(exited.Errors(), "\n"); !mentionsUninferredRegion(all) {
 		t.Fatalf("using a struct local after its region scope exited must not thread the dead region; got: %s", all)
 	}
 
@@ -255,7 +255,7 @@ def build() -> i64:
             return bag.items.count.i64()
     return 0
 `)
-	if all := strings.Join(live.Errors(), "\n"); strings.Contains(all, "cannot infer region parameter") {
+	if all := strings.Join(live.Errors(), "\n"); mentionsUninferredRegion(all) {
 		t.Fatalf("in-scope use within a live region must still thread; got: %s", all)
 	}
 }

@@ -9,6 +9,25 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkVal_ast_CatchExpr(p *ast.CatchExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if proofBindingPositionSchemaValid {
+		if retainedLocalGensymName(p.Position.File) {
+			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
+		}
+	} else {
+		proofBindingWalkReflect(reflect.ValueOf(&p.Position).Elem(), visit, seen, owner)
+	}
+	if p.Value != nil {
+		if !proofBindingWalkAny(p.Value, visit, seen, owner) {
+			proofBindingWalkReflect(reflect.ValueOf(p.Value), visit, seen, owner)
+		}
+	}
+	proofBindingWalkVal_ast_CatchArm(&p.Success, visit, seen, owner)
+	for i0 := range p.Arms {
+		proofBindingWalkVal_ast_CatchArm(&p.Arms[i0], visit, seen, owner)
+	}
+}
+
 func proofBindingWalkPtr_ast_CharLit(p *ast.CharLit, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if p == nil {
 		return
@@ -572,17 +591,5 @@ func proofBindingWalkVal_ast_EnsuresPath(p *ast.EnsuresPath, visit func(any, ref
 			visit(nil, nil, nil, proofBindingVisitString, "", string(p.Fields[i0]), false)
 		}
 	}
-}
-
-func proofBindingWalkPtr_ast_EnumColumnExpr(p *ast.EnumColumnExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	proofBindingWalkVal_ast_EnumColumnExpr(p, visit, seen, owner)
 }
 

@@ -1,0 +1,13 @@
+# A local moved into a threading call inside a statement's value holds a value again once
+# the statement writes its result back to it.
+def with_mark(out: mutable darray[u8], mark: u8) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    out <- out.push(mark)
+    out
+
+def main() -> i32:
+    can Memory.Allocate, Abort.Panic:
+        prefix: mutable darray[u8] = with_mark([], 9.u8())
+        prefix <- with_mark(with_mark(prefix, 1.u8()), 2.u8())
+        prefix <- with_mark(with_mark(prefix, 3.u8()), 4.u8())
+        return 1 if prefix.count != 5.usize()
+    0

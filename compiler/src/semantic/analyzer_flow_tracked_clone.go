@@ -291,6 +291,25 @@ func (a *Analyzer) mergeTrackedNamedStateValueTypes(dst Type, src Type) (Type, b
 		return nil, false
 	}
 	switch dt := dst.(type) {
+	case *RefType:
+		// A borrowed typestate subject joins through its reference: the
+		// referent's states are merged and the reference itself must agree.
+		st, ok := src.(*RefType)
+		if !ok || dt == nil || st == nil {
+			return nil, false
+		}
+		sameShape := *st
+		sameShape.Elem = dt.Elem
+		if !SameType(dt, &sameShape) {
+			return nil, false
+		}
+		mergedElem, ok := a.mergeTrackedNamedStateValueTypes(dt.Elem, st.Elem)
+		if !ok {
+			return nil, false
+		}
+		merged := *dt
+		merged.Elem = mergedElem
+		return &merged, true
 	case *AggregateStateType:
 		st, ok := src.(*AggregateStateType)
 		if !ok || !sameAggregateStateLists(aggregateStateStates(dt), aggregateStateStates(st)) {

@@ -76,3 +76,39 @@ func TestTypestateLoopJoin(t *testing.T) {
 		})
 	}
 }
+
+// A join where only one branch changes a borrowed subject leaves it in the union of
+// the branch states, so a later transition from either state alone is rejected.
+func TestTypestateBranchJoinSpellsUnion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"if_then_only_open_then_open", `def use(file: mutable ProtocolFile[Closed]&, flag: i64):
+    if flag == 0:
+        open_file(file)
+    open_file(file)
+`, `argument 1 to "open_file" expects mutable ProtocolFile[Closed]&, got mutable ProtocolFile[Closed | Open]&`},
+		{"if_then_only_open_then_read", `def use(file: mutable ProtocolFile[Closed]&, flag: i64):
+    if flag == 0:
+        open_file(file)
+    read_file(file)
+`, `argument 1 to "read_file" expects mutable ProtocolFile[Open]&, got mutable ProtocolFile[Closed | Open]&`},
+		{"match_one_arm_open_then_read", `def use(file: mutable ProtocolFile[Closed]&, flag: i64) ensures file => Open:
+    match flag:
+        0:
+            open_file(file)
+        _:
+            pass
+    read_file(file)
+`, `argument 1 to "read_file" expects mutable ProtocolFile[Open]&, got mutable ProtocolFile[Closed | Open]&`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "typestate_branch_join.elisa", typestateLoopJoinProtocol+tc.body, AnalyzeOptions{})
+			if !strings.Contains(strings.Join(result.Errors(), "\n"), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, result.Errors())
+			}
+		})
+	}
+}

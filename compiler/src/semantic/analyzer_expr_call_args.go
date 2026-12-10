@@ -46,7 +46,7 @@ func (a *Analyzer) resolveFunctionCallArgs(expr *ast.CallExpr, ft *FuncType) ([]
 		return nil, false
 	}
 	if len(ft.ExplicitParamNames) != explicitParamCount {
-		a.errorf(expr.Pos(), "function %q does not expose parameter names for named argument calls", ft.Name)
+		a.errorf(expr.Pos(), "function %q does not expose parameter names for named argument calls", calleeDisplayName(expr.Func, ft))
 		for _, arg := range expr.Args {
 			a.analyzeExpr(arg)
 		}
@@ -55,7 +55,7 @@ func (a *Analyzer) resolveFunctionCallArgs(expr *ast.CallExpr, ft *FuncType) ([]
 	nameToIndex := make(map[string]int, len(ft.ExplicitParamNames))
 	for i, name := range ft.ExplicitParamNames {
 		if name == "" {
-			a.errorf(expr.Pos(), "function %q does not expose parameter names for named argument calls", ft.Name)
+			a.errorf(expr.Pos(), "function %q does not expose parameter names for named argument calls", calleeDisplayName(expr.Func, ft))
 			for _, arg := range expr.Args {
 				a.analyzeExpr(arg)
 			}
@@ -89,13 +89,13 @@ func (a *Analyzer) resolveFunctionCallArgs(expr *ast.CallExpr, ft *FuncType) ([]
 				continue
 			}
 			if sawNamed {
-				a.errorf(arg.Pos(), "function %q cannot use positional arguments after named arguments", ft.Name)
+				a.errorf(arg.Pos(), "function %q cannot use positional arguments after named arguments", calleeDisplayName(expr.Func, ft))
 				a.analyzeExpr(arg)
 				ok = false
 				continue
 			}
 			if nextPositional >= explicitParamCount {
-				a.errorf(arg.Pos(), "function %q expects %d arguments, got %d%s", ft.Name, explicitParamCount, len(expr.Args), boundsLengthHint(ft))
+				a.errorf(arg.Pos(), "function %q expects %d arguments, got %d%s", calleeDisplayName(expr.Func, ft), explicitParamCount, len(expr.Args), boundsLengthHint(ft))
 				a.analyzeExpr(arg)
 				ok = false
 				continue
@@ -196,13 +196,13 @@ func (a *Analyzer) fillMissingDefaultCallArgs(expr *ast.CallExpr, ft *FuncType, 
 		}
 		if preferGenericMissing {
 			if !reportedGenericMissing {
-				a.errorf(expr.Pos(), "function %q expects %d arguments, got %d%s", ft.Name, explicitParamCount, len(expr.Args), boundsLengthHint(ft))
+				a.errorf(expr.Pos(), "function %q expects %d arguments, got %d%s", calleeDisplayName(expr.Func, ft), explicitParamCount, len(expr.Args), boundsLengthHint(ft))
 				reportedGenericMissing = true
 			}
 		} else if i < len(ft.ExplicitParamNames) && ft.ExplicitParamNames[i] != "" {
-			a.errorf(expr.Pos(), "function %q is missing argument for parameter %q", ft.Name, ft.ExplicitParamNames[i])
+			a.errorf(expr.Pos(), "function %q is missing argument for parameter %q", calleeDisplayName(expr.Func, ft), ft.ExplicitParamNames[i])
 		} else if !reportedGenericMissing {
-			a.errorf(expr.Pos(), "function %q expects %d arguments, got %d", ft.Name, explicitParamCount, len(expr.Args))
+			a.errorf(expr.Pos(), "function %q expects %d arguments, got %d", calleeDisplayName(expr.Func, ft), explicitParamCount, len(expr.Args))
 			reportedGenericMissing = true
 		}
 		ok = false

@@ -9,6 +9,20 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkPtr_ast_ExternTypeDecl(p *ast.ExternTypeDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	owner = p
+	visit(p, reflect.TypeFor[*ast.ExternTypeDecl](), owner, proofBindingVisitNode, "", "", true)
+	proofBindingWalkVal_ast_ExternTypeDecl(p, visit, seen, owner)
+}
+
 func proofBindingWalkVal_ast_ExternTypeDecl(p *ast.ExternTypeDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {
@@ -575,20 +589,5 @@ func proofBindingWalkPtr_ast_GenericValueArgTypeExpr(p *ast.GenericValueArgTypeE
 	}
 	seen[k] = true
 	proofBindingWalkVal_ast_GenericValueArgTypeExpr(p, visit, seen, owner)
-}
-
-func proofBindingWalkVal_ast_GenericValueArgTypeExpr(p *ast.GenericValueArgTypeExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if proofBindingPositionSchemaValid {
-		if retainedLocalGensymName(p.Position.File) {
-			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
-		}
-	} else {
-		proofBindingWalkReflect(reflect.ValueOf(&p.Position).Elem(), visit, seen, owner)
-	}
-	if p.Value != nil {
-		if !proofBindingWalkAny(p.Value, visit, seen, owner) {
-			proofBindingWalkReflect(reflect.ValueOf(p.Value), visit, seen, owner)
-		}
-	}
 }
 

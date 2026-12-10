@@ -290,10 +290,13 @@ func (a *Analyzer) analyzeCatchExpr(expr *ast.CatchExpr) Type {
 			if hasErrorBinding {
 				a.errorf(arm.Position, "catch error binding is unreachable because an earlier error binding already handles all errors")
 			}
-			hasErrorBinding = true
+			// A guarded arm can decline its error, so only an unguarded binding covers
+			// every error and makes later arms unreachable.
+			hasErrorBinding = hasErrorBinding || arm.Guard == nil
 			errorScope := NewScope(a.currentScope)
 			errorSym := &Symbol{Name: arm.Name, Kind: SymbolLocal, Type: unionType.Errors, Mutable: false}
 			a.defineLocalInScope(errorScope, errorSym, arm.Position)
+			a.analyzeMatchArmGuard(arm.Guard, errorScope)
 			mergeArm(arm.Position, arm.Body, errorScope)
 			continue
 		}
@@ -304,15 +307,21 @@ func (a *Analyzer) analyzeCatchExpr(expr *ast.CatchExpr) Type {
 			} else {
 				a.errorf(arm.Position, "catch arm %q does not match %s", arm.Name, ErrorSetDiagnosticName(unionType.Errors))
 			}
-			mergeArm(arm.Position, arm.Body, NewScope(a.currentScope))
+			unmatchedScope := NewScope(a.currentScope)
+			a.analyzeMatchArmGuard(arm.Guard, unmatchedScope)
+			mergeArm(arm.Position, arm.Body, unmatchedScope)
 			continue
 		}
 		if covered[matchedTag] {
 			a.errorf(arm.Position, "catch arm %q is unreachable because an earlier arm already matches it", arm.Name)
 		}
-		covered[matchedTag] = true
+		// A guarded arm can decline its error, so it does not cover its tag.
+		if arm.Guard == nil {
+			covered[matchedTag] = true
+		}
 		armScope := NewScope(a.currentScope)
 		a.bindCatchArmPayload(armScope, arm, unionType.Errors, matchedTag)
+		a.analyzeMatchArmGuard(arm.Guard, armScope)
 		mergeArm(arm.Position, arm.Body, armScope)
 	}
 	if !hasErrorBinding && unionType.Errors.HasParams() {
