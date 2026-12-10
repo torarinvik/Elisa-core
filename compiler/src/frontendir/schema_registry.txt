@@ -170,6 +170,7 @@ F CatchArm 2 ErrorBinding
 F CatchArm 3 Name
 F CatchArm 4 Payload
 F CatchArm 5 Position
+F CatchArm 6 Guard
 
 T 27 CatchExpr
 F CatchExpr 1 Arms

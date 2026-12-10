@@ -46,6 +46,9 @@ func formatCatchExpr(expr *ast.CatchExpr) string {
 		if len(arm.Payload) != 0 {
 			builder.WriteString("(" + strings.Join(arm.Payload, ", ") + ")")
 		}
+		if arm.Guard != nil {
+			builder.WriteString(" if " + formatExpr(arm.Guard))
+		}
 		builder.WriteString(":")
 		for _, stmt := range arm.Body {
 			builder.WriteByte('\n')

@@ -1,0 +1,84 @@
+package semantic
+
+import (
+	"strings"
+	"testing"
+)
+
+// A guard on a catch arm is a bool read with the arm's binder in scope, and the
+// arm falls through to the next one when the guard is false.
+func TestAnalyzeCatchArmGuardReadsBinder(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "catch_guard_binder.elisa", `
+error E:
+	Bad1
+	Bad2(value: u32)
+
+extern f() -> i64 error[E]
+
+def g(limit: u32) -> i64:
+	return catch f():
+		n: n
+		E.Bad2(x) if x > limit: 1
+		error e if e == E.Bad1: 2
+		error other: 3
+`)
+}
+
+// A guard that is not bool is an error.
+func TestAnalyzeCatchArmGuardMustBeBool(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "catch_guard_type.elisa", `
+error E:
+	Bad
+
+extern f() -> i64 error[E]
+
+def g(limit: i64) -> i64:
+	return catch f():
+		n: n
+		error e if limit: 1
+		error other: 2
+`)
+	if got := strings.Join(result.Errors(), "\n"); !strings.Contains(got, "guard must be bool") {
+		t.Fatalf("expected a bool guard error; got: %s", got)
+	}
+}
+
+// Guarded arms never count toward a catch's totality: a catch whose only arm for
+// an error is guarded is non-exhaustive.
+func TestAnalyzeGuardedCatchArmsDoNotCoverErrors(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "catch_guard_total.elisa", `
+error E:
+	Bad1
+	Bad2
+
+extern f() -> i64 error[E]
+
+def g(limit: i64) -> i64:
+	return catch f():
+		n: n
+		E.Bad1: 1
+		error e if limit > 0: 2
+`)
+	if got := strings.Join(result.Errors(), "\n"); !strings.Contains(got, "non-exhaustive catch over E; missing E.Bad2") {
+		t.Fatalf("expected a non-exhaustive catch error; got: %s", got)
+	}
+}
+
+// An unguarded arm after a guarded arm for the same tag is reachable.
+func TestAnalyzeGuardedCatchArmLeavesLaterArmReachable(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "catch_guard_reachable.elisa", `
+error E:
+	Bad1
+	Bad2
+
+extern f() -> i64 error[E]
+
+def g(limit: i64) -> i64:
+	return catch f():
+		n: n
+		E.Bad1 if limit > 0: 1
+		E.Bad1: 2
+		error e if limit < 0: 3
+		error other: 4
+`)
+}

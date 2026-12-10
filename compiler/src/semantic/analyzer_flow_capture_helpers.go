@@ -101,6 +101,7 @@ func (c *parallelForCaptureCollector) collectExpr(expr ast.Expr, locals map[stri
 		}
 		for _, arm := range n.Arms {
 			armLocals := cloneParallelForLocals(locals)
+			c.collectExpr(arm.Guard, catchArmGuardLocals(armLocals, arm))
 			for _, innerStmt := range arm.Body {
 				c.collectStmt(innerStmt, armLocals)
 			}

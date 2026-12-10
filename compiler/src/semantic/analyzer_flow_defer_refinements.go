@@ -258,6 +258,7 @@ func (a *Analyzer) validateDeferStmtBodyExpr(expr ast.Expr) {
 		a.validateDeferStmtBodyExpr(n.Value)
 		a.validateDeferStmtBody(n.Success.Body)
 		for _, arm := range n.Arms {
+			a.validateDeferStmtBodyExpr(arm.Guard)
 			a.validateDeferStmtBody(arm.Body)
 		}
 	case *ast.UnwrapElseExpr:

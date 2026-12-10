@@ -254,3 +254,19 @@ func (c *parallelForCaptureCollector) collectStmt(stmt ast.Stmt, locals map[stri
 		}
 	}
 }
+
+// catchArmGuardLocals adds the names a catch arm binds to locals, so a capture
+// collector reads the arm's guard with its error binding or payload in scope.
+func catchArmGuardLocals(locals map[string]bool, arm ast.CatchArm) map[string]bool {
+	if arm.Guard == nil {
+		return locals
+	}
+	guardLocals := cloneParallelForLocals(locals)
+	if arm.ErrorBinding {
+		guardLocals[arm.Name] = true
+	}
+	for _, binder := range arm.Payload {
+		guardLocals[binder] = true
+	}
+	return guardLocals
+}

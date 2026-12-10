@@ -144,6 +144,7 @@ func ExprMentionsIdent(expr ast.Expr, name string) bool {
 			walk(n.Value)
 			walkStatements(n.Success.Body)
 			for _, arm := range n.Arms {
+				walk(arm.Guard)
 				walkStatements(arm.Body)
 			}
 		case *ast.MatchExpr:

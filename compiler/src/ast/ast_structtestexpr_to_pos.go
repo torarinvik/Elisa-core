@@ -67,6 +67,7 @@ type CatchArm struct {
 	Name         string
 	ErrorBinding bool
 	Payload      []string // binder names for a matched variant's payload, e.g. `E.Bad(x, y):`
+	Guard        Expr     // optional `if COND` after the arm head; nil when absent
 	Body         []Stmt
 }
 type CatchExpr struct {

@@ -301,7 +301,7 @@ func Expression(expr ast.Expr, visitExpr func(ast.Expr) bool) bool {
 			return true
 		}
 		for _, arm := range n.Arms {
-			if Statements(arm.Body, visitExpr) {
+			if Expression(arm.Guard, visitExpr) || Statements(arm.Body, visitExpr) {
 				return true
 			}
 		}

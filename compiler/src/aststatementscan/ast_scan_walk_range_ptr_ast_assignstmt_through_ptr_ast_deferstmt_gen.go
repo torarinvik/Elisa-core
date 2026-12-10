@@ -340,6 +340,9 @@ func astScanWalkPtr_ast_CastExpr(p *ast.CastExpr, visit func(any), seen map[uint
 
 func astScanWalkVal_ast_CatchArm(p *ast.CatchArm, visit func(any), seen map[uintptr]bool) {
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Guard != nil {
+		astScanWalkIface_ast_Expr(p.Guard, visit, seen)
+	}
 	for i0 := range p.Body {
 		if p.Body[i0] != nil {
 			astScanWalkIface_ast_Stmt(p.Body[i0], visit, seen)

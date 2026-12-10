@@ -250,6 +250,7 @@ func (c *progressCallCollector) collectExpr(expr ast.Expr) {
 		c.collectExpr(n.Value)
 		c.collectStmts(n.Success.Body)
 		for _, arm := range n.Arms {
+			c.collectExpr(arm.Guard)
 			c.collectStmts(arm.Body)
 		}
 	case *ast.UnwrapElseExpr:

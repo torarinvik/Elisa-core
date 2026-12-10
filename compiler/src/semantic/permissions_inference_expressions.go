@@ -235,6 +235,7 @@ func (c *permissionEffectCollector) collectExprWithValueContext(expr ast.Expr, w
 		c.collectExpr(n.Value)
 		c.collectStmts(n.Success.Body)
 		for _, arm := range n.Arms {
+			c.collectExpr(arm.Guard)
 			c.collectStmts(arm.Body)
 		}
 	case *ast.OptionalBindExpr:

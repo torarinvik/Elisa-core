@@ -195,6 +195,7 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 		a.validatePermissionExpr(n.Value, granted)
 		a.validatePermissionStmts(n.Success.Body, granted)
 		for _, arm := range n.Arms {
+			a.validatePermissionExpr(arm.Guard, granted)
 			a.validatePermissionStmts(arm.Body, granted)
 		}
 	case *ast.LambdaExpr:

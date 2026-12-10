@@ -177,6 +177,7 @@ func CollectExprRootIdents(expr ast.Expr, out map[string]bool) {
 			CollectStmtRootIdents(stmt, out)
 		}
 		for _, arm := range e.Arms {
+			CollectExprRootIdents(arm.Guard, out)
 			for _, stmt := range arm.Body {
 				CollectStmtRootIdents(stmt, out)
 			}

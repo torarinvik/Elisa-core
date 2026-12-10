@@ -472,6 +472,7 @@ func (c *syntaxFastCopier) syntaxFast195(in map[string]Expr) map[string]Expr {
 func (c *syntaxFastCopier) syntaxFast196(in CatchArm) CatchArm {
 	out := in
 	out.Payload = c.syntaxFast51(in.Payload)
+	out.Guard = c.syntaxFast43(in.Guard)
 	out.Body = c.syntaxFast59(in.Body)
 	return out
 }
