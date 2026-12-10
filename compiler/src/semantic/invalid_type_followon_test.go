@@ -24,3 +24,31 @@ func TestUndefinedIdentifierIndexHasNoInvalidFollowOn(t *testing.T) {
 		}
 	}
 }
+
+// An operator on an invalid operand, and a const whose initializer is invalid, report
+// only the error that made the operand invalid.
+func TestInvalidOperandHasNoOperatorOrConstFollowOn(t *testing.T) {
+	source := `const GREETING: sview = "hello"
+const SIZE: usize = GREETING.length + 1
+
+def main() -> i64:
+    return SIZE.i64()
+`
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "invalid_operand.elisa", source)
+	errs := result.Errors()
+	if len(errs) != 1 || !strings.Contains(errs[0], `has no field "length"`) {
+		t.Fatalf("want only the field error reported, got: %s", strings.Join(errs, "\n"))
+	}
+}
+
+// An operator on a valid operand of the wrong type still reports its own error.
+func TestNonNumericOperandStillReportsOperatorError(t *testing.T) {
+	source := `def main() -> i64:
+    flag: bool = true
+    return flag + 1
+`
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "non_numeric_operand.elisa", source)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "operator requires numeric operands") {
+		t.Fatalf("want the operator error, got: %s", strings.Join(result.Errors(), "\n"))
+	}
+}

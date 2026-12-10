@@ -41,6 +41,10 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 					a.constInitDepth++
 					valueType := a.analyzeValueExprInScope(n.Value, sym.Type, a.globalScope)
 					a.constInitDepth--
+					if IsInvalidType(valueType) && a.hasReportedError() {
+						// The initializer's own error says what is wrong.
+						break
+					}
 					if !AssignableTo(sym.Type, valueType) {
 						a.errorf(n.Pos(), "const %q expects %s, got %s", n.Name, sym.Type, valueType)
 					}

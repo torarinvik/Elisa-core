@@ -62,6 +62,10 @@ func (a *Analyzer) analyzeBinaryExpr(expr *ast.BinaryExpr) Type {
 			right = a.analyzeExpr(expr.Right)
 		}
 	}
+	if (IsInvalidType(left) || IsInvalidType(right)) && a.hasReportedError() {
+		// The error that made an operand invalid says what is wrong; the operator adds nothing.
+		return invalidType
+	}
 	switch expr.Op {
 	case lexer.TOKEN_AND, lexer.TOKEN_OR:
 		left = valueContextOperandType(left)
