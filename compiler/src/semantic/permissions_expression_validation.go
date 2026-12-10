@@ -135,7 +135,7 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 		}
 		if sym, ok := a.resolvedCastHooks[n]; ok {
 			if fnType, ok := sym.Type.(*FuncType); ok {
-				a.validateRequiredPermissions(n.Position, fnType, granted)
+				a.validateRequiredPermissions(n.Position, fnType.Name, fnType, granted)
 			}
 		}
 	case *ast.TernaryExpr:
@@ -309,7 +309,20 @@ func (a *Analyzer) validateCallPermissions(pos lexer.Pos, fnExpr ast.Expr, grant
 	if !safeConcurrencySugar {
 		a.warnOnLegacyRawConcurrencyCall(pos, fnType)
 	}
-	a.validateRequiredPermissions(pos, fnType, granted)
+	a.validateRequiredPermissions(pos, calleeDisplayName(fnExpr, fnType), fnType, granted)
+}
+
+// calleeDisplayName names a call's callee in diagnostics. A function value whose type
+// carries no function name (a parameter or local of type `fn(...)`) is named after the
+// binding the call goes through, so `h(3)` reports "h" rather than the type's "func".
+func calleeDisplayName(fnExpr ast.Expr, fnType *FuncType) string {
+	if fnType.Name != "func" && fnType.Name != "" {
+		return fnType.Name
+	}
+	if ident, ok := stripOptimizationParens(fnExpr).(*ast.Ident); ok && ident != nil {
+		return ident.Name
+	}
+	return fnType.Name
 }
 
 func (a *Analyzer) warnOnLegacyRawConcurrencyCall(pos lexer.Pos, fnType *FuncType) {
@@ -339,26 +352,26 @@ func (a *Analyzer) warnOnLegacyRawConcurrencyCall(pos lexer.Pos, fnType *FuncTyp
 	}
 }
 
-func (a *Analyzer) validateRequiredPermissions(pos lexer.Pos, fnType *FuncType, granted map[string]bool) {
+func (a *Analyzer) validateRequiredPermissions(pos lexer.Pos, callee string, fnType *FuncType, granted map[string]bool) {
 	if fnType == nil {
 		return
 	}
 	mandatoryRefs := a.mandatoryGlobalPermissionRefs(fnType)
-	a.errorOnMissingLocalGrant(pos, "call to "+quoteFactTarget(fnType.Name), mandatoryRefs, granted)
+	a.errorOnMissingLocalGrant(pos, "call to "+quoteFactTarget(callee), mandatoryRefs, granted)
 	requiredRefs := missingGrantedPermissionRefs(a.permissionRefsRequiringLocalGrant(fnType), a.grantedPermissionRefs(mandatoryRefs))
 	missingRefs := missingGrantedPermissionRefs(requiredRefs, granted)
-	a.validateLocalPermissionRowGrant(pos, "call to "+quoteFactTarget(fnType.Name), requiredRefs, granted)
+	a.validateLocalPermissionRowGrant(pos, "call to "+quoteFactTarget(callee), requiredRefs, granted)
 	for _, ref := range missingRefs {
 		if ref.Name == "Unsafe" && ref.Member == "SegmentMutation" {
-			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(fnType.Name), []string{"Unsafe"}, "can Unsafe.SegmentMutation"))
+			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(callee), []string{"Unsafe"}, "can Unsafe.SegmentMutation"))
 			return
 		}
 		if ref.Name == "Unsafe" && ref.Member == "GuestSegmentInstall" {
-			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(fnType.Name), []string{"Unsafe"}, "can Unsafe.GuestSegmentInstall"))
+			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(callee), []string{"Unsafe"}, "can Unsafe.GuestSegmentInstall"))
 			return
 		}
 		if ref.Name == "Segment" && (ref.Member == "Host" || ref.Member == "Guest") {
-			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(fnType.Name), []string{"Segment"}, "can Segment."+ref.Member))
+			a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(callee), []string{"Segment"}, "can Segment."+ref.Member))
 			return
 		}
 	}
@@ -367,13 +380,13 @@ func (a *Analyzer) validateRequiredPermissions(pos lexer.Pos, fnType *FuncType, 
 		return
 	}
 	if a.enforceUnsafePermissions && containsUnsafeFamily(missing) {
-		a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(fnType.Name), missing, permissionGrantHint(requiredRefs, missing)))
+		a.errorf(pos, "%s", effectAuthorityGrantMessage("call to "+quoteFactTarget(callee), missing, permissionGrantHint(requiredRefs, missing)))
 		return
 	}
 	if a.permissionWarningsSuppressedByGenericContext(fnType, granted) {
 		return
 	}
-	a.warnf(pos, effectAuthorityGrantMessage("call to "+quoteFactTarget(fnType.Name), missing, permissionGrantHint(requiredRefs, missing)))
+	a.warnf(pos, effectAuthorityGrantMessage("call to "+quoteFactTarget(callee), missing, permissionGrantHint(requiredRefs, missing)))
 }
 
 // A symbolic row remains a local authority requirement even in a generic body.

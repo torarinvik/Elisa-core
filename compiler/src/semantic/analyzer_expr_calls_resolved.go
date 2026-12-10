@@ -16,7 +16,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 	if expr == nil || ft == nil {
 		return invalidType
 	}
-	diagnosticName := visibleCallableName(ft.Name)
+	diagnosticName := visibleCallableName(calleeDisplayName(expr.Func, ft))
 	if decl, ok := a.resolveDirectCallFuncDecl(expr); ok && decl != nil && decl.IsGhost {
 		a.ghostReadSeen = true
 		if a.ghostReadAllowed == 0 {
