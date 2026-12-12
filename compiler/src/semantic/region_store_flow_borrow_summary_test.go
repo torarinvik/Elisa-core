@@ -491,3 +491,18 @@ def main() -> i32:
 		t.Fatalf("reverse-only flow must not be treated as a source-to-target store, got:\n%s", errs)
 	}
 }
+
+func TestStoreFlowOptionalDefaultBorrow(t *testing.T) {
+	decl := &ast.FuncDecl{Params: []ast.ParamDecl{
+		{Name: "source", Type: &ast.NamedType{Name: "sview"}},
+		{Name: "hint", Type: &ast.OptionalTypeExpr{Value: &ast.NamedType{Name: "sview"}}, DefaultValue: &ast.NullLit{}},
+	}}
+	call := &ast.CallExpr{Args: []ast.Expr{&ast.Ident{Name: "source"}}}
+	if !storeFlowCallFitsParams(decl, call) {
+		t.Fatal("an absent optional cannot borrow from the caller")
+	}
+	decl.Params[1].DefaultValue = &ast.Ident{Name: "source"}
+	if storeFlowCallFitsParams(decl, call) {
+		t.Fatal("an optional default referencing another argument may borrow it")
+	}
+}

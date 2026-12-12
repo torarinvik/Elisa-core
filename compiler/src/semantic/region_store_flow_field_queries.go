@@ -442,6 +442,12 @@ func storeFlowDefaultCallArgIsIndependent(param ast.ParamDecl) bool {
 	if storeFlowScalarTypeExpr(param.Type) {
 		return true
 	}
+	// A null optional carries no payload, even when its present value could borrow.
+	if _, optional := param.Type.(*ast.OptionalTypeExpr); optional {
+		if literal, ok := param.DefaultValue.(*ast.NullLit); ok && literal != nil {
+			return true
+		}
+	}
 	// An empty list literal is fresh storage that holds nothing of the caller's.
 	if list, ok := param.DefaultValue.(*ast.ListLitExpr); ok && list != nil && len(list.Elems) == 0 {
 		return true
