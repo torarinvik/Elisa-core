@@ -25,6 +25,27 @@ def step(lexer: lmut Lexer, width: i64) -> void:
         else:
             lexer
 
+def advance_by(n: i64, lexer: lmut Lexer) -> void:
+    lexer.position <- lexer.position + n
+
+def select_width(lexer: lmut Lexer, width: i64) -> void:
+    lexer <-
+        if width > 1:
+            advance_by(width, lexer)
+        elif width == 1:
+            advance_by(1, lexer)
+        else:
+            advance_by(0, lexer)
+
+@test
+def free_function_arms() -> void:
+    lx: mutable Lexer = Lexer{position: 0}
+    lx <- select_width(lx, 5)
+    lx <- select_width(lx, 1)
+    lx <- select_width(lx, 0)
+    if lx.position != 6:
+        panic("conditional free call lost or duplicated a mutation")
+
 @test
 def wide_arm() -> void:
     lx: mutable Lexer = Lexer{position: 0}
@@ -59,5 +80,5 @@ def chained() -> void:
 func TestSingleThreadAssign(t *testing.T) {
 	t.Parallel()
 	exit, stdout, stderr := runStressProgram(t, "single_thread_assign", singleThreadAssignBody)
-	assertAllPassed(t, exit, stdout, stderr, "wide_arm", "single_arm", "neutral_arm", "chained")
+	assertAllPassed(t, exit, stdout, stderr, "wide_arm", "single_arm", "neutral_arm", "chained", "free_function_arms")
 }

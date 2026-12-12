@@ -250,6 +250,19 @@ intercepted (stays the §8 manifest, whose semantic void-check disambiguates).
 E7 (value-if requires else) gives the totality for free: the no-op path must be
 written `else: lexer`, making "this path leaves lexer unchanged" visible.
 
+The §8 argument form also works when every branch ends in a free function
+returning void. Each call must take the same binding through a mutable
+parameter. The parameter may occur at any position.
+
+    table <-
+        if has_destination:
+            check_destination(body, table)
+        else:
+            check_expression(body, table)
+
+Only the final call in each branch can claim the assignment. Mutating an
+unrelated outer binding still requires its own explicit threading.
+
 Goldens: src/single_thread_assign_runtime_test.go (all arms, native),
 src/implicit_thread_claims_runtime_test.go (both claim spellings, native).
 Known: the tree-walking interpreter under-threads these forms (pre-existing

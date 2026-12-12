@@ -79,7 +79,11 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 				}
 			}
 		}
+		savedThread := a.conditionalThread
+		thread := a.conditionalAssignment(n)
+		a.conditionalThread = thread
 		valueType := a.analyzeValueExpr(n.Value, targetType)
+		a.conditionalThread = savedThread
 		a.destinationCall, a.destinationRegion = savedDestCall, savedDestRegion
 		a.reassignTargets = savedReassignTargets
 		a.recordLocalContainerElementAssign(n)
@@ -120,6 +124,10 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			if isExtendU8Elem(targetType) && isBytePointerValue(n.Value, valueType) {
 				a.errorf(n.Pos(), "cannot store a byte pointer (%s) through a byte reference: `<-` stores one byte, not the pointer; declare a C-string out-parameter as `mutable cstr&`, or index the source to copy one byte", valueType)
 			}
+		}
+		if thread.complete() && isVoidType(valueType) {
+			n.ArgManifest = true
+			return
 		}
 		// docs/120 §8 single-target arg-manifest `x <- x.method(…)`: a `<-` whose RHS is a
 		// void call that mutates x in place (x passed as its receiver/arg). Nothing to

@@ -455,6 +455,8 @@ type Analyzer struct {
 	// a call that mutates an lmut place named here — the mutation IS reassigned, which is
 	// exactly the invariant. Set around the value analysis of an AssignStmt / TupleBindStmt.
 	reassignTargets map[string]bool
+	// Only branch-tail calls can claim the current conditional assignment.
+	conditionalThread *conditionalThread
 	// loopCaptureAllowed is the stack of statement-loop capture manifests
 	// (`while parser.accept(k) |parser|:` — docs/120 §9): a mutating call on a
 	// captured binding anywhere in the loop (condition or body) is licensed, the
