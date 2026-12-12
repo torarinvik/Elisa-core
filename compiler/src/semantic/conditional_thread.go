@@ -43,6 +43,8 @@ func (thread *conditionalThread) collect(value ast.Expr) bool {
 		return thread.collect(v.Value) && thread.collect(v.Alt)
 	case *ast.ExprBlock:
 		return thread.collect(v.Value)
+	case *ast.CanExpr:
+		return thread.collect(v.Expr)
 	case *ast.CallExpr:
 		thread.leaves[v] = false
 		return true

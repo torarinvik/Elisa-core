@@ -48,3 +48,14 @@ def choose(a: bool) -> void:
             read_only(table)
 `, "cannot assign void")
 }
+
+func TestConditionalThreadPermissionGrant(t *testing.T) {
+	analyzeTreeTestSource(t, "conditional_permission.elisa", conditionalThreadPrelude+`
+def choose(a: bool, table: lmut Table) -> void can[Global{Read,Write}]:
+    table <-
+        if a:
+            add(1, table) can Global{Read,Write}
+        else:
+            add(2, table) can Global{Read,Write}
+`)
+}
