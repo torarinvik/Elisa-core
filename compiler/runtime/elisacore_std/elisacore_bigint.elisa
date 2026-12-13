@@ -460,3 +460,80 @@ def bigint_set_decimal(value: mutable BigInt&, text: sview) -> bool can[Abort.Pa
     value.negative <- negative
     bigint_normalize(value)
     return true
+
+# ------------------------------------------------------------
+# Byte form: shortest little-endian two's complement
+# ------------------------------------------------------------
+#
+# A value's byte form is its two's complement, least significant byte first, at the least
+# length that holds it, as Python's int.to_bytes(length, "little", signed=True) writes it at
+# that length: zero is one zero byte, and no form ends in a byte that only repeats the sign of
+# the byte before it. Two values are equal exactly when their byte forms are.
+
+# The magnitude's bytes, least significant first, without high zero bytes.
+def bigint_magnitude_bytes(value: BigInt&) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
+    bytes: darray[u8] = [((value.limbs[index / 8] >> ((index % 8) * 8).u64()) & 255).u8() for index in 0..<8 * value.limbs.count]
+    length: usize = (index + 1 if bytes[index] != 0 else length for index in 0..<bytes.count with length: usize = 0)
+    [bytes[index] for index in 0..<length]
+
+# The two's-complement negation of little-endian bytes, at their length.
+def bigint_negated_bytes(bytes: view[u8]) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
+    for byte in bytes |negated: mutable darray[u8] = [], carry: mutable bool = true| -> negated:
+        negated <- negated.push((256 - byte.u16()).u8() if carry and byte != 0 else (0 if carry else 255 - byte))
+        carry <- carry and byte == 0
+
+# The value's byte form.
+def bigint_bytes(value: BigInt&) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
+    magnitude: darray[u8] = bigint_magnitude_bytes(value)
+    return [0] if magnitude.count == 0
+    form: mutable darray[u8] = bigint_negated_bytes(magnitude[0:magnitude.count]) if value.negative else magnitude
+    form.push(255) if value.negative and form[form.count - 1] < 128
+    form.push(0) if not value.negative and form[form.count - 1] >= 128
+    form
+
+# Whether bytes are some value's byte form: not empty, and at their least length.
+def bigint_is_shortest_bytes(bytes: view[u8]) -> bool:
+    return false if bytes.len == 0
+    return true if bytes.len == 1
+    not ((bytes[bytes.len - 1] == 0 and bytes[bytes.len - 2] < 128) or (bytes[bytes.len - 1] == 255 and bytes[bytes.len - 2] >= 128))
+
+# Set `value` from little-endian two's-complement bytes of any length. Returns false, and
+# leaves zero, for no bytes.
+def bigint_set_bytes(value: mutable BigInt&, bytes: view[u8]) -> bool can[Abort.Panic, Memory.Allocate]:
+    value.limbs.clear()
+    value.negative <- false
+    return false if bytes.len == 0
+    negative: bool = bytes[bytes.len - 1] >= 128
+    magnitude: darray[u8] = bigint_negated_bytes(bytes) if negative else [byte for byte in bytes]
+    for first in 0..<(magnitude.count + 7) / 8 |value|:
+        value.limbs.push((limb | (magnitude[8 * first + position].u64() << (position * 8).u64()) for position in 0..<8 if 8 * first + position < magnitude.count with limb: u64 = 0))
+    value.negative <- negative
+    bigint_normalize(value)
+    true
+
+# ------------------------------------------------------------
+# Value forms of the arithmetic, for code that threads values rather than destinations
+# ------------------------------------------------------------
+
+def bigint_sum(left: BigInt&, right: BigInt&) -> BigInt can[Abort.Panic, Memory.Allocate]:
+    sum: mutable BigInt = bigint_zero()
+    bigint_assign(&sum, left)
+    bigint_add_assign(&sum, right)
+    sum
+
+def bigint_difference(left: BigInt&, right: BigInt&) -> BigInt can[Abort.Panic, Memory.Allocate]:
+    difference: mutable BigInt = bigint_zero()
+    bigint_assign(&difference, left)
+    bigint_sub_assign(&difference, right)
+    difference
+
+def bigint_product(left: BigInt&, right: BigInt&) -> BigInt can[Abort.Panic, Memory.Allocate]:
+    product: mutable BigInt = bigint_zero()
+    bigint_mul(&product, left, right)
+    product
+
+def bigint_negated(value: BigInt&) -> BigInt can[Abort.Panic, Memory.Allocate]:
+    negated: mutable BigInt = bigint_zero()
+    bigint_assign(&negated, value)
+    negated.negative <- not value.negative and value.limbs.count > 0
+    negated
