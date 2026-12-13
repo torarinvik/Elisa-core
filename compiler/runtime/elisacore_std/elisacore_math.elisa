@@ -57,6 +57,14 @@ extern hypot(x: f64, y: f64) -> f64
 extern copysign(magnitude: f64, sign: f64) -> f64
 extern fmin(x: f64, y: f64) -> f64
 extern fmax(x: f64, y: f64) -> f64
+# Accurate near zero, where `log(1.0 + x)` and `exp(x) - 1.0` lose x's low bits.
+extern log1p(x: f64) -> f64
+extern expm1(x: f64) -> f64
+# The adjacent representable value from x toward y, for outward rounding.
+extern nextafter(x: f64, y: f64) -> f64
+# x * y + z rounded once, so the sign of an exact residual such as fma(q, d, -n) is exact.
+@intrinsic("llvm.fma.f64")
+extern fma(x: f64, y: f64, z: f64) -> f64
 
 # ------------------------------------------------------------
 # libm externs - f32
