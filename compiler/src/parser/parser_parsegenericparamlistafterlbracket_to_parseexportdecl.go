@@ -410,9 +410,12 @@ func (p *Parser) parseFuncDeclRest(pos lexer.Pos, annotations []ast.Annotation, 
 		// wrap them in an auto region (it would break static darray construction).
 		body = wrapReclaimableLoopBodies(body)
 		desugarDStrReturnLiterals(body, retType)
-		body = p.maybeWrapFunctionBodyInAutoRegion(body, params, pos)
 	}
 	fn := &ast.FuncDecl{Position: pos, Annotations: append([]ast.Annotation(nil), annotations...), Static: isStatic, Name: name, TypeParams: typeParams, RegionParams: regionParams, PermissionParams: permissionParams, GenericParams: genericParams, Permissions: permissions, Ensures: ensures, Changes: changes, Preserves: preserves, Fulfills: fulfills, Requires: requires, RequiresProofs: requireProofs, EnsureValues: ensures2, EnsureProofs: ensureProofs, Decreases: decreases, DecreasesWild: decreasesWild, Uses: uses, Params: params, Variadic: variadic, ReturnType: retType, ReturnRegion: returnRegion, Body: body}
+	p.lowerResumption(fn)
+	if !isStatic {
+		fn.Body = p.maybeWrapFunctionBodyInAutoRegion(fn.Body, params, pos)
+	}
 	// docs/120 §2: validate and erase a declared lmut-threading return manifest
 	// (`-> (ch: char, lexer: lmut Lexer)`) before anything downstream sees the type.
 	p.applyDeclaredLmutThreading(fn)
