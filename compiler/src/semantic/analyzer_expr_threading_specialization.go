@@ -213,13 +213,27 @@ func threadTransferRequiresUnsafeThreadShareSwitch(t Type, seen map[string]bool)
 	}
 }
 
+// Check the public task wrapper before specialization, while the actual
+// argument, captured values and their lifetimes are still visible. An
+// unrelated function named task need not launch a thread.
+func launchesJoinableWorker(ft *FuncType) bool {
+	if ft.Name == "spawn1" {
+		return true
+	}
+	if ft.Name != "task" {
+		return false
+	}
+	_, ok := threadTransferResultPayloadType(ft.Name, ft.Return)
+	return ok
+}
+
 func threadTransferResultPayloadType(callName string, returnType Type) (Type, bool) {
 	instance, ok := returnType.(*GenericInstanceType)
 	if !ok || len(instance.Args) == 0 {
 		return nil, false
 	}
 	switch callName {
-	case "spawn1":
+	case "spawn1", "task":
 		if instance.Name != "Thread" {
 			return nil, false
 		}

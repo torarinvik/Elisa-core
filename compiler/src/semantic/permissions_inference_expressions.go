@@ -68,7 +68,7 @@ func (c *permissionEffectCollector) collectExprWithValueContext(expr ast.Expr, w
 				c.addRefs(c.analyzer.effectiveFunctionPermissionRefs(fnType))
 			}
 			if c.analyzer.enforceUnsafePermissions {
-				if (fnType.Name == "spawn1" || fnType.Name == "spawn_daemon") && len(n.Args) > 1 {
+				if (launchesJoinableWorker(fnType) || fnType.Name == "spawn_daemon") && len(n.Args) > 1 {
 					if threadTransferRequiresUnsafeThreadShare(c.analyzer.exprType(n.Args[1]), map[string]bool{}) {
 						c.addRefs(unsafeThreadShareRefs(n.Args[1].Pos()))
 					}

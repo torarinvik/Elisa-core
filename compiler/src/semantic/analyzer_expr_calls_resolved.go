@@ -56,6 +56,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 	if len(orderedArgs) < limit {
 		limit = len(orderedArgs)
 	}
+	launchesWorker := launchesJoinableWorker(ft)
 	for i := 0; i < len(orderedArgs); i++ {
 		var argType Type
 		if i < limit {
@@ -146,7 +147,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 		// capture by value, so a captured reference or container header still aliases the
 		// original — sending the closure to a thread is a data race. (CapturesThreadUnsafe was
 		// computed at the lambda site via closureCaptureSharesMutableState.)
-		if (ft.Name == "spawn1" && i == 0) || (ft.Name == "pool_submit1" && i == 1) {
+		if (launchesWorker && i == 0) || (ft.Name == "pool_submit1" && i == 1) {
 			capturesUnsafe := false
 			if ftArg, ok := argType.(*FuncType); ok && ftArg.CapturesThreadUnsafe {
 				capturesUnsafe = true
@@ -164,7 +165,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 				a.errorf(orderedArgs[i].Pos(), "the closure passed to %q captures state that cannot be shared across threads (a mutable reference, or a container that aliases its buffer). Closures capture by value, so the captured handle still points at the original — a data race. Pass the data by value, move ownership into the thread, or guard it with a Mutex", ft.Name)
 			}
 		}
-		if (ft.Name == "spawn1" && i == 1) || (ft.Name == "pool_submit1" && i == 2) {
+		if (launchesWorker && i == 1) || (ft.Name == "pool_submit1" && i == 2) {
 			if a.enforceUnsafePermissions && threadTransferRequiresUnsafeThreadShare(argType, map[string]bool{}) {
 				a.recordFunctionPermissionRefs(unsafeThreadShareRefs(orderedArgs[i].Pos()))
 			}

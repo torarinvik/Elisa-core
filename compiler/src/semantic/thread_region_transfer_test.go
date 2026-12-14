@@ -62,3 +62,26 @@ def start() -> void:
 		t.Fatalf("expected region to be unavailable after transfer to thread; got: %s", all)
 	}
 }
+
+func TestTaskChecksTransferAtCaller(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "task_transfer.elisa", `
+def task[A, R](worker: fn(A) -> R, arg: A) -> Thread[R, Joinable]:
+    return zeroed
+def count_items(items: darray[i64]) -> i64:
+    items.count.i64()
+def start(items: darray[i64]) -> Thread[i64, Joinable]:
+    task(count_items, items)
+`)
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, `argument to "task" is not structurally shareable`) {
+		t.Fatalf("expected rejection of shared growable storage at task call, got %s", all)
+	}
+}
+
+func TestOrdinaryTaskNameDoesNotLaunchWorker(t *testing.T) {
+	analyzeTreeTestSource(t, "ordinary_task.elisa", `
+def task(index: usize, items: darray[i64]) -> bool:
+    index < items.count
+def valid(items: darray[i64]) -> bool:
+    task(0, items)
+`)
+}
