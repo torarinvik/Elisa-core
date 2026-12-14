@@ -101,6 +101,7 @@ def example() -> i64:
 
 ## Explore the language
 
+- Read the [Elisa language design principles](DESIGN_PRINCIPLES.md).
 - Browse working Elisa programs in [the test fixtures](Code/test_programs/).
 - Read the [syntax guide](docs/18-current-surface-ergonomics.md) and [feature overview](Features.md).
 - Find compiler options in the [CLI emit-mode reference](docs/34-cli-emit-mode-catalog.md).
