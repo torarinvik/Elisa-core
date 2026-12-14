@@ -53,6 +53,19 @@ func (a *Analyzer) analyzeExprBlockWithExpected(expr *ast.ExprBlock, expected Ty
 	if expr == nil {
 		return invalidType
 	}
+	// A pinned reduction uses indexed loads. A cursor can only be read in order.
+	if fallback := expr.CursorFold; fallback != nil {
+		if walk, ok := fallback.Stmts[1].(*ast.IterForStmt); ok {
+			if name, ok := walk.Source.(*ast.Ident); ok {
+				if symbol, found := a.currentScope.Lookup(name.Name); found {
+					if _, _, ok := a.cursorImplementation(symbol.Type); ok {
+						expr.Stmts, expr.Value = fallback.Stmts, fallback.Value
+					}
+				}
+			}
+		}
+		expr.CursorFold = nil
+	}
 	// A diverging branch block (docs/119 §4.1): no value, its last statement leaves.
 	diverging := expr.Value == nil
 	if diverging && (len(expr.Stmts) == 0 || !stmtDefinitelyExits(expr.Stmts[len(expr.Stmts)-1])) {

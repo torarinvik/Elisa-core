@@ -70,9 +70,7 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	// fixed-width pinned reduction whose bracketing is fixed in the source — bit-reproducible across
 	// every target and optimization level. Ineligible shapes fall through to the reassociating scalar
 	// loop below (still vectorizes per-target, but its exact bits depend on the vectorizer's choices).
-	if pinned, ok := parserdesugar.BuildPinnedFoldReduce(pos, bindings, body, name, accName, accType, source, rangeEnd, filter, accInit); ok {
-		return pinned
-	}
+	pinned, eligible := parserdesugar.BuildPinnedFoldReduce(pos, bindings, body, name, accName, accType, source, rangeEnd, filter, accInit)
 
 	// The accumulator update reassociates by default: comprehension folds are defined to reduce in a
 	// vectorizable tree order, not strict left-to-right (docs/79 Part IV). For integer accumulators
@@ -98,7 +96,7 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	} else {
 		loopStmt = &ast.IterForStmt{Position: pos, Pattern: &ast.MoveBindNamePattern{Position: pos, Name: name}, Mode: ast.IterBindValue, Source: source, Body: loopBody}
 	}
-	return &ast.ExprBlock{
+	scalar := &ast.ExprBlock{
 		Position: pos,
 		Stmts: []ast.Stmt{
 			&ast.VarDeclStmt{Position: pos, Name: accName, Mutable: true, Type: accType, Value: accInit},
@@ -106,6 +104,11 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 		},
 		Value: &ast.Ident{Position: pos, Name: accName},
 	}
+	if eligible {
+		pinned.(*ast.ExprBlock).CursorFold = scalar
+		return pinned
+	}
+	return scalar
 }
 
 // buildParallelFoldReduce lowers a `by par` fold to a contention-free parallel reduction over the

@@ -105,6 +105,22 @@ func (a *Analyzer) collectStaticImpls(decls []scopedDecl) {
 				a.addProofReportOrigin(method)
 			}
 			a.withGenericParams(decl.GenericParams, nil, func() {
+				var protocolArgs map[string]Type
+				if len(decl.InterfaceArgs) != 0 {
+					if iface.Decl == nil || len(decl.InterfaceArgs) != len(iface.Decl.GenericParams) {
+						a.errorf(decl.Pos(), "wrong number of type arguments for protocol %q", interfaceName)
+						return
+					}
+					protocolArgs = make(map[string]Type, len(decl.InterfaceArgs))
+					for i, arg := range decl.InterfaceArgs {
+						param := iface.Decl.GenericParams[i]
+						if param.Kind != ast.GenericParamType || param.InterfaceBound != "" {
+							a.errorf(arg.Pos(), "explicit protocol arguments require unconstrained type parameters")
+							return
+						}
+						protocolArgs[param.Name] = a.resolveType(arg)
+					}
+				}
 				receiver := a.resolveType(decl.ForType)
 				if receiver == nil || IsInvalidType(receiver) {
 					return
@@ -206,7 +222,11 @@ func (a *Analyzer) collectStaticImpls(decls []scopedDecl) {
 						a.errorf(pos.Pos(), "impl method %q does not resolve to a function signature", name)
 						continue
 					}
-					expectedSig := a.specializeInterfaceMethodSignature(methodInfo.Signature, receiver)
+					signature := methodInfo.Signature
+					if len(protocolArgs) != 0 {
+						signature = a.substituteType(signature, protocolArgs, nil, nil, nil).(*FuncType)
+					}
+					expectedSig := a.specializeInterfaceMethodSignature(signature, receiver)
 					// Structural signature match ignores the effect/error channels (they are checked
 					// with SUBSET variance below, not invariant equality) so a conforming impl that
 					// uses a strict subset of the protocol's capabilities / error modes still matches.

@@ -239,6 +239,22 @@ protocol Index:
     type Elem
     def __index__(self: Self&, key: Key) -> Elem&
 
+protocol Iterable[T]:
+    type Cursor
+    def __start__(self: Self&) -> Cursor
+    def __more__(self: Self&, cursor: Cursor) -> bool
+    def __item__(self: Self&, cursor: Cursor) -> T
+    def __advance__(self: Self&, cursor: Cursor) -> Cursor
+
+# A demand-driven walk closes its current cursor on every scope exit.
+protocol ScopedIterable[T]:
+    type Cursor
+    def __open_cursor__(self: Self&) -> Cursor
+    def __more__(self: Self&, cursor: Cursor) -> bool
+    def __item__(self: Self&, cursor: Cursor) -> T
+    def __advance__(self: Self&, cursor: Cursor) -> Cursor
+    def __close_cursor__(self: Self&, cursor: Cursor) -> void
+
 # Primitive formatting implementations use retained runtime scratch buffers.
 # Expose that state authority in the protocol instead of hiding the access.
 protocol Str:

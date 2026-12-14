@@ -23,6 +23,9 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 		}
 	}
 	objType := a.analyzeExpr(expr.Object)
+	if _, array := stripRefForBounds(objType).(*DArrayType); array && expr.Field == "len" {
+		expr.Field = "count"
+	}
 	// docs/107 guest-memory overlay: a `carrier.field` where carrier is a `GuestVAddr[L]` whose
 	// layout L is registered is NOT an ordinary struct field access — it is the field half of an
 	// overlay accessor `carrier.field[mem]`. The IndexExpr hook (tryDesugarGuestOverlayIndex) does

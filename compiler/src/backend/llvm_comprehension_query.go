@@ -241,7 +241,11 @@ func (s *functionState) emitQueryExpr(expr *ast.QueryExpr) (llvmValueRef, semant
 	if expr.Pattern != nil {
 		pattern = expr.Pattern
 	}
-	loopStmt := ast.Stmt(&ast.IterForStmt{
+	if expr.ProtocolLoop != nil && (expr.Kind == ast.QueryExprAny || expr.Kind == ast.QueryExprAll || expr.Kind == ast.QueryExprFirst) {
+		body = append(body, &ast.BreakStmt{Position: expr.Position})
+	}
+	loopStmt := ast.Stmt(withCursorSink(&ast.IterForStmt{
+		ProtocolLoop:         expr.ProtocolLoop,
 		Position:             expr.Position,
 		Pattern:              pattern,
 		Mode:                 ast.IterBindValue,
@@ -250,7 +254,7 @@ func (s *functionState) emitQueryExpr(expr *ast.QueryExpr) (llvmValueRef, semant
 		PatternFilterSubject: expr.PatternFilterSubject,
 		Filter:               filter,
 		Body:                 body,
-	})
+	}))
 	if expr.Owner != nil {
 		loopStmt = &ast.InStoreStmt{Position: expr.Position, Store: expr.Owner, Body: []ast.Stmt{loopStmt}}
 	}

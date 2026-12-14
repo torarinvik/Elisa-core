@@ -252,7 +252,7 @@ func comprehensionLoopStmt(expr *ast.ListComprehensionExpr, sink ast.Expr) ast.S
 		op, end := ast.HalfOpenRangeLoop(expr.RangeOp, expr.RangeEnd, expr.Position)
 		return &ast.ForStmt{Position: expr.Position, Name: expr.Name, Start: expr.Source, End: end, Step: expr.RangeStep, Op: op, Body: loopBody}
 	}
-	return &ast.IterForStmt{Position: expr.Position, Pattern: comprehensionBindPattern(expr), Mode: ast.IterBindValue, Source: expr.Source, Body: loopBody}
+	return withCursorSink(&ast.IterForStmt{ProtocolLoop: expr.ProtocolLoop, Position: expr.Position, Pattern: comprehensionBindPattern(expr), Mode: ast.IterBindValue, Source: expr.Source, Body: loopBody})
 }
 
 // comprehensionBindPattern builds the iterator binding pattern for a comprehension head:
@@ -287,3 +287,22 @@ func comprehensionDesugarBlock(expr *ast.ListComprehensionExpr, resultName strin
 //
 // — a single fused loop with no intermediate collection (docs/79). Mirrors the darray
 // comprehension path, substituting an empty braced dict literal and `insert` for `push`.
+
+// Attach a generated sink without mutating the checked cursor expansion.
+// The same expression may be emitted in multiple specializations.
+func withCursorSink(loop *ast.IterForStmt) *ast.IterForStmt {
+	if loop.ProtocolLoop == nil {
+		return loop
+	}
+	block := append([]ast.Stmt(nil), loop.ProtocolLoop...)
+	last := len(block) - 1
+	walk := *block[last].(*ast.WhileStmt)
+	body := loop.Body
+	if loop.Filter != nil {
+		body = []ast.Stmt{&ast.IfStmt{Position: loop.Position, Cond: loop.Filter, Then: body}}
+	}
+	walk.Body = append(append([]ast.Stmt(nil), walk.Body...), body...)
+	block[last] = &walk
+	loop.ProtocolLoop = block
+	return loop
+}

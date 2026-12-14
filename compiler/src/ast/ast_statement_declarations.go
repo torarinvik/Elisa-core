@@ -221,6 +221,7 @@ const (
 )
 
 type IterForStmt struct {
+	ProtocolLoop         []Stmt // Checked cursor expansion, including lexical cleanup.
 	Position             lexer.Pos
 	Reverse              bool
 	Pattern              MoveBindPattern

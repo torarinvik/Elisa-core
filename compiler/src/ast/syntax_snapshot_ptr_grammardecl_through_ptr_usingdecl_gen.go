@@ -2,7 +2,6 @@
 package ast
 
 import (
-	"elisacore/src/lexer"
 	"unsafe"
 )
 
@@ -118,6 +117,7 @@ func (c *syntaxFastCopier) syntaxCapture23(in *ImplDecl) *ImplDecl {
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Annotations = c.syntaxCapture47(in.Annotations)
 	out.InterfaceName = c.syntaxCapture2(in.InterfaceName)
+	out.InterfaceArgs = c.syntaxCapture52(in.InterfaceArgs)
 	out.GenericParams = c.syntaxCapture54(in.GenericParams)
 	out.ForType = c.syntaxCapture44(in.ForType)
 	out.Members = c.syntaxCapture73(in.Members)
@@ -562,16 +562,5 @@ func (c *syntaxFastCopier) syntaxCapture40(in *UsingDecl) *UsingDecl {
 	out.Name = c.syntaxCapture2(in.Name)
 	out.Member = c.syntaxCapture2(in.Member)
 	out.Alias = c.syntaxCapture2(in.Alias)
-	return out
-}
-
-func (c *syntaxFastCopier) syntaxCapture41(in lexer.Pos) lexer.Pos {
-	if !c.enter() {
-		var zero lexer.Pos
-		return zero
-	}
-	defer c.leave()
-	out := in
-	out.File = c.syntaxCapture2(in.File)
 	return out
 }

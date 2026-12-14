@@ -411,6 +411,7 @@ func (c *syntaxFastCopier) syntaxFast227(in *IterForStmt) *IterForStmt {
 	out := new(IterForStmt)
 	c.nodes[in] = out
 	*out = *in
+	out.ProtocolLoop = c.syntaxFast59(in.ProtocolLoop)
 	out.Pattern = c.syntaxFast202(in.Pattern)
 	out.Source = c.syntaxFast43(in.Source)
 	out.PatternFilter = c.syntaxFast203(in.PatternFilter)

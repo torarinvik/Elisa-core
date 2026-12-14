@@ -2,9 +2,21 @@
 package ast
 
 import (
+	"elisacore/src/lexer"
 	"fmt"
 	"unsafe"
 )
+
+func (c *syntaxFastCopier) syntaxCapture41(in lexer.Pos) lexer.Pos {
+	if !c.enter() {
+		var zero lexer.Pos
+		return zero
+	}
+	defer c.leave()
+	out := in
+	out.File = c.syntaxCapture2(in.File)
+	return out
+}
 
 func (c *syntaxFastCopier) syntaxCapture42(in []PermissionRef) []PermissionRef {
 	if !c.enter() {

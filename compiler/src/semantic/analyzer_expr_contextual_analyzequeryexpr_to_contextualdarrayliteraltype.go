@@ -11,7 +11,10 @@ func (a *Analyzer) analyzeQueryExpr(expr *ast.QueryExpr, expected Type) Type {
 	}
 	expectedDArray, useExpectedDArray := contextualDArrayLiteralType(expected)
 	sourceType := a.analyzeIterableSource(expr.Source)
-	info, ok := a.resolveIterLoopSourceInfo(expr.Source, sourceType)
+	info, ok := a.expressionLoopInfo(expr.Source, sourceType, expr.Name, &expr.ProtocolLoop)
+	if expr.ProtocolLoop != nil && (expr.PatternFilter != nil || expr.Pattern != nil) {
+		a.errorf(expr.Pos(), "cursor iteration requires a single value binding")
+	}
 	if !ok {
 		a.errorf(expr.Source.Pos(), "query expression currently requires an array, dynamic array, view, store.rows(), frozen tree row view, string-like iterable, ChunksExactView, source.enumerate(), children(node), or a projected tree attribute sequence, got %s", sourceType)
 		info.ItemType = invalidType

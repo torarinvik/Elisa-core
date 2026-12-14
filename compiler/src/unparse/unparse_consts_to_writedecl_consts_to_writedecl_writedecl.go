@@ -328,7 +328,11 @@ func (f *formatter) writeDecl(level int, decl ast.Decl) {
 		if n.IsExtension() {
 			header = "impl" + implParams + " " + formatTypeExpr(n.ForType) + ":"
 		} else {
-			header = "impl" + implParams + " " + ast.ModulePathSpelling(n.InterfaceName) + " for " + formatTypeExpr(n.ForType) + ":"
+			protocol := ast.ModulePathSpelling(n.InterfaceName)
+			if len(n.InterfaceArgs) != 0 {
+				protocol = formatTypeExpr(&ast.GenericType{Name: n.InterfaceName, Spelling: protocol, Args: n.InterfaceArgs})
+			}
+			header = "impl" + implParams + " " + protocol + " for " + formatTypeExpr(n.ForType) + ":"
 		}
 		f.writeLine(level, header)
 		for _, member := range n.Members {

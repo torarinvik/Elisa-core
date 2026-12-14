@@ -500,6 +500,7 @@ func (c *syntaxFastCopier) syntaxFast22(in *ImplDecl) *ImplDecl {
 	c.nodes[in] = out
 	*out = *in
 	out.Annotations = c.syntaxFast45(in.Annotations)
+	out.InterfaceArgs = c.syntaxFast50(in.InterfaceArgs)
 	out.GenericParams = c.syntaxFast52(in.GenericParams)
 	out.ForType = c.syntaxFast42(in.ForType)
 	out.Members = c.syntaxFast71(in.Members)

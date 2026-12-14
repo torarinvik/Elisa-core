@@ -244,7 +244,10 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		a.defineLocalInScope(loopScope, loopSym, expr.Pos())
 	} else {
 		sourceType := a.analyzeIterableSource(expr.Source)
-		info, ok := a.resolveIterLoopSourceInfo(expr.Source, sourceType)
+		info, ok := a.expressionLoopInfo(expr.Source, sourceType, expr.Name, &expr.ProtocolLoop)
+		if expr.ProtocolLoop != nil && (expr.SecondName != "") {
+			a.errorf(expr.Pos(), "cursor iteration requires a single value binding")
+		}
 		if !ok {
 			if !IsInvalidType(sourceType) {
 				a.errorf(expr.Source.Pos(), "list comprehension currently requires an array, dynamic array, view, store.rows(), frozen tree row view, string-like iterable, ChunksExactView, source.enumerate(), children(node), or a projected tree attribute sequence, got %s", sourceType)

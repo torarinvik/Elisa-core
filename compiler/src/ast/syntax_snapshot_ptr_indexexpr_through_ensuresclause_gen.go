@@ -89,6 +89,7 @@ func (c *syntaxFastCopier) syntaxFast129(in *ListComprehensionExpr) *ListCompreh
 	out := new(ListComprehensionExpr)
 	c.nodes[in] = out
 	*out = *in
+	out.ProtocolLoop = c.syntaxFast59(in.ProtocolLoop)
 	out.Value = c.syntaxFast43(in.Value)
 	out.Source = c.syntaxFast43(in.Source)
 	out.RangeEnd = c.syntaxFast43(in.RangeEnd)
@@ -246,6 +247,7 @@ func (c *syntaxFastCopier) syntaxFast139(in *QueryExpr) *QueryExpr {
 	out := new(QueryExpr)
 	c.nodes[in] = out
 	*out = *in
+	out.ProtocolLoop = c.syntaxFast59(in.ProtocolLoop)
 	out.Pattern = c.syntaxFast202(in.Pattern)
 	out.Source = c.syntaxFast43(in.Source)
 	out.Filter = c.syntaxFast43(in.Filter)

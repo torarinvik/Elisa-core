@@ -23,6 +23,7 @@ func (c *syntaxFastCopier) syntaxCapture121(in *ExprBlock) *ExprBlock {
 	out := new(ExprBlock)
 	c.nodes[in] = out
 	*out = *in
+	out.CursorFold = c.syntaxCapture121(in.CursorFold)
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Stmts = c.syntaxCapture61(in.Stmts)
 	out.Value = c.syntaxCapture45(in.Value)
@@ -304,6 +305,7 @@ func (c *syntaxFastCopier) syntaxCapture132(in *ListComprehensionExpr) *ListComp
 	out := new(ListComprehensionExpr)
 	c.nodes[in] = out
 	*out = *in
+	out.ProtocolLoop = c.syntaxCapture61(in.ProtocolLoop)
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Value = c.syntaxCapture45(in.Value)
 	out.Name = c.syntaxCapture2(in.Name)
@@ -557,6 +559,7 @@ func (c *syntaxFastCopier) syntaxCapture142(in *QueryExpr) *QueryExpr {
 	out := new(QueryExpr)
 	c.nodes[in] = out
 	*out = *in
+	out.ProtocolLoop = c.syntaxCapture61(in.ProtocolLoop)
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Name = c.syntaxCapture2(in.Name)
 	out.Pattern = c.syntaxCapture211(in.Pattern)

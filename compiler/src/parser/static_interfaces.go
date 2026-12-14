@@ -186,6 +186,7 @@ func (p *Parser) parseInterfaceMethodDecl() ast.InterfaceMember {
 	if p.match(lexer.TOKEN_COLON) {
 		body := p.parseFuncBodyAfterColon()
 		reqs, reqProofs, ensureVals, ensureProofs, _, _, _, body := liftLeadingContracts(body)
+		body = normalizeFunctionTailReturns(body, retType)
 		return &ast.FuncDecl{
 			Position:         pos,
 			Name:             name,
@@ -313,12 +314,21 @@ func (p *Parser) parseImplDeclWithAnnotations(annotations []ast.Annotation) *ast
 	}
 	interfaceName := ""
 	var forType ast.TypeExpr
+	var interfaceArgs []ast.TypeExpr
 	if p.peekQualifiedDeclNameFollowedBy("for") {
 		interfaceName = p.parseQualifiedDeclName()
 		p.expectIdentText("for")
 		forType = p.parseTypeExpr()
 	} else {
 		forType = p.parseTypeExpr()
+		if p.matchIdentText("for") {
+			if protocol, ok := forType.(*ast.GenericType); ok {
+				interfaceName, interfaceArgs = protocol.Name, protocol.Args
+			} else {
+				p.errorf("expected a protocol name before for")
+			}
+			forType = p.parseTypeExpr()
+		}
 	}
 	p.expect(lexer.TOKEN_COLON)
 	p.expectNewline()
@@ -352,7 +362,12 @@ func (p *Parser) parseImplDeclWithAnnotations(annotations []ast.Annotation) *ast
 			continue
 		}
 		if p.peek() == lexer.TOKEN_DEF {
-			members = append(members, p.parseImplMethodDeclWithAnnotations(annotations, override))
+			member := p.parseImplMethodDeclWithAnnotations(annotations, override)
+			// Handlers share the method parser but require a bare tail resume.
+			if method, ok := member.(*ast.FuncDecl); ok {
+				method.Body = normalizeFunctionTailReturns(method.Body, method.ReturnType)
+			}
+			members = append(members, member)
 			continue
 		}
 		if override {
@@ -366,7 +381,7 @@ func (p *Parser) parseImplDeclWithAnnotations(annotations []ast.Annotation) *ast
 	}
 	p.expect(lexer.TOKEN_DEDENT)
 
-	return &ast.ImplDecl{Position: pos, Annotations: append([]ast.Annotation(nil), annotations...), InterfaceName: interfaceName, GenericParams: genericParams, ForType: forType, Members: members}
+	return &ast.ImplDecl{Position: pos, Annotations: append([]ast.Annotation(nil), annotations...), InterfaceName: interfaceName, InterfaceArgs: interfaceArgs, GenericParams: genericParams, ForType: forType, Members: members}
 }
 
 // parseHandlerDecl parses a static, first-order realization of an abstract

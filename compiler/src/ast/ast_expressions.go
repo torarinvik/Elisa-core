@@ -40,9 +40,10 @@ type ZeroedLit struct {
 	Position lexer.Pos
 }
 type ExprBlock struct {
-	Position lexer.Pos
-	Stmts    []Stmt
-	Value    Expr
+	CursorFold *ExprBlock // Sequential form of a pinned fold over a non-indexable source.
+	Position   lexer.Pos
+	Stmts      []Stmt
+	Value      Expr
 	// Captures names the outer mutable bindings a `|capture|` header (docs/119 §6)
 	// threads through this block: the moved-in shadow's final value is written back to
 	// the outer binding by a synthesized tail assignment. E4 (value-block purity)
@@ -192,9 +193,10 @@ type MembershipRangeExpr struct {
 	Op       lexer.TokenKind
 }
 type ListComprehensionExpr struct {
-	Position lexer.Pos
-	Value    Expr
-	Name     string
+	ProtocolLoop []Stmt // Cursor prefix shared with statement iteration.
+	Position     lexer.Pos
+	Value        Expr
+	Name         string
 	// SecondName, when non-empty, marks a two-binder head `for k, v in src` (tuple
 	// destructuring, e.g. dict entries). Name binds the first tuple field, SecondName
 	// the second. Empty for the ordinary single-binder head.
@@ -244,6 +246,7 @@ const (
 )
 
 type QueryExpr struct {
+	ProtocolLoop         []Stmt // Cursor prefix shared with statement iteration.
 	Position             lexer.Pos
 	Kind                 QueryExprKind
 	Name                 string

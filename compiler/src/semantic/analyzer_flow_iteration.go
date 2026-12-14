@@ -207,6 +207,9 @@ func (a *Analyzer) bindIterLoopPattern(scope *Scope, pattern ast.MoveBindPattern
 
 func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	sourceType := a.analyzeIterableSource(stmt.Source)
+	if a.analyzeProtocolLoop(stmt, sourceType) {
+		return
+	}
 	info, ok := a.resolveIterLoopSourceInfo(stmt.Source, sourceType)
 	if !ok {
 		if !IsInvalidType(sourceType) {

@@ -477,6 +477,7 @@ func (c *syntaxFastCopier) syntaxFast118(in *ExprBlock) *ExprBlock {
 	out := new(ExprBlock)
 	c.nodes[in] = out
 	*out = *in
+	out.CursorFold = c.syntaxFast118(in.CursorFold)
 	out.Stmts = c.syntaxFast59(in.Stmts)
 	out.Value = c.syntaxFast43(in.Value)
 	out.Captures = c.syntaxFast51(in.Captures)
