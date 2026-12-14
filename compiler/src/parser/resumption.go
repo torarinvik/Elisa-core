@@ -33,9 +33,15 @@ func (p *Parser) lowerResumption(fn *ast.FuncDecl) {
 			if !ok || name.Name != "suspend" {
 				continue
 			}
-			if i == 0 || i+1 == len(fn.Body) || reply.Type == nil || reply.Mutable || reply.Ghost || reply.Owner != nil || len(call.Args) != 1 || call.HasArgForward || (len(call.ArgNames) != 0 && call.ArgNames[0] != "") {
+			if i == 0 || i+1 == len(fn.Body) || reply.Type == nil || reply.Mutable || reply.Ghost || reply.Owner != nil || len(call.Args) < 1 || len(call.Args) > 2 || call.HasArgForward {
 				p.errorAt(reply.Pos(), "expected an immutable typed reply = suspend(frame) followed by a continuation")
 				return
+			}
+			for _, label := range call.ArgNames {
+				if label != "" {
+					p.errorAt(reply.Pos(), "suspend expects positional arguments")
+					return
+				}
 			}
 			frame, ok := call.Args[0].(*ast.Ident)
 			cleanup, deferred := fn.Body[i-1].(*ast.DeferStmt)
@@ -49,7 +55,19 @@ func (p *Parser) lowerResumption(fn *ast.FuncDecl) {
 					return
 				}
 			}
-			p.splitResumption(fn, result, i, reply, frame, cleanup)
+			var child ast.Expr
+			types := result.Args
+			if len(call.Args) == 2 {
+				chain, ok := types[0].(*ast.GenericType)
+				if !ok || (chain.Name != "Chain" && chain.Name != "Resumption.Chain") || len(chain.Args) != 6 {
+					p.errorAt(reply.Pos(), "suspend(frame, child) requires a Chain[Inner, Outer, Reply, Value, Answer, Context] frame")
+					return
+				}
+				// The child returns Value to this tail. Only the leaf sees Reply.
+				child = call.Args[1]
+				types = []ast.TypeExpr{chain.Args[1], chain.Args[3], types[2], types[3]}
+			}
+			p.splitResumption(fn, types, child, i, reply, frame, cleanup)
 			return
 		}
 		p.errorAt(fn.Pos(), "@resumable requires a top-level suspend(frame) reply binding")
@@ -57,21 +75,24 @@ func (p *Parser) lowerResumption(fn *ast.FuncDecl) {
 	}
 }
 
-func (p *Parser) splitResumption(fn *ast.FuncDecl, result *ast.GenericType, index int, reply *ast.VarDeclStmt, frame *ast.Ident, cleanup *ast.DeferStmt) {
+func (p *Parser) splitResumption(fn *ast.FuncDecl, types []ast.TypeExpr, child ast.Expr, index int, reply *ast.VarDeclStmt, frame *ast.Ident, cleanup *ast.DeferStmt) {
 	pos := reply.Pos()
 	ident := func(name string) *ast.Ident { return &ast.Ident{Position: pos, Name: name} }
 	context := fn.Params[len(fn.Params)-1]
 	context.DefaultValue = nil
-	saved := ast.ParamDecl{Position: frame.Pos(), Name: frame.Name, Type: result.Args[0]}
+	saved := ast.ParamDecl{Position: frame.Pos(), Name: frame.Name, Type: types[0]}
 	response := ast.ParamDecl{Position: pos, Name: reply.Name, Type: reply.Type}
 	// '$' cannot occur in a source identifier.
 	unwind := &ast.FuncDecl{Position: cleanup.Pos(), Name: fn.Name + "$cancel", Params: []ast.ParamDecl{saved, context}, ReturnType: &ast.NamedType{Position: pos, Name: "void"}, Body: cleanup.Body}
 	invoke := &ast.CallExpr{Position: pos, Func: ident(unwind.Name), Args: []ast.Expr{ident(frame.Name), ident(context.Name)}}
 	onExit := &ast.DeferStmt{Position: cleanup.Pos(), Mode: ast.DeferModeBlock, Body: []ast.Stmt{&ast.ExprStmt{Position: pos, Expr: invoke}}}
 	tail := append([]ast.Stmt{onExit}, fn.Body[index+1:]...)
-	next := &ast.FuncDecl{Position: pos, Name: fn.Name + "$resume", Params: []ast.ParamDecl{saved, response, context}, ReturnType: result.Args[2], Body: tail}
-	constructor := &ast.SpecializeExpr{Position: pos, Operand: ident("Resumption.suspended"), TypeArgs: result.Args}
+	next := &ast.FuncDecl{Position: pos, Name: fn.Name + "$resume", Params: []ast.ParamDecl{saved, response, context}, ReturnType: types[2], Body: tail}
+	constructor := &ast.SpecializeExpr{Position: pos, Operand: ident("Resumption.suspended"), TypeArgs: types}
 	create := &ast.CallExpr{Position: pos, Func: constructor, Args: []ast.Expr{frame, ident(next.Name), ident(unwind.Name)}}
+	if child != nil {
+		create = &ast.CallExpr{Position: pos, Func: ident("Resumption.chain"), Args: []ast.Expr{child, create}}
+	}
 	fn.Body = append(fn.Body[:index-1:index-1], &ast.ReturnStmt{Position: pos, Value: create})
 	fn.Annotations = nil
 	for _, helper := range []*ast.FuncDecl{unwind, next} {

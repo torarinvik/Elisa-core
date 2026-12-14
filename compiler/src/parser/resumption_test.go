@@ -32,6 +32,8 @@ func TestResumptionSplit(t *testing.T) {
 
 func TestRejectUnsupportedSuspensions(t *testing.T) {
 	for _, tc := range []struct{ from, to, diagnostic string }{
+		{"suspend(saved)", "suspend(saved, child())", "requires a Chain"},
+		{"suspend(saved)", "suspend(saved, a, b)", "immutable typed reply"},
 		{"suspend(saved)", "suspend()", "immutable typed reply"},
 		{"suspend(saved)", "suspend(make())", "named frame"},
 		{"suspend(saved)", "ask(saved)", "top-level suspend"},
