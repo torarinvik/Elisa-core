@@ -293,6 +293,11 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 		a.assignHierarchyEnumTags(generatedScopedDecls)
 		a.inheritHierarchyCommonFields(generatedScopedDecls)
 	}
+	// Resolve static helper calls before inference so generated bodies receive
+	// ordinary ownership, region and permission checking.
+	if specialized, decls := a.specializeEffectHelpers(activeFile, activeDecls); specialized != nil {
+		activeFile, loweredFile, activeDecls = specialized, specialized, decls
+	}
 	// Expand named refinement aliases in binder positions (parameter / return types) in place, so all
 	// downstream where machinery sees a normal anonymous WhereRefinementTypeExpr. Runs after generated
 	// decls are merged into activeDecls so newly-synthesized functions are covered too.

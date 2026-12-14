@@ -20,11 +20,12 @@ type deferredUsingMember struct {
 }
 
 type scopedDecl struct {
-	Decl       ast.Decl
-	Namespace  string
-	Usings     []string
-	Private    bool
-	usingPaths []moduleAliasPath
+	effectsRewritten bool
+	Decl             ast.Decl
+	Namespace        string
+	Usings           []string
+	Private          bool
+	usingPaths       []moduleAliasPath
 }
 
 func joinQualifiedName(namespace string, name string) string {

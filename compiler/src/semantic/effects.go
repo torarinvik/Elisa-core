@@ -393,6 +393,10 @@ func (a *Analyzer) rewriteEffectHandlers(body []ast.Stmt) {
 }
 
 func (a *Analyzer) rewriteEffectValue(value reflect.Value, context effectRewriteContext) {
+	a.rewriteEffectTree(nil, value, context)
+}
+
+func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value, context effectRewriteContext) {
 	if !value.IsValid() {
 		return
 	}
@@ -400,7 +404,7 @@ func (a *Analyzer) rewriteEffectValue(value reflect.Value, context effectRewrite
 		if value.IsNil() {
 			return
 		}
-		a.rewriteEffectValue(value.Elem(), context)
+		a.rewriteEffectTree(plan, value.Elem(), context)
 		return
 	}
 	if value.Kind() == reflect.Ptr {
@@ -415,7 +419,7 @@ func (a *Analyzer) rewriteEffectValue(value reflect.Value, context effectRewrite
 				// once at the start of the block. Reusing the original expression in
 				// every direct operation call would duplicate side effects and could
 				// duplicate moves/borrows.
-				a.rewriteEffectValue(reflect.ValueOf(node.HandlerArgs), context)
+				a.rewriteEffectTree(plan, reflect.ValueOf(node.HandlerArgs), context)
 				next := context
 				captureDecls := make([]ast.Stmt, 0, len(node.HandlerArgs))
 				captureArgs := make([]ast.Expr, 0, len(node.HandlerArgs))
@@ -441,28 +445,31 @@ func (a *Analyzer) rewriteEffectValue(value reflect.Value, context effectRewrite
 					}
 				}
 				body := node.Body
-				a.rewriteEffectValue(reflect.ValueOf(body), next)
+				a.rewriteEffectTree(plan, reflect.ValueOf(body), next)
 				if len(captureDecls) != 0 {
 					node.Body = append(captureDecls, body...)
 				}
 				return
 			case *ast.CallExpr:
+				if plan != nil {
+					plan.bind(a, node, context)
+				}
 				a.rewriteEffectCall(node, context)
 			}
 		}
-		a.rewriteEffectValue(value.Elem(), context)
+		a.rewriteEffectTree(plan, value.Elem(), context)
 		return
 	}
 	switch value.Kind() {
 	case reflect.Slice, reflect.Array:
 		for i := 0; i < value.Len(); i++ {
-			a.rewriteEffectValue(value.Index(i), context)
+			a.rewriteEffectTree(plan, value.Index(i), context)
 		}
 	case reflect.Struct:
 		for _, i := range syntaxWalkFields(value.Type()) {
 			field := value.Field(i)
 			if field.CanInterface() {
-				a.rewriteEffectValue(field, context)
+				a.rewriteEffectTree(plan, field, context)
 			}
 		}
 	}

@@ -93,6 +93,17 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 	// be rejected as a dangling write).
 	permRoots := collectProgramLifetimeRoots(decls)
 	funcByName := map[string]*ast.FuncDecl{}
+	// A specialized effect helper forwards its captured references to the
+	// hidden operation symbol. Its source method name is not unique.
+	for _, handler := range a.effectHandlers {
+		for _, member := range handler.Decl.Members {
+			if fn, ok := member.(*ast.FuncDecl); ok {
+				if symbol := handler.MethodSymbols[fn.Name]; symbol != "" {
+					funcByName[symbol] = fn
+				}
+			}
+		}
+	}
 	var inferable []*ast.FuncDecl
 	for _, fn := range cands {
 		if fn == nil {
