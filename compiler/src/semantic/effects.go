@@ -171,14 +171,6 @@ func handlerReturnIsVoid(typ ast.TypeExpr) bool {
 	}
 }
 
-func isResumeCallExpr(expr ast.Expr) bool {
-	call, ok := expr.(*ast.CallExpr)
-	if !ok || call == nil || len(call.Args) != 0 {
-		return false
-	}
-	return isResumeCallName(call)
-}
-
 func isResumeCallName(call *ast.CallExpr) bool {
 	if call == nil {
 		return false
@@ -187,9 +179,23 @@ func isResumeCallName(call *ast.CallExpr) bool {
 	return ok && ident != nil && ident.Name == "resume"
 }
 
-func isResumeStmt(stmt ast.Stmt) bool {
-	exprStmt, ok := stmt.(*ast.ExprStmt)
-	return ok && exprStmt != nil && isResumeCallExpr(exprStmt.Expr)
+// The immediate handler's caller already holds the continuation. Return
+// its reply through ordinary type, effect and ownership checking.
+func tailResume(stmt ast.Stmt) (*ast.ReturnStmt, bool) {
+	expr, ok := stmt.(*ast.ExprStmt)
+	if !ok || expr == nil {
+		return nil, false
+	}
+	call, ok := expr.Expr.(*ast.CallExpr)
+	if !ok || !isResumeCallName(call) || call.HasArgForward || len(call.Args) > 1 ||
+		(len(call.ArgNames) > 0 && call.ArgNames[0] != "") {
+		return nil, false
+	}
+	result := &ast.ReturnStmt{Position: stmt.Pos()}
+	if len(call.Args) == 1 {
+		result.Value = call.Args[0]
+	}
+	return result, true
 }
 
 // countResumeCalls is used only while validating handler declarations. It is
@@ -238,8 +244,8 @@ func countResumeCalls(value reflect.Value) int {
 }
 
 // validateAndLowerHandlerResumptions implements the entire resumable portion
-// of static handlers. The only supported shape is a single final `resume()` in
-// a void operation. Since the caller continues immediately after the direct
+// of static handlers. The final statement is `resume(value)` for a reply or
+// `resume()` for a void operation. Since the caller continues immediately after the direct
 // handler call, that marker lowers to an ordinary return and has zero runtime
 // overhead. Anything that could require saving, copying, or dynamically
 // invoking a continuation is rejected here.
@@ -256,19 +262,18 @@ func (a *Analyzer) validateAndLowerHandlerResumptions(handler *EffectHandler) {
 		if resumeCount == 0 {
 			continue
 		}
-		tail := len(fn.Body) != 0 && isResumeStmt(fn.Body[len(fn.Body)-1])
+		last := len(fn.Body) - 1
+		reply, tail := tailResume(fn.Body[last])
 		if resumeCount != 1 || !tail {
-			a.errorf(fn.Pos(), "zero-overhead handler resume in %q must be exactly one final resume() statement; resumability is inferred from this shape", fn.Name)
+			a.errorf(fn.Pos(), "zero-overhead handler resume in %q must be exactly one final resume() statement or resume(value) for a non-void operation", fn.Name)
+			continue
 		}
-		if !handlerReturnIsVoid(fn.ReturnType) {
-			a.errorf(fn.Pos(), "zero-overhead handler resume in %q requires a void operation", fn.Name)
+		if handlerReturnIsVoid(fn.ReturnType) && reply.Value != nil {
+			a.errorf(fn.Pos(), "void handler operation %q requires resume() without a reply", fn.Name)
+		} else if !handlerReturnIsVoid(fn.ReturnType) && reply.Value == nil {
+			a.errorf(fn.Pos(), "resume() in %q requires a void operation; supply resume(value)", fn.Name)
 		}
-		// Erase the marker even after a mode error when it is in the one
-		// syntactic position that has unambiguous tail semantics. This avoids
-		// cascading undefined-name errors while preserving the real diagnostic.
-		if tail {
-			fn.Body[len(fn.Body)-1] = &ast.ReturnStmt{Position: fn.Body[len(fn.Body)-1].Pos()}
-		}
+		fn.Body[last] = reply
 	}
 }
 

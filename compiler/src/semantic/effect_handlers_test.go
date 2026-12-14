@@ -201,3 +201,31 @@ def main() -> void:
 		}
 	}
 }
+
+func TestImmediateReply(t *testing.T) {
+	const source = `
+effect Ask:
+    def get() -> i64
+
+handler static Answer() for Ask:
+    def get() -> i64:
+        resume(40 + 2)
+
+def main() -> i64:
+    can Ask with Answer:
+        return Ask.get()
+`
+	result := analyzeFunctionAnalysisTestSource(t, "reply.elisa", source)
+	if errs := result.Errors(); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, bad := range []string{"resume(true)", "resume()", "resume(1, 2)", "resume(resume(1))", "resume(x: 1)", "resume(1)\n        resume(2)"} {
+		t.Run(bad, func(t *testing.T) {
+			invalid := strings.Replace(source, "resume(40 + 2)", bad, 1)
+			result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "bad_reply.elisa", invalid)
+			if len(result.Errors()) == 0 {
+				t.Fatal("accepted invalid reply")
+			}
+		})
+	}
+}
