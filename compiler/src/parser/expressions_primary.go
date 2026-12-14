@@ -272,12 +272,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 			p.errorf("the tree `fold … as … into …` expression has been removed (docs/81); use a recursive function with `match` over the `enum … is` hierarchy")
 			return p.parseExprAfterRemovedPrefixKeyword()
 		}
-		// Contextual `get` prefix: the optional analog of `try`. Recognized only
-		// when immediately followed by an identifier (the start of the operand),
-		// so call sites like `get(x)`, method calls `x.get(i)`, indexing `get[i]`,
-		// and bare `get` identifiers are left untouched. A trailing `else` is
-		// folded into the GetExpr at parseExpr, mirroring TryExpr.
-		if p.cur().Text == "get" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT {
+		if p.cur().Text == "get" && p.getKeywordAhead() {
 			pos := p.cur().Pos
 			p.advance()
 			value := p.parseOr()
@@ -394,4 +389,31 @@ func (p *Parser) parsePrimary() ast.Expr {
 		tok := p.advance()
 		return &ast.Ident{Position: tok.Pos, Name: "<error>"}
 	}
+}
+
+// Match Stage1's get_keyword_ahead. Only a following recovery clause
+// distinguishes a parenthesized optional operand from a call to get.
+func (p *Parser) getKeywordAhead() bool {
+	start := p.pos + 1
+	if !p.hasToken(start) {
+		return false
+	}
+	if p.tokenAt(start).Kind != lexer.TOKEN_LPAREN {
+		return p.tokenAt(start).Kind == lexer.TOKEN_IDENT
+	}
+	depth := 0
+	for i := start; p.hasToken(i); i++ {
+		switch p.tokenAt(i).Kind {
+		case lexer.TOKEN_LPAREN:
+			depth++
+		case lexer.TOKEN_RPAREN:
+			depth--
+			if depth == 0 {
+				return p.hasToken(i+1) && p.tokenAt(i+1).Kind == lexer.TOKEN_ELSE
+			}
+		case lexer.TOKEN_EOF:
+			return false
+		}
+	}
+	return false
 }

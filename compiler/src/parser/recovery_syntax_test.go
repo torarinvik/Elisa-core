@@ -158,3 +158,23 @@ def total(values: darray[i64?]) -> i64:
 		}
 	}
 }
+
+func TestParenthesizedGetRecovery(t *testing.T) {
+	file, errs := parseSourceFile(t, `
+def unpack(x: i64?) -> i64:
+    return get (identity(x)) else 0
+
+def ordinary(x: i64) -> i64:
+    return get(x)
+`)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	value := func(i int) ast.Expr { return file.Decls[i].(*ast.FuncDecl).Body[0].(*ast.ReturnStmt).Value }
+	if get, ok := value(0).(*ast.GetExpr); !ok || get.Recovery == nil {
+		t.Fatalf("expected get with recovery, got %#v", value(0))
+	}
+	if _, ok := value(1).(*ast.CallExpr); !ok {
+		t.Fatalf("expected ordinary call, got %T", value(1))
+	}
+}
