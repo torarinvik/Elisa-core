@@ -132,3 +132,25 @@ def main() -> i32:
 `
 	analyzeTreeTestSource(t, "linear_exit_leak_neg.elisa", neg)
 }
+
+func TestPrivateLinearDiscard(t *testing.T) {
+	const owner = `module Handles:
+    public:
+        linear struct Ticket[T]:
+            private:
+                value: T
+        def release(ticket: Ticket[i64]) -> void:
+            _ = move ticket
+`
+	analyzeTreeTestSource(t, "release.elisa", owner+`
+def consume(ticket: Handles::Ticket[i64]) -> void:
+    Handles::release(move ticket)
+`)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "discard.elisa", owner+`
+def abandon(ticket: Handles::Ticket[i64]) -> void:
+    _ = move ticket
+`)
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, "cannot discard a linear value with private fields") {
+		t.Fatalf("missing discard diagnostic: %s", errors)
+	}
+}

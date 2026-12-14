@@ -68,3 +68,22 @@ func (a *Analyzer) checkPrivateZeroedType(t Type, pos lexer.Pos, seen map[Type]b
 		}
 	}
 }
+
+// Discarding a linear owner ends the obligation without calling any cleanup.
+// Only code allowed to dismantle its private representation can do that.
+func (a *Analyzer) checkPrivateLinearDiscard(t Type, pos lexer.Pos) {
+	st := plainStructValueType(StripAggregateStateType(t))
+	if st == nil || st.Decl == nil || !st.Affine || st.Droppable {
+		return
+	}
+	owner := st.Namespace
+	if a.currentNamespace == owner || (owner != "" && strings.HasPrefix(a.currentNamespace, owner+".")) {
+		return
+	}
+	for _, field := range st.Decl.Fields {
+		if field.Private {
+			a.errorf(pos, "cannot discard a linear value with private fields outside module %q; transfer it to a consuming function", owner)
+			return
+		}
+	}
+}

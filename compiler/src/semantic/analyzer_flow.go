@@ -584,6 +584,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		if isUnhandledErrorUnionType(valueType) {
 			a.errorf(n.Pos(), "error union result must be handled with `try`, `match`, or `catch`; discarding it with `_ =` swallows the error")
 		}
+		a.checkPrivateLinearDiscard(valueType, n.Pos())
 		a.consumeAffineValueExpr(n.Value, valueType, "discard")
 	}
 }
