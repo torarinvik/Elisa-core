@@ -114,3 +114,31 @@ def f() -> u8:
     return data[0]
 `, AnalyzeOptions{})
 }
+
+func TestSpecializedViewRetainsAccessAndBounds(t *testing.T) {
+	a := new(Analyzer)
+	element := &TypeParamType{Name: "Item"}
+	for _, writable := range []bool{false, true} {
+		original := &ViewType{Elem: &TypeParamType{Name: "T"}, Mutable: writable, Begin: "lo", End: "hi", Region: "r", SurfaceName: "view"}
+		got := a.substituteType(original, map[string]Type{"T": element}, nil, map[string]string{"r": "caller"}, nil).(*ViewType)
+		if got.Elem != element || got.Mutable != writable || got.Region != "caller" || got.Begin != "lo" || got.End != "hi" || original.Region != "r" || original.Elem == element {
+			t.Fatalf("substituting view changed its access, bounds or template: %+v -> %+v", original, got)
+		}
+	}
+}
+
+func TestViewAccessCannotBeWidenedByGenericCall(t *testing.T) {
+	const source = `def fill[T](target: mutable view[T], value: T) -> void:
+    target[0] <- value
+
+def run() -> void:
+    values: i64[2] = []
+    borrowed: view[i64] = values[0:2]
+    fill[i64](values[0:2], 1)
+    fill[i64](borrowed, 2)
+`
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "view_access.elisa", source, AnalyzeOptions{})
+	if all := allDiagnostics(result); strings.Count(all, "expects mutable view[i64], got view[i64]") != 2 {
+		t.Fatalf("expected rejection of both read-only arguments, got %s", all)
+	}
+}

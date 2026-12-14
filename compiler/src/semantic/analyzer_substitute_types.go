@@ -135,7 +135,9 @@ func (a *Analyzer) substituteTypeWithDepth(t Type, bindings map[string]Type, sha
 		if bound, ok := regionBindings[n.Region]; ok {
 			viewRegion = bound
 		}
-		return &ViewType{Elem: elem, Begin: n.Begin, End: n.End, SurfaceName: n.SurfaceName, Region: viewRegion}
+		view := *n
+		view.Elem, view.Region = elem, viewRegion
+		return &view
 	case *CStrType:
 		dstrRegion := n.Region
 		if bound, ok := regionBindings[n.Region]; ok {

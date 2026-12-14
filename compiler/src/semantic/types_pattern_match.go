@@ -80,7 +80,7 @@ func matchTypePattern(pattern, actual Type) bool {
 		return ok && matchTypePattern(p.Elem, a.Elem) && shapeMatchesPattern(p.Shape, a.Shape)
 	case *ViewType:
 		a, ok := actual.(*ViewType)
-		return ok && matchTypePattern(p.Elem, a.Elem)
+		return ok && (!p.Mutable || a.Mutable) && matchTypePattern(p.Elem, a.Elem)
 	case *CStrType:
 		a, ok := actual.(*CStrType)
 		return ok && shapeMatchesPattern(p.Shape, a.Shape)

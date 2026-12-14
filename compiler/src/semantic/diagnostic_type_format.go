@@ -118,6 +118,9 @@ func diagnosticTypeString(t Type) string {
 		if tt == nil || tt.Elem == nil {
 			return "<invalid-view>"
 		}
+		if tt.Mutable {
+			return fmt.Sprintf("mutable view[%s]", diagnosticTypeString(tt.Elem))
+		}
 		return fmt.Sprintf("view[%s]", diagnosticTypeString(tt.Elem))
 	case *StoreRowsViewType:
 		if tt == nil || tt.Store == nil {

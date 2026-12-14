@@ -214,7 +214,7 @@ func SameType(a, b Type) bool {
 		return ok && SameType(ta.Elem, tb.Elem) && SameShape(ta.Shape, tb.Shape)
 	case *ViewType:
 		tb, ok := b.(*ViewType)
-		return ok && SameType(ta.Elem, tb.Elem)
+		return ok && ta.Mutable == tb.Mutable && SameType(ta.Elem, tb.Elem)
 	case *StoreRowsViewType:
 		tb, ok := b.(*StoreRowsViewType)
 		return ok && SameType(ta.Store, tb.Store)

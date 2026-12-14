@@ -226,7 +226,11 @@ func appendTypeIDKey(b *bytes.Buffer, t Type, active *typeIDActive, nextCycleID 
 			return false
 		}
 	case *ViewType:
-		appendKeyTag(b, "darrayview")
+		if tt.Mutable {
+			appendKeyTag(b, "mutable-darrayview")
+		} else {
+			appendKeyTag(b, "darrayview")
+		}
 		if !appendTypeIDKey(b, tt.Elem, active, nextCycleID) {
 			return false
 		}

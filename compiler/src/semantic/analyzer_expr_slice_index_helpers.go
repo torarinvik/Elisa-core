@@ -142,13 +142,13 @@ func (a *Analyzer) analyzeSliceExpr(expr *ast.SliceExpr) Type {
 	}
 	if array, ok := objType.(*ArrayType); ok {
 		a.checkConstantArraySliceBounds(array, expr.Start, expr.End)
-		return &ViewType{Elem: array.Elem, Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "view"}
+		return &ViewType{Elem: array.Elem, Mutable: a.sliceSourceWritable(expr.Object), Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "view"}
 	}
 	if view, ok := objType.(*DArrayType); ok {
-		return &ViewType{Elem: view.Elem, Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "view", Region: view.Region}
+		return &ViewType{Elem: view.Elem, Mutable: a.sliceSourceWritable(expr.Object), Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "view", Region: view.Region}
 	}
 	if view, ok := objType.(*ViewType); ok {
-		return &ViewType{Elem: view.Elem, Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: view.SurfaceName, Region: view.Region}
+		return &ViewType{Elem: view.Elem, Mutable: view.Mutable, Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: view.SurfaceName, Region: view.Region}
 	}
 	if storeType, ok := objType.(*PackedEnumStoreType); ok && storeType.Enum != nil {
 		return &ViewType{Elem: storeType.Enum, Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "packedview"}

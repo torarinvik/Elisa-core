@@ -273,6 +273,18 @@ func (a *Analyzer) sliceSourceWritable(source ast.Expr) bool {
 	if a == nil || source == nil {
 		return false
 	}
+	// Unlike an assignment target, a slice carries its capability out of
+	// this expression. Check the binding before exporting write access.
+	if id, ok := stripMutationTargetExpr(source).(*ast.Ident); ok && a.currentScope != nil {
+		if sym, found := a.currentScope.Lookup(id.Name); found {
+			switch t := sym.Type.(type) {
+			case *ArrayType, *DArrayType:
+				return sym.Mutable
+			case *ViewType:
+				return t.Mutable
+			}
+		}
+	}
 	return a.mutationPathWritable(source)
 }
 
