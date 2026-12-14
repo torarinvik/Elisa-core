@@ -23,6 +23,17 @@ func (a *Analyzer) inferIterLoopItemOptimizationFacts(sourceExpr ast.Expr, sourc
 	return OptimizationFacts{}, false
 }
 
+// A bare literal iterates as a NUL-terminated string, as in Stage1.
+// Only literal storage is known terminated. Never infer a length from
+// an arbitrary static byte reference.
+func (a *Analyzer) analyzeIterableSource(source ast.Expr) Type {
+	if _, literal := stripParenExpr(source).(*ast.StringLit); literal {
+		typ, _ := a.analyzeContextualStringValueExpr(source, &CStrType{Shape: &WildcardShape{}, SurfaceName: "cstr"})
+		return typ
+	}
+	return a.analyzeExpr(source)
+}
+
 func (a *Analyzer) resolveIterLoopSourceInfo(sourceExpr ast.Expr, sourceType Type) (iterLoopSourceInfo, bool) {
 	if sourceType == nil {
 		return iterLoopSourceInfo{}, false
@@ -195,7 +206,7 @@ func (a *Analyzer) bindIterLoopPattern(scope *Scope, pattern ast.MoveBindPattern
 }
 
 func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
-	sourceType := a.analyzeExpr(stmt.Source)
+	sourceType := a.analyzeIterableSource(stmt.Source)
 	info, ok := a.resolveIterLoopSourceInfo(stmt.Source, sourceType)
 	if !ok {
 		if !IsInvalidType(sourceType) {

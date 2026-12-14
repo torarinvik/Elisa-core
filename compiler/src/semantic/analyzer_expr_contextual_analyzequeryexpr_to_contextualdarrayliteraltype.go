@@ -10,7 +10,7 @@ func (a *Analyzer) analyzeQueryExpr(expr *ast.QueryExpr, expected Type) Type {
 		return invalidType
 	}
 	expectedDArray, useExpectedDArray := contextualDArrayLiteralType(expected)
-	sourceType := a.analyzeExpr(expr.Source)
+	sourceType := a.analyzeIterableSource(expr.Source)
 	info, ok := a.resolveIterLoopSourceInfo(expr.Source, sourceType)
 	if !ok {
 		a.errorf(expr.Source.Pos(), "query expression currently requires an array, dynamic array, view, store.rows(), frozen tree row view, string-like iterable, ChunksExactView, source.enumerate(), children(node), or a projected tree attribute sequence, got %s", sourceType)

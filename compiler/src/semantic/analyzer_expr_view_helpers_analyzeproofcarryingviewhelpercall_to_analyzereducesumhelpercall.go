@@ -45,7 +45,7 @@ func (a *Analyzer) analyzeIterableBoolAggregateHelperCall(expr *ast.CallExpr, he
 		}
 		return invalidType
 	}
-	sourceType := a.analyzeExpr(expr.Args[0])
+	sourceType := a.analyzeIterableSource(expr.Args[0])
 	info, ok := a.resolveIterLoopSourceInfo(expr.Args[0], sourceType)
 	if !ok {
 		a.errorf(expr.Args[0].Pos(), "%s expects an iterable source, got %s", helperName, sourceType)
@@ -66,7 +66,7 @@ func (a *Analyzer) analyzeEnumerateHelperCall(expr *ast.CallExpr) Type {
 		}
 		return invalidType
 	}
-	sourceType := a.analyzeExpr(expr.Args[0])
+	sourceType := a.analyzeIterableSource(expr.Args[0])
 	info, ok := a.resolveIterLoopSourceInfo(expr.Args[0], sourceType)
 	if !ok {
 		a.errorf(expr.Args[0].Pos(), "enumerate expects an iterable source, got %s", sourceType)

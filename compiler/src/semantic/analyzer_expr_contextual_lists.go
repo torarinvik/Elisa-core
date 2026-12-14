@@ -243,7 +243,7 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		loopSym := &Symbol{Name: expr.Name, Kind: SymbolLocal, Type: itemType, Node: expr, Mutable: false}
 		a.defineLocalInScope(loopScope, loopSym, expr.Pos())
 	} else {
-		sourceType := a.analyzeExpr(expr.Source)
+		sourceType := a.analyzeIterableSource(expr.Source)
 		info, ok := a.resolveIterLoopSourceInfo(expr.Source, sourceType)
 		if !ok {
 			if !IsInvalidType(sourceType) {

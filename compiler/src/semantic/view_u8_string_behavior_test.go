@@ -38,3 +38,11 @@ def has_prefix(source: view[u8]) -> bool:
     return source[0:5] == "hello"
 `)
 }
+
+func TestLiteralIterationUsesStringContext(t *testing.T) {
+	analyzeTreeTestSource(t, "literal_iteration.elisa", `
+def total() -> i64:
+    for byte in ("AB") |sum: mutable i64 = 0| -> sum:
+        sum += byte.i64()
+`)
+}
