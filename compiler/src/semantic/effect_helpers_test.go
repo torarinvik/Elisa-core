@@ -104,3 +104,24 @@ def main() -> i64:
     return both(3, 8) + both(10, 4)
 `)
 }
+
+const unusedEffectHelper = `
+effect Ask:
+    def read(key: i64) -> i64
+def unused() -> i64 can[Ask]:
+    return Ask.read(1)
+def main() -> i64:
+    return 0
+`
+
+func TestEffectUnusedHelperChecksSignature(t *testing.T) {
+	result := analyzeTreeTestSource(t, "unused.elisa", unusedEffectHelper)
+	if result.LoweredFile == nil || len(result.LoweredFile.Decls) != 2 {
+		t.Fatal("unused operation or helper leaked into emitted program")
+	}
+	bad := strings.Replace(unusedEffectHelper, "Ask.read(1)", "Ask.read()", 1)
+	result = analyzeTreeTestSourceWithSemanticErrors(t, "invalid_unused.elisa", bad)
+	if all := strings.Join(result.Errors(), "\n"); strings.Contains(all, "requires an installed handler") || !strings.Contains(all, "argument") {
+		t.Fatal(all)
+	}
+}

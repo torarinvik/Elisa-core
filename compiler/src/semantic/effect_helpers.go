@@ -17,6 +17,7 @@ type effectHelperPlan struct {
 	counts    map[string]int
 	current   *ast.FuncDecl
 	locals    map[string]bool
+	checking  bool
 	generated []scopedDecl
 	scopes    map[*ast.FuncDecl]scopedDecl
 }
@@ -35,7 +36,7 @@ func helperIdent(call *ast.CallExpr) *ast.Ident {
 // Only specialize helpers which actually depend on an abstract operation.
 // Permission annotations alone do not imply an installed handler.
 func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (*ast.File, []scopedDecl) {
-	if len(a.effectHandlers) == 0 {
+	if len(a.staticInterfaces) == 0 {
 		return nil, nil
 	}
 	plan := &effectHelperPlan{
@@ -59,7 +60,7 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 				effects[ref.Name] = true
 			}
 		}
-		if len(effects) == 0 {
+		if len(effects) == 0 || (s.Namespace == "" && fn.Name == "main") {
 			continue
 		}
 		plan.scopes[fn] = s
@@ -108,6 +109,7 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 		})
 		decls[i].effectsRewritten = true
 	}
+	plan.checkUnused(a, decls)
 	if len(plan.generated) == 0 {
 		return nil, nil
 	}
@@ -242,7 +244,13 @@ func (p *effectHelperPlan) instantiate(a *Analyzer, fn *ast.FuncDecl, name strin
 	clone.Params = append(params, clone.Params...)
 	s := p.scopes[fn]
 	s.Decl, s.effectsRewritten = clone, true
-	p.used[fn] = append(p.used[fn], clone)
+	if !p.checking {
+		p.used[fn] = append(p.used[fn], clone)
+	} else if p.used[fn] == nil {
+		// A non-nil empty replacement removes the abstract template
+		// without emitting a body for the checker-only specialization.
+		p.used[fn] = []ast.Decl{}
+	}
 	previous, locals := p.current, p.locals
 	p.current, p.locals = clone, nil
 	defer func() { p.current, p.locals = previous, locals }()
@@ -280,4 +288,55 @@ func (p *effectHelperPlan) replaceTemplates(decls []ast.Decl) []ast.Decl {
 		out = append(out, d)
 	}
 	return out
+}
+
+// Check otherwise unreachable helpers against the declared operation types.
+// These declarations exist only in the semantic pass. Neither the abstract
+// signatures nor their callers are emitted or available to source code.
+// Root calls have already been resolved, so a missing installation at an
+// executable call site cannot be satisfied by this context.
+func (p *effectHelperPlan) checkUnused(a *Analyzer, decls []scopedDecl) {
+	p.checking = true
+	abstract := map[string]*EffectHandler{}
+	for _, s := range decls {
+		fn, ok := s.Decl.(*ast.FuncDecl)
+		if !ok || p.used[fn] != nil {
+			continue
+		}
+		name := joinQualifiedName(s.Namespace, fn.Name)
+		if p.templates[name] != fn {
+			continue
+		}
+		var ctx effectRewriteContext
+		for _, ref := range fn.Permissions {
+			perm := a.permissions[ref.Name]
+			if perm == nil || !perm.Abstract || perm.Effect == nil || len(perm.Effect.GenericParams) != 0 {
+				continue
+			}
+			h := abstract[ref.Name]
+			if h == nil {
+				h = &EffectHandler{Name: "$abstract$" + ref.Name, EffectName: ref.Name, Decl: &ast.ImplDecl{HandlerEffect: &ast.NamedType{Name: ref.Name}}, MethodSymbols: map[string]string{}}
+				for _, member := range perm.Effect.Members {
+					op, ok := member.(*ast.ExternFuncDecl)
+					if !ok {
+						continue
+					}
+					signature := *op
+					signature.Name = h.Name + "$" + op.Name
+					h.MethodSymbols[op.Name] = signature.Name
+					p.generated = append(p.generated, scopedDecl{Decl: &signature, Private: true})
+				}
+				abstract[ref.Name] = h
+			}
+			parent := ctx
+			ctx = effectRewriteContext{handler: h, parent: &parent}
+		}
+		if ctx.handler == nil {
+			continue
+		}
+		p.current, p.locals = fn, map[string]bool{}
+		a.withResolutionContext(s.Namespace, s.Usings, func() {
+			p.bind(a, &ast.CallExpr{Position: fn.Pos(), Func: &ast.Ident{Position: fn.Pos(), Name: name}}, ctx)
+		})
+	}
 }
