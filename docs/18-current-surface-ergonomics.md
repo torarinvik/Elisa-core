@@ -928,6 +928,7 @@ Current rules:
 - explicit-subject pattern filters are accepted as an equivalent readability form, as in `where item is Expr.Int(value): value > 0`; they lower to the same typed narrowing as the shorter pattern filter
 - multi-bind queries and `enumerate()` filters may name the narrowed subject explicitly, as in `index, item ... where item is Expr.Int(value)`; the subject must be one of the query binders
 - `count name in source where predicate` returns `usize`
+- `any`, `all` and `count` also query a numeric range with a boolean `where` condition, as in `count divisor in 1..=value where value % divisor == 0`; the range takes `..<`, `..=` or `..>` and no step, and the binder has the range's integer type. The other query kinds have no range form
 - the source uses ordinary iterable expression lowering, such as arrays, dynamic arrays, views, strings, `rows()`, `source.enumerate()`, and tree child views
 - numeric range-loop headers such as `0..<n` are for numeric/index-only loops, explicit bounds or strides, and cases where no iterable source exists; they are not the idiomatic spelling for ordinary collection traversal
 - reverse traversal should use the iterable source form `rev(source)`, for example `for item in rev(items):`
