@@ -1,5 +1,5 @@
-# `any` and `all` over numeric ranges: empty, one-element and many-element ranges in every
-# direction, and a query nested in another query's condition.
+# `any`, `all` and `count` over numeric ranges: empty, one-element and many-element ranges in
+# every direction, and a query nested in another query's condition.
 
 def is_square(value: i64) -> bool:
     any root in 0..=value where root * root == value
@@ -9,6 +9,9 @@ def has_pair_sum(values: darray[i64], target: i64) -> bool:
 
 def all_distinct(values: darray[i64]) -> bool:
     all first in 0..<values.count where (all second in 0..<first where values[first] != values[second])
+
+def count_divisors(value: i64) -> usize:
+    count divisor in 1..=value where value % divisor == 0
 
 @test
 def range_query_smoke() -> void:
@@ -32,3 +35,9 @@ def range_query_smoke() -> void:
         panic("3 + 7 is missing, 1 + 9 is present") if not has_pair_sum(values, 10)
         panic("no pair sums to 100") if has_pair_sum(values, 100)
         panic("the values are distinct") if not all_distinct(values)
+        panic("count over an empty range is 0") if (count index in 0..<empty where true) != 0
+        panic("count sees the even values below 10") if (count index in 0..<many where index % 2 == 0) != 5
+        panic("count reaches an inclusive end") if (count index in 0..=many where index == 10) != 1
+        panic("count counts down a descending range") if (count index in many..>0 where index > 5) != 5
+        panic("12 has six divisors") if count_divisors(12) != 6
+        panic("count nests inside any") if not (any first in 0..<many where (count second in 0..<first where true) == 3)

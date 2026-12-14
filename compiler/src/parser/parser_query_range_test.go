@@ -51,6 +51,24 @@ func TestParseRangeQueryLowersToCountingLoop(t *testing.T) {
 	}
 }
 
+func TestParseRangeCountLowersToTallyLoop(t *testing.T) {
+	file, errs := parseSourceFile(t, "def probe(limit: i64) -> usize:\n    return count index in 0..<limit where index % 2 == 0\n")
+	if len(errs) != 0 {
+		t.Fatalf("unexpected parser errors: %v", errs)
+	}
+	ret := firstBodyStmtThroughAutoRegion(t, file.Decls[0].(*ast.FuncDecl)).(*ast.ReturnStmt)
+	block := ret.Value.(*ast.ExprBlock)
+	declaration := block.Stmts[0].(*ast.VarDeclStmt)
+	if declaration.Type.(*ast.NamedType).Name != "usize" {
+		t.Fatalf("expected a usize tally, got %#v", declaration.Type)
+	}
+	loop := rangeQueryLoop(t, ret.Value)
+	tally := loop.Body[0].(*ast.IfStmt).Then[0]
+	if _, ok := tally.(*ast.AugAssignStmt); !ok || loop.Name != "index" {
+		t.Fatalf("expected `index` to drive a `+=` tally, got %#v", loop)
+	}
+}
+
 func TestParseNestedRangeQuery(t *testing.T) {
 	file, errs := parseSourceFile(t, "def probe(values: darray[i64]) -> bool:\n    return any first in 0..<values.count where (any second in 0..<first where values[first] == values[second])\n")
 	if len(errs) != 0 {
@@ -69,7 +87,7 @@ func TestParseNestedRangeQuery(t *testing.T) {
 
 func TestParseRangeQueryRejectsFormsWithoutRangeMeaning(t *testing.T) {
 	cases := map[string]string{
-		"count index in 0..<limit where index > 1":  "`count` has no range form",
+		"sum index in 0..<limit where index > 1":    "`sum` has no range form",
 		"any index in 0..<limit..2 where index > 1": "takes no step",
 		"any index in 0..limit where index > 1":     "ambiguous bare `..` range",
 	}

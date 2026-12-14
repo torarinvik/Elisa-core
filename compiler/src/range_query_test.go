@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// range_query_smoke runs `any` and `all` over empty, one-element and many-element ranges in
+// range_query_smoke runs `any`, `all` and `count` over empty, one-element and many-element ranges in
 // every direction, including a query nested in another query's condition.
 func TestRunCLIRangeQuerySmoke(t *testing.T) {
 	t.Parallel()

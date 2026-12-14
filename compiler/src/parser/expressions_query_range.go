@@ -17,13 +17,18 @@ func (p *Parser) peekValueRangeOp() bool {
 	return false
 }
 
-// parseRangeQueryTail parses the rest of `any|all NAME in START ..< END where COND` after
-// START, and lowers it to a counting loop that short-circuits on the first decision:
+// parseRangeQueryTail parses the rest of `any|all|count NAME in START ..< END where COND`
+// after START. `any` and `all` lower to a counting loop that short-circuits on the first
+// decision:
 //
 //	{ result: mutable bool = seed;  for NAME in START ..< END: if decision: result <- !seed; break;  result }
 //
-// `any` seeds false and decides on COND; `all` seeds true and decides on `not COND`. The
-// binder takes the range's integer type exactly as a `for` loop over the same range does.
+// `any` seeds false and decides on COND; `all` seeds true and decides on `not COND`. `count`
+// lowers to a loop that counts the values where COND holds, as a `usize` like every `count`:
+//
+//	{ result: mutable usize = 0;  for NAME in START ..< END: if COND: result += 1;  result }
+//
+// The binder takes the range's integer type exactly as a `for` loop over the same range does.
 // The other query kinds, a step, a pattern filter and extra binders have no range form.
 func (p *Parser) parseRangeQueryTail(pos lexer.Pos, kind ast.QueryExprKind, kindText string, name string, pattern ast.MoveBindPattern, start ast.Expr) ast.Expr {
 	rangeOp, rangePos := p.consumeValueRangeOp()
@@ -35,8 +40,8 @@ func (p *Parser) parseRangeQueryTail(pos lexer.Pos, kind ast.QueryExprKind, kind
 		p.advance()
 		p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
 	}
-	if kind != ast.QueryExprAny && kind != ast.QueryExprAll {
-		p.errorAt(pos, "`%s` has no range form; only `any` and `all` query a numeric range", kindText)
+	if kind != ast.QueryExprAny && kind != ast.QueryExprAll && kind != ast.QueryExprCount {
+		p.errorAt(pos, "`%s` has no range form; only `any`, `all` and `count` query a numeric range", kindText)
 	}
 	if pattern != nil {
 		p.errorAt(pos, "a query over a range binds one name")
@@ -46,18 +51,30 @@ func (p *Parser) parseRangeQueryTail(pos lexer.Pos, kind ast.QueryExprKind, kind
 		p.errorAt(p.cur().Pos, "a query over a range takes a boolean `where` condition, not a pattern")
 	}
 	condition := p.parseExpr()
+	resultName := fmt.Sprintf("__elisa_query_result_%d_%d", pos.Line, pos.Col)
+	result := func() ast.Expr { return &ast.Ident{Position: pos, Name: resultName} }
+	loopOp, loopEnd := ast.HalfOpenRangeLoop(rangeOp, end, rangePos)
+	if kind == ast.QueryExprCount {
+		tally := []ast.Stmt{&ast.AugAssignStmt{Position: pos, Op: lexer.TOKEN_PLUSEQ, Target: result(), Value: &ast.IntLit{Position: pos, Value: "1", Suffix: "usize"}}}
+		loop := &ast.ForStmt{Position: pos, Name: name, Start: start, End: loopEnd, Op: loopOp, Body: []ast.Stmt{&ast.IfStmt{Position: pos, Cond: condition, Then: tally}}}
+		return &ast.ExprBlock{
+			Position: pos,
+			Stmts: []ast.Stmt{
+				&ast.VarDeclStmt{Position: pos, Name: resultName, Mutable: true, Type: &ast.NamedType{Position: pos, Name: "usize"}, Value: &ast.IntLit{Position: pos, Value: "0", Suffix: "usize"}},
+				loop,
+			},
+			Value: result(),
+		}
+	}
 	universal := kind == ast.QueryExprAll
 	decision := condition
 	if universal {
 		decision = &ast.UnaryExpr{Position: pos, Op: lexer.TOKEN_NOT, Operand: condition}
 	}
-	resultName := fmt.Sprintf("__elisa_query_result_%d_%d", pos.Line, pos.Col)
-	result := func() ast.Expr { return &ast.Ident{Position: pos, Name: resultName} }
 	decide := []ast.Stmt{
 		&ast.AssignStmt{Position: pos, Target: result(), Value: &ast.BoolLit{Position: pos, Value: !universal}},
 		&ast.BreakStmt{Position: pos},
 	}
-	loopOp, loopEnd := ast.HalfOpenRangeLoop(rangeOp, end, rangePos)
 	loop := &ast.ForStmt{Position: pos, Name: name, Start: start, End: loopEnd, Op: loopOp, Body: []ast.Stmt{&ast.IfStmt{Position: pos, Cond: decision, Then: decide}}}
 	return &ast.ExprBlock{
 		Position: pos,
