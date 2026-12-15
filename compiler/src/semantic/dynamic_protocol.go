@@ -317,6 +317,8 @@ func dynamicValueType(t Type, seen map[Type]bool) bool {
 	switch value := t.(type) {
 	case *BuiltinType, *BitIntType, *ConstEnumType:
 		return true
+	case *ArrayType:
+		return value.HasConstSize && value.ConstSize >= 0 && dynamicValueType(value.Elem, seen)
 	case *StructType:
 		if value.Affine || value.Resource || value.HasTypestate || value.Store || len(value.GenericParams) > 0 {
 			return false

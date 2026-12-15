@@ -81,7 +81,7 @@ impl Expert for Small:
     def read(self: Self&, state: i32) -> i32:
         state
 struct Wide:
-    first: i32
+    first: i32[2]
     middle: i64
     last: i32
 struct Large:
@@ -89,11 +89,11 @@ struct Large:
 impl Expert for Large:
     type State = Wide
     def start(self: Self&) -> Wide error[Failure]:
-        Wide{first: self.value, middle: 0, last: 5}
+        Wide{first: [self.value, 1], middle: 0, last: 5}
     def advance(self: Self&, previous: Wide) -> Wide:
-        Wide{first: previous.last, middle: 1, last: previous.first + self.value}
+        Wide{first: [previous.last, previous.first[1]], middle: 1, last: previous.first[0] + self.value}
     def read(self: Self&, state: Wide) -> i32:
-        state.first + state.last
+        state.first[0] + state.last + state.first[1]
 
 def run(expert: dyn Expert) -> i32:
     catch expert.start():
@@ -112,7 +112,7 @@ def hidden_dispatch() -> void:
             panic("wrong error")
         if run(dyn Expert(&small)) != 6:
             panic("wrong scalar")
-        if run(dyn Expert(&large)) != 23:
+        if run(dyn Expert(&large)) != 24:
             panic("wrong record")
 `
 	runSingleTestProgramExpectOK(t, "hidden_dispatch", source, "hidden dispatch failed")

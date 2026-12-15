@@ -20,6 +20,15 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			returnType = ft.Return
 		}
 	}
+	// An inline record cannot return a local allocation. A list literal
+	// constructing one of its fixed-array fields does not need a caller arena.
+	valueType := returnType
+	if fallible, ok := returnType.(*ErrorUnionType); ok {
+		valueType = fallible.Value
+	}
+	if _, record := valueType.(*StructType); record && dynamicValueType(returnType, make(map[Type]bool)) {
+		return false
+	}
 	retCarriesRegionStorage := returnType != nil && typeCarriesRegionStorage(returnType)
 	// A fixed array of plain values is returned by value from inline storage, so a list
 	// literal typed by that return type allocates nothing; only its elements could.
