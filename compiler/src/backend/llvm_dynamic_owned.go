@@ -60,3 +60,53 @@ func (s *functionState) emitDynamicDrop(binding scopedCleanupBinding) error {
 	llvm.BuildCall2(s.builder, s.g.hiddenSignature(1), destroy, llvmValueSlicePtr([]llvm.ValueRef{receiver}), 1, &empty)
 	return nil
 }
+
+// The cursor names the current element, which is owned by the iteration
+// binder. An early exit drops only the tail still owned by the drain.
+type protocolDrainCleanup struct {
+	name       string
+	source     llvm.ValueRef
+	sourceType semantic.Type
+	index      llvm.ValueRef
+	count      llvm.ValueRef
+	reversed   bool
+}
+
+func (s *functionState) emitProtocolDrainTail(drain *protocolDrainCleanup) error {
+	if s.currentBlockTerminated() {
+		return nil
+	}
+	word := llvm.TypeOf(drain.count)
+	one := llvm.ConstInt(word, 1, 0)
+	index := llvm.BuildLoad2(s.builder, word, drain.index, cStringFree("drain.index"))
+	start := llvm.BuildAdd(s.builder, index, one, cStringFree("drain.start"))
+	from := llvm.GetInsertBlock(s.builder)
+	head := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drain.tail"))
+	body := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drain.drop"))
+	done := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("drain.done"))
+	llvm.BuildBr(s.builder, head)
+	llvm.PositionBuilderAtEnd(s.builder, head)
+	cursor := llvm.BuildPhi(s.builder, word, cStringFree("drain.cursor"))
+	llvm.AddIncoming(cursor, &start, &from, 1)
+	pending := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), cursor, drain.count, cStringFree("drain.pending"))
+	llvm.BuildCondBr(s.builder, pending, body, done)
+	llvm.PositionBuilderAtEnd(s.builder, body)
+	position := cursor
+	if drain.reversed {
+		last := llvm.BuildSub(s.builder, drain.count, one, cStringFree("drain.last"))
+		position = llvm.BuildSub(s.builder, last, cursor, cStringFree("drain.reverse"))
+	}
+	address, item, err := s.emitIterLoopElementAddress(drain.source, drain.sourceType, position, drain.name)
+	if err != nil {
+		return err
+	}
+	if err := s.emitDynamicDrop(scopedCleanupBinding{ptr: address, typ: item, name: drain.name}); err != nil {
+		return err
+	}
+	next := llvm.BuildAdd(s.builder, cursor, one, cStringFree("drain.next"))
+	latch := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, head)
+	llvm.AddIncoming(cursor, &next, &latch, 1)
+	llvm.PositionBuilderAtEnd(s.builder, done)
+	return nil
+}

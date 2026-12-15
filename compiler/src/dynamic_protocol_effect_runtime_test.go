@@ -405,6 +405,68 @@ def main() -> i32:
 	runResumableProtocolFixture(t, source)
 }
 
+func TestDynamicProtocolCancelsOwningCollectionDrain(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Inspect:
+    def visit(value: i64) -> i64
+
+handler static ContinueRun(stop: bool) for Inspect:
+    def visit(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        if stop:
+            Effects::cancel(move rest)
+            return value
+        Effects::resume(move rest, value + 1)
+
+protocol Reader:
+    def read(self: Self&) -> i64 can Inspect
+
+struct First:
+    log: mutable i64&
+    value: i64
+
+struct Second:
+    log: mutable i64&
+    value: i64
+
+def __drop__(self: First) -> void:
+    self.log[0] <- self.log[0] + 1
+
+def __drop__(self: Second) -> void:
+    self.log[0] <- self.log[0] + 10
+
+impl Reader for First:
+    def read(self: Self&) -> i64 can Inspect:
+        Inspect.visit(self.value)
+
+impl Reader for Second:
+    def read(self: Self&) -> i64 can Inspect:
+        Inspect.visit(self.value)
+
+def run(log: mutable i64&, stop: bool) -> i64:
+    first = First{log: log, value: 29}
+    second = Second{log: log, value: 13}
+    left = dyn Reader(move first)
+    right = dyn Reader(move second)
+    readers: darray[owned dyn Reader] = [move left, move right]
+    can Inspect with ContinueRun(stop):
+        return consume_all(move readers)
+
+def consume_all(readers: darray[owned dyn Reader]) -> i64 can Inspect:
+    for reader in move readers |total: i64 = 0| -> total:
+        total <- total + (reader.read() can Inspect)
+
+def main() -> i32:
+    log: mutable i64 = 0
+    result = run(&log, false)
+    return 1 if result != 44 or log != 11
+    cancelled: mutable i64 = 0
+    code = run(&cancelled, true)
+    0 if code == 29 and cancelled == 11 else 2
+`
+	runResumableProtocolFixture(t, source)
+}
+
 func runResumableProtocolFixture(t *testing.T, source string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resumable_protocol.elisa")

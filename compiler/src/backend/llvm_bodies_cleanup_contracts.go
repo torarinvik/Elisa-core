@@ -23,6 +23,9 @@ func (s *functionState) emitScopedCleanup(binding scopedCleanupBinding) error {
 		// Keep the blocks for next iteration; the function-return arena_free releases them.
 		return s.emitArenaReset(binding.ptr, binding.typ)
 	}
+	if binding.kind == scopedCleanupProtocolDrain {
+		return s.emitProtocolDrainTail(binding.protocolDrain)
+	}
 	if binding.kind == scopedCleanupDrop {
 		// docs/126 D1: run the user's `__drop__` unless the value was moved away.
 		return s.emitConditionalDrop(binding)

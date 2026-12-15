@@ -365,6 +365,18 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	zeroValue := llvm.ConstInt(usizeLLVMType, 0, 0)
 	llvm.BuildStore(s.builder, zeroValue, indexAlloca)
 
+	var drain *protocolDrainCleanup
+	drainItem, _ := iterLoopItemTypeBackend(iterSourceType)
+	if _, dynamic := semantic.DynamicProtocolOf(drainItem); stmt.MovedSource && dynamic {
+		drain = &protocolDrainCleanup{
+			name: sourceName, source: iterSourceAlloca, sourceType: iterSourceType,
+			index: indexAlloca, count: countValue, reversed: stmt.Reverse,
+		}
+		s.scopedCleanups = append(s.scopedCleanups, scopedCleanupBinding{
+			kind: scopedCleanupProtocolDrain, owner: s.scope, protocolDrain: drain,
+		})
+	}
+
 	condBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.cond"))
 	bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.body"))
 	stepBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("iter.step"))
@@ -574,5 +586,9 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 	}
 
 	llvm.PositionBuilderAtEnd(s.builder, exitBB)
+	if drain != nil {
+		s.scopedCleanups = s.scopedCleanups[:len(s.scopedCleanups)-1]
+		return s.emitProtocolDrainTail(drain)
+	}
 	return nil
 }

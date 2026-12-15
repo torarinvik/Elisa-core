@@ -358,6 +358,7 @@ const (
 	// scopedCleanupDrop runs a drop type's `__drop__` destructor at block exit (docs/126 D1),
 	// guarded on the value's live flag so a moved-away value is not dropped twice.
 	scopedCleanupDrop
+	scopedCleanupProtocolDrain
 )
 
 type scopedCleanupBinding struct {
@@ -371,7 +372,8 @@ type scopedCleanupBinding struct {
 	// set at the declaration, cleared by any move, tested before the destructor runs.
 	flagPtr llvm.ValueRef
 	// dropHook is the mangled `__drop__` symbol to call for a scopedCleanupDrop binding.
-	dropHook string
+	dropHook      string
+	protocolDrain *protocolDrainCleanup
 }
 type deferredBodyBinding struct {
 	stmt         *ast.DeferStmt
