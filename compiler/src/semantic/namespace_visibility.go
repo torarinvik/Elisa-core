@@ -429,6 +429,9 @@ func (a *Analyzer) inaccessiblePrivateName(name string) (string, string, bool) {
 			if _, ok := a.namedTypes[candidate]; ok {
 				return blocked, privateOwnerNamespace(blocked), true
 			}
+			if _, ok := a.staticInterfaces[candidate]; ok {
+				return blocked, privateOwnerNamespace(blocked), true
+			}
 			if _, ok := a.globalScope.Lookup(candidate); ok {
 				return blocked, privateOwnerNamespace(blocked), true
 			}

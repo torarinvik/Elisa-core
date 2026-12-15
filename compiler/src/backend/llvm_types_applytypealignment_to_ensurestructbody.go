@@ -214,6 +214,9 @@ func (g *llvmGenerator) lowerType(t semantic.Type) (llvm.TypeRef, error) {
 		}
 		return g.lowerBuiltin("u32")
 	case *semantic.AssociatedTypeProjection:
+		if owner, ok := tt.Receiver.(*semantic.StructType); ok && owner.Dynamic != nil && owner.Dynamic.Hidden {
+			return llvm.PointerTypeInContext(g.context, 0), nil
+		}
 		resolved, err := g.resolveAssociatedTypeProjection(tt)
 		if err != nil {
 			return nil, err

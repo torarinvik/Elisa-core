@@ -92,7 +92,7 @@ func (a *Analyzer) storageViewDependencyForCall(call *ast.CallExpr) (storageView
 			return storageViewDependencyState{}, false
 		}
 		return storageViewDependencyFromSource(call.Args[0])
-	case "readonly", "arena_da_view_slice", "arena_da_view_prefix", "arena_da_view_suffix":
+	case "binary_bytes", "binary_view", "readonly", "arena_da_view_slice", "arena_da_view_prefix", "arena_da_view_suffix":
 		if len(call.Args) == 0 {
 			return storageViewDependencyState{}, false
 		}
@@ -184,7 +184,7 @@ func (a *Analyzer) storageViewDependencyForUserCall(call *ast.CallExpr) (storage
 		if addr, isAddr := arg.(*ast.AddrOfExpr); isAddr && addr != nil && addr.Operand != nil {
 			arg = stripOptimizationParens(addr.Operand)
 		}
-		if !origin.Into {
+		if !origin.Into || a.borrowedScalarField(a.exprType(passed), origin.Suffix) {
 			// The callee returns the argument itself (`idf(x: T&) -> T&: return x`), so the
 			// result borrows whatever the PASSED expression borrows -- for `idf(&buf[0])` an
 			// interior reference into buf's relocatable buffer, not the scalar `buf[0]`.
@@ -372,4 +372,27 @@ func mergeStorageViewDependencies(dependencies ...storageViewDependencyState) (s
 		return storageViewDependencyState{}, false
 	}
 	return merged, true
+}
+
+// A slice of a program-lived scalar reference field borrows the referent,
+// not the record that stores the pointer. Preserve the record's existing
+// dependencies just as for a forwarded reference. Array and other owning
+// fields still require the normal interior-storage checks.
+func (a *Analyzer) borrowedScalarField(t Type, suffix string) bool {
+	if suffix == "" {
+		return false
+	}
+	for _, name := range strings.Split(strings.TrimPrefix(suffix, "."), ".") {
+		record, ok := StripAggregateStateType(stripStorageViewRefs(t)).(*StructType)
+		if !ok || record == nil {
+			return false
+		}
+		field, ok := record.Fields[name]
+		if !ok {
+			return false
+		}
+		t = field.Type
+	}
+	ref, ok := t.(*RefType)
+	return ok && ref != nil && !ref.Mutable && storageViewScalarBindingType(ref.Elem) && a.storageViewBindingIsProgramLived(ref)
 }

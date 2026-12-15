@@ -27,7 +27,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emititerlooppatternbindings_to_emitpoolstmt.go": {
-      "sha256": "8bce4dccbdd842c781b879479bbfb84a7aa7cc664c5583eb69d73cfcc800202b",
+      "sha256": "5cca75b2ab665e80cd079027346d2915b1233f7307e2407d4b17698ec44e4a88",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -52,8 +52,8 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_invertbranchhint_to_emitexpectpatternstmt.go": {
-      "sha256": "8263a23e16105d0bb25e8cb982ca13321545d0d01f8901807c5e9ef03fae1772",
-      "selectors": 4,
+      "sha256": "5ca96ac8a00e3a9b9b1a09dec003e032e28c7af74a00d0b8cf7c4e5b9de778af",
+      "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_optional_match.go": {
@@ -81,6 +81,11 @@
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
+    "llvm_dynamic_hidden.go": {
+      "sha256": "49953a8fe54caa25e541e01785de09a738b20db3275576a2e62bff92387a110b",
+      "selectors": 2,
+      "classification": "reviewed-statement-lambda-or-declaration-branch"
+    },
     "llvm_exprs_catch_guarded.go": {
       "sha256": "d652046c13460b2cdf74a91af8e2f9692800f690f8b4264ceb46fe5bb93a61f4",
       "selectors": 1,
@@ -102,7 +107,7 @@
       "classification": "function-body-wrapper"
     },
     "llvm_lambda.go": {
-      "sha256": "74f4c5af0d99fa391ac6050bf4bd3c011bb1402e83bb71dac6d48ba20f6daf4b",
+      "sha256": "879b98da8a5575daf784f248227a7078075e8641bcb770db62dd47e0cad3d8b3",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

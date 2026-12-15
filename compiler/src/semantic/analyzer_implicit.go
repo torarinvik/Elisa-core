@@ -112,6 +112,10 @@ func (a *Analyzer) resolveImplicitCallArgs(expr *ast.CallExpr, ft *FuncType, bin
 			continue
 		}
 		argExpr, ok := working[name]
+		if ok && argExpr == nil && strings.HasPrefix(name, dynamicEffectArgumentPrefix) {
+			a.errorf(expr.Pos(), "the installed handler for %s cannot supply an operation callback to %q", describeDynamicEffectArgument(name), ft.Name)
+			continue
+		}
 		if !ok || argExpr == nil {
 			if fallback, found := a.lookupSameNameImplicitExpr(name, working); found {
 				argExpr = fallback
@@ -137,12 +141,25 @@ func (a *Analyzer) resolveImplicitCallArgs(expr *ast.CallExpr, ft *FuncType, bin
 				resolved = append(resolved, argExpr)
 				continue
 			} else {
-				a.errorf(expr.Pos(), "missing implicit argument %q for call to %q", name, ft.Name)
+				if strings.HasPrefix(name, dynamicEffectArgumentPrefix) {
+					a.errorf(expr.Pos(), "call to %q requires an installed handler for %s", ft.Name, describeDynamicEffectArgument(name))
+				} else {
+					a.errorf(expr.Pos(), "missing implicit argument %q for call to %q", name, ft.Name)
+				}
 				continue
 			}
 		}
+		// Each call has its own closure and capture analysis.
+		_, effectClosure := argExpr.(*ast.LambdaExpr)
+		effectClosure = effectClosure && strings.HasPrefix(name, dynamicEffectArgumentPrefix)
+		if effectClosure {
+			argExpr = cloneDefaultArgExpr(argExpr)
+		}
 		var actualType Type
 		argExpr, actualType = a.analyzeCallLikeValueExpr(argExpr, expectedType)
+		if effectClosure {
+			a.lambdaInfo[argExpr.(*ast.LambdaExpr)].StackBound = true
+		}
 		if !AssignableTo(expectedType, actualType) {
 			a.errorf(argExpr.Pos(), "implicit argument %q to %q expects %s, got %s", name, ft.Name, expectedType, actualType)
 			a.reportMutableRefArgumentNote(argExpr.Pos(), expectedType, actualType)

@@ -221,6 +221,29 @@ def folded(expr: Expr) -> bool:
 	}
 }
 
+func TestGenerateLLVMIRStaticTypedAccessors(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "typed_accessors.elisa", `struct Pair:
+    left: i64
+    right: bool
+
+static generate:
+    for field in fields(Pair):
+        emit def read_${field.name}(pair: Pair) -> ${field.type_name}:
+            return pair.${field.name}
+
+def check(pair: Pair) -> bool:
+    static assert fields(Pair)[1].type_name == "bool"
+    return read_right(pair) and read_left(pair) > 0
+`)
+	output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "i64 @read_left(") || !strings.Contains(output, "i1 @read_right(") || strings.Contains(output, "@fields(") {
+		t.Fatalf("expected typed accessors without runtime reflection, got:\n%s", output)
+	}
+}
+
 func TestGenerateLLVMIRChecksStaticBlockWithLayoutIntrospection(t *testing.T) {
 	result := parseAndAnalyzeBackendTest(t, "backend_static_block_layout_introspection.elisa", `struct Header layout(c):
     tag: u8

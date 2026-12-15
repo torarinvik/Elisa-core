@@ -181,6 +181,11 @@ func (s *functionState) resolveTypeExpr(expr ast.TypeExpr) (semantic.Type, error
 		}
 		return &semantic.RefType{Elem: elem, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny}, nil
 	case *ast.GenericType:
+		if _, dynamic := ast.DynamicProtocol(n.Name); dynamic {
+			if bound, ok := s.g.semanticReadView().LookupContextualTypeBindings(n); ok {
+				return bound, nil
+			}
+		}
 		if t, ok, err := s.resolveDynamicShapeType(n); ok || err != nil {
 			return t, err
 		}

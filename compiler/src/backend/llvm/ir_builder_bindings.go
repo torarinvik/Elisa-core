@@ -545,3 +545,7 @@ func CalledValue(value ValueRef) ValueRef { return C.LLVMGetCalledValue(value) }
 func NumCallArgs(value ValueRef) Unsigned { return C.LLVMGetNumArgOperands(value) }
 
 func EraseInstruction(value ValueRef) { C.LLVMInstructionEraseFromParent(value) }
+
+func BuildArrayAlloca(builder BuilderRef, typ TypeRef, count ValueRef, name *Char) ValueRef {
+	return C.LLVMBuildArrayAlloca(builder, typ, count, name)
+}

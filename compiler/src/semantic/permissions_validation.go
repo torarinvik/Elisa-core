@@ -299,12 +299,12 @@ func (a *Analyzer) validatePermissionStmt(stmt ast.Stmt, granted map[string]bool
 		a.validatePermissionStmts(n.Body, cloneGrantedPermissionFamilies(granted))
 	case *ast.CanStmt:
 		refs := a.resolvePermissionRefs(n.Permissions, false)
-		refs = a.addHandlerConcretePermissionRefs(n, refs)
+		refs, acknowledgments := a.handlerInstallationGrants(n, refs)
 		if n.SuppressPermissionInference {
 			refs = trustedUnsafePermissionRefs(refs)
 		}
 		if !n.SuppressPermissionInference {
-			a.warnOnRedundantLocalGrant(n.Pos(), "can block", refs, granted)
+			a.warnOnRedundantLocalGrant(n.Pos(), "can block", acknowledgments, granted)
 		}
 		a.validatePermissionStmts(n.Body, a.extendGrantedPermissionRefs(granted, refs))
 	case *ast.SignalStmt:

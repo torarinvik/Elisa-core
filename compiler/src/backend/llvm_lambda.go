@@ -102,7 +102,7 @@ func (s *functionState) emitMallocBytes(byteCount uint64, name string) (llvm.Val
 	return s.buildCall(llvmMallocType, callee, []llvm.ValueRef{sizeValue}, name), nil
 }
 
-func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, name string) (llvm.ValueRef, llvm.TypeRef, error) {
+func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, name string, stackBound bool) (llvm.ValueRef, llvm.TypeRef, error) {
 	if len(captures) == 0 {
 		return nil, nil, nil
 	}
@@ -115,11 +115,7 @@ func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, n
 		fieldTypes = append(fieldTypes, fieldType)
 	}
 	envType := llvm.StructTypeInContext(s.g.context, llvmTypeSlicePtr(fieldTypes), llvm.Unsigned(len(fieldTypes)), 0)
-	envBytes, err := s.g.abiSizeOfLLVMType(envType)
-	if err != nil {
-		return nil, nil, err
-	}
-	envPtr, err := s.emitMallocBytes(envBytes, name+".env")
+	envPtr, err := s.allocateLambdaStorage(envType, name+".env", stackBound)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,6 +128,27 @@ func (s *functionState) emitLambdaEnvironment(captures []lambdaCaptureBinding, n
 		llvm.BuildStore(s.builder, captureValue, fieldPtr)
 	}
 	return envPtr, envType, nil
+}
+
+func (s *functionState) allocateLambdaStorage(layout llvm.TypeRef, name string, stackBound bool) (llvm.ValueRef, error) {
+	if !stackBound {
+		bytes, err := s.g.abiSizeOfLLVMType(layout)
+		if err != nil {
+			return nil, err
+		}
+		return s.emitMallocBytes(bytes, name)
+	}
+	// Allocate once per call site, including calls in loops. The synchronous
+	// callee can borrow this environment for the duration of the call.
+	builder := llvm.CreateBuilderInContext(s.g.context)
+	defer llvm.DisposeBuilder(builder)
+	entry := llvm.GetEntryBasicBlock(s.fnValue)
+	if first := llvm.GetFirstInstruction(entry); first != nil {
+		llvm.PositionBuilderBefore(builder, first)
+	} else {
+		llvm.PositionBuilderAtEnd(builder, entry)
+	}
+	return llvm.BuildAlloca(builder, layout, cStringFree(name)), nil
 }
 
 func (s *functionState) tagLambdaClosurePointer(ptr llvm.ValueRef, name string) (llvm.ValueRef, error) {
@@ -293,7 +310,9 @@ func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvm.ValueRef, sem
 		}
 		return helperValue, funcType, nil
 	}
-	envPtr, envType, err := s.emitLambdaEnvironment(captures, helperName)
+	info, _ := s.g.semanticReadView().LookupLambdas(expr)
+	stackBound := info != nil && info.StackBound
+	envPtr, envType, err := s.emitLambdaEnvironment(captures, helperName, stackBound)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -305,11 +324,7 @@ func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvm.ValueRef, sem
 	if err != nil {
 		return nil, nil, err
 	}
-	closureBytes, err := s.g.abiSizeOfLLVMType(closureType)
-	if err != nil {
-		return nil, nil, err
-	}
-	closurePtr, err := s.emitMallocBytes(closureBytes, helperName+".closure")
+	closurePtr, err := s.allocateLambdaStorage(closureType, helperName+".closure", stackBound)
 	if err != nil {
 		return nil, nil, err
 	}

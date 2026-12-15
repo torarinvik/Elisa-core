@@ -334,7 +334,28 @@ func (a *Analyzer) stmtRequiresUnsafeAlias(stmt ast.Stmt) bool {
 	return a.unsafeAliasStmts[stmt]
 }
 
+func dynamicReceiver(t Type) *DynamicProtocol {
+	switch collection := t.(type) {
+	case *ArrayType:
+		return dynamicReceiver(collection.Elem)
+	case *DArrayType:
+		return dynamicReceiver(collection.Elem)
+	}
+	if st, ok := t.(*StructType); ok && st != nil {
+		return st.Dynamic
+	}
+	return nil
+}
+
+func holdsDynamicReceiver(t Type) bool { return dynamicReceiver(t) != nil }
+
 func refAliasAccessMode(t Type) (aliasAccessMode, bool) {
+	if receiver := dynamicReceiver(t); receiver != nil {
+		if receiver.Exclusive {
+			return aliasAccessWrite, true
+		}
+		return aliasAccessRead, true
+	}
 	ref, ok := t.(*RefType)
 	if !ok || ref == nil {
 		return aliasAccessRead, false

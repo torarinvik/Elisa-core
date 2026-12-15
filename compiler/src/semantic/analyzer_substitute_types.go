@@ -19,6 +19,11 @@ func (a *Analyzer) substituteTypeWithDepth(t Type, bindings map[string]Type, sha
 		return invalidType
 	}
 	switch n := t.(type) {
+	case *StructType:
+		if isFreshIdentity(n) && bindings[n.Name] != nil {
+			return bindings[n.Name]
+		}
+		return n
 	case *TypeParamType:
 		if resolved, ok := bindings[n.Name]; ok {
 			return resolved

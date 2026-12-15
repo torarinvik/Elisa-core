@@ -230,10 +230,10 @@ func (s *functionState) emitResolvedCall(callee llvm.ValueRef, funcType *semanti
 	// ABI lowering may rewrite args. Preserve the source argument values only
 	// for native extern calls whose postconditions will actually be checked.
 	if !s.externEnsureChecksEnabled(funcType) {
-		return s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs)
+		return s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs, nil)
 	}
 	elisaArgs := append([]llvm.ValueRef(nil), args...)
-	value, valueType, err := s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs)
+	value, valueType, err := s.emitResolvedCallInner(callee, funcType, direct, args, regionArenaArgs, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -243,7 +243,7 @@ func (s *functionState) emitResolvedCall(callee llvm.ValueRef, funcType *semanti
 	return value, valueType, nil
 }
 
-func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *semantic.FuncType, direct bool, args []llvm.ValueRef, regionArenaArgs []llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
+func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *semantic.FuncType, direct bool, args []llvm.ValueRef, regionArenaArgs []llvm.ValueRef, payloadSlot llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
 	if funcType == nil {
 		return nil, nil, fmt.Errorf("call target does not have a function type")
 	}
@@ -288,7 +288,10 @@ func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *se
 	}
 
 	if retUnion, ok := nonVoidErrorUnion(funcType.Return); ok {
-		resultSlot, err := s.emitStackTempZeroed(retUnion.Value, "call.result")
+		resultSlot := payloadSlot
+		if resultSlot == nil {
+			resultSlot, err = s.emitStackTempZeroed(retUnion.Value, "call.result")
+		}
 		if err != nil {
 			return nil, nil, err
 		}

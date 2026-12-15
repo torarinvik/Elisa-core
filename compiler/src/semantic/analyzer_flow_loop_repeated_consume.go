@@ -18,10 +18,11 @@ import (
 // broken collects the states at each `break`: they skip the back edge but reach
 // the code after the loop.
 type loopAffineFrame struct {
-	depth     int
-	outer     *Scope
-	continued map[affineValueKey]affineValueState
-	broken    map[affineValueKey]affineValueState
+	depth         int
+	outer         *Scope
+	registryJumps map[*Symbol]aliasAccessBinding
+	continued     map[affineValueKey]affineValueState
+	broken        map[affineValueKey]affineValueState
 	// storageContinued joins the storage-view states at each `continue` (the back edge).
 	storageContinued map[*Symbol]storageViewDependencyState
 	// Jump edges carry current value types as well as ownership states. In
@@ -56,6 +57,17 @@ func (a *Analyzer) noteLoopJumpAffineState(isBreak bool) {
 		return
 	}
 	frame := &a.loopAffineFrames[n-1]
+	// Either jump can reach the code after the loop with a larger registry.
+	for sym, binding := range a.currentAliasBindings {
+		if sym == nil || !holdsDynamicReceiver(sym.Type) {
+			continue
+		}
+		if frame.registryJumps == nil {
+			frame.registryJumps = make(map[*Symbol]aliasAccessBinding)
+		}
+		binding.Roots = mergeAliasCarrierRoots(frame.registryJumps[sym].Roots, binding.Roots)
+		frame.registryJumps[sym] = binding
+	}
 	// Keep the edges separate: only continue participates in a future cyclic
 	// loop-head transfer. Both edges conservatively contribute to loop exit.
 	functions := &frame.functionContinued
@@ -81,6 +93,15 @@ func (a *Analyzer) noteLoopJumpAffineState(isBreak bool) {
 	} else {
 		frame.continued = mergeAffineValueStates(frame.continued, state)
 		a.noteLoopJumpStorageViewState(frame)
+	}
+}
+
+func (a *Analyzer) joinLoopRegistryBorrows(body affineFlowSnapshot, exits bool) {
+	if !exits {
+		a.joinDynamicRegistryBorrows(body.AliasBindings)
+	}
+	if n := len(a.loopAffineFrames); n > 0 && a.loopAffineFrames[n-1].depth == a.loopDepth+1 {
+		a.joinDynamicRegistryBorrows(a.loopAffineFrames[n-1].registryJumps)
 	}
 }
 

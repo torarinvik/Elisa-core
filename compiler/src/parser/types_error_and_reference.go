@@ -164,7 +164,7 @@ func (p *Parser) parseRefStorageQualifier() (ast.RefStorage, bool, string, strin
 		tok := p.advance()
 		return ast.RefStorageStatic, true, tok.Text, ""
 	default:
-		if p.peek() == lexer.TOKEN_IDENT && p.cur().Text != "any" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.tokenAt(p.pos+1).Text != "where" && !isPostReturnClauseKeyword(p.tokenAt(p.pos+1).Text) {
+		if p.peek() == lexer.TOKEN_IDENT && p.cur().Text != "any" && p.cur().Text != "dyn" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && p.tokenAt(p.pos+1).Text != "where" && !isPostReturnClauseKeyword(p.tokenAt(p.pos+1).Text) {
 			// The legacy `<ident> T&` region prefix is removed (docs/68 §7): use the
 			// canonical `T& @r` suffix. Now that refstorage params are gone this prefix is
 			// unambiguously a region, so we can reject it. Recover by treating the ident as
@@ -345,6 +345,9 @@ func canApplyAggregateState(typ ast.TypeExpr) bool {
 func (p *Parser) parseBaseType(storage ast.RefStorage, explicit bool, label string, region string) ast.TypeExpr {
 	pos := p.cur().Pos
 	name := p.expect(lexer.TOKEN_IDENT).Text
+	if name == "dyn" && p.peek() == lexer.TOKEN_IDENT && !isPostReturnClauseKeyword(p.cur().Text) {
+		name = ast.DynamicProtocolName(p.advance().Text)
+	}
 	// Accumulate the SOURCE spelling alongside the dot-joined key: `::` and `.` mean
 	// different things and the key cannot represent the difference.
 	spelling := name

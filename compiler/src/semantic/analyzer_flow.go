@@ -225,6 +225,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		constantCondition, conditionIsConstant := a.evalConstBoolExpr(n.Cond)
 		mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
 		mergedStorageViewDeps := a.cloneStorageViewDeps()
+		var registryBranches []map[*Symbol]aliasAccessBinding
 		var mergedAliasCarriers map[string][]string
 		var mergedAliasCarrierFieldOverrides map[string]map[string][]string
 		functionValueBranches := make([]map[*Symbol]*FuncType, 0, len(n.Elifs)+2)
@@ -246,6 +247,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, thenSnapshot.StorageViewDeps)
 			mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, thenSnapshot.AliasCarriers, thenSnapshot.AliasCarrierFieldOverrides)
 			mergedAliasCarriers = mergeAliasCarriers(mergedAliasCarriers, thenSnapshot.AliasCarriers)
+			registryBranches = append(registryBranches, thenSnapshot.AliasBindings)
 			functionValueBranches = append(functionValueBranches, thenSnapshot.FunctionValues)
 			specializedValueTypeBranches = append(specializedValueTypeBranches, thenSnapshot.SpecializedValueTypes)
 			rangeBranches = append(rangeBranches, thenSnapshot.RangeFacts)
@@ -267,6 +269,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elifSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elifSnapshot.AliasCarriers, elifSnapshot.AliasCarrierFieldOverrides)
 				mergedAliasCarriers = mergeAliasCarriers(mergedAliasCarriers, elifSnapshot.AliasCarriers)
+				registryBranches = append(registryBranches, elifSnapshot.AliasBindings)
 				functionValueBranches = append(functionValueBranches, elifSnapshot.FunctionValues)
 				specializedValueTypeBranches = append(specializedValueTypeBranches, elifSnapshot.SpecializedValueTypes)
 				rangeBranches = append(rangeBranches, elifSnapshot.RangeFacts)
@@ -285,6 +288,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elseSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elseSnapshot.AliasCarriers, elseSnapshot.AliasCarrierFieldOverrides)
 				mergedAliasCarriers = mergeAliasCarriers(mergedAliasCarriers, elseSnapshot.AliasCarriers)
+				registryBranches = append(registryBranches, elseSnapshot.AliasBindings)
 				functionValueBranches = append(functionValueBranches, elseSnapshot.FunctionValues)
 				specializedValueTypeBranches = append(specializedValueTypeBranches, elseSnapshot.SpecializedValueTypes)
 				rangeBranches = append(rangeBranches, elseSnapshot.RangeFacts)
@@ -302,6 +306,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, elseSnapshot.StorageViewDeps)
 				mergedAliasCarrierFieldOverrides = mergeAliasCarrierFieldOverrides(mergedAliasCarriers, mergedAliasCarrierFieldOverrides, elseSnapshot.AliasCarriers, elseSnapshot.AliasCarrierFieldOverrides)
 				mergedAliasCarriers = mergeAliasCarriers(mergedAliasCarriers, elseSnapshot.AliasCarriers)
+				registryBranches = append(registryBranches, elseSnapshot.AliasBindings)
 				functionValueBranches = append(functionValueBranches, elseSnapshot.FunctionValues)
 				specializedValueTypeBranches = append(specializedValueTypeBranches, elseSnapshot.SpecializedValueTypes)
 				rangeBranches = append(rangeBranches, elseSnapshot.RangeFacts)
@@ -333,6 +338,9 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		a.currentAffineValues = mergedAffine
 		a.currentBorrowedOwnerRefs = mergedBorrowedOwnerRefs
 		a.currentStorageViewDeps = mergedStorageViewDeps
+		for _, branch := range registryBranches {
+			a.joinDynamicRegistryBorrows(branch)
+		}
 		a.currentAliasCarriers = mergedAliasCarriers
 		a.currentAliasCarrierFieldOverrides = mergedAliasCarrierFieldOverrides
 		if mergedFunctionValues, ok := a.intersectFunctionValueFlows(functionValueBranches...); ok {
@@ -418,6 +426,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
 		}
 		if cond, literal := n.Cond.(*ast.BoolLit); !literal || cond.Value {
+			a.joinLoopRegistryBorrows(bodySnapshot, blockDefinitelyExits(n.Body))
 			mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 			mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)
 		}

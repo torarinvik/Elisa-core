@@ -153,6 +153,10 @@ func (a *Analyzer) transitiveRelationalProof(leftAff, rightAff affineForm, op le
 		return requiresUnknown
 	}
 
+	return a.relationalProofForNames(lName, rName, op)
+}
+
+func (a *Analyzer) relationalProofForNames(lName, rName string, op lexer.TokenKind) requiresVerdict {
 	// Build the relational-edge graph.
 	edges := a.collectRelationalEdges()
 	if len(edges) == 0 {
@@ -171,68 +175,42 @@ func (a *Analyzer) transitiveRelationalProof(leftAff, rightAff affineForm, op le
 	type bfsState struct {
 		node   string
 		strict bool // at least one < edge on the path so far
-		depth  int
 	}
-	const maxDepth = 8
-	// visited tracks (node, strict) — once we've seen a node with strict=false, we need not
-	// revisit with strict=true (it's a tighter result either way, and we take the best we find).
-	visitedNonStrict := map[string]bool{}
-	visitedStrict := map[string]bool{}
-	queue := []bfsState{{node: lName, strict: false, depth: 0}}
-	foundStrict := false
-	foundNonStrict := false
+	// Each variable can be reached with at most two strengths. Indexing the
+	// edges once bounds the walk by graph size, even with cycles.
+	outgoing := make(map[string][]bfsState)
+	for _, edge := range edges {
+		start, end := edge.left, edge.right
+		switch edge.op {
+		case lexer.TOKEN_GT, lexer.TOKEN_GTEQ:
+			start, end = end, start
+		case lexer.TOKEN_LT, lexer.TOKEN_LTEQ:
+		default:
+			continue
+		}
+		strict := edge.op == lexer.TOKEN_LT || edge.op == lexer.TOKEN_GT
+		outgoing[start] = append(outgoing[start], bfsState{node: end, strict: strict})
+	}
+	queue := []bfsState{{node: lName}}
+	visited := map[bfsState]bool{queue[0]: true}
+	foundStrict, foundNonStrict := false, false
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		if cur.depth >= maxDepth {
-			continue
-		}
-		for _, e := range edges {
-			var peer string
-			var edgeStrict bool
-			switch e.op {
-			case lexer.TOKEN_LTEQ:
-				if e.left == cur.node {
-					peer, edgeStrict = e.right, false
-				}
-			case lexer.TOKEN_LT:
-				if e.left == cur.node {
-					peer, edgeStrict = e.right, true
-				}
-			case lexer.TOKEN_GTEQ:
-				if e.right == cur.node {
-					peer, edgeStrict = e.left, false
-				}
-			case lexer.TOKEN_GT:
-				if e.right == cur.node {
-					peer, edgeStrict = e.left, true
-				}
-			}
-			if peer == "" {
-				continue
-			}
-			pathStrict := cur.strict || edgeStrict
-			if peer == rName {
-				if pathStrict {
+		for _, next := range outgoing[cur.node] {
+			next.strict = next.strict || cur.strict
+			if next.node == rName {
+				if next.strict {
 					foundStrict = true
 				} else {
 					foundNonStrict = true
 				}
 				continue
 			}
-			// Avoid revisiting a node on a path that is not more informative.
-			if pathStrict {
-				if visitedStrict[peer] {
-					continue
-				}
-				visitedStrict[peer] = true
-			} else {
-				if visitedNonStrict[peer] {
-					continue
-				}
-				visitedNonStrict[peer] = true
+			if !visited[next] {
+				visited[next] = true
+				queue = append(queue, next)
 			}
-			queue = append(queue, bfsState{node: peer, strict: pathStrict, depth: cur.depth + 1})
 		}
 	}
 

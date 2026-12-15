@@ -49,6 +49,11 @@ func (a *Analyzer) rewriteExtensionMethodCall(expr *ast.CallExpr) extensionMetho
 	if receiverType == nil || IsInvalidType(receiverType) {
 		return extensionMethodCallRewriteNone
 	}
+	// Protocol members take precedence over extensions. Other names still
+	// participate in ordinary uniform call resolution on the package.
+	if st, ok := receiverType.(*StructType); ok && st.Dynamic != nil && st.Dynamic.Methods[fieldExpr.Field] != nil {
+		return extensionMethodCallRewriteNone
+	}
 	// docs/126 §2: `value.drop()` is the explicit early release of a drop-typed value.
 	// Lower it to the destructor call it stands for, moving the receiver in, so the
 	// ordinary affine machinery both rejects a later use and elides the scope-exit drop.
@@ -212,7 +217,7 @@ func proofCarryingViewReceiverHelper(name string) bool {
 	switch name {
 	case "enumerate",
 		"any", "all", "column", "where_kind",
-		"readonly", "split_at", "chunks_exact", "reduce_sum":
+		"binary_bytes", "binary_view", "readonly", "split_at", "chunks_exact", "reduce_sum":
 		return true
 	default:
 		return false

@@ -357,30 +357,34 @@ func handlerConcretePermissionRefs(handler *EffectHandler) []ast.PermissionRef {
 	return append([]ast.PermissionRef(nil), handler.ConcreteRefs...)
 }
 
-// addHandlerConcretePermissionRefs mirrors handlerForCan without emitting a
-// second diagnostic. The flow pass validates the installation; the permission
-// usage pass runs independently and needs the handler's concrete authority in
-// its lexical grant set as well.
-func (a *Analyzer) addHandlerConcretePermissionRefs(stmt *ast.CanStmt, refs []ast.PermissionRef) []ast.PermissionRef {
-	if stmt == nil || stmt.HandlerName == "" {
-		return refs
+// A handler installation changes operation resolution even when a surrounding
+// block already grants its effect. Only explicit grants unrelated to the
+// installation are eligible for the redundancy diagnostic.
+func (a *Analyzer) handlerInstallationGrants(stmt *ast.CanStmt, refs []ast.PermissionRef) (grants, acknowledgments []ast.PermissionRef) {
+	if stmt.HandlerName == "" {
+		return refs, refs
 	}
 	handler, _, ok := a.lookupVisibleEffectHandler(stmt.HandlerName)
 	if !ok || handler == nil {
-		return refs
+		return refs, refs
 	}
+	acknowledgments = make([]ast.PermissionRef, 0, len(refs))
 	for _, ref := range refs {
-		if a.permissionRefMatchesHandler(ref, handler) {
-			return mergePermissionRefs(refs, handlerConcretePermissionRefs(handler))
+		if !a.permissionRefMatchesHandler(ref, handler) {
+			acknowledgments = append(acknowledgments, ref)
 		}
 	}
-	return refs
+	if len(acknowledgments) == len(refs) {
+		return refs, refs
+	}
+	return mergePermissionRefs(refs, handlerConcretePermissionRefs(handler)), acknowledgments
 }
 
 type effectRewriteContext struct {
-	handler *EffectHandler
-	args    []ast.Expr
-	parent  *effectRewriteContext
+	witnesses *FuncType
+	handler   *EffectHandler
+	args      []ast.Expr
+	parent    *effectRewriteContext
 	// effect is the installed effect, its type arguments written for the function whose
 	// body is being rewritten.
 	effect abstractEffect
@@ -398,11 +402,15 @@ type effectRewriteContext struct {
 // Reflection is used only for this AST normalization pass. It keeps the walker
 // complete as new statement/expression nodes are added to the frontend; no
 // reflection survives into semantic analysis or generated code.
-func (a *Analyzer) rewriteEffectHandlers(body []ast.Stmt) {
-	if len(body) == 0 {
+func (a *Analyzer) rewriteEffectHandlers(fn *ast.FuncDecl) {
+	if len(fn.Body) == 0 {
 		return
 	}
-	a.rewriteEffectValue(reflect.ValueOf(body), effectRewriteContext{})
+	var witnesses *FuncType
+	if symbol := a.funcDeclSymbols[fn]; symbol != nil {
+		witnesses, _ = symbol.Type.(*FuncType)
+	}
+	a.rewriteEffectValue(reflect.ValueOf(fn.Body), effectRewriteContext{witnesses: witnesses})
 }
 
 func (a *Analyzer) rewriteEffectValue(value reflect.Value, context effectRewriteContext) {
@@ -538,6 +546,15 @@ func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteCo
 		if current.handler.MethodSymbols[field.Field] != "" {
 			selected = current
 			break
+		}
+	}
+	if selected == nil {
+		name := dynamicEffectArgument(called, field.Field)
+		for current := &context; current != nil; current = current.parent {
+			if funcTypeHasImplicitParam(current.witnesses, name) {
+				call.Func = &ast.Ident{Position: field.Position, Name: name}
+				return
+			}
 		}
 	}
 	if selected == nil && matching == nil {

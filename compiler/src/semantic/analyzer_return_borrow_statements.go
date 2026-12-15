@@ -30,6 +30,48 @@ func (a *Analyzer) returnBorrowFlowForValueBlock(block *ast.ExprBlock, aliases m
 	return returned, value
 }
 
+// A literal or the immediately preceding declaration has no intervening
+// writes. A dynamic index, spread, or shadowed receiver needs the full union.
+func (a *Analyzer) returnedPackageElement(value ast.Expr, preceding []ast.Stmt) ast.Expr {
+	index, ok := value.(*ast.IndexExpr)
+	if !ok || index.Fallback != nil {
+		return value
+	}
+	if _, literal := index.Index.(*ast.IntLit); !literal {
+		return value
+	}
+	source := index.Object
+	binding := ""
+	if name, named := source.(*ast.Ident); named && len(preceding) > 0 {
+		if decl, declared := preceding[len(preceding)-1].(*ast.VarDeclStmt); declared && decl.Name == name.Name {
+			source, binding = decl.Value, name.Name
+		}
+	}
+	list, ok := source.(*ast.ListLitExpr)
+	if !ok || list.Brace {
+		return value
+	}
+	for _, spread := range list.Spreads {
+		if spread {
+			return value
+		}
+	}
+	slot, ok := a.evalConstExpr(index.Index)
+	if !ok || slot.Kind != ConstInt || slot.Int < 0 || slot.Int >= int64(len(list.Elems)) {
+		return value
+	}
+	call, ok := list.Elems[slot.Int].(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return value
+	}
+	if _, dynamic := ast.DynamicProtocol(callIdentName(call)); dynamic {
+		if receiver, simple := stripAddrOfParens(call.Args[0]).(*ast.Ident); simple && receiver.Name != binding {
+			return call
+		}
+	}
+	return value
+}
+
 func (a *Analyzer) returnBorrowFlowForStatements(stmts []ast.Stmt, aliases map[string]returnBorrowFlow, active map[*ast.FuncDecl]bool, localBindings map[*Symbol]bool, tailValue bool) returnBorrowFlow {
 	var returned returnBorrowFlow
 	for index, stmt := range stmts {
@@ -132,7 +174,7 @@ func (a *Analyzer) returnBorrowFlowForStatements(stmts []ast.Stmt, aliases map[s
 				returned = mergeReturnBorrowFlow(returned, a.returnBorrowReferentContentsFlow(n.Value, aliases, active, localBindings))
 				continue
 			}
-			returned = mergeReturnBorrowFlow(returned, a.returnBorrowFlowForCopiedValue(n.Value, returnType, aliases, active, localBindings))
+			returned = mergeReturnBorrowFlow(returned, a.returnBorrowFlowForCopiedValue(a.returnedPackageElement(n.Value, stmts[:index]), returnType, aliases, active, localBindings))
 		case *ast.ExprStmt:
 			if block, isBlock := n.Expr.(*ast.ExprBlock); isBlock && block != nil {
 				blockReturned, value := a.returnBorrowFlowForValueBlock(block, aliases, active, localBindings)
@@ -144,7 +186,7 @@ func (a *Analyzer) returnBorrowFlowForStatements(stmts []ast.Stmt, aliases map[s
 			}
 			a.noteReturnBorrowCallArgumentStores(n.Expr, aliases, active, localBindings)
 			if tailValue && index+1 == len(stmts) {
-				returned = mergeReturnBorrowFlow(returned, a.returnBorrowFlowForExpr(n.Expr, aliases, active, localBindings))
+				returned = mergeReturnBorrowFlow(returned, a.returnBorrowFlowForExpr(a.returnedPackageElement(n.Expr, stmts[:index]), aliases, active, localBindings))
 			}
 		case *ast.DiscardStmt:
 			if call := a.returnBorrowDiscardedCall(n); call != nil {

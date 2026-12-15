@@ -5,6 +5,21 @@ import (
 )
 
 func (a *Analyzer) returnBorrowFlowForCall(call *ast.CallExpr, aliases map[string]returnBorrowFlow, active map[*ast.FuncDecl]bool, localBindings map[*Symbol]bool) returnBorrowFlow {
+	// Erasure retains the receiver address, even when its concrete type has no references.
+	if _, dynamic := ast.DynamicProtocol(callIdentName(call)); dynamic && len(call.Args) == 1 {
+		if dynamicRegionReceiver(call.Args[0]) {
+			if ref, ok := a.exprType(call.Args[0]).(*RefType); ok &&
+				a.currentFuncType != nil && a.currentFuncType.ReturnRegion == ref.Region &&
+				a.regionOutlivesCurrentCall(ref.Region) {
+				return returnBorrowFlow{}
+			}
+			return returnBorrowFlow{Local: true}
+		}
+		if _, moved := call.Args[0].(*ast.MoveExpr); moved {
+			return returnBorrowFlow{Local: true}
+		}
+		return a.returnBorrowAddressFlow(call.Args[0], aliases, active, localBindings)
+	}
 	// These builtin views borrow the receiver's backing storage. Their implicit
 	// receiver is absent from call.Args, so ordinary argument tracing misses it.
 	if builtin, ok := a.exprType(call.Func).(*FuncType); ok && builtin != nil &&

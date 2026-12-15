@@ -146,7 +146,11 @@ func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvm.Va
 	case *ast.TryExpr:
 		value, actualType, err = s.emitTryExpr(n)
 	case *ast.CatchExpr:
+		mark := s.saveHiddenCatch(n)
 		value, actualType, err = s.emitCatchExpr(n)
+		if err == nil && value != nil {
+			s.restoreHiddenStorage(mark)
+		}
 	case *ast.UnwrapElseExpr:
 		value, actualType, err = s.emitUnwrapElseExpr(n)
 	case *ast.GetExpr:

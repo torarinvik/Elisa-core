@@ -73,7 +73,7 @@ func (p *Parser) parseTypeExpr() ast.TypeExpr {
 	if p.peekOwnedQualifier() {
 		p.advance()
 		elem := p.parseTypeExpr()
-		return &ast.OwnedType{Position: elem.Pos(), Elem: elem}
+		return qualifyOwnedType(elem)
 	}
 	if p.match(lexer.TOKEN_MUTABLE) {
 		elem := p.parseTypeExpr()
@@ -282,7 +282,7 @@ func (p *Parser) parseTypeExprWithoutErrorUnionSuffix() ast.TypeExpr {
 	if p.peekOwnedQualifier() {
 		p.advance()
 		elem := p.parseTypeExprWithoutErrorUnionSuffix()
-		return &ast.OwnedType{Position: elem.Pos(), Elem: elem}
+		return qualifyOwnedType(elem)
 	}
 	if p.match(lexer.TOKEN_MUTABLE) {
 		elem := p.parseTypeExprWithoutErrorUnionSuffix()
@@ -504,4 +504,23 @@ func (p *Parser) parseComprehensionHeadBindings(pos lexer.Pos, firstName string,
 		break
 	}
 	return bindings
+}
+
+// A protocol package owns its receiver. Other uses of owned designate region handles.
+func qualifyOwnedType(elem ast.TypeExpr) ast.TypeExpr {
+	switch t := elem.(type) {
+	case *ast.NamedType:
+		if _, ok := ast.DynamicProtocol(t.Name); ok {
+			t.Name = "owned " + t.Name
+			t.Spelling = t.Name
+			return t
+		}
+	case *ast.GenericType:
+		if _, ok := ast.DynamicProtocol(t.Name); ok {
+			t.Name = "owned " + t.Name
+			t.Spelling = t.Name
+			return t
+		}
+	}
+	return &ast.OwnedType{Position: elem.Pos(), Elem: elem}
 }

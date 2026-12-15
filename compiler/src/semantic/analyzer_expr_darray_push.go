@@ -55,6 +55,7 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 		bulkPush = true
 	}
 	argType := a.analyzeValueExpr(expr.Args[0], pushArgType)
+	a.retainDynamicElements(expr, fieldExpr.Object, darrayType.Elem)
 	a.checkRetainedBorrowEscapesLocal(fieldExpr.Object, expr.Args[0], pushArgType, "darray push")
 	if !bulkPush {
 		if !AssignableTo(darrayType.Elem, argType) {
@@ -287,6 +288,7 @@ func (a *Analyzer) analyzeBuiltinDarrayExtendCall(expr *ast.CallExpr) (Type, boo
 	a.checkNestedRegionBulkStoreEscape(expr.Args[0], fieldExpr.Object, darrayType, darrayType.Elem, sourceType)
 	// A fresh-producer source (`ol.extend([v])`) hides its interior region behind its own; descend in.
 	a.checkFreshProducerElementEscape(fieldExpr.Object, darrayType, expr.Args[0])
+	a.retainDynamicElements(expr, fieldExpr.Object, darrayType.Elem)
 	a.recordLocalContainerElementPush(fieldExpr.Object, expr.Args[0], true)
 	resultType := receiverRefType
 	if resultType == nil {

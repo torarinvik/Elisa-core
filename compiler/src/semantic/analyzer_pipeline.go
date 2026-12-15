@@ -245,8 +245,8 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	a.collectAliasTypes(activeDecls)
 	a.collectRefineAliases(activeDecls)
 	a.collectCapabilityAliases(activeDecls)
-	a.collectStaticInterfaces(activeDecls)
 	a.collectEffectPermissions(activeDecls)
+	a.collectStaticInterfaces(activeDecls)
 	a.collectEffectHandlers(activeDecls)
 	a.checkAliasTargets(activeDecls)
 	a.populateConstEnumMembers(activeDecls)
@@ -283,8 +283,8 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 		a.collectAliasTypes(generatedScopedDecls)
 		a.collectRefineAliases(generatedScopedDecls)
 		a.collectCapabilityAliases(generatedScopedDecls)
-		a.collectStaticInterfaces(generatedScopedDecls)
 		a.collectEffectPermissions(generatedScopedDecls)
+		a.collectStaticInterfaces(generatedScopedDecls)
 		a.collectEffectHandlers(generatedScopedDecls)
 		a.checkAliasTargets(generatedScopedDecls)
 		a.populateConstEnumMembers(generatedScopedDecls)
@@ -333,6 +333,7 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	a.rejectDropTypedGlobals(activeDecls)
 	a.validateAliasRefinements()
 	a.collectStaticImpls(activeDecls)
+	a.collectDynamicEffectArguments(activeDecls)
 	a.classifyRegionPolymorphicFunctions(activeDecls)
 	// docs/91 S4 W5: interprocedural store-target summaries — computed BEFORE body analysis
 	// (purely structural; no exprTypes dependency) so checkInterprocStoreEscape can consult them

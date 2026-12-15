@@ -22,6 +22,9 @@ type StaticInterface struct {
 	AssociatedTypes map[string]*ast.AssociatedTypeDecl
 	Methods         map[string]*StaticInterfaceMethod
 	Decl            *ast.InterfaceDecl
+	// The declaration's imports also resolve abstract effects in method rows.
+	Namespace string
+	Usings    []string
 	// Bases are the resolved (qualified) names of the protocols this protocol inherits from.
 	// Their members are folded into Methods/AssociatedTypes so a single impl of this protocol
 	// must satisfy the union of own + inherited members.
@@ -293,7 +296,7 @@ func StaticImplMethodSymbolName(interfaceName string, receiver Type, methodName 
 
 func (a *Analyzer) lookupVisibleStaticInterface(name string) (*StaticInterface, string, bool) {
 	for _, candidate := range a.visibleNameCandidates(name) {
-		if iface, ok := a.staticInterfaces[candidate]; ok {
+		if iface, ok := a.staticInterfaces[candidate]; ok && a.typeNameIsVisible(candidate) {
 			return iface, candidate, true
 		}
 	}

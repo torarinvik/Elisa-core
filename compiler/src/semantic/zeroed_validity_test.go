@@ -275,3 +275,18 @@ def invalid() -> Slot:
 		t.Fatalf("trusted raw-storage boundary must not waive the sview invariant, got:\n%s", diagnostics)
 	}
 }
+
+func TestZeroedComparisonAfterUnrelatedError(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "zeroed_comparison.elisa", `def broken() -> i32:
+    missing_name
+
+def check(inst: cstr, n: i32) -> bool:
+    if inst == zeroed or n == 0:
+        return true
+    n != 0 and inst != zeroed
+`)
+	errors := result.Errors()
+	if len(errors) != 1 || !strings.Contains(errors[0], "missing_name") {
+		t.Fatalf("expected only the unresolved name, got %v", errors)
+	}
+}

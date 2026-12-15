@@ -176,6 +176,7 @@ type affineFlowSnapshot struct {
 	RangeFacts                 map[string]numRange
 	RegionRefs                 map[*Symbol]regionRefState
 	StorageViewDeps            map[*Symbol]storageViewDependencyState
+	AliasBindings              map[*Symbol]aliasAccessBinding
 	AliasCarriers              map[string][]string
 	AliasCarrierFieldOverrides map[string]map[string][]string
 	// SMTFacts are the flow facts the block's own scope held at its end (its guard, the exact

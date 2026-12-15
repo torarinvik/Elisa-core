@@ -384,6 +384,7 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 		return fmt.Errorf("iterable loop ref binding requires an addressable array-like source, got %s", iterSourceType.String())
 	}
 	llvm.PositionBuilderAtEnd(s.builder, bodyBB)
+	hiddenMark := s.saveHiddenStorage(itemType)
 	s.pushScope()
 	iterScope := s.scope
 	drainCleanupFloor := -1
@@ -550,6 +551,7 @@ func (s *functionState) emitIterForStmt(stmt *ast.IterForStmt) error {
 
 	llvm.PositionBuilderAtEnd(s.builder, stepBB)
 	if !s.currentBlockTerminated() {
+		s.restoreHiddenStorage(hiddenMark)
 		nextValue := llvm.BuildAdd(s.builder, indexValue, llvm.ConstInt(usizeLLVMType, 1, 0), cStringFree("iter.next"))
 		llvm.BuildStore(s.builder, nextValue, indexAlloca)
 		backedge := llvm.BuildBr(s.builder, condBB)

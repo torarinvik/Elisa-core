@@ -53,7 +53,7 @@ func (a *Analyzer) analyzeSpecializeExpr(expr *ast.SpecializeExpr) Type {
 		limit = len(params)
 	}
 	for i := 0; i < limit; i++ {
-		resolved := a.resolveGenericArgForParam(expr.TypeArgs[i], params[i])
+		resolved := a.resolveSpecializationArgument(expr.TypeArgs[i], params[i])
 		bindings[params[i].Name] = resolved
 		resolvedArgs[i] = resolved
 	}

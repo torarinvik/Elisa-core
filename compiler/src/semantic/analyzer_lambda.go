@@ -176,6 +176,9 @@ func (a *Analyzer) analyzeLambdaExpr(expr *ast.LambdaExpr, expected Type) Type {
 
 	restoreFreshShapes := a.enterLambdaFreshShapeScope(expr, paramTypes)
 	defer restoreFreshShapes()
+	savedImplicitScopes := a.currentImplicitScopes
+	a.currentImplicitScopes = withoutDynamicEffectBindings(savedImplicitScopes)
+	defer func() { a.currentImplicitScopes = savedImplicitScopes }()
 	savedScope := a.currentScope
 	savedReturn := a.currentReturn
 	savedFuncDecl := a.currentFuncDecl

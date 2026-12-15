@@ -22,6 +22,8 @@ func (a *Analyzer) analyzeProofCarryingViewHelperCall(expr *ast.CallExpr) (Type,
 		return a.analyzeIterableBoolAggregateHelperCall(expr, "all"), true
 	case "enumerate":
 		return a.analyzeEnumerateHelperCall(expr), true
+	case "binary_bytes":
+		return a.analyzeBinaryBytes(expr), true
 	case "readonly":
 		return a.analyzeReadonlyHelperCall(expr), true
 	case "split_at":

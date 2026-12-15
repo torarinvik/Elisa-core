@@ -300,7 +300,7 @@ func (a *Analyzer) borrowedOwnerRefStateForProofCarryingViewCall(call *ast.CallE
 	if a == nil || call == nil || len(call.Args) == 0 {
 		return borrowedOwnerRefState{}, false
 	}
-	helperName := callIdentName(call)
+	helperName := callBaseName(call)
 	if !a.isCompilerBuiltinHelperCall(call, helperName) {
 		return borrowedOwnerRefState{}, false
 	}
@@ -309,7 +309,7 @@ func (a *Analyzer) borrowedOwnerRefStateForProofCarryingViewCall(call *ast.CallE
 		return borrowedOwnerRefState{}, false
 	}
 	switch helperName {
-	case "readonly":
+	case "binary_bytes", "binary_view", "readonly":
 		return cloneBorrowedOwnerRefState(sourceState), true
 	case "split_at":
 		summarized, summaryOK := summarizeBorrowedOwnerRefIndexStates(sourceState)

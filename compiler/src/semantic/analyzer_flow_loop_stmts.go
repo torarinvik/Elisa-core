@@ -12,6 +12,11 @@ func (a *Analyzer) analyzeCanStmt(stmt *ast.CanStmt) {
 		defer func() { a.currentUnsafePointerCastGrantDepth-- }()
 	}
 	handler := a.handlerForCan(stmt, refs)
+	if bindings := a.dynamicEffectBindings(stmt, handler); len(bindings) != 0 {
+		saved := a.currentImplicitScopes
+		a.currentImplicitScopes = pushExprBindingScope(saved, bindings)
+		defer func() { a.currentImplicitScopes = saved }()
+	}
 	if handler != nil {
 		refs = mergePermissionRefs(refs, handlerConcretePermissionRefs(handler))
 	}
@@ -387,6 +392,7 @@ func (a *Analyzer) analyzeForStmt(stmt *ast.ForStmt) {
 	a.checkStorageViewLoopBackEdge(bodySnapshot.StorageViewDeps, blockDefinitelyExits(stmt.Body))
 	a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
 	if !emptyRange {
+		a.joinLoopRegistryBorrows(bodySnapshot, blockDefinitelyExits(stmt.Body))
 		mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 		mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)
 	}

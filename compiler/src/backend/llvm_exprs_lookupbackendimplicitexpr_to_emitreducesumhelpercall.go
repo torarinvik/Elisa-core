@@ -73,6 +73,9 @@ func backendExplicitMoveOperand(expr ast.Expr) (ast.Expr, bool) {
 }
 func (s *functionState) emitProofCarryingViewHelperCall(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, bool, error) {
 	helperName := callIdentName(expr)
+	if helperName == "" {
+		helperName = callSpecializedIdentName(expr)
+	}
 	if s == nil || s.g == nil || s.g.result == nil || !s.g.result.IsCompilerBuiltinHelperCall(expr, helperName) {
 		return nil, nil, false, nil
 	}
@@ -83,6 +86,10 @@ func (s *functionState) emitProofCarryingViewHelperCall(expr *ast.CallExpr) (llv
 		return s.emitIterableBoolAggregateHelperCall(expr, "all", false)
 	case "enumerate":
 		return s.emitEnumerateHelperCall(expr)
+	case "binary_view":
+		return s.emitBinaryView(expr)
+	case "binary_bytes":
+		return s.emitBinaryBytes(expr)
 	case "readonly":
 		return s.emitReadonlyHelperCall(expr)
 	case "split_at":

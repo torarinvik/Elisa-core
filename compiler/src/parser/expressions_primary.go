@@ -221,6 +221,11 @@ func (p *Parser) parsePrimary() ast.Expr {
 		errExpr := p.parseOr()
 		return &ast.RaiseExpr{Position: pos, Error: errExpr}
 	case lexer.TOKEN_IDENT:
+		if p.cur().Text == "dyn" && p.peekDynamicProtocolPack() {
+			pos := p.advance().Pos
+			protocol := p.parseQualifiedIdentNameAfterFirst(p.advance().Text)
+			return &ast.Ident{Position: pos, Name: ast.DynamicProtocolName(protocol)}
+		}
 		if p.cur().Text == "when" && p.looksLikeWhenConstruct() {
 			return p.parseWhenExpr()
 		}

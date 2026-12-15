@@ -305,6 +305,18 @@ func (s *functionState) resizeUnsignedInt(value llvm.ValueRef, target llvm.TypeR
 }
 
 func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, expected semantic.Type) (llvm.ValueRef, error) {
+	if semantic.HidesDynamicBindings(expected, actual) {
+		layout, err := s.g.lowerType(expected)
+		if err != nil {
+			return nil, err
+		}
+		pair := llvm.GetUndef(layout)
+		for i := llvm.Unsigned(0); i < 2; i++ {
+			part := llvm.BuildExtractValue(s.builder, value, i, cStringFree("dyn.part"))
+			pair = llvm.BuildInsertValue(s.builder, pair, part, i, cStringFree("dyn.hide"))
+		}
+		return pair, nil
+	}
 	if expected == nil || actual == nil || semantic.SameType(actual, expected) {
 		return value, nil
 	}

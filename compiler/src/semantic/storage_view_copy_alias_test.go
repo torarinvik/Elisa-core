@@ -35,3 +35,27 @@ func TestStorageViewStaleAfterGrowthThroughCopy(t *testing.T) {
 		})
 	}
 }
+
+func TestStorageViewForwardedProgramReference(t *testing.T) {
+	const source = `global region source
+extern sview(value: cstr, start: i64, end: i64) -> sview
+struct Reader:
+    source: u8& @source
+    items: mutable darray[i32]
+def first(source: u8&, end: usize) -> sview?:
+    return null if end == 0
+    trusted Unsafe.PointerCast:
+        return source[0:end]
+def empty() -> sview can[Unsafe.RawExtern]:
+    sview("", 0, 0)
+def text(source: u8&, end: usize) -> sview can[Unsafe.RawExtern]:
+    get first(source, end) else empty()
+def read(reader: Reader&, end: usize) -> sview can[Unsafe.RawExtern]:
+    text(reader.source, end)
+def use(reader: mutable Reader&, end: usize) -> sview can[Memory.Allocate, Abort.Panic, Unsafe.RawExtern]:
+    value = read(reader, end)
+    reader.items.push(42)
+    value
+`
+	analyzeFunctionAnalysisTestSource(t, "forwarded.elisa", source)
+}

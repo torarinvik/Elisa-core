@@ -118,12 +118,18 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 	// the same ABI, byval and sret handling as any hand-written call. The `move` also
 	// routes through emitMovedValue, which zeroes the slot and clears this very flag —
 	// so a `__drop__` body that itself exits cannot re-enter this drop.
-	call := &ast.CallExpr{
-		Func: &ast.Ident{Name: binding.dropHook},
-		Args: []ast.Expr{&ast.MoveExpr{Operand: &ast.Ident{Name: binding.name}}},
-	}
-	if _, _, err := s.emitExpr(call, nil); err != nil {
-		return err
+	if _, dynamic := semantic.DynamicProtocolOf(binding.typ); dynamic {
+		if err := s.emitDynamicDrop(binding); err != nil {
+			return err
+		}
+	} else {
+		call := &ast.CallExpr{
+			Func: &ast.Ident{Name: binding.dropHook},
+			Args: []ast.Expr{&ast.MoveExpr{Operand: &ast.Ident{Name: binding.name}}},
+		}
+		if _, _, err := s.emitExpr(call, nil); err != nil {
+			return err
+		}
 	}
 	if !s.currentBlockTerminated() {
 		llvm.BuildBr(s.builder, contBB)

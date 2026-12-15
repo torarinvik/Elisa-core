@@ -66,6 +66,15 @@ func (s *functionState) emitCallExprUnwrapped(expr *ast.CallExpr) (llvm.ValueRef
 	if err := s.emitCallArgRefinementChecks(expr); err != nil {
 		return nil, nil, err
 	}
+	if id, ok := expr.Func.(*ast.Ident); ok {
+		if _, dynamic := ast.DynamicProtocol(id.Name); dynamic {
+			return s.emitDynamicPack(expr)
+		}
+	} else if field, ok := expr.Func.(*ast.FieldExpr); ok {
+		if protocol, dynamic := semantic.DynamicProtocolOf(s.exprType(field.Object)); dynamic {
+			return s.emitDynamicMethod(expr, field, protocol)
+		}
+	}
 	if value, actualType, handled, err := s.emitProtocolTransitionCall(expr); handled {
 		return value, actualType, err
 	}

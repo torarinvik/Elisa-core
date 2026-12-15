@@ -572,3 +572,19 @@ func TestParseStructFieldMatchPattern(t *testing.T) {
 		t.Fatalf("expected value bind pattern, got %T %#v", pattern.Args[2].Pattern, pattern.Args[2].Pattern)
 	}
 }
+
+func TestParseVariantIsNamedRest(t *testing.T) {
+	file, errs := parseSourceFile(t, `enum Pair:
+    Values(left: i32, right: i32)
+def matches(pair: Pair) -> bool:
+    return pair is Pair.Values(right: 3, _)
+`)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	ret := file.Decls[1].(*ast.FuncDecl).Body[0].(*ast.ReturnStmt)
+	pattern := ret.Value.(*ast.BinaryExpr).Right.(*ast.VariantTestExpr).Pattern
+	if !pattern.Rest || len(pattern.Args) != 1 || pattern.Args[0].Name != "right" {
+		t.Fatalf("expected only right with rest marker, got %#v", pattern)
+	}
+}

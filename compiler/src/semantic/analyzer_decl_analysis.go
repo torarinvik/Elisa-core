@@ -84,7 +84,7 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 				}
 				a.analyzeFunctionAnnotations(n)
 				if !scoped.effectsRewritten {
-					a.rewriteEffectHandlers(n.Body)
+					a.rewriteEffectHandlers(n)
 				}
 				if n.Static {
 					a.staticContextDepth++
@@ -133,6 +133,7 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 								continue
 							}
 							a.analyzeFunctionAnnotations(fnDecl)
+							a.rewriteEffectHandlers(fnDecl)
 							a.analyzeFunc(fnDecl)
 						}
 					})

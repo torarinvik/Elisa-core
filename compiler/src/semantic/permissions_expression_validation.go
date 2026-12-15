@@ -39,6 +39,11 @@ func (a *Analyzer) validatePermissionExprWithValueContext(expr ast.Expr, granted
 	case *ast.UnaryExpr:
 		a.validatePermissionExpr(n.Operand, granted)
 	case *ast.CallExpr:
+		// An erased destructor may run in another function. Its effect row must
+		// remain empty until owned protocol annotations carry cleanup effects.
+		if st, ok := a.exprType(n).(*StructType); ok && st != nil && st.Dynamic != nil && st.Dynamic.Destructor != nil && len(functionPermissionRefs(st.Dynamic.Destructor)) != 0 {
+			a.errorf(n.Pos(), "owned protocol requires an effect-free destructor")
+		}
 		a.errorOnMissingLocalGrant(n.Pos(), "mutable global write", a.mutableGlobalCallWriteRefs(n), granted)
 		a.errorOnMissingLocalGrant(n.Pos(), "callback argument", a.mutableGlobalCallbackRefs(n), granted)
 		for _, arg := range n.LoweredArgs() {

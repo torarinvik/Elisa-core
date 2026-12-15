@@ -171,7 +171,9 @@ func (p *Parser) parseVariantIsTestExpr() ast.Expr {
 		}
 	}
 	p.expect(lexer.TOKEN_RPAREN)
-	return &ast.VariantTestExpr{Position: pos, Pattern: &ast.MatchVariantPattern{Position: pos, EnumName: enumName, Variant: variant, Args: args}}
+	pattern := &ast.MatchVariantPattern{Position: pos, EnumName: enumName, Variant: variant, Args: args}
+	pattern.Rest = detachTrailingRestArg(&pattern.Args)
+	return &ast.VariantTestExpr{Position: pos, Pattern: pattern}
 }
 func (p *Parser) parseStructIsTestExpr() ast.Expr {
 	pos := p.cur().Pos

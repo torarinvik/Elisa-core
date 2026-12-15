@@ -41,6 +41,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 		a.errorf(expr.Pos(), "variadic function %q expects at least %d arguments, got %d", diagnosticName, explicitParamCount, len(orderedArgs))
 	}
 	bindings := map[string]Type{}
+	bindFreshCallIdentities(ft.Return, expr, bindings)
 	shapeBindings := map[string]Shape{}
 	regionBindings := map[string]string{}
 	savedCallRegionBindings, savedCallRegionBindingConflicts := a.callRegionBindings, a.callRegionBindingConflicts

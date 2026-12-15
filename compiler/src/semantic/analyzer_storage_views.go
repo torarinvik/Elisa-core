@@ -334,6 +334,17 @@ func (a *Analyzer) storageViewDependencyForExpr(expr ast.Expr) (storageViewDepen
 			deps = append(deps, dep)
 		}
 		return mergeStorageViewDependencies(deps...)
+	case *ast.GetExpr:
+		// Unwrapping an optional view preserves the borrow. A fallback
+		// expression can supply another view; an early return cannot.
+		guarded, ok := a.storageViewDependencyForExpr(n.Value)
+		if fallback, hasFallback := a.storageViewDependencyForExpr(n.Fallback); hasFallback {
+			if !ok {
+				return fallback, true
+			}
+			return mergeStorageViewDependencies(guarded, fallback)
+		}
+		return guarded, ok
 	case *ast.TernaryExpr:
 		var deps []storageViewDependencyState
 		for _, arm := range []ast.Expr{n.Value, n.Alt} {

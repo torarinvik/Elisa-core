@@ -81,7 +81,7 @@ func (a *Analyzer) regionRefStateForProofCarryingViewCall(call *ast.CallExpr) (r
 	if a == nil || call == nil || len(call.Args) == 0 {
 		return regionRefState{}, false
 	}
-	helperName := callIdentName(call)
+	helperName := callBaseName(call)
 	if !a.isCompilerBuiltinHelperCall(call, helperName) {
 		return regionRefState{}, false
 	}
@@ -94,7 +94,7 @@ func (a *Analyzer) regionRefStateForProofCarryingViewCall(call *ast.CallExpr) (r
 		summarized = cloneRegionRefState(sourceState)
 	}
 	switch helperName {
-	case "readonly":
+	case "binary_bytes", "binary_view", "readonly":
 		return cloneRegionRefState(sourceState), true
 	case "split_at":
 		state := cloneRegionRefState(summarized)

@@ -24,9 +24,14 @@ func (a *Analyzer) collectStaticInterfaces(decls []scopedDecl) {
 				AssociatedTypes: map[string]*ast.AssociatedTypeDecl{},
 				Methods:         map[string]*StaticInterfaceMethod{},
 				Decl:            decl,
+				Namespace:       scoped.Namespace,
+				Usings:          slices.Clone(scoped.Usings),
 				Bases:           append([]string(nil), decl.Bases...),
 			}
 			a.staticInterfaces[qualifiedName] = iface
+			if scoped.Private {
+				a.privateTypeNames[qualifiedName] = true
+			}
 			assocBindings := map[string]Type{}
 			// `Self` in a method signature is a stand-in for the implementing type; it
 			// resolves to a placeholder type param here and is substituted to the concrete

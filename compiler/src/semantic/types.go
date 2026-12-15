@@ -438,6 +438,9 @@ type StructDerivedState struct {
 }
 
 type StructType struct {
+	// Dynamic records the existential's statically known interface. It adds
+	// no fields to the two-pointer representation of a borrowed receiver.
+	Dynamic            *DynamicProtocol
 	Name               string
 	Namespace          string
 	Usings             []string

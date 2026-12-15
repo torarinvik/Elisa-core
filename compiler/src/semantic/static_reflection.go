@@ -208,7 +208,7 @@ func constReflectionVariantRecord(name string, index int64, tag int64, payloadNa
 		if i < len(payloadNames) {
 			fieldName = payloadNames[i]
 		}
-		fields = append(fields, constReflectionFieldRecord(fieldName, int64(i), false))
+		fields = append(fields, constReflectionFieldRecord(fieldName, int64(i), false, payloadTypes[i]))
 	}
 	return ConstValue{Kind: ConstRecord, Fields: map[string]ConstValue{
 		"name":        {Kind: ConstString, String: name},
@@ -219,11 +219,16 @@ func constReflectionVariantRecord(name string, index int64, tag int64, payloadNa
 	}}
 }
 
-func constReflectionFieldRecord(name string, index int64, mutable bool) ConstValue {
+func constReflectionFieldRecord(name string, index int64, mutable bool, typ Type) ConstValue {
+	typeName := ""
+	if typ != nil {
+		typeName = typ.String()
+	}
 	return ConstValue{Kind: ConstRecord, Fields: map[string]ConstValue{
-		"name":    {Kind: ConstString, String: name},
-		"index":   {Kind: ConstInt, Int: index},
-		"mutable": {Kind: ConstBool, Bool: mutable},
+		"name":      {Kind: ConstString, String: name},
+		"index":     {Kind: ConstInt, Int: index},
+		"mutable":   {Kind: ConstBool, Bool: mutable},
+		"type_name": {Kind: ConstString, String: typeName},
 	}}
 }
 
@@ -240,7 +245,7 @@ func constReflectionFieldsFromMap(fields map[string]Field, order []string) []Con
 		if !ok {
 			continue
 		}
-		elems = append(elems, constReflectionFieldRecord(field.Name, int64(len(elems)), field.Mutable))
+		elems = append(elems, constReflectionFieldRecord(field.Name, int64(len(elems)), field.Mutable, field.Type))
 	}
 	return elems
 }

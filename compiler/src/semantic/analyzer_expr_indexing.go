@@ -37,6 +37,17 @@ func (a *Analyzer) analyzeIndexExpr(expr *ast.IndexExpr) Type {
 		return invalidType
 	}
 	objType := a.analyzeExpr(expr.Object)
+	if list, ok := objType.(*ConstValueType); ok && list.Value.Kind == ConstList && a.staticContextDepth > 0 {
+		a.analyzeExpr(expr.Index)
+		if expr.Fallback != nil {
+			a.analyzeExpr(expr.Fallback)
+		}
+		if value, ok := a.evalConstIndexExpr(expr); ok {
+			return ConstValueStaticType(a.namedTypes, value)
+		}
+		a.errorf(expr.Index.Pos(), "compile-time list requires a constant integer index in range 0..<%d", len(list.Value.Elems))
+		return invalidType
+	}
 	// `fn[T]` over a generic function is not an index (functions are not indexable) -- it is a
 	// single-type-arg value specialization, the counterpart of the multi-arg `fn[A, B]` the parser
 	// produces directly. Reinterpret it as a SpecializeExpr so it materializes the generic function

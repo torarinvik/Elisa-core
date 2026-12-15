@@ -80,6 +80,30 @@ def safe_index(xs: darray[i64]) -> i64:
 | **Representation erasure** | `T where p` resolves to `T` for `SameType`, `AssignableTo`, ABI, layout, and monomorphization. The predicate is proof metadata only. |
 | **Discharge** | Same discharge ladder as `requires`/`ensure` (docs/85 §6): fact-lattice → tier-2 linear → SMT. Unprovable predicates emit a `proofLint` warning (runtime-checked in debug builds; a hard error under `-strict`). |
 
+### Forwarding dependent bounds
+
+A direct call can establish a return, argument or local refinement from its
+declared result contract. The checker substitutes arguments by parameter name
+and position before comparing bounds.
+
+```elisa
+def choose(limit: i64, x: i64) -> i64 where result >= 0 and result < limit:
+    assert x >= 0 and x < limit
+    return x
+
+def forward(n: i64, value: i64) -> i64 where n > result:
+    return choose(x: value, limit: n)
+```
+
+The bound in `forward` follows from the second conjunct. Integer comparisons can
+be reversed and strict bounds can establish inclusive ones. Bounds on immutable
+integer parameters compose across a call. For example, if `m <= n` and
+`choose(m, x)` guarantees `result < m`, then its result also satisfies
+`result < n`. A strict conclusion needs at least one strict comparison.
+An unrelated bound
+or a stronger claim needs independent evidence. A local's own predicate becomes
+available only after its initializer is checked.
+
 ### Relationship to `requires`, `ensure`, and `is Law`
 
 `T where p` is syntactic sugar — the compiler desugars it into the `requires`/`ensure`

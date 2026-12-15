@@ -135,6 +135,11 @@ func (a *Analyzer) storageViewOriginsOfExpr(expr ast.Expr, params map[string]int
 		return nil, false
 	}
 	switch n := expr.(type) {
+	case *ast.GetExpr:
+		if n.Fallback == nil {
+			return a.storageViewOriginsOfExpr(n.Value, params, locals, depth, hops+1, into)
+		}
+		return a.storageViewOriginsOfAggregate([]ast.Expr{n.Value, n.Fallback}, params, locals, depth, hops, into)
 	case *ast.ParenExpr:
 		return a.storageViewOriginsOfExpr(n.Inner, params, locals, depth, hops+1, into)
 	case *ast.AddrOfExpr:
@@ -184,7 +189,7 @@ func (a *Analyzer) storageViewOriginsOfExpr(expr ast.Expr, params map[string]int
 		return a.storageViewOriginsOfExpr(n.Object, params, locals, depth, hops+1, true)
 	case *ast.CallExpr:
 		switch callBaseName(n) {
-		case "bytes_view", "bytes_view_range", "bytes_view_range_ref", "sview", "string_view_slice", "string_view_prefix", "string_view_suffix", "darray_view", "arena_da_view", "readonly", "arena_da_view_slice", "arena_da_view_prefix", "arena_da_view_suffix":
+		case "bytes_view", "bytes_view_range", "bytes_view_range_ref", "sview", "string_view_slice", "string_view_prefix", "string_view_suffix", "darray_view", "arena_da_view", "binary_bytes", "binary_view", "readonly", "arena_da_view_slice", "arena_da_view_prefix", "arena_da_view_suffix":
 			if len(n.Args) == 0 {
 				return nil, false
 			}

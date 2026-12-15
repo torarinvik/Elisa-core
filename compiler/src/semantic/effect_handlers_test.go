@@ -159,6 +159,11 @@ def main() -> void:
 	if errors := result.Errors(); len(errors) != 0 {
 		t.Fatalf("expected nested partial handlers to forward statically, got %v", errors)
 	}
+	for _, warning := range result.Warnings() {
+		if strings.Contains(warning, "grants can[Tick] redundantly") {
+			t.Fatalf("an inner handler changes operation resolution: %s", warning)
+		}
+	}
 	if _, ok := result.GlobalScope.Lookup(EffectHandlerMethodSymbolName("Inner", "ping")); !ok {
 		t.Fatal("expected inner direct operation symbol")
 	}

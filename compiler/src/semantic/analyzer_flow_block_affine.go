@@ -151,6 +151,7 @@ func (a *Analyzer) analyzeBlockWithAffineClonePrepared(stmts []ast.Stmt, scope *
 	}
 	// The branch owns these maps from the entry clones. Transfer them to the result
 	// after all branch processing, then restore the parent; no second copy is needed.
+	snapshot.AliasBindings = a.currentAliasBindings
 	snapshot.Affine = a.currentAffineValues
 	snapshot.BorrowedOwnerRefs = a.currentBorrowedOwnerRefs
 	snapshot.StorageViewDeps = a.currentStorageViewDeps

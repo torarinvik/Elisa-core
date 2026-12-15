@@ -242,6 +242,50 @@ def keep() -> void:
 `)
 }
 
+func TestAnalyzeStaticReflectionFieldTypes(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "static_field_types.elisa", `struct Pair:
+	left: i64
+	right: bool
+
+enum Item:
+	Empty
+	Value(weight: i32, enabled: bool)
+
+def check() -> void:
+	static assert fields(Pair)[0].type_name == "i64"
+	static assert fields(Pair)[1].type_name == "bool"
+	static assert variants(Item)[1].fields[0].type_name == "i32"
+	static assert variants(Item)[1].fields[1].type_name == "bool"
+`)
+}
+
+func TestAnalyzeStaticReflectionRejectsInvalidIndex(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "static_field_index.elisa", `struct One:
+	value: i32
+
+def check() -> void:
+	static assert fields(One)[1].name == "value"
+`)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "constant integer index in range 0..<1") {
+		t.Fatalf("expected field index diagnostic, got %v", result.Errors())
+	}
+}
+
+func TestAnalyzeStaticGenerateTypedAccessors(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "static_accessors.elisa", `struct Pair:
+	left: i64
+	right: bool
+
+static generate:
+	for field in fields(Pair):
+		emit def read_${field.name}(pair: Pair) -> ${field.type_name}:
+			return pair.${field.name}
+
+def keep(pair: Pair) -> bool:
+	return read_right(pair) and read_left(pair) > 0
+`)
+}
+
 func TestAnalyzeStaticGenerateMakesDeclarationsVisible(t *testing.T) {
 	analyzeFunctionAnalysisTestSource(t, "static_generate_visible.elisa", `enum Expr:
 	Int(value: i64)

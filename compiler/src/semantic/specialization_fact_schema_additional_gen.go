@@ -46,6 +46,7 @@ var sparseFactSchemasAdditional = map[reflect.Type]sparseFactSchema{
 	reflect.TypeFor[InvalidType](): {kind: reflect.Struct, fields: []sparseFactField{}},
 	reflect.TypeFor[LambdaInfo](): {kind: reflect.Struct, fields: []sparseFactField{
 		{name: "Captures", typ: reflect.TypeFor[[]string](), anonymous: false, tag: ""},
+		{name: "StackBound", typ: reflect.TypeFor[bool](), anonymous: false, tag: ""},
 	}},
 	reflect.TypeFor[NamedShape](): {kind: reflect.Struct, fields: []sparseFactField{
 		{name: "Name", typ: reflect.TypeFor[string](), anonymous: false, tag: ""},

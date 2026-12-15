@@ -342,6 +342,9 @@ type FoldInfo struct {
 
 type LambdaInfo struct {
 	Captures []string
+	// StackBound marks an internal closure used only as a synchronous
+	// implicit effect argument. Source closures never set this bit.
+	StackBound bool
 }
 
 type DenseNodeKeyInfo struct {

@@ -84,6 +84,9 @@ type DropSite struct {
 // dropHookFor returns the registered destructor for t, if t is a drop type. Generic
 // instances resolve through to their base struct.
 func (a *Analyzer) dropHookFor(t Type) (*dropHook, bool) {
+	if st, ok := t.(*StructType); ok && st != nil && st.Dynamic != nil && st.Dynamic.Owned {
+		return &dropHook{TypeName: st.Name, Sym: &Symbol{Name: st.DropHook}, Struct: st}, true
+	}
 	if a == nil || len(a.dropHooks) == 0 || t == nil {
 		return nil, false
 	}
@@ -400,6 +403,9 @@ func (a *Analyzer) rewriteExplicitDropCall(expr *ast.CallExpr, fieldExpr *ast.Fi
 		return false
 	}
 	if len(expr.Args) != 0 {
+		return false
+	}
+	if _, dynamic := DynamicProtocolOf(receiverType); dynamic {
 		return false
 	}
 	hook, ok := a.dropHookFor(receiverType)

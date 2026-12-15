@@ -366,10 +366,14 @@ func (a *Analyzer) checkRegionParamReturnEscape(valueExpr ast.Expr, valueType Ty
 // the nominal result type: a struct literal may have been contextualized as
 // Packet[r] even though a field still borrows an independent input region s.
 func (a *Analyzer) checkDeclaredAggregateReturnParamRegions(value ast.Expr, valueType Type) {
-	if a.currentFuncType == nil || a.currentFuncType.ReturnRegion == "" || !typeCarriesRegionStorage(valueType) {
+	if a.currentFuncType == nil {
 		return
 	}
 	target := a.currentFuncType.ReturnRegion
+	_, dynamic := DynamicProtocolOf(valueType)
+	if !dynamic && (target == "" || !typeCarriesRegionStorage(valueType)) {
+		return
+	}
 	state, known := a.regionRefStateForExpr(value)
 	if !known {
 		return
@@ -380,6 +384,10 @@ func (a *Analyzer) checkDeclaredAggregateReturnParamRegions(value ast.Expr, valu
 			return
 		}
 		checked[source] = true
+		if target == "" {
+			a.errorf(value.Pos(), "protocol result borrows region parameter %q; annotate the return type with @%s", source, source)
+			return
+		}
 		if a.regionStoreEscapes(target, source) {
 			a.errorf(value.Pos(), "return contract @%s cannot carry storage tied to independent region parameter %q", target, source)
 		}

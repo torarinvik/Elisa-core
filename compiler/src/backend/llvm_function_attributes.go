@@ -75,6 +75,26 @@ func (g *llvmGenerator) isDirectlyExportedFunction(name string) bool {
 	}
 	return false
 }
+func hasDynamicProtocolSignature(function *semantic.FuncType) bool {
+	if function == nil {
+		return false
+	}
+	if result, ok := function.Return.(*semantic.ErrorUnionType); ok {
+		if _, dynamic := semantic.DynamicProtocolOf(result.Value); dynamic {
+			return true
+		}
+	}
+	if _, dynamic := semantic.DynamicProtocolOf(function.Return); dynamic {
+		return true
+	}
+	for _, parameter := range function.Params {
+		if _, dynamic := semantic.DynamicProtocolOf(parameter); dynamic {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *llvmGenerator) setDefinedFunctionLinkage(name string, value llvm.ValueRef, fnType *semantic.FuncType) {
 	if value == nil {
 		return
@@ -82,6 +102,11 @@ func (g *llvmGenerator) setDefinedFunctionLinkage(name string, value llvm.ValueR
 	linkage := llvm.Linkage(llvm.ExternalLinkage)
 	if g.preferPrivateLinkage && !g.isDirectlyExportedFunction(name) {
 		linkage = llvm.Linkage(llvm.PrivateLinkage)
+		if hasDynamicProtocolSignature(fnType) {
+			if _, hasMain := g.lookupGlobalSymbol("main", "native protocol entry-point linkage"); !hasMain {
+				linkage = llvm.Linkage(llvm.ExternalLinkage)
+			}
+		}
 	}
 	// `main` is the program entry point: the C runtime (crt0) calls it from outside the module,
 	// so it must stay externally visible. Without this it gets private linkage at -O>0 and the

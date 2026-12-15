@@ -5,6 +5,19 @@ import (
 	"elisacore/src/lexer"
 )
 
+// The cursor is on dyn. The whole protocol path must be followed by a call.
+func (p *Parser) peekDynamicProtocolPack() bool {
+	head := p.pos + 1
+	if !p.hasToken(head) || p.tokenAt(head).Kind != lexer.TOKEN_IDENT {
+		return false
+	}
+	tail := head + 1
+	for p.hasToken(tail+1) && p.tokenAt(tail).Kind == lexer.TOKEN_SCOPE && p.tokenAt(tail+1).Kind == lexer.TOKEN_IDENT {
+		tail += 2
+	}
+	return p.hasToken(tail) && p.tokenAt(tail).Kind == lexer.TOKEN_LPAREN
+}
+
 func (p *Parser) peekQualifiedDeclNameFollowedBy(text string) bool {
 	if p.peek() != lexer.TOKEN_IDENT {
 		return false
@@ -335,6 +348,19 @@ func (p *Parser) parseImplDeclWithAnnotations(annotations []ast.Annotation) *ast
 	p.expect(lexer.TOKEN_INDENT)
 
 	members := make([]ast.ImplMember, 0, p.estimateIndentedItemCount())
+	if p.peek() == lexer.TOKEN_PASS {
+		for _, annotation := range annotations {
+			if annotation.Name == "derive" && len(annotation.Args) == 1 && annotation.Args[0] == "fields" {
+				p.advance()
+				p.expectNewline()
+				p.skipNewlines()
+				if p.peek() != lexer.TOKEN_DEDENT {
+					p.errorf("pass must be the only member of a derived impl")
+				}
+				break
+			}
+		}
+	}
 	for p.peek() != lexer.TOKEN_DEDENT && p.peek() != lexer.TOKEN_EOF {
 		p.skipNewlines()
 		if p.peek() == lexer.TOKEN_DEDENT {

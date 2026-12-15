@@ -340,7 +340,9 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		savedScope := a.currentScope
 		a.currentScope = loopScope
 		keyType := a.analyzeValueExpr(expr.Key, expectedKey)
+		a.checkCollectedIdentity(expr, keyType)
 		valueType := a.analyzeValueExpr(expr.Value, expectedVal)
+		a.checkCollectedIdentity(expr, valueType)
 		a.currentScope = savedScope
 		if useExpectedDict {
 			if !AssignableTo(expectedDict.Key, keyType) {
@@ -373,6 +375,7 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		savedScope := a.currentScope
 		a.currentScope = loopScope
 		valueType := a.analyzeValueExpr(expr.Value, expectedSetElem)
+		a.checkCollectedIdentity(expr, valueType)
 		a.currentScope = savedScope
 		if useExpectedSet {
 			if !AssignableTo(expectedSet.Elem, valueType) {
@@ -398,6 +401,7 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 	savedScope := a.currentScope
 	a.currentScope = loopScope
 	valueType := a.analyzeValueExpr(expr.Value, expectedElem)
+	a.checkCollectedIdentity(expr, valueType)
 	a.recordComprehensionElementState(expr)
 	a.currentScope = savedScope
 	if expr.Parallel {

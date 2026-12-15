@@ -224,6 +224,9 @@ func (a *Analyzer) analyzeCallExprWithExpected(expr *ast.CallExpr, expected Type
 	if lambda, ok := unwrapLambdaExpr(expr.Func); ok && lambdaHasUntypedParams(lambda) {
 		return a.analyzeDirectLambdaCallExpr(expr, lambda)
 	}
+	if name, dynamic := ast.DynamicProtocol(callIdentName(expr)); dynamic {
+		return a.analyzeDynamicPack(expr, name)
+	}
 	a.rewriteIndexedElementCall(expr)
 	// `Foo.bar(...)` where Foo is a namespace (not a value) is a namespaced call
 	// spelled with `.`; direct the user to `Foo::bar(...)` before any receiver
@@ -335,6 +338,11 @@ func (a *Analyzer) analyzeCallExprWithExpected(expr *ast.CallExpr, expected Type
 	case extensionMethodCallRewriteInvalid:
 		return invalidType
 	}
+	if field, ok := expr.Func.(*ast.FieldExpr); ok {
+		if protocol, ok := DynamicProtocolOf(a.exprType(field.Object)); ok {
+			return a.analyzeDynamicMethod(expr, field, protocol, expected)
+		}
+	}
 	// `x.clone()` is rewritten above, after the builtin dispatch it now needs.
 	if resultType, ok := a.analyzeCloneBuiltinCall(expr); ok {
 		return resultType
@@ -347,6 +355,13 @@ func (a *Analyzer) analyzeCallExprWithExpected(expr *ast.CallExpr, expected Type
 	}
 	if helperType, ok := a.analyzePackedNodeHelperCall(expr); ok {
 		return helperType
+	}
+	if callBaseName(expr) == "binary_view" && a.currentScope != nil {
+		if _, shadowed := a.currentScope.Lookup("binary_view"); !shadowed {
+			result := a.analyzeBinaryView(expr)
+			a.recordBuiltinHelperFuncType(expr, "binary_view", result)
+			return result
+		}
 	}
 	if helperType, ok := a.analyzeProofCarryingViewHelperCall(expr); ok {
 		a.recordBuiltinHelperFuncType(expr, callIdentName(expr), helperType)

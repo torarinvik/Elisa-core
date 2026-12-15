@@ -16,10 +16,60 @@ func (a *Analyzer) recordLocalRefAliasBinding(stmt ast.Stmt, sym *Symbol, value 
 		}
 		return
 	}
-	roots := a.aliasBorrowRootsForValue(value)
+	var roots []string
+	if holdsDynamicReceiver(bindingType) {
+		roots = a.aliasRootsForExpr(value)
+	} else {
+		roots = a.aliasBorrowRootsForValue(value)
+	}
+	if a.bindLocalAliasRoots(sym, roots, mode) {
+		a.recordUnsafeAliasStmt(stmt)
+	}
+}
+
+// Growing a registry retains both its previous receivers and the new ones.
+func (a *Analyzer) retainDynamicElements(call *ast.CallExpr, receiver ast.Expr, elem Type) {
+	if !holdsDynamicReceiver(elem) {
+		return
+	}
+	sym := a.aliasBindingSymbolForExpr(receiver)
+	if sym == nil || !holdsDynamicReceiver(sym.Type) {
+		return
+	}
+	roots := mergeAliasCarrierRoots(a.currentAliasBindings[sym].Roots, a.aliasRootsForExpr(call.Args[0]))
+	mode, _ := refAliasAccessMode(elem)
+	if a.bindLocalAliasRoots(sym, roots, mode) {
+		a.recordUnsafeAliasExpr(call)
+	}
+}
+
+// A branch may grow a registry declared outside it. Retain possible
+// receivers by symbol identity, so a shadow or a block local cannot escape.
+func (a *Analyzer) joinDynamicRegistryBorrows(branch map[*Symbol]aliasAccessBinding) {
+	if a.currentScope == nil {
+		return
+	}
+	for sym, binding := range branch {
+		if sym == nil || !holdsDynamicReceiver(sym.Type) {
+			continue
+		}
+		if outer, ok := a.currentScope.Lookup(sym.Name); !ok || outer != sym {
+			continue
+		}
+		previous := a.currentAliasBindings[sym].Roots
+		roots := mergeAliasCarrierRoots(previous, binding.Roots)
+		if len(roots) > len(previous) {
+			// Each incoming path checked its own conflicts at insertion.
+			mode, _ := refAliasAccessMode(sym.Type)
+			a.bindLocalAliasRoots(sym, roots, mode)
+		}
+	}
+}
+
+func (a *Analyzer) bindLocalAliasRoots(sym *Symbol, roots []string, mode aliasAccessMode) bool {
 	if len(roots) == 0 {
 		a.releaseLocalAliasBinding(sym)
-		return
+		return false
 	}
 	if a.currentAliasAccesses == nil {
 		a.currentAliasAccesses = map[string]aliasAccessState{}
@@ -45,15 +95,13 @@ func (a *Analyzer) recordLocalRefAliasBinding(stmt ast.Stmt, sym *Symbol, value 
 		}
 		a.currentAliasAccesses[root] = aliasAccessStateWith(existing, mode)
 	}
-	if conflict {
-		a.recordUnsafeAliasStmt(stmt)
-	}
 	if sym != nil {
 		if a.currentAliasBindings == nil {
 			a.currentAliasBindings = map[*Symbol]aliasAccessBinding{}
 		}
 		a.currentAliasBindings[sym] = aliasAccessBinding{Roots: roots, Mode: mode}
 	}
+	return conflict
 }
 
 // aliasBorrowRootsForValue returns every storage root a reference bound to `value` may alias: the
@@ -150,6 +198,23 @@ func (a *Analyzer) valueIsAliasBorrow(value ast.Expr) bool {
 func (a *Analyzer) callReturnAliasedRoots(call *ast.CallExpr) []string {
 	if call == nil {
 		return nil
+	}
+	// Packing a borrowed receiver hides its type, never its storage.
+	if _, dynamic := ast.DynamicProtocol(callIdentName(call)); dynamic && len(call.Args) == 1 {
+		return a.aliasRootsForExpr(call.Args[0])
+	}
+	if _, dynamic := DynamicProtocolOf(a.exprType(call)); dynamic {
+		args := call.Args
+		if call.ResolvedArgsValid {
+			args = call.ResolvedArgs
+		}
+		var roots []string
+		for _, arg := range args {
+			if _, borrowed := refAliasAccessMode(a.exprType(arg)); borrowed {
+				roots = mergeAliasCarrierRoots(roots, a.aliasRootsForExpr(arg))
+			}
+		}
+		return roots
 	}
 	ft, ok := a.exprType(call.Func).(*FuncType)
 	if !ok || ft == nil || !ft.ReturnIsolationKnown {
@@ -294,6 +359,12 @@ func (a *Analyzer) liveAliasAccessStateForArg(root string, arg ast.Expr) aliasAc
 	owner := arg
 	if addressOf, ok := stripOptimizationParens(arg).(*ast.AddrOfExpr); ok && addressOf != nil {
 		owner = addressOf.Operand
+	} else if moved, ok := stripOptimizationParens(arg).(*ast.MoveExpr); ok && moved != nil {
+		// Transferring an exclusive package transfers its existing access.
+		// Only that binding is discounted. Other live aliases still conflict.
+		if receiver := dynamicReceiver(a.exprType(moved.Operand)); receiver != nil && receiver.Owned {
+			owner = moved.Operand
+		}
 	}
 	if sym := a.aliasBindingSymbolForExpr(owner); sym != nil {
 		if binding, ok := a.currentAliasBindings[sym]; ok {
@@ -313,6 +384,18 @@ func (a *Analyzer) liveAliasAccessStateForArg(root string, arg ast.Expr) aliasAc
 // roots of an inline reference-returning call, or otherwise the single structural root.
 func (a *Analyzer) aliasRootsForExpr(expr ast.Expr) []string {
 	switch n := stripOptimizationParens(expr).(type) {
+	case *ast.ListLitExpr:
+		if holdsDynamicReceiver(a.exprType(n)) {
+			var roots []string
+			for _, element := range n.Elems {
+				roots = mergeAliasCarrierRoots(roots, a.aliasRootsForExpr(element))
+			}
+			return roots
+		}
+	case *ast.TernaryExpr:
+		return mergeAliasCarrierRoots(a.aliasRootsForExpr(n.Value), a.aliasRootsForExpr(n.Alt))
+	case *ast.ExprBlock:
+		return a.aliasRootsForExpr(n.Value)
 	case *ast.Ident:
 		if sym := a.aliasBindingSymbolForExpr(n); sym != nil {
 			if binding, ok := a.currentAliasBindings[sym]; ok && len(binding.Roots) != 0 {

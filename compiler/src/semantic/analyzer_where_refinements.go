@@ -176,20 +176,22 @@ func (a *Analyzer) dischargeWherePredicate(pred ast.Expr, subst map[string]ast.E
 	}
 }
 
-// directCallReturnWhereEntails implements the modular forwarding rule for anonymous where returns:
-// if the value being checked is a direct call and the callee has already proved the identical return
-// predicate, the caller may forward that value without re-proving the callee body.  Both predicates
-// are instantiated with the same call expression before structural comparison.
+// Transport the callee's postcondition through the exact call being checked.
+// Call arguments are in parameter order only after named/default argument resolution.
 func (a *Analyzer) directCallReturnWhereEntails(pred ast.Expr, subst map[string]ast.Expr) bool {
-	if a == nil || pred == nil || len(subst) != 1 {
+	if a == nil || pred == nil || len(subst) == 0 {
 		return false
 	}
-	var value ast.Expr
-	for _, candidate := range subst {
-		value = candidate
+	var call *ast.CallExpr
+	for _, value := range subst {
+		if candidate, ok := unwrapParen(value).(*ast.CallExpr); ok {
+			if call != nil {
+				return false
+			}
+			call = candidate
+		}
 	}
-	call, ok := unwrapParen(value).(*ast.CallExpr)
-	if !ok || call == nil {
+	if call == nil {
 		return false
 	}
 	decl, ok := a.resolveDirectCallFuncDecl(call)
@@ -200,15 +202,118 @@ func (a *Analyzer) directCallReturnWhereEntails(pred ast.Expr, subst map[string]
 	if !ok || ret == nil || ret.Predicate == nil {
 		return false
 	}
-	calleeSubst := map[string]ast.Expr{"result": call}
+	args := call.Args
+	if call.ResolvedArgsValid && call.ResolvedCommonArgs == nil {
+		args = call.ResolvedArgs
+	} else if call.NamedArgCount() != 0 || call.HasArgForward {
+		return false
+	}
+	if len(args) != len(decl.Params) {
+		return false
+	}
+	bindings := map[string]ast.Expr{"result": call}
 	for i, param := range decl.Params {
-		if i < len(call.Args) && call.Args[i] != nil {
-			calleeSubst[param.Name] = call.Args[i]
+		if args[i] == nil || a.paramIsMutable(param) {
+			return false
+		}
+		bindings[param.Name] = args[i]
+	}
+	want := substituteIdents(pred, subst)
+	have := substituteIdents(ret.Predicate, bindings)
+	if a.whereBoundsEntail(have, want, call) {
+		return true
+	}
+	// Preserve exact forwarding of other predicate forms for a single result.
+	if len(subst) != 1 {
+		return false
+	}
+	key := optimizationExprString(stripOptimizationParens(want))
+	return key != "" && key == optimizationExprString(stripOptimizationParens(have))
+}
+
+// Every requested conjunct needs evidence. One stronger conjunct suffices for
+// each bound. Never split disjunctions or identify two separate call evaluations.
+func (a *Analyzer) whereBoundsEntail(have, want ast.Expr, call *ast.CallExpr) bool {
+	goal, ok := unwrapParen(want).(*ast.BinaryExpr)
+	if !ok || goal.LoweredCall != nil {
+		return false
+	}
+	if goal.Op == lexer.TOKEN_AND {
+		return a.whereBoundsEntail(have, goal.Left, call) && a.whereBoundsEntail(have, goal.Right, call)
+	}
+	fact, ok := unwrapParen(have).(*ast.BinaryExpr)
+	if !ok || fact.LoweredCall != nil {
+		return false
+	}
+	if fact.Op == lexer.TOKEN_AND {
+		return a.whereBoundsEntail(fact.Left, want, call) || a.whereBoundsEntail(fact.Right, want, call)
+	}
+	from, left := whereCallBound(fact, call)
+	to, right := whereCallBound(goal, call)
+	if left == nil || right == nil {
+		return false
+	}
+	// Compose the producer's inequality with an independently proven
+	// relation between immutable caller bounds. A strict goal needs at
+	// least one strict edge. Equality permits either direction.
+	relation := to
+	switch to {
+	case lexer.TOKEN_LT, lexer.TOKEN_LTEQ:
+		switch from {
+		case lexer.TOKEN_LT:
+			relation = lexer.TOKEN_LTEQ
+		case lexer.TOKEN_LTEQ, lexer.TOKEN_EQEQ:
+		default:
+			return false
+		}
+	case lexer.TOKEN_GT, lexer.TOKEN_GTEQ:
+		switch from {
+		case lexer.TOKEN_GT:
+			relation = lexer.TOKEN_GTEQ
+		case lexer.TOKEN_GTEQ, lexer.TOKEN_EQEQ:
+		default:
+			return false
+		}
+	case lexer.TOKEN_EQEQ:
+		if from != to {
+			return false
+		}
+	default:
+		return false
+	}
+	if literal, ok := left.(*ast.IntLit); ok {
+		other, ok := right.(*ast.IntLit)
+		return relation != lexer.TOKEN_LT && relation != lexer.TOKEN_GT && ok && literal.Value == other.Value && literal.Suffix == other.Suffix && literal.IsHex == other.IsHex
+	}
+	if a.currentScope == nil {
+		return false
+	}
+	name, ok := immutableIntIdentName(a, a.currentScope, left)
+	other, valid := immutableIntIdentName(a, a.currentScope, right)
+	if !ok || !valid {
+		return false
+	}
+	if name == other {
+		return relation != lexer.TOKEN_LT && relation != lexer.TOKEN_GT
+	}
+	if relation == lexer.TOKEN_GT || relation == lexer.TOKEN_GTEQ {
+		name, other = other, name
+		relation = flipComparison(relation)
+	}
+	return a.relationalProofForNames(name, other, relation) == requiresProven
+}
+
+func whereCallBound(comparison *ast.BinaryExpr, call *ast.CallExpr) (lexer.TokenKind, ast.Expr) {
+	switch comparison.Op {
+	case lexer.TOKEN_LT, lexer.TOKEN_LTEQ, lexer.TOKEN_GT, lexer.TOKEN_GTEQ, lexer.TOKEN_EQEQ:
+		if unwrapParen(comparison.Left) == call {
+			return comparison.Op, unwrapParen(comparison.Right)
+		}
+		if unwrapParen(comparison.Right) == call {
+			return flipComparison(comparison.Op), unwrapParen(comparison.Left)
 		}
 	}
-	want := optimizationExprString(stripOptimizationParens(substituteIdents(pred, subst)))
-	have := optimizationExprString(stripOptimizationParens(substituteIdents(ret.Predicate, calleeSubst)))
-	return want != "" && want == have
+	return comparison.Op, nil
 }
 
 func (a *Analyzer) analyzeWhereBoolPredicate(pred ast.Expr) {
@@ -353,6 +458,10 @@ func (a *Analyzer) dischargeWhereRefinement(wt *ast.WhereRefinementTypeExpr, bin
 	subst := map[string]ast.Expr{}
 	if initExpr != nil {
 		subst[bindingName] = initExpr
+	}
+	if a.directCallReturnWhereEntails(wt.Predicate, subst) {
+		a.recordProof(pos, subject, "where", ProofProvenContract)
+		return true
 	}
 	// Tier 1: linear clause prover (interval arithmetic over known ranges / written-const facts).
 	switch a.proveRequiresClause(wt.Predicate, subst) {

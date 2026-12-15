@@ -350,6 +350,10 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 	stepBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("for.step"))
 	exitBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("for.end"))
 
+	outputs, err := s.hiddenRangeOutputs(stmt.Body)
+	if err != nil {
+		return err
+	}
 	llvm.BuildCondBr(s.builder, hasStep, condBB, exitBB)
 
 	llvm.PositionBuilderAtEnd(s.builder, condBB)
@@ -375,7 +379,10 @@ func (s *functionState) emitForStmt(stmt *ast.ForStmt) error {
 	s.pushLoopTargets(exitBB, stepBB)
 	savedComprehensionAliasContext := s.comprehensionAliasContext
 	s.comprehensionAliasContext = s.comprehensionAliasContextForLoop(stmt)
+	outerOutputs := s.hiddenLoopOutputs
+	s.hiddenLoopOutputs = outputs
 	bodyErr := s.emitLoopBody(stmt.Body)
+	s.hiddenLoopOutputs = outerOutputs
 	s.comprehensionAliasContext = savedComprehensionAliasContext
 	if bodyErr != nil {
 		s.popLoopTargets()

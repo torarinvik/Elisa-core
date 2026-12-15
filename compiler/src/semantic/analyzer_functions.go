@@ -274,6 +274,7 @@ func (a *Analyzer) analyzeFuncWithTypeArgs(fn *ast.FuncDecl, typeArgs []Type) {
 					a.defineRegionParamValueSymbols(fn)
 					if fnType != nil {
 						a.defineImplicitPackedStoreParamSymbols(fn, fnType)
+						a.bindDynamicEffectArguments(fn, fnType)
 					}
 					savedBodyImplicitScopes := a.currentImplicitScopes
 					if bindings := a.implicitBindingsForCurrentFunction(fnType); len(bindings) != 0 {

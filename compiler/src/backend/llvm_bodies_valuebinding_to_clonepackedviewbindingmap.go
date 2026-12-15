@@ -48,6 +48,7 @@ type codegenScope struct {
 	testingArmPattern        bool // a match arm whose pattern test is still being emitted (llvm_match_arm_scope.go)
 }
 type functionState struct {
+	hiddenLoopOutputs map[*ast.CallExpr]llvm.ValueRef
 	// The resize calls comprehension lowerings made, whose loops write every element the resize adds.
 	filledResizeCalls map[*ast.CallExpr]bool
 	// Consecutive-index check merging (llvm_index_check_merge.go): accesses whose bounds check a

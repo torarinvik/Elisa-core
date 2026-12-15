@@ -175,7 +175,6 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 	a.recordStructLocalHomeRegion(sym)
 	a.recordLocalContainerElementInit(sym, n.Value)
 	a.recordRefinementChecks(n)
-	a.seedWhereRefinementFact(n)
 	if (n.Value == nil || isZeroedInitializer(n.Value)) && a.typeHasInvalidZeroValue(bindingType) {
 		a.markInvalidUninitialized(sym)
 	}
@@ -278,6 +277,8 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 	a.recordStorageViewBinding(sym, n.Value)
 	a.recordStorageContainerAlias(sym, n.Value, valueType)
 	a.dischargeLocalWhereRefinement(n)
+	// The initializer must establish the local predicate before later statements can assume it.
+	a.seedWhereRefinementFact(n)
 	aliasAccessType := declType
 	if n.Type == nil || typeExprHasExplicitMutableRef(n.Type) {
 		aliasAccessType = bindingType

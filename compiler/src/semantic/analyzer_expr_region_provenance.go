@@ -411,6 +411,13 @@ unwrapped:
 		if a.inEnsureContext && ast.IsOldCall(n) && len(n.Args) == 1 {
 			return a.regionRefStateForExpr(n.Args[0])
 		}
+		// A borrowed protocol stores its receiver's address even when the
+		// concrete record itself has no reference fields.
+		if _, dynamic := ast.DynamicProtocol(callIdentName(n)); dynamic && len(n.Args) == 1 {
+			if _, moved := n.Args[0].(*ast.MoveExpr); !moved || dynamicRegionReceiver(n.Args[0]) {
+				return a.regionRefStateForExpr(n.Args[0])
+			}
+		}
 		if state, ok := a.regionRefStateForProofCarryingViewCall(n); ok {
 			return state, true
 		}

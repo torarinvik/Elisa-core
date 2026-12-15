@@ -12,6 +12,7 @@ const (
 	implDeriveNone implDeriveMode = iota
 	implDeriveParseBuilder
 	implDeriveNullBuilder
+	implDeriveFields
 )
 
 type implDeriveSpec struct {
@@ -62,6 +63,9 @@ func (a *Analyzer) synthesizeDerivedImplMembers(decls []scopedDecl) {
 				return
 			}
 			assocExprs := implAssociatedTypeExprMap(decl)
+			if spec.Mode == implDeriveFields {
+				assocExprs[staticInterfaceSelfName] = decl.ForType
+			}
 			existing := implMethodNameSet(decl)
 			if spec.Mode == implDeriveParseBuilder {
 				a.errorf(spec.Annotation.Position, "@derive(parse_builder ...) has been removed with the tree construct (docs/81)")
@@ -153,6 +157,12 @@ func (a *Analyzer) parseImplDeriveAnnotation(decl *ast.ImplDecl, annotation ast.
 		return nil, false
 	}
 	switch annotation.Args[0] {
+	case "fields":
+		if len(annotation.Args) != 1 {
+			a.errorf(annotation.Position, "@derive(fields) does not take extra arguments")
+			return nil, false
+		}
+		return &implDeriveSpec{Mode: implDeriveFields, Annotation: annotation}, true
 	case "null_builder":
 		if len(annotation.Args) != 1 {
 			a.errorf(annotation.Position, "@derive(null_builder) on impl of %q does not take extra arguments", decl.InterfaceName)
@@ -240,7 +250,12 @@ func substituteAssocTypeExpr(expr ast.TypeExpr, assocExprs map[string]ast.TypeEx
 	switch n := expr.(type) {
 	case *ast.NamedType:
 		if replacement, ok := assocExprs[n.Name]; ok && replacement != nil {
-			return substituteAssocTypeExpr(replacement, assocExprs)
+			// An implementation may bind a slot to a concrete type of the
+			// same name. Expand each slot at most once per substitution path.
+			delete(assocExprs, n.Name)
+			resolved := substituteAssocTypeExpr(replacement, assocExprs)
+			assocExprs[n.Name] = replacement
+			return resolved
 		}
 		return &ast.NamedType{Position: n.Position, Name: n.Name}
 	case *ast.RefType:
@@ -306,12 +321,50 @@ func (a *Analyzer) deriveImplMethodBody(decl *ast.ImplDecl, spec *implDeriveSpec
 		return nil, false
 	}
 	switch spec.Mode {
+	case implDeriveFields:
+		return a.deriveFieldAccessor(decl, method, sig)
 	case implDeriveNullBuilder:
 		return deriveNullBuilderBody(method.Position, sig.ReturnType, sig.ResolvedReturn), true
 	default:
 		return nil, false
 	}
 }
+
+// A derived getter is an ordinary field projection. Emit it before body analysis
+// so the same visibility, ownership and contract checks apply as for a written getter.
+func (a *Analyzer) deriveFieldAccessor(decl *ast.ImplDecl, method *ast.ExternFuncDecl, sig *derivedMethodSignature) ([]ast.Stmt, bool) {
+	pos := decl.Position
+	record, ok := a.resolveType(decl.ForType).(*StructType)
+	if !ok || record.Decl == nil || len(sig.Params) != 1 || len(sig.GenericParams) != 0 || sig.Params[0].Mutable {
+		a.errorf(pos, "@derive(fields) requires a record and a single Self& receiver for %q", method.Name)
+		return nil, false
+	}
+	ref, _ := method.Params[0].Type.(*ast.RefType)
+	if ref == nil || !isDerivedSelf(ref.Elem) {
+		a.errorf(pos, "@derive(fields) requires a Self& receiver for %q", method.Name)
+		return nil, false
+	}
+	for _, member := range record.Decl.Fields {
+		if member.Name == method.Name && member.Private {
+			a.errorf(pos, "@derive(fields) cannot expose private field %q", method.Name)
+			return nil, false
+		}
+	}
+	field, found := record.Fields[method.Name]
+	if !found || field.Ghost || field.Phantom || field.IsTail || sig.ResolvedReturn == nil || !SameType(field.Type, sig.ResolvedReturn) || a.containsAffineHandleValues(field.Type, nil) {
+		a.errorf(pos, "@derive(fields) requires a copyable field %q matching the protocol return type", method.Name)
+		return nil, false
+	}
+	receiver := &ast.Ident{Position: pos, Name: sig.Params[0].Name}
+	access := &ast.FieldExpr{Position: pos, Object: receiver, Field: method.Name}
+	return []ast.Stmt{&ast.ReturnStmt{Position: pos, Value: access}}, true
+}
+
+func isDerivedSelf(expr ast.TypeExpr) bool {
+	name, ok := expr.(*ast.NamedType)
+	return ok && name.Name == staticInterfaceSelfName
+}
+
 func deriveNullBuilderBody(pos lexer.Pos, returnType ast.TypeExpr, resolvedReturn Type) []ast.Stmt {
 	if resolvedReturn == nil || isVoidType(resolvedReturn) || returnType == nil {
 		return []ast.Stmt{&ast.PassStmt{Position: pos}}

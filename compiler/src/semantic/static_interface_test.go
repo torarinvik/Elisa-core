@@ -394,3 +394,70 @@ def main() -> int:
 		t.Fatalf("unexpected semantic errors for by-ref bound type-param dispatch: %v", result.Errors())
 	}
 }
+
+func TestDerivedFieldAccessors(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "field_getters.elisa", `
+protocol Reading:
+    type Amount
+    def magnitude(self: Self&) -> Amount
+    def valid(self: Self&) -> bool
+
+struct Sample:
+    magnitude: i64
+    valid: bool
+
+@derive(fields)
+impl Reading for Sample:
+    type Amount = i64
+
+def check(value: dyn Reading[i64]) -> i32:
+    0 if value.valid() and value.magnitude() == 13 else 1
+
+def main() -> i32:
+    sample = Sample{magnitude: 13, valid: true}
+    check(dyn Reading(&sample))
+`)
+}
+
+func TestDerivedFieldPassAndInvalidShapes(t *testing.T) {
+	const source = `protocol Reading:
+    def value(self: Self&) -> i64
+
+struct Sample:
+    value: i64
+
+@derive(fields)
+impl Reading for Sample:
+    pass
+`
+	analyzeFunctionAnalysisTestSource(t, "derived_pass.elisa", source)
+	for _, change := range [][2]string{
+		{"value: i64", "other: i64"},
+		{"value: i64", "value: bool"},
+		{"self: Self&", "self: Self&, scale: i64"},
+		{"self: Self&", "self: Self"},
+	} {
+		invalid := strings.Replace(source, change[0], change[1], 1)
+		result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "invalid_getter.elisa", invalid)
+		if !strings.Contains(strings.Join(result.Errors(), "\n"), "@derive(fields)") {
+			t.Errorf("expected a derivation error for %q, got %v", change[1], result.Errors())
+		}
+	}
+}
+
+func TestDerivedFieldSameNamedBinding(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "same_named_getter.elisa", `struct Amount:
+    units: i64
+
+protocol Reading:
+    type Amount
+    def magnitude(self: Self&) -> Amount
+
+struct Sample:
+    magnitude: Amount
+
+@derive(fields)
+impl Reading for Sample:
+    type Amount = Amount
+`)
+}

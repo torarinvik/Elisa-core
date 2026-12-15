@@ -388,6 +388,7 @@ func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	a.loopDepth--
 	a.checkStorageViewLoopBackEdge(bodySnapshot.StorageViewDeps, blockDefinitelyExits(stmt.Body))
 	a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
+	a.joinLoopRegistryBorrows(bodySnapshot, blockDefinitelyExits(stmt.Body))
 	mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 	mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)
 	continuedAffine, _ := a.finishLoopAffineFrame(entryAffine, bodySnapshot.Affine, blockDefinitelyExits(stmt.Body), outerScope, stmt.Pos())

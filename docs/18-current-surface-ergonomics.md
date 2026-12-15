@@ -983,11 +983,56 @@ Current receiver helpers:
 - `source.enumerate()` and `enumerate(source)`
 - `source.any()` / `source.all()` and `any(source)` / `all(source)`
 - `source.readonly()` and `readonly(source)`
+- `source.binary_bytes()` and `binary_bytes(source)` (Stage0)
 - `source.split_at(index)` and `split_at(source, index)`
 - `source.chunks_exact(width)` and `chunks_exact(source, width)`
 - `source.reduce_sum(callback)` and `reduce_sum(source, callback)`
 
 Actual fields and declared methods still win over helper rewriting, so this surface remains compatible with ordinary member access.
+
+### Borrowing a binary representation
+
+Stage0 accepts `binary_bytes` on a dense view of fixed-width integers
+(`i8` through `i64`, `u8` through `u64`), `f16`, `f32`, `f64`, or a padding-free
+`@fixed_layout` record composed of these types and other eligible records.
+Inline fixed-size arrays such as `words: u16[3]` are allowed when each
+element is eligible and the record has no gaps or trailing padding.
+The result is a read-only `view[u8]` borrowing the same storage, including
+when the input is mutable. Its length is the source count times the stride.
+
+```elisa
+@fixed_layout
+struct Pair:
+    first: u16
+    second: u16
+
+def byte_count(values: view[Pair]) -> usize:
+    bytes = values.binary_bytes()
+    bytes.len
+```
+
+Private fields, references, ownership obligations, restricted representations
+such as booleans, and internal or trailing padding prevent this conversion.
+The bytes use native byte order. A portable wire format must specify its own
+byte order and validate its inputs.
+
+### Checking a typed view of bytes
+
+In Stage0, `binary_view[T](bytes)` and `bytes.binary_view[T]()` return a
+read-only `view[T]?` borrowing the original `view[u8]`. The conversion returns
+`null` for incomplete elements or a nonempty span whose address does not
+meet the target alignment. An empty span succeeds with an empty view.
+No payload bytes are read or copied by the conversion.
+
+```elisa
+def pair_count(bytes: view[u8]) -> usize?:
+    pairs: view[Pair] = get bytes.binary_view[Pair]() else return null
+    pairs.len
+```
+
+The target and its fields must use eligible concrete types directly. Aliases,
+refinements and records with invariants cannot establish validity from the
+layout alone. The caller remains responsible for application-level validation.
 
 ## Inspectable Lexer Compression
 
@@ -1300,10 +1345,28 @@ static assert payload_variants() == 1
 Current rules:
 
 - `variants(T)` returns a compile-time list of records with `name`, `index`, `tag`, `field_count`, and `fields`
-- each entry in `variant.fields` and `fields(T)` has `name`, `index`, and `mutable`
+- each entry in `variant.fields` and `fields(T)` has `name`, `index`, `mutable`, and `type_name` (the resolved type's display spelling, not a type identity)
+- Stage0 static assertions can select an entry by constant index, for example `static assert fields(Pair)[1].type_name == "bool"`
 - `variant.has_field("name")` is available in static expressions
 - reflected lists can be used by static `for` loops and compile-time query expressions such as `first`, `any`, and `count`
 - the first slice is static-only; runtime reflection values are not emitted
+
+Both compilers can generate typed accessors and zero-based field positions from a top-level record declaration.
+
+```elisa
+static generate:
+    for field in fields(Pair):
+        emit def read_${field.name}(pair: Pair) -> ${field.type_name}:
+            return pair.${field.name}
+        emit def position_${field.name}() -> i64:
+            return ${field.index}
+```
+
+Stage1 supports named field types and fixed arrays with positive integer
+literal extents, such as `u16[3]`. Each generation block can contain one
+unfiltered loop with multiple emitted functions. Both `fields(T)` and
+`variants(T)` expose `index` in declaration order. Generated functions
+undergo ordinary name resolution and type checking.
 
 ## Static Declaration Generation
 

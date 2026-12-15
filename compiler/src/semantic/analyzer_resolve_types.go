@@ -42,6 +42,13 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		a.validateConstantWhereRefinementPredicate(n)
 		return base
 	case *ast.NamedType:
+		if name, dynamic := ast.DynamicProtocol(n.Name); dynamic {
+			result := a.dynamicProtocolType(name, strings.HasPrefix(n.Name, "owned "), n.Pos(), nil, nil)
+			if a.contextualTypeBindings != nil {
+				a.contextualTypeBindings[n] = result
+			}
+			return result
+		}
 		if a.rejectDotModulePath(n.Pos(), n.Spelling) {
 			return invalidType
 		}
@@ -264,6 +271,13 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		}
 		return &RefType{Elem: elemType, State: RefStateNonNull, Storage: RefStorageAny}
 	case *ast.GenericType:
+		if name, dynamic := ast.DynamicProtocol(n.Name); dynamic {
+			result := a.dynamicProtocolType(name, strings.HasPrefix(n.Name, "owned "), n.Pos(), n.Args, nil)
+			if a.contextualTypeBindings != nil {
+				a.contextualTypeBindings[n] = result
+			}
+			return result
+		}
 		if a.rejectDotModulePath(n.Pos(), n.Spelling) {
 			return invalidType
 		}

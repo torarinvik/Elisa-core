@@ -63,7 +63,11 @@ func (a *Analyzer) analyzeBinaryExpr(expr *ast.BinaryExpr) Type {
 		}
 	}
 	if (IsInvalidType(left) || IsInvalidType(right)) && a.hasReportedError() {
-		// The error that made an operand invalid says what is wrong; the operator adds nothing.
+		// Preserve the known result of a comparison during recovery. A contextual
+		// zeroed literal also has invalidType before its peer supplies a type.
+		if isNumericComparisonOperator(expr.Op) {
+			return a.namedTypes["bool"]
+		}
 		return invalidType
 	}
 	switch expr.Op {

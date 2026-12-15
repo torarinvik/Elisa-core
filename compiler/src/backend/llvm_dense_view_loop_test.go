@@ -223,3 +223,39 @@ def kernel(buf: view[u8]) -> void:
 		t.Fatalf("expected tiny exact byte fill to lower to direct byte stores, got:\n%s", output)
 	}
 }
+
+func TestBinaryBytesReusesSourcePointer(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "binary.elisa", `
+@fixed_layout
+struct Pair:
+    first: u16
+    second: u16
+
+def inspect(values: view[Pair]) -> view[u8]:
+    binary_bytes(values)
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireInstructionLineContainsAll(t, output, "binary.length = mul", ", 4")
+	requireInstructionLineContainsAll(t, output, "binary.bytes = insertvalue", "%DynArrayView", "%binary.length, 1")
+	if strings.Contains(output, "llvm.memcpy") || strings.Contains(output, "llvm.memmove") {
+		t.Fatal("byte view copied its payload")
+	}
+}
+
+func TestBinaryViewChecksAlignmentAndLength(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "binary.elisa", `
+def inspect(bytes: view[u8]) -> view[u32]?:
+    bytes.binary_view[u32]()
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireInstructionLineContainsAll(t, output, "binary.offset = urem", ", 4")
+	requireInstructionLineContainsAll(t, output, "binary.tail = urem", ", 4")
+	requireInstructionLineContainsAll(t, output, "binary.elements = udiv", ", 4")
+	requireInstructionLineContainsAll(t, output, "binary.payload = select", "zeroinitializer")
+}

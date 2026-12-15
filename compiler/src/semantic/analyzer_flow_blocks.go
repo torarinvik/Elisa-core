@@ -31,11 +31,13 @@ func (a *Analyzer) analyzeBlockInScope(stmts []ast.Stmt, scope *Scope) {
 	}
 	a.overlaySizeGuards = a.overlaySizeGuards[:savedSizeGuards]
 	savedAliasCarriers, savedAliasCarrierFieldOverrides = a.propagateAliasCarrierBlockEffects(saved, scope, savedAliasCarriers, savedAliasCarrierFieldOverrides)
+	blockBindings := a.currentAliasBindings
 	a.currentAliasAccesses = savedAliasAccesses
 	a.currentAliasBindings = savedAliasBindings
 	a.currentAliasCarriers = savedAliasCarriers
 	a.currentAliasCarrierFieldOverrides = savedAliasCarrierFieldOverrides
 	a.currentScope = saved
+	a.joinDynamicRegistryBorrows(blockBindings)
 }
 
 func (a *Analyzer) inferUntypedDArrayBuilderLocals(stmts []ast.Stmt, scope *Scope) {
@@ -127,7 +129,8 @@ func (a *Analyzer) inferUntypedDArrayBuilderLocals(stmts []ast.Stmt, scope *Scop
 			}
 		}
 		if elem == nil {
-			if sawDArrayBuilderUse {
+			// Nonempty literals can infer from computed elements during expression analysis.
+			if sawDArrayBuilderUse && isEmptyListLit(decl.Value) {
 				if a.ambiguousDArrayBuilders == nil {
 					a.ambiguousDArrayBuilders = map[*ast.VarDeclStmt]bool{}
 				}

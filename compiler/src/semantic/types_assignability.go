@@ -47,7 +47,7 @@ func AssignableTo(dst, src Type) bool {
 	if IsNeverType(src) {
 		return true
 	}
-	if assignableRuntimeCompatible(dst, src) {
+	if HidesDynamicBindings(dst, src) || assignableRuntimeCompatible(dst, src) {
 		return true
 	}
 	if matchTypePattern(dst, src) {

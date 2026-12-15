@@ -22,24 +22,10 @@ import (
 // place outside `protocol push`'s `changes` set is mutated, regardless of which impl runs — so a
 // sibling field / captured variable is provably untouched across the abstraction boundary.
 
-// DISPATCH COST MODEL (P4 — the performance half).
-//
-// Elisa protocol dispatch is purely STATIC / monomorphized: there is no `dyn`/existential/vtable
-// form (see the exploration in the P4 task — no dynamic protocol type exists in the parser, AST, or
-// type system). A protocol-bounded generic `def hot[D: FieldDecoder](d: D, w: D.Word)` resolves the
-// concrete impl at the instantiation site (`hot[NetDecoder](...)`), so the impl — and therefore its
-// (subset-checked) `requires`/`ensure` contracts — is fully known at the call site and discharged
-// there at compile time by the existing requires/return refinement-discharge machinery. The release
-// build pays ZERO runtime cost for the contract: a proven obligation emits no check, and an
-// unproven-but-debug-checked obligation is elided at -O1+/without -fbounds-check (see
-// refinement_discharge_runtime_test.go / llvm_refinement_checks.go).
-//
-// If/when a dynamic protocol form (`dyn FieldDecoder`) is added, the impl is unknown at the call
-// site, so the protocol method's `requires` cannot be discharged statically and must degrade to a
-// DEBUG-GATED runtime guard at the dynamic-dispatch boundary (present at -O0, elided at -O3) — the
-// same emit path as a boundary call-arg refinement check. No such form exists today, so the static
-// (zero-cost) path is the only path and is correct as-is; this comment is the contract for the
-// dynamic extension.
+// Static calls specialize against the concrete method. Borrowed dynamic calls
+// use the protocol permission row, so every implementation entering a method
+// table must pass these same subset checks. Dynamic protocols with value
+// contracts are rejected until their obligations can be checked at dispatch.
 
 // A pending conformance check refers to the function types whose effect rows
 // will be completed by inference. Explicit data preserves these aliases in a
