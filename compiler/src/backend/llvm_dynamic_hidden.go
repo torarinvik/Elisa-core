@@ -97,13 +97,7 @@ func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr,
 	signature := s.exprType(field).(*semantic.FuncType)
 	args := []llvm.ValueRef{data}
 	for i, arg := range backendLoweredCallArgsForFunc(call, signature) {
-		var v llvm.ValueRef
-		var err error
-		if symbol := suspensions[arg]; symbol != nil {
-			v, err = s.coroutineOperation(symbol)
-		} else {
-			v, _, err = s.emitCallArg(arg, signature.Params[i], signature, i)
-		}
+		v, err := s.emitProtocolCallbackArgument(arg, signature.Params[i], signature, i, coroutineSlot >= 0, suspensions[arg])
 		if err != nil {
 			return nil, nil, err
 		}

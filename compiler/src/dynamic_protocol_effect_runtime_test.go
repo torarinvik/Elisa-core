@@ -289,3 +289,48 @@ func runResumableProtocolFixture(t *testing.T, source string) {
 		}
 	}
 }
+
+func TestDynamicProtocolMixesSynchronousAndSuspendingCallbacks(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Checkpoint:
+    def visit(value: i64) -> i64
+
+effect Adjust:
+    def apply(value: i64) -> i64
+
+handler static ContinueRun() for Checkpoint:
+    def visit(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::resume(move rest, value + 10)
+
+handler static Offset(amount: i64) for Adjust:
+    def apply(value: i64) -> i64:
+        resume value + amount
+
+protocol Reader:
+    def read(self: Self&) -> i64 can[Checkpoint, Adjust]
+
+struct Cell:
+    value: i64
+
+impl Reader for Cell:
+    def read(self: Self&) -> i64 can[Checkpoint, Adjust]:
+        before = Adjust.apply(self.value)
+        reply = Checkpoint.visit(before)
+        Adjust.apply(reply)
+
+def consume(reader: dyn Reader, offset: i64) -> i64 can Checkpoint:
+    can Adjust with Offset(offset):
+        return reader.read() can Checkpoint
+
+def run(value: i64, offset: i64) -> i64:
+    cell = Cell{value: value}
+    reader = dyn Reader(&cell)
+    can Checkpoint with ContinueRun():
+        return consume(reader, offset)
+
+def main() -> i32:
+    0 if run(22, 5) == 42 and run(3, 4) == 21 else 1
+`
+	runResumableProtocolFixture(t, source)
+}

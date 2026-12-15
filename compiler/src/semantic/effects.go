@@ -446,6 +446,10 @@ func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value
 				captureArgs := make([]ast.Expr, 0, len(node.HandlerArgs))
 				captureParams := a.resumableCaptureParams(node)
 				for i, argument := range node.HandlerArgs {
+					if captureAlreadyNormalized(node, argument) {
+						captureArgs = append(captureArgs, argument)
+						continue
+					}
 					var declared ast.TypeExpr
 					if i < len(captureParams) {
 						declared = captureParams[i].Type
@@ -512,6 +516,26 @@ func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value
 			}
 		}
 	}
+}
+
+// A specialization may copy an ordinary protocol helper after its local
+// handler captures have been normalized. A generated capture is already
+// bound at the head of this same block, not in the surrounding scope.
+func captureAlreadyNormalized(node *ast.CanStmt, expression ast.Expr) bool {
+	ident, ok := expression.(*ast.Ident)
+	if !ok || !strings.HasPrefix(ident.Name, "__handler_capture_") || ident.Pos() != node.Pos() {
+		return false
+	}
+	for _, statement := range node.Body {
+		declaration, ok := statement.(*ast.VarDeclStmt)
+		if !ok || declaration.Pos() != node.Pos() {
+			break
+		}
+		if declaration.Name == ident.Name {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteContext) {

@@ -341,7 +341,8 @@ A helper can call a dynamic protocol method from a resumable handler.
 The helper and method suspend together. Cancelling the continuation
 unwinds both frames and releases the packages they own. Hidden associated
 values stay in the caller's frame-owned storage while the method is
-suspended. Operation callbacks come from resumable installations.
+suspended. A single method can also make synchronous operation calls
+through another active handler, including handlers with captures.
 
 ### Separate compilation
 

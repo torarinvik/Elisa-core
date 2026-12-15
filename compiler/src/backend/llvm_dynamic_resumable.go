@@ -45,6 +45,7 @@ func (g *llvmGenerator) protocolCoroutineEntry(body llvm.ValueRef) llvm.ValueRef
 	}
 	entryType := llvm.FunctionType(pointer, llvmTypeSlicePtr(parameters), llvm.Unsigned(len(parameters)), 0)
 	entry := llvm.AddFunction(g.module, name, entryType)
+	llvm.SetAlignment(entry, 2)
 	g.addFunctionStringAttribute(entry, "elisa.resumable.entry", "1")
 	return entry
 }
@@ -117,4 +118,80 @@ func (s *functionState) emitIndirectResumableCall(callee llvm.ValueRef, signatur
 	s.resumableCallTarget = callee
 	defer func() { s.resumableCallTarget = previous }()
 	return s.emitResolvedCall(callee, signature, true, args, regionArenaArgs)
+}
+
+// A suspending operation uses its aligned coroutine entry. A synchronous
+// operation uses a tagged pointer to its existing function value, which can
+// itself be a capturing closure. The box stays in the caller's coroutine frame.
+func (s *functionState) emitProtocolCallbackArgument(arg ast.Expr, expected semantic.Type, signature *semantic.FuncType, index int, resumable bool, suspension *semantic.Symbol) (llvm.ValueRef, error) {
+	if suspension != nil {
+		return s.coroutineOperation(suspension)
+	}
+	value, _, err := s.emitCallArg(arg, expected, signature, index)
+	if err != nil || !resumable {
+		return value, err
+	}
+	implicitIndex := index - backendExplicitParamCount(signature, nil)
+	if implicitIndex < 0 || implicitIndex >= len(signature.ImplicitParamNames) ||
+		!strings.HasPrefix(signature.ImplicitParamNames[implicitIndex], "$effect$") {
+		return value, nil
+	}
+	box, err := s.createEntryAlloca("dyn.callback.box", expected)
+	if err != nil {
+		return nil, err
+	}
+	llvm.BuildStore(s.builder, value, box)
+	word, err := s.g.lowerType(s.g.namedType("usize"))
+	if err != nil {
+		return nil, err
+	}
+	address := llvm.BuildPtrToInt(s.builder, box, word, cStringFree("dyn.callback.address"))
+	tag := llvm.BuildOr(s.builder, address, llvm.ConstInt(word, 1, 0), cStringFree("dyn.callback.tag"))
+	return llvm.BuildIntToPtr(s.builder, tag, llvm.TypeOf(box), cStringFree("dyn.callback.sync")), nil
+}
+
+func (s *functionState) emitProtocolCoroutineOperation(callee llvm.ValueRef, signature *semantic.FuncType, args, regions []llvm.ValueRef) (llvm.ValueRef, semantic.Type, error) {
+	word, err := s.g.lowerType(s.g.namedType("usize"))
+	if err != nil {
+		return nil, nil, err
+	}
+	address := llvm.BuildPtrToInt(s.builder, callee, word, cStringFree("dyn.operation.address"))
+	one := llvm.ConstInt(word, 1, 0)
+	tag := llvm.BuildAnd(s.builder, address, one, cStringFree("dyn.operation.tag"))
+	synchronous := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), tag, llvm.ConstInt(word, 0, 0), cStringFree("dyn.operation.is_sync"))
+	syncBlock := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dyn.operation.sync"))
+	suspendBlock := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dyn.operation.suspend"))
+	join := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("dyn.operation.join"))
+	llvm.BuildCondBr(s.builder, synchronous, syncBlock, suspendBlock)
+
+	llvm.PositionBuilderAtEnd(s.builder, syncBlock)
+	clear := llvm.ConstSub(llvm.ConstAllOnes(word), one)
+	boxAddress := llvm.BuildAnd(s.builder, address, clear, cStringFree("dyn.operation.box.address"))
+	pointer := llvm.PointerTypeInContext(s.g.context, 0)
+	box := llvm.BuildIntToPtr(s.builder, boxAddress, pointer, cStringFree("dyn.operation.box"))
+	callback := llvm.BuildLoad2(s.builder, pointer, box, cStringFree("dyn.operation.callback"))
+	syncResult, resultType, err := s.emitResolvedCall(callback, signature, false, args, regions)
+	if err != nil {
+		return nil, nil, err
+	}
+	syncEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, join)
+
+	llvm.PositionBuilderAtEnd(s.builder, suspendBlock)
+	resumed, _, err := s.emitIndirectResumableCall(callee, signature, args, regions)
+	if err != nil {
+		return nil, nil, err
+	}
+	suspendEnd := llvm.GetInsertBlock(s.builder)
+	llvm.BuildBr(s.builder, join)
+
+	llvm.PositionBuilderAtEnd(s.builder, join)
+	if isVoidType(resultType) {
+		return nil, resultType, nil
+	}
+	result := llvm.BuildPhi(s.builder, llvm.TypeOf(syncResult), cStringFree("dyn.operation.result"))
+	values := []llvm.ValueRef{syncResult, resumed}
+	blocks := []llvm.BlockRef{syncEnd, suspendEnd}
+	llvm.AddIncoming(result, &values[0], &blocks[0], llvm.Unsigned(len(values)))
+	return result, resultType, nil
 }

@@ -267,7 +267,7 @@ func (s *functionState) emitCallExprUnwrapped(expr *ast.CallExpr) (llvm.ValueRef
 		return nil, nil, err
 	}
 	if ident, ok := expr.Func.(*ast.Ident); ok && s.resumableProtocolProvider && strings.HasPrefix(ident.Name, "$effect$") {
-		return s.emitIndirectResumableCall(callee, funcType, args, regionArenaArgs)
+		return s.emitProtocolCoroutineOperation(callee, funcType, args, regionArenaArgs)
 	}
 	return s.emitResolvedCall(callee, funcType, direct, args, regionArenaArgs)
 }

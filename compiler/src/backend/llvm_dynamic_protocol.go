@@ -172,9 +172,6 @@ func (s *functionState) emitDynamicMethod(call *ast.CallExpr, field *ast.FieldEx
 		}
 	}
 	resumable := len(suspensions) != 0
-	if resumable && len(suspensions) != len(signature.ImplicitParamNames) {
-		return nil, nil, fmt.Errorf("resumable protocol call requires coroutine entries for every operation")
-	}
 	ordinarySlots := len(p.Methods)
 	if len(p.AssociatedTypes) != 0 {
 		ordinarySlots += 2 * len(p.Methods)
@@ -195,19 +192,11 @@ func (s *functionState) emitDynamicMethod(call *ast.CallExpr, field *ast.FieldEx
 	method := llvm.BuildLoad2(s.builder, ptr, address, cStringFree("dyn.method"))
 	args := []llvm.ValueRef{data}
 	for i, arg := range backendLoweredCallArgsForFunc(call, signature) {
-		if symbol := suspensions[arg]; symbol != nil {
-			operation, err := s.coroutineOperation(symbol)
-			if err != nil {
-				return nil, nil, err
-			}
-			args = append(args, operation)
-			continue
-		}
-		v, _, err := s.emitCallArg(arg, signature.Params[i+1], signature, i+1)
+		value, err := s.emitProtocolCallbackArgument(arg, signature.Params[i+1], signature, i+1, resumable, suspensions[arg])
 		if err != nil {
 			return nil, nil, err
 		}
-		args = append(args, v)
+		args = append(args, value)
 	}
 	if resumable {
 		return s.emitIndirectResumableCall(method, signature, args, nil)
