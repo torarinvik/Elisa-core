@@ -5,15 +5,17 @@ package backend
 import (
 	"fmt"
 	"slices"
+	"unsafe"
 
 	"elisacore/src/backend/llvm"
+	"elisacore/src/backend/llvmnative/resumableeffects"
 	"elisacore/src/semantic"
 )
 
 // A concrete method may need fewer operations than the protocol promises.
 // Adapt only that case. Exact matches keep the original method pointer.
-func (g *llvmGenerator) dynamicEffectAdapter(target llvm.ValueRef, actual, slot *semantic.FuncType) (llvm.ValueRef, *semantic.FuncType, error) {
-	if slices.Equal(actual.ImplicitParamNames, slot.ImplicitParamNames) {
+func (g *llvmGenerator) dynamicEffectAdapter(target llvm.ValueRef, actual, slot *semantic.FuncType, resumable bool) (llvm.ValueRef, *semantic.FuncType, error) {
+	if slices.Equal(actual.ImplicitParamNames, slot.ImplicitParamNames) && (!resumable || g.suspendedFunctions[target]) {
 		return target, actual, nil
 	}
 	explicit := actual.ExplicitParamCount
@@ -40,7 +42,14 @@ func (g *llvmGenerator) dynamicEffectAdapter(target llvm.ValueRef, actual, slot 
 		indices[prefix+explicit+index] = prefix + explicit + position
 	}
 
-	adapter, err := g.addFunction("dyn.effects."+llvm.ValueName(target), &signature)
+	name := "dyn.effects." + llvm.ValueName(target)
+	if resumable {
+		name = "dyn.resume.adapter." + llvm.ValueName(target)
+		if existing := llvm.GetNamedFunction(g.module, cStringFree(name)); existing != nil {
+			return existing, &signature, nil
+		}
+	}
+	adapter, err := g.addFunction(name, &signature)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -72,6 +81,14 @@ func (g *llvmGenerator) dynamicEffectAdapter(target llvm.ValueRef, actual, slot 
 					return nil, nil, err
 				}
 				state.addCallByvalAttr(result, prefix+index, lowered)
+			}
+		}
+	}
+	if resumable {
+		g.markProtocolResumable(adapter)
+		for _, call := range resumableeffects.SuspendingCalls(unsafe.Pointer(adapter)) {
+			if err := state.guardSuspension(call, suspensionCleanup{}); err != nil {
+				return nil, nil, err
 			}
 		}
 	}

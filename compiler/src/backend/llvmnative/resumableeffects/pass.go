@@ -19,6 +19,7 @@ package resumableeffects
 struct LLVMOpaqueModule;
 struct LLVMOpaqueValue;
 struct LLVMOpaqueBasicBlock;
+void elisacoreMarkIndirectResumableCall(struct LLVMOpaqueValue *);
 unsigned elisacoreSuspendingCalls(struct LLVMOpaqueValue *, struct LLVMOpaqueValue **, unsigned);
 struct LLVMOpaqueBasicBlock *elisacoreGuardSuspension(struct LLVMOpaqueValue *, struct LLVMOpaqueBasicBlock **);
 char *elisacoreLowerResumableEffects(struct LLVMOpaqueModule *);
@@ -40,6 +41,11 @@ func SuspendingCalls(function unsafe.Pointer) []unsafe.Pointer {
 	calls := make([]unsafe.Pointer, count)
 	C.elisacoreSuspendingCalls(fn, (**C.struct_LLVMOpaqueValue)(unsafe.Pointer(&calls[0])), count)
 	return calls
+}
+
+// MarkIndirectCall records that the target uses the coroutine entry ABI.
+func MarkIndirectCall(call unsafe.Pointer) {
+	C.elisacoreMarkIndirectResumableCall((*C.struct_LLVMOpaqueValue)(call))
 }
 
 // GuardSuspension ends the call's block by asking whether the suspended function is being

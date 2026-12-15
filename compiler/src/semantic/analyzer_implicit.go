@@ -160,7 +160,7 @@ func (a *Analyzer) resolveImplicitCallArgs(expr *ast.CallExpr, ft *FuncType, bin
 		if effectClosure {
 			a.lambdaInfo[argExpr.(*ast.LambdaExpr)].StackBound = true
 		}
-		if !AssignableTo(expectedType, actualType) {
+		if !AssignableTo(expectedType, actualType) && !(strings.HasPrefix(name, dynamicEffectArgumentPrefix) && a.resumableProtocolCallbackAssignable(argExpr, expectedType, actualType)) {
 			a.errorf(argExpr.Pos(), "implicit argument %q to %q expects %s, got %s", name, ft.Name, expectedType, actualType)
 			a.reportMutableRefArgumentNote(argExpr.Pos(), expectedType, actualType)
 			a.reportShapeMismatchNotes(argExpr.Pos(), expectedType, actualType)

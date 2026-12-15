@@ -7,6 +7,7 @@ import (
 	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
+	"strings"
 )
 
 func (s *functionState) emitCallExpr(expr *ast.CallExpr) (llvm.ValueRef, semantic.Type, error) {
@@ -264,6 +265,9 @@ func (s *functionState) emitCallExprUnwrapped(expr *ast.CallExpr) (llvm.ValueRef
 	regionArenaArgs, err := s.resolveRegionArenaArgs(expr, funcType, loweredArgs, args)
 	if err != nil {
 		return nil, nil, err
+	}
+	if ident, ok := expr.Func.(*ast.Ident); ok && s.resumableProtocolProvider && strings.HasPrefix(ident.Name, "$effect$") {
+		return s.emitIndirectResumableCall(callee, funcType, args, regionArenaArgs)
 	}
 	return s.emitResolvedCall(callee, funcType, direct, args, regionArenaArgs)
 }

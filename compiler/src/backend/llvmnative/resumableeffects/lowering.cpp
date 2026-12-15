@@ -232,6 +232,11 @@ static Function *cancelledFunction(Module &M) {
 
 using namespace elisa::resumable;
 
+extern "C" void elisacoreMarkIndirectResumableCall(LLVMValueRef CallRef) {
+  auto *Call = unwrap<CallInst>(CallRef);
+  Call->setMetadata(IndirectMetadata, MDNode::get(Call->getContext(), {}));
+}
+
 extern "C" unsigned elisacoreSuspendingCalls(LLVMValueRef FunctionRef, LLVMValueRef *Calls, unsigned Capacity) {
   unsigned Count = 0;
   for (BasicBlock &Block : *unwrap<Function>(FunctionRef))

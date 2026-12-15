@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"elisacore/src/backend"
+)
 
 func TestDynamicProtocolDistinguishesQualifiedEffects(t *testing.T) {
 	const source = `
@@ -136,3 +142,66 @@ def reads_borrowed_argument() -> void:
 
 // Compile each side from declarations alone. The caller cannot see the concrete
 // implementations or their distinct layouts for the hidden associated type.
+
+func TestDynamicProtocolResumesAndCancelsNativeMethod(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Checkpoint:
+    def visit(code: i64) -> i64
+
+protocol Reader:
+    def read(self: Self&) -> i64 can Checkpoint
+
+struct Tracked:
+    log: mutable i64&
+    mark: i64
+
+def __drop__(self: Tracked) -> void:
+    self.log[0] <- self.log[0] * 10 + self.mark
+
+impl Reader for Tracked:
+    def read(self: Self&) -> i64 can Checkpoint:
+        Checkpoint.visit(self.mark) + self.mark
+
+handler static Stop() for Checkpoint:
+    def visit(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        code
+
+handler static ContinueRun() for Checkpoint:
+    def visit(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::resume(move rest, code + 10)
+
+def consume(reader: owned dyn Reader) -> i64 can Checkpoint:
+    reader.read() can Checkpoint
+
+def cancel_case(log: mutable i64&) -> i64:
+    item = Tracked{log: log, mark: 3}
+    reader = dyn Reader(move item)
+    can Checkpoint with Stop():
+        return consume(move reader)
+
+def resume_case(log: mutable i64&) -> i64:
+    item = Tracked{log: log, mark: 7}
+    reader = dyn Reader(move item)
+    can Checkpoint with ContinueRun():
+        return consume(move reader)
+
+def main() -> i64:
+    trace: mutable i64 = 0
+    cancelled = cancel_case(&trace)
+    return 1 if cancelled != 3 or trace != 3
+    resumed = resume_case(&trace)
+    return 2 if resumed != 24
+    0 if trace == 37 else 3
+`
+	path := filepath.Join(t.TempDir(), "resumable_protocol.elisa")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []backend.OptimizationLevel{backend.OptimizationLevel0, backend.OptimizationLevel2} {
+		if diagnostics, accepted := analyzeResumableFixture(t, path, &level); !accepted {
+			t.Fatalf("native protocol suspension at %v failed:\n%s", level, diagnostics)
+		}
+	}
+}

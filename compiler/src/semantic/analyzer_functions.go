@@ -280,6 +280,9 @@ func (a *Analyzer) analyzeFuncWithTypeArgs(fn *ast.FuncDecl, typeArgs []Type) {
 					if bindings := a.implicitBindingsForCurrentFunction(fnType); len(bindings) != 0 {
 						a.currentImplicitScopes = pushExprBindingScope(savedBodyImplicitScopes, bindings)
 					}
+					if callbacks := resumableProtocolCallbacks(fn); len(callbacks) != 0 {
+						a.currentImplicitScopes = pushExprBindingScope(a.currentImplicitScopes, callbacks)
+					}
 					if ordinaryParams {
 						a.seedParamRefinementFacts(allParamDecls)
 						a.seedParamWhereRefinementFacts(allParamDecls)

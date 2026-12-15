@@ -11,6 +11,90 @@ import (
 )
 
 const dynamicEffectArgumentPrefix = "$effect$"
+const resumableProtocolCallbackFact = "protocol-callback."
+
+// The suspended helper's implicit callbacks are resolved in the caller's
+// installation. They must not be inherited by an escaping closure.
+func resumableProtocolCallbacks(fn *ast.FuncDecl) map[string]ast.Expr {
+	role := EffectRole(fn)
+	if len(role) == 0 || role[0] != effectRoleSuspended {
+		return nil
+	}
+	var callbacks map[string]ast.Expr
+	for _, fact := range role[1:] {
+		key, symbol, ok := strings.Cut(fact, "=")
+		if !ok || !strings.HasPrefix(key, resumableProtocolCallbackFact) {
+			continue
+		}
+		if callbacks == nil {
+			callbacks = make(map[string]ast.Expr)
+		}
+		callbacks[strings.TrimPrefix(key, resumableProtocolCallbackFact)] = &ast.Ident{
+			Position: fn.Pos(),
+			Name:     symbol,
+		}
+	}
+	return callbacks
+}
+
+// Specialization is planned before value types are resolved. A direct call on
+// a dynamic protocol parameter can request an operation through its table.
+func dynamicProtocolParameterType(typ ast.TypeExpr) bool {
+	switch value := typ.(type) {
+	case *ast.NamedType:
+		_, dynamic := ast.DynamicProtocol(value.Name)
+		return dynamic
+	case *ast.GenericType:
+		_, dynamic := ast.DynamicProtocol(value.Name)
+		return dynamic
+	case *ast.OwnedType:
+		return dynamicProtocolParameterType(value.Elem)
+	case *ast.RefType:
+		return dynamicProtocolParameterType(value.Elem)
+	default:
+		return false
+	}
+}
+
+func callsDynamicProtocolParameter(field *ast.FieldExpr, params []ast.ParamDecl) bool {
+	receiver, ok := field.Object.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	for _, param := range params {
+		if param.Name == receiver.Name && dynamicProtocolParameterType(param.Type) {
+			return true
+		}
+	}
+	return false
+}
+
+// A compiler-created suspension placeholder uses synthetic parameter names.
+// A dynamic protocol passes the operation arguments positionally. Preserve
+// every other assignability check for the callback's signature.
+func (a *Analyzer) resumableProtocolCallbackAssignable(expression ast.Expr, expected, actual Type) bool {
+	ident, ok := expression.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	symbol, found := a.globalScope.Lookup(ident.Name)
+	if !found || symbol == nil {
+		return false
+	}
+	declaration, _ := symbol.Node.(*ast.FuncDecl)
+	role := EffectRole(declaration)
+	if len(role) == 0 || role[0] != "suspend" {
+		return false
+	}
+	expectedFunction, ok := expected.(*FuncType)
+	actualFunction, valid := actual.(*FuncType)
+	if !ok || !valid || len(expectedFunction.Params) != len(actualFunction.Params) {
+		return false
+	}
+	positional := *actualFunction
+	positional.ExplicitParamNames = expectedFunction.ExplicitParamNames
+	return AssignableTo(expected, &positional)
+}
 
 func dynamicEffectArgument(effect abstractEffect, operation string) string {
 	identity := effect.name

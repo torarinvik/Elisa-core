@@ -7,6 +7,7 @@ import (
 	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
+	"strings"
 	"unsafe"
 )
 
@@ -69,14 +70,15 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 	llvm.PositionBuilderAtEnd(builder, entry)
 
 	state := &functionState{
-		g:                 g,
-		decl:              decl,
-		fnValue:           fnValue,
-		fnType:            fnType,
-		builder:           builder,
-		typeMap:           typeBindings,
-		adoptedEscapeBody: bodyStatements,
-		mainReturnsStatus: decl.Name == "main" && isVoidType(fnType.Return) && llvm.GoString(llvm.GetValueName(fnValue)) == "main",
+		g:                         g,
+		decl:                      decl,
+		fnValue:                   fnValue,
+		fnType:                    fnType,
+		builder:                   builder,
+		typeMap:                   typeBindings,
+		adoptedEscapeBody:         bodyStatements,
+		resumableProtocolProvider: strings.HasPrefix(llvm.ValueName(fnValue), resumableProtocolBodyPrefix),
+		mainReturnsStatus:         decl.Name == "main" && isVoidType(fnType.Return) && llvm.GoString(llvm.GetValueName(fnValue)) == "main",
 	}
 	// A signature-level `can[Scalar]` grants the whole body; `can Scalar:` blocks nest on top
 	// (see the CanStmt case in emitStmt).

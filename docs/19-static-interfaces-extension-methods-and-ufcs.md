@@ -335,6 +335,14 @@ For a fallible method the final two addresses hold the success payload
 and status respectively. The size entry describes the success payload.
 The status layout follows from the declared error family.
 
+### Resumable protocol methods
+
+A helper can call a dynamic protocol method from a resumable handler.
+The helper and method suspend together. Cancelling the continuation
+unwinds both frames and releases the packages they own. This path uses
+methods with concrete associated types and operation callbacks supplied
+by resumable installations.
+
 ### Separate compilation
 
 A native Elisa caller can declare a separately compiled consumer with

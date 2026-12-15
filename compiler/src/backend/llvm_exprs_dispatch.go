@@ -5,6 +5,7 @@ package backend
 import (
 	"elisacore/src/ast"
 	"elisacore/src/backend/llvm"
+	"elisacore/src/backend/llvmnative/resumableeffects"
 	"elisacore/src/semantic"
 	"fmt"
 	"unsafe"
@@ -342,6 +343,9 @@ func (s *functionState) buildCall(llvmFnType llvm.TypeRef, callee llvm.ValueRef,
 
 func (s *functionState) buildTypedCall(llvmFnType llvm.TypeRef, callee llvm.ValueRef, args []llvm.ValueRef, name string, fn *semantic.FuncType) llvm.ValueRef {
 	call := s.buildCall(llvmFnType, callee, args, name)
+	if s.resumableCallTarget == callee {
+		resumableeffects.MarkIndirectCall(unsafe.Pointer(call))
+	}
 	if s != nil && s.g != nil {
 		if callConv, ok := s.g.llvmCallConvForFunc(fn); ok {
 			llvm.SetInstructionCallConv(call, callConv)

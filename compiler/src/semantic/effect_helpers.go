@@ -15,18 +15,19 @@ import (
 // One private body per helper and lexical handler selection. Capture values
 // are ordinary leading parameters, never part of the specialization key.
 type effectHelperPlan struct {
-	templates map[string]*ast.FuncDecl
-	clones    map[string]string
-	used      map[*ast.FuncDecl][]ast.Decl
-	counts    map[string]int
-	current   *ast.FuncDecl
-	scope     scopedDecl
-	locals    map[string]bool
-	checking  bool
-	generated []scopedDecl
-	scopes    map[*ast.FuncDecl]scopedDecl
-	effects   map[*ast.FuncDecl][]abstractEffect
-	bodies    map[string]*ast.FuncDecl
+	templates        map[string]*ast.FuncDecl
+	dynamicTemplates map[string]*ast.FuncDecl
+	clones           map[string]string
+	used             map[*ast.FuncDecl][]ast.Decl
+	counts           map[string]int
+	current          *ast.FuncDecl
+	scope            scopedDecl
+	locals           map[string]bool
+	checking         bool
+	generated        []scopedDecl
+	scopes           map[*ast.FuncDecl]scopedDecl
+	effects          map[*ast.FuncDecl][]abstractEffect
+	bodies           map[string]*ast.FuncDecl
 	// beside holds the functions generated for the resumable installations of a function.
 	beside map[*ast.FuncDecl][]ast.Decl
 	// sharedEffects are the generated functions that every installation uses.
@@ -62,14 +63,15 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 		return nil, nil
 	}
 	plan := &effectHelperPlan{
-		templates: map[string]*ast.FuncDecl{},
-		clones:    map[string]string{},
-		used:      map[*ast.FuncDecl][]ast.Decl{},
-		scopes:    map[*ast.FuncDecl]scopedDecl{},
-		counts:    map[string]int{},
-		effects:   map[*ast.FuncDecl][]abstractEffect{},
-		bodies:    map[string]*ast.FuncDecl{},
-		beside:    map[*ast.FuncDecl][]ast.Decl{},
+		templates:        map[string]*ast.FuncDecl{},
+		dynamicTemplates: map[string]*ast.FuncDecl{},
+		clones:           map[string]string{},
+		used:             map[*ast.FuncDecl][]ast.Decl{},
+		scopes:           map[*ast.FuncDecl]scopedDecl{},
+		counts:           map[string]int{},
+		effects:          map[*ast.FuncDecl][]abstractEffect{},
+		bodies:           map[string]*ast.FuncDecl{},
+		beside:           map[*ast.FuncDecl][]ast.Decl{},
 	}
 	callers := map[string][]*ast.FuncDecl{}
 	var work []*ast.FuncDecl
@@ -110,6 +112,9 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 				})
 			}
 			if field, ok := call.Func.(*ast.FieldExpr); ok {
+				if callsDynamicProtocolParameter(field, fn.Params) {
+					plan.dynamicTemplates[joinQualifiedName(s.Namespace, fn.Name)] = fn
+				}
 				if owner, _, ok := effectOperationOwner(field.Object); ok {
 					a.withResolutionContext(s.Namespace, s.Usings, func() {
 						if _, name, ok := a.lookupVisiblePermission(owner); ok && performed[name] {
@@ -130,7 +135,7 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 		plan.templates[name] = fn
 		work = append(work, callers[name]...)
 	}
-	if len(plan.templates) == 0 {
+	if len(plan.templates) == 0 && len(plan.dynamicTemplates) == 0 {
 		return nil, nil
 	}
 	for i, s := range decls {
@@ -175,6 +180,9 @@ func (p *effectHelperPlan) bind(a *Analyzer, call *ast.CallExpr, ctx effectRewri
 		}
 	}
 	fn := p.templates[qualified]
+	if fn == nil && ctx.suspends() && p.counts[qualified] == 1 {
+		fn = p.dynamicTemplates[qualified]
+	}
 	if fn == nil {
 		return nil
 	}
@@ -338,6 +346,7 @@ func (p *effectHelperPlan) instantiate(a *Analyzer, fn *ast.FuncDecl, name strin
 		})
 	}
 	var params []ast.ParamDecl
+	var callbacks map[string]string
 	var ctx effectRewriteContext
 	for _, c := range selected {
 		parent := ctx
@@ -348,6 +357,12 @@ func (p *effectHelperPlan) instantiate(a *Analyzer, fn *ast.FuncDecl, name strin
 		ctx = effectRewriteContext{handler: c.context.handler, parent: &parent, effect: effect, installation: c.context.installation, inherited: true}
 		if ctx.installation != nil {
 			// The driver keeps the captures; the suspended helper does not need them.
+			if callbacks == nil {
+				callbacks = make(map[string]string)
+			}
+			for operation := range c.context.handler.MethodSymbols {
+				callbacks[dynamicEffectArgument(effect, operation)] = ctx.installation.suspension(operation)
+			}
 			continue
 		}
 		for _, param := range a.handlerCaptureParams(c.context.handler, effect) {
@@ -363,14 +378,23 @@ func (p *effectHelperPlan) instantiate(a *Analyzer, fn *ast.FuncDecl, name strin
 		})
 	}
 	if ctx.suspends() {
-		clone.Annotations = append(clone.Annotations, effectRole(fn.Pos(), effectRoleSuspended, suspendedHelper))
+		facts := []string{suspendedHelper}
+		for _, name := range slices.Sorted(maps.Keys(callbacks)) {
+			facts = append(facts, resumableProtocolCallbackFact+name+"="+callbacks[name])
+		}
+		clone.Annotations = append(clone.Annotations, effectRole(fn.Pos(), effectRoleSuspended, facts...))
 	}
 	s := p.scopes[fn]
 	s.Decl, s.effectsRewritten = clone, true
 	p.bodies[name] = clone
 	p.scopes[clone] = s
 	if !p.checking {
-		p.used[fn] = append(p.used[fn], clone)
+		if p.templates[joinQualifiedName(s.Namespace, fn.Name)] == nil {
+			// Ordinary calls can still supply synchronous callbacks to the source body.
+			p.beside[fn] = append(p.beside[fn], clone)
+		} else {
+			p.used[fn] = append(p.used[fn], clone)
+		}
 	} else if p.used[fn] == nil {
 		// A non-nil empty replacement removes the abstract template
 		// without emitting a body for the checker-only specialization.
