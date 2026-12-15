@@ -14,37 +14,48 @@ import (
 // result equality needs to be hoisted out of its binder. Callee clauses are not
 // assumed here; an arbitrary function of these inputs overapproximates the call.
 func (tr *smtTranslator) scalarCallUF(call *ast.CallExpr, env map[string]string, resultSort string) (string, bool) {
+	app, returns, ok := tr.scalarCallApplication(call, env, resultSort)
+	if ok && resultSort == "Int" {
+		signed, bits, _ := smtIntWidthSign(returns)
+		app = smtSameWidthReinterpret(app, signed, bits)
+	}
+	return app, ok
+}
+
+// scalarCallApplication is the call as an uninterpreted function's application, and the type
+// the callee returns. Nothing bounds an integer application to that type yet.
+func (tr *smtTranslator) scalarCallApplication(call *ast.CallExpr, env map[string]string, resultSort string) (string, Type, bool) {
 	if tr == nil || tr.a == nil || call == nil || call.Safe || call.SafeReceiver != nil {
-		return "", false
+		return "", nil, false
 	}
 	decl, direct := tr.a.resolveDirectCallFuncDecl(call)
 	decl = tr.a.readDecl(decl)
 	if !direct || decl == nil || !tr.a.callResultStateIndependent(decl) {
-		return "", false
+		return "", nil, false
 	}
 	sym, ok := tr.a.symbolForFuncDecl(decl)
 	if !ok || sym == nil {
-		return "", false
+		return "", nil, false
 	}
 	fn, ok := sym.Type.(*FuncType)
 	if !ok || fn == nil || len(proofCallArgs(call)) != tr.proofParamCount(fn) || len(proofCallArgs(call)) != len(decl.Params) {
-		return "", false
+		return "", nil, false
 	}
 	if _, ref := StripAggregateStateType(fn.Return).(*RefType); ref {
-		return "", false
+		return "", nil, false
 	}
 	if resultSort == "Bool" {
 		if !IsBoolType(fn.Return) {
-			return "", false
+			return "", nil, false
 		}
 	} else {
 		if _, bits, ok := smtIntWidthSign(fn.Return); !ok || bits <= 0 || bits > 64 {
-			return "", false
+			return "", nil, false
 		}
 	}
 	key, sorts, terms, ok := tr.scalarCallArgTerms(call, decl, fn, env)
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	key = fmt.Sprintf("%p|%s", decl, resultSort) + key
 	if tr.scalarCallUFNames == nil {
@@ -60,11 +71,7 @@ func (tr *smtTranslator) scalarCallUF(call *ast.CallExpr, env map[string]string,
 	if len(terms) != 0 {
 		app = "(" + name + " " + strings.Join(terms, " ") + ")"
 	}
-	if resultSort == "Int" {
-		signed, bits, _ := smtIntWidthSign(fn.Return)
-		app = smtSameWidthReinterpret(app, signed, bits)
-	}
-	return app, true
+	return app, fn.Return, true
 }
 
 // scalarCallArgTerms models the arguments of a deterministic direct call: the UF identity
@@ -204,8 +211,11 @@ func (tr *smtTranslator) scalarCallArgTerms(call *ast.CallExpr, decl *ast.FuncDe
 	return key.String(), sorts, terms, true
 }
 
+// linkScalarCallUF equates RESULT, a symbol already constrained to the callee's return type, with
+// the call's application. The constraint carries over, so no modulus is needed: with one for each
+// call in a chain, z3 spends its whole budget.
 func (tr *smtTranslator) linkScalarCallUF(call *ast.CallExpr, env map[string]string, result, sort string) {
-	if app, ok := tr.scalarCallUF(call, env, sort); ok {
+	if app, _, ok := tr.scalarCallApplication(call, env, sort); ok {
 		tr.auxDecls = append(tr.auxDecls, "(assert (= "+result+" "+app+"))\n")
 	}
 }
