@@ -34,14 +34,29 @@ static void copyTargetAttributes(Function &From, Function &To) {
   To.addFnAttr(Attribute::NoUnwind);
 }
 
-Function *Lowering::declareCoroutine(Function &F) {
+static FunctionType *coroutineEntryType(FunctionType *Source, Type *Pointer) {
   SmallVector<Type *, 8> Parameters{Pointer};
-  append_range(Parameters, F.getFunctionType()->params());
-  if (!F.getReturnType()->isVoidTy())
+  append_range(Parameters, Source->params());
+  if (!Source->getReturnType()->isVoidTy())
     Parameters.push_back(Pointer);
-  Function *Coroutine =
-      Function::Create(FunctionType::get(Pointer, Parameters, false), F.getLinkage(),
-                       F.getAddressSpace(), F.getName() + ".resumable", &M);
+  return FunctionType::get(Pointer, Parameters, false);
+}
+
+Function *Lowering::declareCoroutine(Function &F) {
+  FunctionType *EntryType = coroutineEntryType(F.getFunctionType(), Pointer);
+  std::string EntryName = (F.getName() + ".resumable").str();
+  Function *Coroutine = M.getFunction(EntryName);
+  if (Coroutine && Coroutine->hasFnAttribute(EntryDeclaration)) {
+    if (!Coroutine->isDeclaration() || Coroutine->getFunctionType() != EntryType ||
+        Coroutine->getAddressSpace() != F.getAddressSpace()) {
+      refuse("invalid forward coroutine declaration for " + F.getName());
+      return nullptr;
+    }
+    Coroutine->removeFnAttr(EntryDeclaration);
+    Coroutine->setLinkage(F.getLinkage());
+  } else {
+    Coroutine = Function::Create(EntryType, F.getLinkage(), F.getAddressSpace(), EntryName, &M);
+  }
   copyTargetAttributes(F, *Coroutine);
   return Coroutine;
 }
@@ -206,18 +221,17 @@ static void finishCall(CallInst *Call, AllocaInst *Slot, BasicBlock *Continuatio
   Call->eraseFromParent();
 }
 
-void Lowering::rewriteResumableCall(CallInst *Call, Function &Callee, const Frame &Frame) {
-  Function *Coroutine = Coroutines.lookup(&Callee);
+void Lowering::rewriteResumableCall(CallInst *Call, Value *Coroutine, const Frame &Frame) {
   IRBuilder<> Allocations(Frame.AllocationPoint);
   AllocaInst *Slot = nullptr;
   SmallVector<Value *, 8> Arguments{Frame.Delimiter};
   append_range(Arguments, Call->args());
-  if (!Callee.getReturnType()->isVoidTy()) {
-    Slot = Allocations.CreateAlloca(Callee.getReturnType(), nullptr, "resumable.slot");
+  if (!Call->getType()->isVoidTy()) {
+    Slot = Allocations.CreateAlloca(Call->getType(), nullptr, "resumable.slot");
     Arguments.push_back(Slot);
   }
   IRBuilder<> B(Call);
-  Value *Child = B.CreateCall(Coroutine, Arguments);
+  Value *Child = B.CreateCall(coroutineEntryType(Call->getFunctionType(), Pointer), Coroutine, Arguments);
   Value *Returned = B.CreateICmpEQ(loadHeader(B, Frame.Delimiter, Finished), Child);
   BasicBlock *Block = Call->getParent();
   BasicBlock *Continuation = splitAfter(Call);
@@ -268,12 +282,22 @@ bool Lowering::rewriteCalls(const Frame &Frame) {
   SmallVector<CallInst *, 16> Calls;
   for (BasicBlock &Block : *Frame.Coroutine)
     for (Instruction &I : Block)
-      if (Function *Callee = calledFunction(I)) {
+      if (isResumableIndirectCall(I)) {
+        Calls.push_back(cast<CallInst>(&I));
+      } else if (Function *Callee = calledFunction(I)) {
         Role CalleeRole = roleOf(*Callee);
         if (CalleeRole == Role::Resumable || CalleeRole == Role::Suspend || CalleeRole == Role::Cancelled)
           Calls.push_back(cast<CallInst>(&I));
       }
   for (CallInst *Call : Calls) {
+    if (isResumableIndirectCall(*Call)) {
+      if (!Call->getMetadata(GuardedMetadata))
+        return refuse("an indirect resumable call can be cancelled without running its caller's cleanup");
+      if (Call->getFunctionType()->isVarArg())
+        return refuse("an indirect resumable call cannot use a variadic signature");
+      rewriteResumableCall(Call, Call->getCalledOperand(), Frame);
+      continue;
+    }
     Function &Callee = *Call->getCalledFunction();
     Role CalleeRole = roleOf(Callee);
     if (CalleeRole == Role::Cancelled) {
@@ -288,7 +312,7 @@ bool Lowering::rewriteCalls(const Frame &Frame) {
     if (CalleeRole == Role::Suspend)
       rewriteOperation(Call, Callee, Frame);
     else
-      rewriteResumableCall(Call, Callee, Frame);
+      rewriteResumableCall(Call, Coroutines.lookup(&Callee), Frame);
   }
   return true;
 }

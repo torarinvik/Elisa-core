@@ -176,8 +176,12 @@ unsigned Lowering::run() {
         Placeholders.push_back(&F);
     }
   }
-  for (Function *F : Resumable)
-    Coroutines[F] = declareCoroutine(*F);
+  for (Function *F : Resumable) {
+    Function *Entry = declareCoroutine(*F);
+    if (!Entry)
+      return 0;
+    Coroutines[F] = Entry;
+  }
   SmallVector<Frame, 16> Frames;
   for (Function *F : Resumable)
     if (!F->isDeclaration())
@@ -204,8 +208,12 @@ unsigned Lowering::run() {
 }
 
 static bool needsGuard(const Instruction &I) {
+  if (I.getMetadata(GuardedMetadata))
+    return false;
+  if (isResumableIndirectCall(I))
+    return true;
   Function *Callee = calledFunction(I);
-  if (!Callee || I.getMetadata(GuardedMetadata))
+  if (!Callee)
     return false;
   Role CalleeRole = roleOf(*Callee);
   return CalleeRole == Role::Resumable || CalleeRole == Role::Suspend;

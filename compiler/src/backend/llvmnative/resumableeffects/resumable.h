@@ -54,6 +54,16 @@ llvm::Function *calledFunction(const llvm::Instruction &I);
 llvm::BasicBlock *splitAfter(llvm::CallInst *Call);
 
 constexpr llvm::StringLiteral GuardedMetadata = "elisa.cancellation.guarded";
+// The called operand is a coroutine entry with the ordinary call's argument
+// and result types extended by the delimiter and result slot.
+constexpr llvm::StringLiteral IndirectMetadata = "elisa.resumable.indirect";
+// A method table may refer to the coroutine ABI before the pass creates its body.
+constexpr llvm::StringLiteral EntryDeclaration = "elisa.resumable.entry";
+
+inline bool isResumableIndirectCall(const llvm::Instruction &Instruction) {
+  const auto *Call = llvm::dyn_cast<llvm::CallInst>(&Instruction);
+  return Call && !Call->getCalledFunction() && Call->getMetadata(IndirectMetadata);
+}
 // Which parameter of an operation or a driver is the store of the packed values it carries.
 constexpr llvm::StringLiteral StoreFact = "elisa.effect.store";
 constexpr llvm::StringLiteral CancelledName = "__elisa_resumable_cancelled";
@@ -132,7 +142,7 @@ private:
                       llvm::BasicBlock *Final);
   bool rewriteCalls(const Frame &Frame);
   bool handOnStore(llvm::Function &Driver);
-  void rewriteResumableCall(llvm::CallInst *Call, llvm::Function &Callee, const Frame &Frame);
+  void rewriteResumableCall(llvm::CallInst *Call, llvm::Value *Coroutine, const Frame &Frame);
   void rewriteOperation(llvm::CallInst *Call, llvm::Function &Suspend, const Frame &Frame);
 
   // placeholders.cpp
