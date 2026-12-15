@@ -1,0 +1,24 @@
+# A continuation can wait in a tuple, also a nested one, and be resumed or cancelled from there.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Keep(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        held = ((move rest, seed), offset)
+        extra = held[1]
+        if seed > 100:
+            Effects::cancel(move held[0][0])
+            return extra
+        Effects::resume(move held[0][0], extra)
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth)
+
+def answer() -> i64:
+    can Ask with Keep(40):
+        return leaf(3)
+
+def main() -> i64:
+    answer() - 40

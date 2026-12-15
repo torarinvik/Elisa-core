@@ -52,6 +52,21 @@ func (a *Analyzer) ownedTypeAt(key affineValueKey) Type {
 	return typ
 }
 
+// placeType is the type of place, whose key is known. Analyzing a place counts as reading
+// it, which would refuse a tuple with a part moved out, so a tuple's type comes from its key.
+// Any other type does not: a check may have narrowed it, and the key of `items[0]` is that
+// of `items`.
+func (a *Analyzer) placeType(place ast.Expr, key affineValueKey) Type {
+	if typ := a.exprType(place); typ != nil {
+		return typ
+	}
+	typ := a.ownedTypeAt(key)
+	if _, tuple := StripAggregateStateType(typ).(*TupleType); tuple {
+		return typ
+	}
+	return a.analyzeExpr(place)
+}
+
 func (a *Analyzer) mustConsumeFields(typ Type) map[string]Type {
 	fields := a.storedFields(typ)
 	maps.DeleteFunc(fields, func(_ string, field Type) bool {
@@ -60,7 +75,8 @@ func (a *Analyzer) mustConsumeFields(typ Type) map[string]Type {
 	return fields
 }
 
-// storedFields are the types of a struct's fields, with the type arguments of a generic one.
+// storedFields are the types of the fields of a struct or tuple, with the type arguments of
+// a generic struct.
 func (a *Analyzer) storedFields(typ Type) map[string]Type {
 	base, bindings := typ, map[string]Type{}
 	if instance, ok := typ.(*GenericInstanceType); ok {
@@ -74,6 +90,11 @@ func (a *Analyzer) storedFields(typ Type) map[string]Type {
 		}
 	}
 	fields := map[string]Type{}
+	if tuple, ok := StripAggregateStateType(base).(*TupleType); ok {
+		for _, field := range tuple.Fields {
+			fields[field.Name] = field.Type
+		}
+	}
 	if structure, ok := base.(*StructType); ok {
 		for name, field := range structure.Fields {
 			fields[name] = field.Type
@@ -97,18 +118,83 @@ func (a *Analyzer) consumedAffineUse(expr ast.Expr) (affineValueState, bool) {
 }
 
 func (a *Analyzer) consumedAffineUseOfKey(expr ast.Expr, key affineValueKey) (affineValueState, bool) {
-	if !isPlaceWithin(expr, a.writtenTarget) {
+	if !isPlaceWithin(expr, a.writtenTarget) && expr != a.projectedFrom {
 		state, consumed := a.lookupAffineValueStateForKey(key)
 		return state, consumed && !isPlaceWithin(expr, state.MovedBy)
 	}
 	for path := key.Path; ; path = path[:max(strings.LastIndexByte(path, '.'), 0)] {
 		filled := path == key.Path && expr == a.writtenTarget
-		if state := a.currentAffineValues[affineValueKey{Root: key.Root, Path: path}]; state.ConsumedBy != "" && !filled {
+		state := a.currentAffineValues[affineValueKey{Root: key.Root, Path: path}]
+		if state.ConsumedBy != "" && !filled && !isPlaceWithin(expr, state.MovedBy) {
 			return state, true
 		}
 		if path == "" {
 			return affineValueState{}, false
 		}
+	}
+}
+
+// analyzeProjectedObject analyzes the value that a field or a constant tuple index is read
+// from. Where it holds that field itself, only the field and what holds it are read.
+func (a *Analyzer) analyzeProjectedObject(object ast.Expr, field string) Type {
+	enclosing := a.projectedFrom
+	a.projectedFrom = nil
+	if !a.rootMayHoldMustConsume(object) {
+		defer func() { a.projectedFrom = enclosing }()
+		return a.analyzeExpr(object)
+	}
+	if key, ok := a.lookupAffineValueKey(object); ok && field != "" {
+		if _, stored := a.storedFields(a.ownedTypeAt(key))[field]; stored {
+			a.projectedFrom = object
+		}
+	}
+	defer func() { a.projectedFrom = enclosing }()
+	return a.analyzeExpr(object)
+}
+
+// rootMayHoldMustConsume reports whether the binding that place is part of can hold a value
+// that must be consumed. It analyzes nothing, so it can be asked before place is read.
+func (a *Analyzer) rootMayHoldMustConsume(place ast.Expr) bool {
+	for {
+		switch n := place.(type) {
+		case *ast.ParenExpr:
+			place = n.Inner
+		case *ast.FieldExpr:
+			place = n.Object
+		case *ast.IndexExpr:
+			place = n.Object
+		case *ast.Ident:
+			if a.currentScope == nil {
+				return false
+			}
+			symbol, found := a.currentScope.Lookup(n.Name)
+			return found && symbol.Type != nil && a.containsAffineHandleValues(symbol.Type, map[string]bool{})
+		default:
+			return false
+		}
+	}
+}
+
+// constantIndexField names the tuple field that expr reads, or nothing.
+func (a *Analyzer) constantIndexField(expr *ast.IndexExpr) string {
+	if expr.Fallback != nil || !a.rootMayHoldMustConsume(expr.Object) {
+		return ""
+	}
+	key, ok := a.lookupAffineValueKey(expr.Object)
+	if !ok {
+		return ""
+	}
+	field, _ := a.tupleFieldAtIndex(a.ownedTypeAt(key), expr.Index)
+	return field.Name
+}
+
+// reportConsumedTupleFieldUse refuses `pair[0]` after its value has been moved.
+func (a *Analyzer) reportConsumedTupleFieldUse(expr *ast.IndexExpr, fieldType Type) {
+	if !a.containsAffineHandleValues(fieldType, map[string]bool{}) {
+		return
+	}
+	if state, consumed := a.consumedAffineUse(expr); consumed {
+		a.errorf(expr.Pos(), consumedFactUseMessage(affineHandleKind(fieldType), affineValueDisplayName(expr), state.ConsumedBy))
 	}
 }
 
@@ -120,6 +206,8 @@ func isPlaceWithin(place, target ast.Expr) bool {
 		}
 		switch n := target.(type) {
 		case *ast.FieldExpr:
+			target = n.Object
+		case *ast.IndexExpr:
 			target = n.Object
 		case *ast.ParenExpr:
 			target = n.Inner

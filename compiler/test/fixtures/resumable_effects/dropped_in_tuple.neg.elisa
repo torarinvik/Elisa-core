@@ -1,0 +1,20 @@
+# Reading a tuple's other part does not answer for the continuation in it.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Forget(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        held = (move rest, 1)
+        held[1] + seed
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth)
+
+def answer() -> i64:
+    can Ask with Forget(40):
+        return leaf(3)
+
+def main() -> i64:
+    answer()

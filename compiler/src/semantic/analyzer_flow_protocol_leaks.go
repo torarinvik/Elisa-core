@@ -76,6 +76,19 @@ func (a *Analyzer) protocolLiveLeafPaths(t Type, prefix string, seen map[string]
 	}
 	seen[key] = true
 	switch tt := t.(type) {
+	case *AggregateStateType:
+		return a.protocolLiveLeafPaths(tt.Base, prefix, seen)
+	case *TupleType:
+		paths := map[string]Type{}
+		for _, field := range tt.Fields {
+			if !a.protocolFieldContainsCarrier(field.Type, seen) {
+				continue
+			}
+			for childPath, liveType := range a.protocolLiveLeafPaths(field.Type, field.Name, mapsCloneBool(seen)) {
+				paths[joinAffinePath(prefix, childPath)] = liveType
+			}
+		}
+		return paths
 	case *StructType:
 		paths := map[string]Type{}
 		for _, field := range tt.Fields {

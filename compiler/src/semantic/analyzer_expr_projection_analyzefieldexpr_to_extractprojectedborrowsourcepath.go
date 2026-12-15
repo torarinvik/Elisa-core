@@ -22,7 +22,7 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 			}
 		}
 	}
-	objType := a.analyzeExpr(expr.Object)
+	objType := a.analyzeProjectedObject(expr.Object, expr.Field)
 	if _, array := stripRefForBounds(objType).(*DArrayType); array && expr.Field == "len" {
 		expr.Field = "count"
 	}

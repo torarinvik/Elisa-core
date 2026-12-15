@@ -21,6 +21,7 @@ var resumableRefusals = map[string]string{
 	"borrowed_module_answer": `resumable handler "Park" captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only`,
 	"deferred_operation":     `deferred code cannot perform an operation of a resumable handler, because a cancelled computation runs it too`,
 	"dropped":                `linear value "rest" must be consumed before scope exit`,
+	"dropped_in_tuple":       `linear value "held._0" must be consumed before scope exit`,
 	"effect_role_source":     `unknown function annotation @elisa_effect on "pretend"`,
 	"fallible_operation":     `operation "ask" of resumable handler "Grow" replies with a value or an error; reply with a plain value, or an enum that names the failure`,
 	"fallible_resume":        "resumable handler \"Doubling\" is installed around a helper that can fail, so its clauses may continue the computation only by `return Effects::resume(...)` or `return Effects::proceed(...)` in tail position, where the installation raises the failure; cancel, or answer, otherwise",
@@ -30,6 +31,7 @@ var resumableRefusals = map[string]string{
 	"null_for_value":         `variable "clause answer" expects i64, got null`,
 	"other_type":             `struct literal "Item" has no field "size"`,
 	"resume_twice":           `linear value "rest" cannot be used: usage facts were consumed by argument to call "Effects.resume"`,
+	"resume_twice_in_tuple":  `linear value "held._0" cannot be used: usage facts were consumed by argument to call "Effects.resume"`,
 	"single_use_capture":     `resumable handler "Hold" captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied`,
 	"uncopied_reply":         `a dict, a set or an enum owning storage cannot be sent to or kept from a suspended computation; send an array or a struct of arrays`,
 }

@@ -18,6 +18,23 @@ func (a *Analyzer) tupleIndexResultType(tuple *TupleType, indexExpr ast.Expr) (T
 	return tuple.Fields[value.Int].Type, true
 }
 
+// tupleFieldAtIndex gives the field that a constant index names in a tuple, or in one behind
+// a reference, so that `pair[0]` and `pair._0` are one place. It reports nothing.
+func (a *Analyzer) tupleFieldAtIndex(objType Type, indexExpr ast.Expr) (TupleField, bool) {
+	if ref, ok := objType.(*RefType); ok {
+		objType = ref.Elem
+	}
+	tuple, ok := StripAggregateStateType(objType).(*TupleType)
+	if !ok {
+		return TupleField{}, false
+	}
+	value, ok := a.evalConstExpr(indexExpr)
+	if !ok || value.Kind != ConstInt || value.Int < 0 || value.Int >= int64(len(tuple.Fields)) {
+		return TupleField{}, false
+	}
+	return tuple.Fields[value.Int], true
+}
+
 func safeIndexFallbackOperandType(t Type) bool {
 	switch tt := StripAggregateStateType(t).(type) {
 	case *ArrayType, *DArrayType, *ViewType, *PackedEnumStoreType:

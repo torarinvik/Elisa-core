@@ -9,7 +9,10 @@ import (
 type analyzerControlFlowState struct {
 	// writtenTarget is the place the assignment under analysis writes. It may name a
 	// field that was moved out, which the assignment fills again.
-	writtenTarget      ast.Expr
+	writtenTarget ast.Expr
+	// projectedFrom is the value whose field the expression under analysis reads. It is
+	// not read itself, so its other fields may have been moved out.
+	projectedFrom      ast.Expr
 	currentIndexBounds map[string]indexBoundFact
 	// currentBoundEqual is a flow-sensitive equivalence relation over upper-bound EXPRESSION STRINGS
 	// (the same canonical form as indexBoundFact.Upper / indexableUpperBoundString): a symmetric

@@ -262,6 +262,15 @@ func (a *Analyzer) containsTrackedProtocolCarrierValues(t Type, seen map[string]
 		return a.containsTrackedProtocolCarrierValues(tt.Elem, seen)
 	case *DictType:
 		return a.containsTrackedProtocolCarrierValues(tt.Key, seen) || a.containsTrackedProtocolCarrierValues(tt.Value, seen)
+	case *AggregateStateType:
+		return a.containsTrackedProtocolCarrierValues(tt.Base, seen)
+	case *TupleType:
+		for _, field := range tt.Fields {
+			if a.containsTrackedProtocolCarrierValues(field.Type, seen) {
+				return true
+			}
+		}
+		return false
 	case *EnumType:
 		for _, field := range tt.Common {
 			if a.containsTrackedProtocolCarrierValues(field.Type, seen) {
@@ -354,6 +363,17 @@ func (a *Analyzer) protocolKindsInType(t Type, seen map[string]bool) (bool, bool
 		leftThread, leftTask, leftGuard := a.protocolKindsInType(tt.Key, seen)
 		rightThread, rightTask, rightGuard := a.protocolKindsInType(tt.Value, seen)
 		return leftThread || rightThread, leftTask || rightTask, leftGuard || rightGuard
+	case *AggregateStateType:
+		return a.protocolKindsInType(tt.Base, seen)
+	case *TupleType:
+		var hasThread, hasTask, hasGuard bool
+		for _, field := range tt.Fields {
+			fieldThread, fieldTask, fieldGuard := a.protocolKindsInType(field.Type, seen)
+			hasThread = hasThread || fieldThread
+			hasTask = hasTask || fieldTask
+			hasGuard = hasGuard || fieldGuard
+		}
+		return hasThread, hasTask, hasGuard
 	case *StructType:
 		var hasThread, hasTask, hasGuard bool
 		for _, field := range tt.Fields {

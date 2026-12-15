@@ -36,7 +36,7 @@ func (a *Analyzer) analyzeIndexExpr(expr *ast.IndexExpr) Type {
 		a.errorf(expr.Pos(), "overlay-table-index-invalid: two-operand index `obj[a, b]` is only valid as a fixed-stride guest table read `table.field[mem, i]` over a GuestVAddr[L] carrier whose layout declares a stride")
 		return invalidType
 	}
-	objType := a.analyzeExpr(expr.Object)
+	objType := a.analyzeProjectedObject(expr.Object, a.constantIndexField(expr))
 	if list, ok := objType.(*ConstValueType); ok && list.Value.Kind == ConstList && a.staticContextDepth > 0 {
 		a.analyzeExpr(expr.Index)
 		if expr.Fallback != nil {
@@ -173,6 +173,7 @@ func (a *Analyzer) analyzeIndexExpr(expr *ast.IndexExpr) Type {
 	}
 	if tuple, ok := StripAggregateStateType(objType).(*TupleType); ok {
 		if fieldType, ok := a.tupleIndexResultType(tuple, expr.Index); ok {
+			a.reportConsumedTupleFieldUse(expr, fieldType)
 			return finish(fieldType)
 		}
 		return finish(invalidType)
@@ -211,6 +212,7 @@ func (a *Analyzer) analyzeIndexExpr(expr *ast.IndexExpr) Type {
 		}
 		if tuple, ok := StripAggregateStateType(ref.Elem).(*TupleType); ok {
 			if fieldType, ok := a.tupleIndexResultType(tuple, expr.Index); ok {
+				a.reportConsumedTupleFieldUse(expr, fieldType)
 				return finish(fieldType)
 			}
 			return finish(invalidType)

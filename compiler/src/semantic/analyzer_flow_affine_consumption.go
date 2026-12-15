@@ -388,10 +388,7 @@ func (a *Analyzer) lookupAffineValueKey(expr ast.Expr) (affineValueKey, bool) {
 		if !ok {
 			return affineValueKey{}, false
 		}
-		objType := a.exprType(n.Object)
-		if objType == nil {
-			objType = a.analyzeExpr(n.Object)
-		}
+		objType := a.placeType(n.Object, base)
 		// A packed-enum match refines the scrutinee to a variant view for the
 		// arm.  Payload labels are not common fields on the enum's base type,
 		// but they are real affine paths in that refined view (for example
@@ -430,9 +427,13 @@ func (a *Analyzer) lookupAffineValueKey(expr ast.Expr) (affineValueKey, bool) {
 		if !ok {
 			return affineValueKey{}, false
 		}
-		objType := a.exprType(n.Object)
-		if objType == nil {
-			objType = a.analyzeExpr(n.Object)
+		objType := a.placeType(n.Object, base)
+		if field, ok := a.tupleFieldAtIndex(objType, n.Index); ok {
+			if !a.containsAffineHandleValues(field.Type, map[string]bool{}) {
+				return affineValueKey{}, false
+			}
+			base.Path = joinAffinePath(base.Path, field.Name)
+			return base, true
 		}
 		if elemType, ok := affineIndexedElemType(objType); ok && a.containsTrackedProtocolCarrierValues(elemType, map[string]bool{}) {
 			return base, true
@@ -511,6 +512,11 @@ func affineValueDisplayName(expr ast.Expr) string {
 			return n.Field
 		}
 		return base + "." + n.Field
+	case *ast.IndexExpr:
+		if index, ok := n.Index.(*ast.IntLit); ok {
+			return affineValueDisplayName(n.Object) + "[" + index.Value + "]"
+		}
+		return "<value>"
 	default:
 		return "<value>"
 	}
