@@ -40,12 +40,13 @@ func (s *functionState) emitStringMatch(stmt *ast.MatchStmt) error {
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
+		s.beginMatchArm()
 		if err := s.emitStringMatchPatternTest(arm.Pattern, actualValue, stmt.Value, actualType, bodyBB, nextBB); err != nil {
+			s.popScope()
 			return err
 		}
 
-		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
-		s.pushScope()
+		s.enterMatchArmBody(bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err

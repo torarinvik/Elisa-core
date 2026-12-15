@@ -45,6 +45,7 @@ type codegenScope struct {
 	packedViewName           string
 	packedViewBinding        packedVariantViewBinding
 	packedViewPtrs           map[string]packedVariantViewBinding
+	testingArmPattern        bool // a match arm whose pattern test is still being emitted (llvm_match_arm_scope.go)
 }
 type functionState struct {
 	// The resize calls comprehension lowerings made, whose loops write every element the resize adds.

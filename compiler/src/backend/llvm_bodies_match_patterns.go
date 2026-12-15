@@ -59,7 +59,7 @@ func (s *functionState) emitMatchPatternTest(pattern ast.MatchPattern, actualVal
 			return decodedActualValue, packedPayloadValueCache{}, err
 		}
 		if p.Name != "" && p.Name != "_" {
-			if existing, ok := s.lookupBinding(p.Name); ok && existing.ptr != nil && semantic.SameType(existing.typ, actualType) {
+			if existing, ok := s.patternBindingSlot(p.Name); ok && existing.ptr != nil && semantic.SameType(existing.typ, actualType) {
 				if err := s.storeValue(existing.ptr, actualValue, actualType, p.Name); err != nil {
 					return nil, packedPayloadValueCache{}, err
 				}
@@ -121,7 +121,7 @@ func (s *functionState) emitMatchPatternTest(pattern ast.MatchPattern, actualVal
 		}
 		for _, name := range slices.Sorted(maps.Keys(bindings)) { // map: sort so the allocas land in a stable order
 			typ := bindings[name]
-			if _, ok := s.lookupBinding(name); ok {
+			if _, ok := s.patternBindingSlot(name); ok {
 				continue
 			}
 			alloca, err := s.createEntryAlloca(name+".or", typ)

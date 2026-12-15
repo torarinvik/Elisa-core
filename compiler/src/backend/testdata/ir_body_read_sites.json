@@ -17,12 +17,12 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatch_to_emitmatchexpr.go": {
-      "sha256": "ddc82225553a0faeeb62199f6b9041cf42ca267369ceb5c143e4e3c7b453c895",
+      "sha256": "0f6ca4b89464d22e0cf4837a12090784f4a3af24360473abc6e3a0786196cd18",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatchexpr_to_treevisitrelevantarms.go": {
-      "sha256": "011fabae2424027865c5369fc0df4cbf1170ddc23cb4416e8cb1a2c3fd1a4c28",
+      "sha256": "881d81af0a857d073092d3dba795a06d19200f32af7847cf5c027edfb870d7a6",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -37,7 +37,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitstringmatchexpr_to_countmatchpatternexpectedlen.go": {
-      "sha256": "8b0275ea773ba6eda22d311515a3615a46159950d480011fc92ddad3da3fe0fb",
+      "sha256": "d546a75f936c9c274cd06f2a05fffddfe8b74b0df24acbeb76a8888f02c7566a",
       "selectors": 6,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -57,7 +57,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_optional_match.go": {
-      "sha256": "55a5f9747bbee0829c780cc0b2cb71ea67b6a3121cd692eb8626c0a8b9d22e7f",
+      "sha256": "ce7573564933ec628bcdfe879edac9a2fc4f43f735c841d77e10eca644c036b8",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -67,7 +67,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_treevisitrelevantexactarms_to_emitstringmatch.go": {
-      "sha256": "4ae277c50ea553dd2f9976a00d277fb37671f8aed51494af78fe7aaf64371fb7",
+      "sha256": "418d6df066cccbdae7f506586236fba4e9feaa2caf0a0f2beaf9c9e97e9416a1",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

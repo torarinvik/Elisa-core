@@ -179,6 +179,7 @@ func (s *functionState) popScope() {
 		scope.packedViewName = ""
 		scope.packedViewBinding = packedVariantViewBinding{}
 		clear(scope.packedViewPtrs)
+		scope.testingArmPattern = false
 		s.scopePool = append(s.scopePool, scope)
 	}
 }

@@ -80,6 +80,7 @@ func (s *functionState) emitOptionalMatch(stmt *ast.MatchStmt, optionalType *sem
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.optional.next"))
 		}
+		s.beginMatchArm()
 		if _, wildcard := arm.Pattern.(*ast.MatchWildcardPattern); wildcard {
 			// `_` matches absence too; only its guard may send control onward.
 			llvm.BuildBr(s.builder, bodyBB)
@@ -91,6 +92,7 @@ func (s *functionState) emitOptionalMatch(stmt *ast.MatchStmt, optionalType *sem
 			llvm.BuildCondBr(s.builder, presentValue, payloadTestBB, nextBB)
 			llvm.PositionBuilderAtEnd(s.builder, payloadTestBB)
 			if _, _, err := s.emitMatchPatternTest(arm.Pattern, payloadValue, nil, optionalType.Value, nil, nil, nil, bodyBB, nextBB); err != nil {
+				s.popScope()
 				return err
 			}
 			if arm.Guard == nil && optionalPayloadTestAlwaysMatches(payloadTestBB, bodyBB) {
@@ -98,8 +100,7 @@ func (s *functionState) emitOptionalMatch(stmt *ast.MatchStmt, optionalType *sem
 			}
 		}
 
-		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
-		s.pushScope()
+		s.enterMatchArmBody(bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err
@@ -162,6 +163,7 @@ func (s *functionState) emitOptionalMatchExpr(expr *ast.MatchExpr, resultType se
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.optional.expr.next"))
 		}
+		s.beginMatchArm()
 		if _, wildcard := arm.Pattern.(*ast.MatchWildcardPattern); wildcard {
 			// `_` matches absence too; only its guard may send control onward.
 			llvm.BuildBr(s.builder, bodyBB)
@@ -173,6 +175,7 @@ func (s *functionState) emitOptionalMatchExpr(expr *ast.MatchExpr, resultType se
 			llvm.BuildCondBr(s.builder, presentValue, payloadTestBB, nextBB)
 			llvm.PositionBuilderAtEnd(s.builder, payloadTestBB)
 			if _, _, err := s.emitMatchPatternTest(arm.Pattern, payloadValue, nil, optionalType.Value, nil, nil, nil, bodyBB, nextBB); err != nil {
+				s.popScope()
 				return nil, nil, err
 			}
 			if arm.Guard == nil && optionalPayloadTestAlwaysMatches(payloadTestBB, bodyBB) {
@@ -180,8 +183,7 @@ func (s *functionState) emitOptionalMatchExpr(expr *ast.MatchExpr, resultType se
 			}
 		}
 
-		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
-		s.pushScope()
+		s.enterMatchArmBody(bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
