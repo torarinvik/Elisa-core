@@ -231,6 +231,12 @@ element. Scope exit drops the packages the tuple still owns, including
 when a continuation is cancelled. Use `left, right = move held` to
 destructure an owned tuple into new bindings.
 
+Ordinary records without a user destructor also drop the owned protocol
+fields left in scope. To take selected fields, use
+`let {first: reader} = move held` or `move held as {first: reader}`.
+Owned protocol fields left out of the pattern drop at the destructuring
+statement.
+
 A factory can construct a plain record directly in its caller's region and
 return it in an owned package.
 

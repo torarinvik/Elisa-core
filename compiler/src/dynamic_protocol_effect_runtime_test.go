@@ -539,6 +539,79 @@ def main() -> i32:
 	}
 }
 
+func TestDynamicProtocolDropsUnmovedRecordFields(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Observe:
+    def visit(value: i64) -> i64
+
+handler static Cancel() for Observe:
+    def visit(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        value
+
+protocol Reader:
+    def read(self: Self&) -> i64
+
+struct Item:
+    log: mutable i64&
+    value: i64
+
+def __drop__(item: Item) -> void:
+    item.log[0] <- item.log[0] * 10 + item.value
+
+impl Reader for Item:
+    def read(self: Self&) -> i64:
+        self.value
+
+def consume(reader: owned dyn Reader) -> i64:
+    reader.read()
+
+struct Holding:
+    first: owned dyn Reader
+    second: owned dyn Reader
+
+def run(log: mutable i64&) -> i64 can Observe:
+    first = dyn Reader(move Item{log: log, value: 2})
+    second = dyn Reader(move Item{log: log, value: 5})
+    held = Holding{first: move first, second: move second}
+    value = consume(move held.first)
+    Observe.visit(value)
+
+def cancel(log: mutable i64&) -> i64:
+    can Observe with Cancel():
+        return run(log)
+
+def bind(log: mutable i64&, use_move_as: bool) -> i64:
+    first = dyn Reader(move Item{log: log, value: 2})
+    second = dyn Reader(move Item{log: log, value: 5})
+    held = Holding{first: move first, second: move second}
+    if use_move_as:
+        move held as {first: left}
+        return left.read()
+    let {first: first_reader} = move held
+    first_reader.read()
+
+def main() -> i32:
+    log: mutable i64 = 0
+    value = cancel(&log)
+    return 1 if value != 2 or log != 25
+    destructured: mutable i64 = 0
+    return 2 if bind(&destructured, false) != 2 or destructured != 52
+    moved: mutable i64 = 0
+    0 if bind(&moved, true) == 2 and moved == 52 else 3
+`
+	runResumableProtocolFixture(t, source)
+	bare := strings.Replace(source, "let {first: first_reader} = move held", "let {first: first_reader} = held", 1)
+	path := filepath.Join(t.TempDir(), "copied_protocol_record.elisa")
+	if err := os.WriteFile(path, []byte(bare), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if diagnostics, accepted := analyzeResumableFixture(t, path, nil); accepted || !strings.Contains(diagnostics, "must be moved explicitly before record destructuring") {
+		t.Fatalf("expected record destructuring to require a move, accepted=%v:\n%s", accepted, diagnostics)
+	}
+}
+
 func runResumableProtocolFixture(t *testing.T, source string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resumable_protocol.elisa")

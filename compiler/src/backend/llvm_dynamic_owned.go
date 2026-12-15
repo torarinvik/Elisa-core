@@ -63,61 +63,75 @@ func (s *functionState) emitDynamicDrop(binding scopedCleanupBinding) error {
 }
 
 // Tuple ownership uses a zero destructor pointer to represent a moved field.
-func (s *functionState) protocolTupleMovePlace(base ast.Expr, index int64, fieldName string) (scopedCleanupBinding, bool, error) {
+func (s *functionState) protocolAggregateMovePlace(base ast.Expr, index int64, fieldName string) (scopedCleanupBinding, bool, error) {
 	binding, found, err := s.scopedMovePlace(base)
 	if err != nil || !found || binding.kind != scopedCleanupDrop {
 		return scopedCleanupBinding{}, false, err
 	}
-	tuple, ok := semantic.StripAggregateStateType(binding.typ).(*semantic.TupleType)
-	if !ok {
+	aggregate := semantic.StripAggregateStateType(binding.typ)
+	if !semantic.OwnsDynamicProtocolValue(aggregate) {
 		return scopedCleanupBinding{}, false, nil
 	}
-	if fieldName != "" {
-		_, position, _, _, err := s.g.fieldInfo(binding.typ, fieldName)
-		if err != nil {
-			return scopedCleanupBinding{}, false, err
-		}
-		index = int64(position)
+	if _, dynamic := semantic.DynamicProtocolOf(aggregate); dynamic {
+		return scopedCleanupBinding{}, false, nil
 	}
-	if index < 0 || index >= int64(len(tuple.Fields)) || !semantic.OwnsDynamicProtocolValue(tuple.Fields[index].Type) {
+	fields, err := s.g.structLiteralFields(aggregate)
+	if err != nil {
+		return scopedCleanupBinding{}, false, err
+	}
+	if fieldName != "" {
+		field, found := lookupStructLiteralField(fields, fieldName)
+		if !found {
+			return scopedCleanupBinding{}, false, nil
+		}
+		index = int64(field.Index)
+	} else if _, tuple := aggregate.(*semantic.TupleType); !tuple {
+		return scopedCleanupBinding{}, false, nil
+	}
+	if index < 0 || index >= int64(len(fields)) || !semantic.OwnsDynamicProtocolValue(fields[index].Type) {
 		return scopedCleanupBinding{}, false, nil
 	}
 	layout, err := s.g.lowerType(binding.typ)
 	if err != nil {
 		return scopedCleanupBinding{}, false, err
 	}
-	address := llvm.BuildStructGEP2(s.builder, layout, binding.ptr, llvm.Unsigned(index), cStringFree("protocol.tuple.field"))
-	return scopedCleanupBinding{kind: scopedCleanupDrop, name: "protocol.tuple.field", ptr: address, typ: tuple.Fields[index].Type}, true, nil
+	address := llvm.BuildStructGEP2(s.builder, layout, binding.ptr, llvm.Unsigned(index), cStringFree("protocol.aggregate.field"))
+	return scopedCleanupBinding{kind: scopedCleanupDrop, name: "protocol.aggregate.field", ptr: address, typ: fields[index].Type}, true, nil
 }
 
-func (s *functionState) emitProtocolTupleDrop(address llvm.ValueRef, typ semantic.Type) error {
-	if tuple, ok := semantic.StripAggregateStateType(typ).(*semantic.TupleType); ok {
+func (s *functionState) emitProtocolAggregateDrop(address llvm.ValueRef, typ semantic.Type) error {
+	aggregate := semantic.StripAggregateStateType(typ)
+	if _, dynamic := semantic.DynamicProtocolOf(aggregate); !dynamic {
 		layout, err := s.g.lowerType(typ)
 		if err != nil {
 			return err
 		}
-		for index := len(tuple.Fields) - 1; index >= 0; index-- {
-			field := tuple.Fields[index]
+		fields, err := s.g.structLiteralFields(aggregate)
+		if err != nil {
+			return err
+		}
+		for index := len(fields) - 1; index >= 0; index-- {
+			field := fields[index]
 			if semantic.OwnsDynamicProtocolValue(field.Type) {
-				fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(index), cStringFree("protocol.tuple.field"))
-				if err := s.emitProtocolTupleDrop(fieldAddress, field.Type); err != nil {
+				fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(field.Index), cStringFree("protocol.aggregate.field"))
+				if err := s.emitProtocolAggregateDrop(fieldAddress, field.Type); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	value, err := s.loadValue(address, typ, "protocol.tuple.owner")
+	value, err := s.loadValue(address, typ, "protocol.aggregate.owner")
 	if err != nil {
 		return err
 	}
-	destroy := llvm.BuildExtractValue(s.builder, value, 2, cStringFree("protocol.tuple.destroy"))
-	live := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), destroy, llvm.ConstNull(llvm.TypeOf(destroy)), cStringFree("protocol.tuple.live"))
-	run := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.tuple.drop"))
-	next := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.tuple.after"))
+	destroy := llvm.BuildExtractValue(s.builder, value, 2, cStringFree("protocol.aggregate.destroy"))
+	live := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), destroy, llvm.ConstNull(llvm.TypeOf(destroy)), cStringFree("protocol.aggregate.live"))
+	run := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.aggregate.drop"))
+	next := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.aggregate.after"))
 	llvm.BuildCondBr(s.builder, live, run, next)
 	llvm.PositionBuilderAtEnd(s.builder, run)
-	if err := s.emitDynamicDrop(scopedCleanupBinding{ptr: address, typ: typ, name: "protocol.tuple.owner"}); err != nil {
+	if err := s.emitDynamicDrop(scopedCleanupBinding{ptr: address, typ: typ, name: "protocol.aggregate.owner"}); err != nil {
 		return err
 	}
 	llvm.BuildBr(s.builder, next)

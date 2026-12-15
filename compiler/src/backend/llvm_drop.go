@@ -122,7 +122,7 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 		if err := s.clearDropLiveFlag(binding); err != nil {
 			return err
 		}
-		if err := s.emitProtocolTupleDrop(binding.ptr, binding.typ); err != nil {
+		if err := s.emitProtocolAggregateDrop(binding.ptr, binding.typ); err != nil {
 			return err
 		}
 	} else if _, dynamic := semantic.DynamicProtocolOf(binding.typ); dynamic {

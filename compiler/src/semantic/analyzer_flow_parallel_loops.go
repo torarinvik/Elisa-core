@@ -52,8 +52,8 @@ func (a *Analyzer) analyzeLetDestructureStmt(stmt *ast.LetDestructureStmt) {
 		return
 	}
 	valueType := a.analyzeValueExpr(stmt.Value, nil)
-	if _, tuple := StripAggregateStateType(valueType).(*TupleType); tuple && OwnsDynamicProtocolValue(valueType) {
-		a.consumeAffineValueExpr(stmt.Value, valueType, "tuple destructuring")
+	if OwnsDynamicProtocolValue(valueType) {
+		a.consumeAffineValueExpr(stmt.Value, valueType, "record destructuring")
 	}
 	fields, ok := a.resolveMoveBindStructPattern(stmt.Pattern, valueType)
 	if !ok {
@@ -66,7 +66,9 @@ func (a *Analyzer) analyzeLetDestructureStmt(stmt *ast.LetDestructureStmt) {
 		fieldExpr := &ast.FieldExpr{Position: arg.Position, Object: stmt.Value, Field: fields[i].Name}
 		a.recordAnalyzedExprType(fieldExpr, fields[i].Type)
 		if arg.Name == "_" {
-			a.consumeAffineValueExpr(fieldExpr, fields[i].Type, "discard destructured field")
+			if !OwnsDynamicProtocolValue(fields[i].Type) {
+				a.consumeAffineValueExpr(fieldExpr, fields[i].Type, "discard destructured field")
+			}
 			continue
 		}
 		sym := &Symbol{Name: arg.Name, Kind: SymbolLocal, Type: fields[i].Type, Node: stmt, Mutable: false}

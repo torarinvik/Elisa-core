@@ -79,6 +79,66 @@ func moveBindFieldName(arg ast.MoveBindArg) string {
 	}
 	return arg.Name
 }
+func (s *functionState) bindOwnedProtocolValue(name string, value llvm.ValueRef, typ semantic.Type) error {
+	if name == "_" {
+		slot, err := s.createEntryAlloca("protocol.discard", typ)
+		if err != nil {
+			return err
+		}
+		if err := s.storeValue(slot, value, typ, "protocol.discard"); err != nil {
+			return err
+		}
+		return s.emitProtocolAggregateDrop(slot, typ)
+	}
+	if err := s.emitMoveBindLocal(name, typ, value); err != nil {
+		return err
+	}
+	binding, _ := s.lookupBinding(name)
+	_, err := s.registerDropCleanup(name, binding.ptr, typ)
+	return err
+}
+
+func (s *functionState) emitOwnedProtocolRecordBindings(pattern *ast.MoveBindStructPattern, value llvm.ValueRef, typ semantic.Type) error {
+	fields, err := s.g.structLiteralFields(semantic.StripAggregateStateType(typ))
+	if err != nil {
+		return err
+	}
+	bound := make([]bool, len(fields))
+	for index, arg := range pattern.Args {
+		field := structLiteralField{}
+		if pattern.Brace {
+			var found bool
+			field, found = lookupStructLiteralField(fields, moveBindFieldName(arg))
+			if !found {
+				return fmt.Errorf("unknown field %q in owned record destructuring", moveBindFieldName(arg))
+			}
+		} else {
+			if index >= len(fields) {
+				return fmt.Errorf("invalid field %d in owned record destructuring", index)
+			}
+			field = fields[index]
+		}
+		if arg.Name == "_" {
+			continue
+		}
+		bound[field.Index] = true
+		element := llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(field.Index), cStringFree("protocol.binding"))
+		if err := s.bindOwnedProtocolValue(arg.Name, element, field.Type); err != nil {
+			return err
+		}
+	}
+	for index := len(fields) - 1; index >= 0; index-- {
+		field := fields[index]
+		if !bound[field.Index] && semantic.OwnsDynamicProtocolValue(field.Type) {
+			element := llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(field.Index), cStringFree("protocol.unbound"))
+			if err := s.bindOwnedProtocolValue("_", element, field.Type); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) error {
 	if stmt == nil || stmt.Pattern == nil || stmt.Value == nil {
 		return nil
@@ -86,6 +146,9 @@ func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) err
 	value, valueType, err := s.emitExpr(stmt.Value, nil)
 	if err != nil {
 		return err
+	}
+	if semantic.OwnsDynamicProtocolValue(valueType) {
+		return s.emitOwnedProtocolRecordBindings(stmt.Pattern, value, valueType)
 	}
 	if _, ok := semantic.StripAggregateStateType(valueType).(*semantic.StoreRowViewType); ok {
 		tempName := s.g.nextSyntheticName("let.destructure.")
@@ -134,6 +197,18 @@ func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) err
 func (s *functionState) emitMoveBindStmt(stmt *ast.MoveBindStmt) error {
 	if stmt == nil {
 		return nil
+	}
+	if semantic.OwnsDynamicProtocolValue(s.exprType(stmt.Value)) {
+		value, valueType, err := s.emitMovedValue(stmt.Value, nil)
+		if err != nil {
+			return err
+		}
+		switch pattern := stmt.Pattern.(type) {
+		case *ast.MoveBindStructPattern:
+			return s.emitOwnedProtocolRecordBindings(pattern, value, valueType)
+		case *ast.MoveBindNamePattern:
+			return s.bindOwnedProtocolValue(pattern.Name, value, valueType)
+		}
 	}
 	value, valueType, err := s.emitExpr(stmt.Value, nil)
 	if err != nil {

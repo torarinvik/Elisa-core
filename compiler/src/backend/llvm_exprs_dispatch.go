@@ -343,10 +343,10 @@ func (s *functionState) scopedMovePlace(expr ast.Expr) (scopedCleanupBinding, bo
 		}
 	case *ast.IndexExpr:
 		if index, ok := s.evalConstExpr(n.Index); ok && index.Kind == semantic.ConstInt && n.Fallback == nil {
-			return s.protocolTupleMovePlace(n.Object, index.Int, "")
+			return s.protocolAggregateMovePlace(n.Object, index.Int, "")
 		}
 	case *ast.FieldExpr:
-		return s.protocolTupleMovePlace(n.Object, -1, n.Field)
+		return s.protocolAggregateMovePlace(n.Object, -1, n.Field)
 	}
 	return scopedCleanupBinding{}, false, nil
 }

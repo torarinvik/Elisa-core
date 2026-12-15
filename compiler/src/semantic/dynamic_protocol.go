@@ -32,14 +32,38 @@ func DynamicProtocolOf(t Type) (string, bool) {
 	return st.Dynamic.Name, true
 }
 
-// OwnsDynamicProtocolValue reports owned protocol values stored directly or in tuples.
+// OwnsDynamicProtocolValue reports packages owned directly, in tuples, or in
+// ordinary records without a user destructor.
 func OwnsDynamicProtocolValue(typ Type) bool {
-	if record, ok := StripAggregateStateType(typ).(*StructType); ok {
-		return record.Dynamic != nil && record.Dynamic.Owned
+	return ownsDynamicProtocolValue(typ, nil)
+}
+
+func ownsDynamicProtocolValue(typ Type, visiting map[Type]bool) bool {
+	typ = StripAggregateStateType(typ)
+	if visiting[typ] {
+		return false
 	}
-	if tuple, ok := StripAggregateStateType(typ).(*TupleType); ok {
-		for _, field := range tuple.Fields {
-			if OwnsDynamicProtocolValue(field.Type) {
+	switch value := typ.(type) {
+	case *StructType:
+		if value.Dynamic != nil {
+			return value.Dynamic.Owned
+		}
+		if value.Decl == nil || value.DropHook != "" || value.PackedLayout || value.Layout == ast.StructLayoutSOA {
+			return false
+		}
+		if visiting == nil {
+			visiting = make(map[Type]bool)
+		}
+		visiting[typ] = true
+		defer delete(visiting, typ)
+		for _, field := range value.Fields {
+			if ownsDynamicProtocolValue(field.Type, visiting) {
+				return true
+			}
+		}
+	case *TupleType:
+		for _, field := range value.Fields {
+			if ownsDynamicProtocolValue(field.Type, visiting) {
 				return true
 			}
 		}
