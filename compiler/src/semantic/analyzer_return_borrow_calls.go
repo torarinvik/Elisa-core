@@ -225,7 +225,7 @@ func (a *Analyzer) returnBorrowAddressFlow(arg ast.Expr, aliases map[string]retu
 
 // regionOutlivesCurrentCall reports whether storage allocated in REGION survives the current
 // function's return: a region parameter of the function (the caller's region, written or
-// inferred), a program-lived region, or perm.
+// inferred), an arena the caller passed, a program-lived region, or perm.
 func (a *Analyzer) regionOutlivesCurrentCall(region string) bool {
 	if a == nil || region == "" {
 		return false
@@ -239,6 +239,12 @@ func (a *Analyzer) regionOutlivesCurrentCall(region string) bool {
 	for _, parameter := range a.currentFuncDecl.RegionParams {
 		if parameter == region {
 			return true
+		}
+	}
+	for _, parameter := range a.currentFuncDecl.Params {
+		if parameter.Name == region {
+			_, byReference := a.resolveType(parameter.Type).(*RefType)
+			return byReference && isArenaValueOrRefType(a.resolveType(parameter.Type))
 		}
 	}
 	return false
