@@ -79,17 +79,50 @@ func hasDynamicProtocolSignature(function *semantic.FuncType) bool {
 	if function == nil {
 		return false
 	}
-	if result, ok := function.Return.(*semantic.ErrorUnionType); ok {
-		if _, dynamic := semantic.DynamicProtocolOf(result.Value); dynamic {
+	// A library entry point can expose an existential inside an aggregate
+	// or through a borrow. Traverse the resolved ABI types, avoiding cycles
+	// in records that contain references back to themselves.
+	pending := append([]semantic.Type{function.Return}, function.Params...)
+	seen := make(map[semantic.Type]bool)
+	for len(pending) != 0 {
+		last := len(pending) - 1
+		value := pending[last]
+		pending = pending[:last]
+		if seen[value] {
+			continue
+		}
+		seen[value] = true
+		if _, dynamic := semantic.DynamicProtocolOf(value); dynamic {
 			return true
 		}
-	}
-	if _, dynamic := semantic.DynamicProtocolOf(function.Return); dynamic {
-		return true
-	}
-	for _, parameter := range function.Params {
-		if _, dynamic := semantic.DynamicProtocolOf(parameter); dynamic {
-			return true
+		switch typed := value.(type) {
+		case *semantic.RefType:
+			pending = append(pending, typed.Elem)
+		case *semantic.DArrayType:
+			pending = append(pending, typed.Elem)
+		case *semantic.ArrayType:
+			pending = append(pending, typed.Elem)
+		case *semantic.ViewType:
+			pending = append(pending, typed.Elem)
+		case *semantic.OptionalType:
+			pending = append(pending, typed.Value)
+		case *semantic.ErrorUnionType:
+			pending = append(pending, typed.Value)
+		case *semantic.StructType:
+			if typed != nil {
+				for _, field := range typed.Fields {
+					pending = append(pending, field.Type)
+				}
+			}
+		case *semantic.TupleType:
+			for _, field := range typed.Fields {
+				pending = append(pending, field.Type)
+			}
+		case *semantic.GenericInstanceType:
+			pending = append(pending, typed.Base)
+			pending = append(pending, typed.Args...)
+		case *semantic.AggregateStateType:
+			pending = append(pending, typed.Base)
 		}
 	}
 	return false
