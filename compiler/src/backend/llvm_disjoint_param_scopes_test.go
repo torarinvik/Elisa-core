@@ -160,7 +160,8 @@ def driver() -> void:
     c: mutable darray[f64] = []
     for i in 0..<8:
         c.push(i.f64())
-    axpy(&c, &c)
+    can Unsafe.Alias:
+        axpy(&c, &c)
 `
 
 func TestDisjointParamScopesAliasedCallSiteNotStamped(t *testing.T) {

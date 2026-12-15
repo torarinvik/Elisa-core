@@ -153,7 +153,8 @@ def %s() -> void:
     for i in 0..<8:
         a.push(i.f64())
         b.push(i.f64())
-    axpy(&a, %s)
+    can Unsafe.Alias:
+        axpy(&a, %s)
 
 @inline(never)
 def %s() -> i64:

@@ -12,16 +12,13 @@ import (
 // (adopted) region rather than in the function's scratch arena that is freed at return.
 func TestAdoptedEscapeKeepsReceiverOfReturnedViewOrElementOutOfScratch(t *testing.T) {
 	cases := map[string]string{
-		"as_sview_return": `def mk() -> sview:
+		"struct_field_view": `struct Text:
+    bytes: mutable darray[u8]
+
+def mk() -> sview:
     can Memory.Allocate:
-        d: mutable dstr = [65, 66]
-        return d.as_sview()
-`,
-		"as_sview_via_local": `def mk() -> sview:
-    can Memory.Allocate:
-        d: mutable dstr = [65, 66]
-        s: sview = d.as_sview()
-        return s
+        text: mutable Text = Text{bytes: [65, 66]}
+        return text.bytes.as_sview()
 `,
 		"pop_element_return": `def mk() -> darray[u8]:
     can Memory.Allocate:

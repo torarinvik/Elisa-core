@@ -27,7 +27,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emititerlooppatternbindings_to_emitpoolstmt.go": {
-      "sha256": "f1149a808a7a77d141c997d2ba4855fa8924a223045f4bb5d21d582b36b4033b",
+      "sha256": "8bce4dccbdd842c781b879479bbfb84a7aa7cc664c5583eb69d73cfcc800202b",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -52,7 +52,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_invertbranchhint_to_emitexpectpatternstmt.go": {
-      "sha256": "0df59cbc80508b992af24d716986176452f3c97db166b4e941ed36bcbc2acd86",
+      "sha256": "8263a23e16105d0bb25e8cb982ca13321545d0d01f8901807c5e9ef03fae1772",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -69,6 +69,11 @@
     "llvm_bodies_treevisitrelevantexactarms_to_emitstringmatch.go": {
       "sha256": "4ae277c50ea553dd2f9976a00d277fb37671f8aed51494af78fe7aaf64371fb7",
       "selectors": 1,
+      "classification": "reviewed-statement-lambda-or-declaration-branch"
+    },
+    "llvm_comprehension_range_fusion.go": {
+      "sha256": "327bbc20daeb590acd63f118321df5b75ae885e24063673bed8d62e9609746df",
+      "selectors": 3,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_consteval_consts_to_cstringfree.go": {
