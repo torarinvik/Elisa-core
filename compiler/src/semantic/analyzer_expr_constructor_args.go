@@ -427,6 +427,18 @@ func (a *Analyzer) collectTypeBindings(pattern, actual Type, bindings map[string
 	case *EnumType:
 		_, _ = actual.(*EnumType)
 	case *StructType:
+		other, ok := actual.(*StructType)
+		if p.Dynamic != nil {
+			if !ok || other.Dynamic == nil || p.Dynamic.Name != other.Dynamic.Name ||
+				p.Dynamic.Owned != other.Dynamic.Owned || p.Dynamic.Hidden != other.Dynamic.Hidden ||
+				len(p.Dynamic.Associated) != len(other.Dynamic.Associated) {
+				return
+			}
+			for index, binding := range p.Dynamic.Associated {
+				a.collectTypeBindings(binding, other.Dynamic.Associated[index], bindings, shapeBindings, regionBindings, permissionBindings, regionParams)
+			}
+			return
+		}
 		// A region-parameterized struct instance (`Node[a]`) binds its region arguments too:
 		// the callee may store into that struct, so its region constrains the others.
 		if act, ok := actual.(*StructType); ok && p.Name == act.Name && len(p.RegionParams) == len(act.RegionParams) {

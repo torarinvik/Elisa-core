@@ -299,6 +299,14 @@ func (a *Analyzer) ufcsReceiverAssignableTo(expected Type, actual Type) bool {
 	if actualRef, ok := actual.(*RefType); ok && actualRef != nil {
 		actualBase = actualRef.Elem
 	}
+	if _, dynamic := DynamicProtocolOf(expectedBase); dynamic {
+		bindings := make(map[string]Type)
+		a.collectTypeBindings(expectedBase, actualBase, bindings, nil, nil, nil, nil)
+		if len(bindings) != 0 {
+			expected = a.substituteType(expected, bindings, nil, nil, nil)
+			expectedBase = unwrapReceiverRef(expected)
+		}
+	}
 	if !ufcsReceiverBaseCompatible(expectedBase, actualBase) {
 		return false
 	}

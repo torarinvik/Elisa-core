@@ -23,7 +23,12 @@ func (a *Analyzer) substituteTypeWithDepth(t Type, bindings map[string]Type, sha
 		if isFreshIdentity(n) && bindings[n.Name] != nil {
 			return bindings[n.Name]
 		}
-		return n
+		if len(bindings) == 0 {
+			return n
+		}
+		return SubstituteDynamicProtocol(n, func(value Type) Type {
+			return a.substituteTypeWithDepth(value, bindings, shapeBindings, regionBindings, permissionBindings, depth+1)
+		})
 	case *TypeParamType:
 		if resolved, ok := bindings[n.Name]; ok {
 			return resolved

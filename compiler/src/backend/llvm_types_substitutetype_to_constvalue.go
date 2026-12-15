@@ -20,6 +20,13 @@ func substituteType(t semantic.Type, subst map[string]semantic.Type, impls map[s
 		return nil
 	}
 	switch tt := t.(type) {
+	case *semantic.StructType:
+		if len(subst) == 0 {
+			return t
+		}
+		return semantic.SubstituteDynamicProtocol(tt, func(value semantic.Type) semantic.Type {
+			return substituteType(value, subst, impls)
+		})
 	case *semantic.TypeParamType:
 		if mapped, ok := subst[tt.Name]; ok {
 			return mapped

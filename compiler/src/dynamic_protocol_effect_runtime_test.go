@@ -368,6 +368,43 @@ def main() -> i64:
 	runResumableProtocolFixture(t, source)
 }
 
+func TestDynamicProtocolInfersAssociatedTypeInUniformCall(t *testing.T) {
+	const source = `
+protocol Reader:
+    type State
+    def read(self: Self&) -> State
+
+struct Wide:
+    value: i64
+
+struct Narrow:
+    value: i32
+
+impl Reader for Wide:
+    type State = i64
+    def read(self: Self&) -> i64:
+        self.value
+
+impl Reader for Narrow:
+    type State = i32
+    def read(self: Self&) -> i32:
+        self.value
+
+def obtain[T](reader: dyn Reader[T]) -> T:
+    reader.read()
+
+def main() -> i32:
+    large = Wide{value: 29}
+    small = Narrow{value: 13}
+    wide: dyn Reader[i64] = dyn Reader(&large)
+    narrow: dyn Reader[i32] = dyn Reader(&small)
+    wide_value = obtain[i64](wide)
+    narrow_value = narrow.obtain()
+    0 if wide_value + narrow_value.i64() == 42 else 1
+`
+	runResumableProtocolFixture(t, source)
+}
+
 func runResumableProtocolFixture(t *testing.T, source string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resumable_protocol.elisa")

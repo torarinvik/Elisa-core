@@ -13,6 +13,7 @@ import (
 // types. The receiver stays abstract and is passed by reference in every slot.
 type DynamicProtocol struct {
 	Name       string
+	Associated []Type
 	Hidden     bool
 	Exclusive  bool
 	Owned      bool
@@ -62,7 +63,7 @@ func (a *Analyzer) dynamicProtocolType(name string, owned bool, pos lexer.Pos, a
 		return invalidType
 	}
 	bindings := make(map[string]Type, len(p.AssociatedTypes))
-	var labels []string
+	var associatedTypes []Type
 	// Declaration order is part of the type. Never derive it from map order.
 	for _, member := range p.Decl.Members {
 		associated, ok := member.(*ast.AssociatedTypeDecl)
@@ -75,24 +76,18 @@ func (a *Analyzer) dynamicProtocolType(name string, owned bool, pos lexer.Pos, a
 		var binding Type
 		if impl != nil {
 			binding = impl.AssociatedTypes[associated.Name]
-		} else if len(labels) < len(args) {
-			binding = a.resolveType(args[len(labels)])
+		} else if len(associatedTypes) < len(args) {
+			binding = a.resolveType(args[len(associatedTypes)])
 		}
-		if !dynamicValueType(binding, make(map[Type]bool)) || isVoidType(binding) {
+		if !dynamicAssociatedValueType(binding) || isVoidType(binding) {
 			a.errorf(pos, "dyn %s requires a fixed value type for %s", name, associated.Name)
 			return invalidType
 		}
 		bindings[associated.Name] = binding
-		labels = append(labels, binding.String())
+		associatedTypes = append(associatedTypes, binding)
 	}
-	surface := ast.DynamicProtocolName(qualified)
-	if len(labels) > 0 {
-		surface += "[" + strings.Join(labels, ", ") + "]"
-	}
-	if owned {
-		surface = "owned " + surface
-	}
-	dynamic := &DynamicProtocol{Owned: owned, Name: qualified, Hidden: hidden, Methods: make(map[string]*FuncType, len(p.Methods))}
+	surface := dynamicProtocolTypeName(qualified, associatedTypes, owned)
+	dynamic := &DynamicProtocol{Owned: owned, Name: qualified, Hidden: hidden, Associated: associatedTypes, Methods: make(map[string]*FuncType, len(p.Methods))}
 	for _, slot := range p.DynamicSlots() {
 		method := *p.Methods[slot]
 		method.Signature = bindDynamicSignature(method.Signature, bindings)
@@ -125,6 +120,64 @@ func (a *Analyzer) dynamicProtocolType(name string, owned bool, pos lexer.Pos, a
 		st.Fields[field] = Field{Name: field, Type: &RefType{Elem: a.namedTypes["void"], Mutable: field == "$receiver" && dynamic.Exclusive, State: RefStateNonNull}}
 	}
 	return st
+}
+
+func dynamicAssociatedValueType(value Type) bool {
+	if _, symbolic := value.(*TypeParamType); symbolic {
+		// The fixed-value constraint is checked when the parameter is bound.
+		return true
+	}
+	return dynamicValueType(value, make(map[Type]bool))
+}
+
+func dynamicProtocolTypeName(name string, associated []Type, owned bool) string {
+	surface := ast.DynamicProtocolName(name)
+	if len(associated) > 0 {
+		labels := make([]string, len(associated))
+		for index, binding := range associated {
+			labels[index] = binding.String()
+		}
+		surface += "[" + strings.Join(labels, ", ") + "]"
+	}
+	if owned {
+		surface = "owned " + surface
+	}
+	return surface
+}
+
+// SubstituteDynamicProtocol substitutes associated bindings and slot signatures
+// together, preserving the concrete protocol package identity used by codegen.
+func SubstituteDynamicProtocol(n *StructType, resolve func(Type) Type) Type {
+	if n.Dynamic == nil || len(n.Dynamic.Associated) == 0 {
+		return n
+	}
+	associated := make([]Type, len(n.Dynamic.Associated))
+	changed := false
+	for index, binding := range n.Dynamic.Associated {
+		resolved := resolve(binding)
+		if IsInvalidType(resolved) || isVoidType(resolved) || !dynamicAssociatedValueType(resolved) {
+			return invalidType
+		}
+		associated[index] = resolved
+		changed = changed || resolved != binding
+	}
+	if !changed {
+		return n
+	}
+	result := *n
+	dynamic := *n.Dynamic
+	dynamic.Associated = associated
+	dynamic.Methods = make(map[string]*FuncType, len(n.Dynamic.Methods))
+	for name, method := range n.Dynamic.Methods {
+		specialized, ok := resolve(method).(*FuncType)
+		if !ok {
+			return invalidType
+		}
+		dynamic.Methods[name] = specialized
+	}
+	result.Name = dynamicProtocolTypeName(dynamic.Name, associated, dynamic.Owned)
+	result.Dynamic = &dynamic
+	return &result
 }
 
 // Bind only positions with an established value ABI. Unresolved projections
@@ -174,6 +227,14 @@ func dynamicMethodSupported(m *StaticInterfaceMethod, hidden bool) bool {
 	valid := func(t Type) bool {
 		if _, projection := t.(*AssociatedTypeProjection); projection {
 			return hidden
+		}
+		if _, symbolic := t.(*TypeParamType); symbolic {
+			return true
+		}
+		if union, fallible := t.(*ErrorUnionType); fallible {
+			if _, symbolic := union.Value.(*TypeParamType); symbolic {
+				return dynamicErrorPayloads(union, seen)
+			}
 		}
 		return dynamicValueType(t, seen)
 	}
