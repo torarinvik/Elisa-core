@@ -366,6 +366,7 @@ F ExprBlock 1 Captures
 F ExprBlock 2 Position
 F ExprBlock 3 Stmts
 F ExprBlock 4 Value
+F ExprBlock 5 CursorFold
 
 T 60 ExprStmt
 F ExprStmt 1 Expr
@@ -923,6 +924,7 @@ F ImplDecl 8 HandlerName
 F ImplDecl 9 HandlerParams
 F ImplDecl 10 HandlerStatic
 F ImplDecl 11 IsHandler
+F ImplDecl 12 InterfaceArgs
 
 T 136 ImportDecl
 F ImportDecl 1 Module
@@ -983,6 +985,7 @@ F IterForStmt 10 PreReserves
 F IterForStmt 11 Reverse
 F IterForStmt 12 Source
 F IterForStmt 13 WhereFilter
+F IterForStmt 14 ProtocolLoop
 
 T 144 KeywordMapDecl
 F KeywordMapDecl 1 Entries
@@ -1095,6 +1098,7 @@ F ListComprehensionExpr 12 SecondName
 F ListComprehensionExpr 13 Set
 F ListComprehensionExpr 14 Source
 F ListComprehensionExpr 15 Value
+F ListComprehensionExpr 16 ProtocolLoop
 
 T 160 ListLitExpr
 F ListLitExpr 1 Brace
@@ -1411,6 +1415,7 @@ F QueryExpr 7 PatternFilterSubject
 F QueryExpr 8 Position
 F QueryExpr 9 Projection
 F QueryExpr 10 Source
+F QueryExpr 11 ProtocolLoop
 
 T 215 RaiseExpr
 F RaiseExpr 1 Error
