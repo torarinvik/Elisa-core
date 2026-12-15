@@ -226,6 +226,11 @@ The caller can then use the returned package or pass it on. Forwarding
 through helpers preserves the original storage lifetime, so the package
 cannot escape the frame that packed the concrete resource.
 
+A tuple can own multiple packages. `move held[0]` transfers just that
+element. Scope exit drops the packages the tuple still owns, including
+when a continuation is cancelled. Use `left, right = move held` to
+destructure an owned tuple into new bindings.
+
 A factory can construct a plain record directly in its caller's region and
 return it in an owned package.
 
@@ -343,6 +348,10 @@ unwinds both frames and releases the packages they own. Hidden associated
 values stay in the caller's frame-owned storage while the method is
 suspended. A single method can also make synchronous operation calls
 through another active handler, including handlers with captures.
+
+When a loop drains a `darray[owned dyn Reader]` with `for reader in move readers`,
+each iteration owns its current element. Cancellation also drops the unvisited
+elements. The same cleanup applies to `for reader in rev(move readers)`.
 
 ### Separate compilation
 
