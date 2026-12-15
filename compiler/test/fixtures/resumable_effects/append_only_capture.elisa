@@ -1,0 +1,39 @@
+# A handler may borrow a value that holds an append-only store: holding the store gives the
+# value one owner, and a reference borrows from it.
+include "std:effects.elisa"
+
+module Names:
+    @append_only
+    struct Store:
+        private:
+            current: mutable darray[u8]
+            retired: mutable darray[darray[u8]]
+
+    def new_store() -> Store:
+        return Store{current: [], retired: []}
+
+effect Walk:
+    def item(value: i64) -> void
+
+def walk(first: i64) -> bool can Walk:
+    Walk.item(first)
+    Walk.item(first + 1)
+    false
+
+struct Owner:
+    names: mutable Names::Store
+    limit: i64
+
+handler static Matches(owner: Owner&) for Walk:
+    def item(value: i64, rest: Effects::Resume[void, bool]) -> bool:
+        return Effects::proceed(move rest) if value != owner.limit
+        Effects::cancel(move rest)
+        true
+
+def finds(owner: Owner&, first: i64) -> bool:
+    can Walk with Matches(owner):
+        return walk(first)
+
+def main() -> i64:
+    owner: Owner = Owner{names: Names::new_store(), limit: 2}
+    0 if finds(owner, 1) and not finds(owner, 5) else 1

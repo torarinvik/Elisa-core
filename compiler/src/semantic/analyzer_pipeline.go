@@ -293,6 +293,9 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 		a.assignHierarchyEnumTags(generatedScopedDecls)
 		a.inheritHierarchyCommonFields(generatedScopedDecls)
 	}
+	// Lowering handlers resolves the types of their captures, where a reference to a store's
+	// holder is a borrow of its owner.
+	a.induceAppendOnlyAffinity(activeDecls)
 	a.lowerResumableHandlers()
 	// Resolve static helper calls before inference so generated bodies receive
 	// ordinary ownership, region and permission checking.
@@ -313,7 +316,6 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	a.warnOnAvoidableStructPadding(activeDecls)
 	a.collectExportTypeAliases(activeDecls)
 	a.checkAppendOnlyStores(activeDecls)
-	a.induceAppendOnlyAffinity(activeDecls)
 	// Value threading reads parameter types and bodies as written, before they are rewritten.
 	a.checkValueThreadingMoves(activeDecls)
 	// docs/75 S2: rewrite zero-annotation grown container ref params into the explicit
