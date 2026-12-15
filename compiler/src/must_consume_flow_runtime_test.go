@@ -58,6 +58,23 @@ func TestMustConsumeValuesFollowControlFlow(t *testing.T) {
         return spend(move rest) - 2
     9
 `,
+		"a struct is taken apart and a field is filled again": `linear struct Holder:
+    total: mutable i64
+    rest: mutable Rest?
+
+def emptied(holder: Holder) -> i64:
+    total: i64 = holder.total
+    if move holder.rest is rest:
+        return total + spend(move rest)
+    total
+
+def main() -> i64:
+    holder: mutable Holder = Holder{total: 5, rest: Rest{state: 3}}
+    taken: Rest? = move holder.rest
+    holder.rest <- Rest{state: 7}
+    first: i64 = spend(move got) if move taken is got else 0
+    first * 10 + emptied(move holder) - 42
+`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -106,6 +123,23 @@ func TestMustConsumeValuesCannotBeLost(t *testing.T) {
         Step.Done(final):
             return final + total
 `, "consumed"},
+		"a field is moved twice": {`linear struct Holder:
+    rest: Rest?
+
+def main() -> i64:
+    holder: Holder = Holder{rest: Rest{state: 3}}
+    first: i64 = spend(move rest) if move holder.rest is rest else 0
+    first + (spend(move rest) if move holder.rest is rest else 0)
+`, "consumed"},
+		"one of two fields is left": {`linear struct Pair:
+    first: Rest
+    second: Rest
+
+def main() -> i64:
+    pair: Pair = Pair{first: Rest{state: 1}, second: Rest{state: 2}}
+    first: Rest = move pair.first
+    spend(move first) - 1
+`, "must be consumed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

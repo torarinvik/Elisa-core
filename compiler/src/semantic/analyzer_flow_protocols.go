@@ -13,6 +13,9 @@ func (a *Analyzer) trackAffineValueTarget(expr ast.Expr, expected Type) {
 	if !ok {
 		return
 	}
+	if _, borrowed := key.Root.Type.(*RefType); borrowed && key.Path != "" {
+		return // The owner behind the reference answers for what is stored in it.
+	}
 	a.registerLiveProtocolValuePaths(key, expected)
 }
 

@@ -7,6 +7,9 @@ import (
 
 // analyzerControlFlowState holds bounds, loop, and branch facts scoped to function analysis.
 type analyzerControlFlowState struct {
+	// writtenTarget is the place the assignment under analysis writes. It may name a
+	// field that was moved out, which the assignment fills again.
+	writtenTarget      ast.Expr
 	currentIndexBounds map[string]indexBoundFact
 	// currentBoundEqual is a flow-sensitive equivalence relation over upper-bound EXPRESSION STRINGS
 	// (the same canonical form as indexBoundFact.Upper / indexableUpperBoundString): a symmetric

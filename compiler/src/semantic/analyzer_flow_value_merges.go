@@ -30,7 +30,7 @@ func mergeAffineValueStates(dst map[affineValueKey]affineValueState, src map[aff
 			continue
 		}
 		if existing.ConsumedBy == "" && state.ConsumedBy != "" {
-			existing.ConsumedBy = state.ConsumedBy
+			existing.ConsumedBy, existing.MovedBy = state.ConsumedBy, state.MovedBy
 		}
 		if existing.LiveProtocolType == nil && state.LiveProtocolType != nil {
 			existing.LiveProtocolType = state.LiveProtocolType

@@ -8,6 +8,9 @@ import (
 func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 	switch n := stmt.(type) {
 	case *ast.AssignStmt:
+		enclosingTarget := a.writtenTarget
+		a.writtenTarget = n.Target
+		defer func() { a.writtenTarget = enclosingTarget }()
 		if len(a.loopAffineFrames) != 0 {
 			if ident, plain := stripOptimizationParens(n.Target).(*ast.Ident); plain {
 				if sym, found := a.currentScope.Lookup(ident.Name); found {

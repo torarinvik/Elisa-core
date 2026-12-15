@@ -219,6 +219,7 @@ func (a *Analyzer) recordAffineConsumption(key affineValueKey, reason string) {
 		}
 		a.currentAffineValues[existingKey] = existingState
 	}
+	a.settleTakenApartOwners(key)
 	// Match payload binders are ownership aliases, not independent values.  A
 	// binder such as `taken` may still have a local affine state created while
 	// analyzing the arm, but consuming `move taken` records the source as
@@ -412,7 +413,7 @@ func (a *Analyzer) lookupAffineValueKey(expr ast.Expr) (affineValueKey, bool) {
 			return base, true
 		}
 		field, ok := a.lookupField(objType, n.Field, n.Pos())
-		if !ok || !a.containsTrackedProtocolCarrierValues(field.Type, map[string]bool{}) {
+		if !ok || !a.containsAffineHandleValues(field.Type, map[string]bool{}) {
 			return affineValueKey{}, false
 		}
 		if base.Path == "" {

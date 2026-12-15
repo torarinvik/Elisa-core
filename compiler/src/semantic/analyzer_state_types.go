@@ -134,7 +134,10 @@ type borrowedOwnerRefState struct {
 }
 
 type affineValueState struct {
-	ConsumedBy              string
+	ConsumedBy string
+	// MovedBy is the operand of a condition's move. The condition is analyzed again for
+	// each branch, which is no later use of the value.
+	MovedBy                 ast.Expr
 	LiveProtocolType        Type
 	LiveProtocolDescription string
 	// Uninitialized marks a local declared with `= zeroed` that has not yet been

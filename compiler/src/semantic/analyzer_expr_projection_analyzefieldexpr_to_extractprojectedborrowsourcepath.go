@@ -57,7 +57,7 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 		if field, ok := viewType.Field(expr.Field); ok {
 			field.Type = a.specializeProjectedFunctionFieldType(expr, field.Type)
 			a.reportInvalidRegionUse(expr, field.Type)
-			if state, ok := a.lookupAffineValueState(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
+			if state, ok := a.consumedAffineUse(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
 				a.errorf(expr.Pos(), consumedFactUseMessage(affineHandleKind(field.Type), affineValueDisplayName(expr), state.ConsumedBy))
 			}
 			a.reportBorrowedOwnerRefUseAfterConsume(expr, field.Type)
@@ -71,7 +71,7 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 	if ok {
 		field.Type = a.specializeProjectedFunctionFieldType(expr, field.Type)
 		a.reportInvalidRegionUse(expr, field.Type)
-		if state, ok := a.lookupAffineValueState(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
+		if state, ok := a.consumedAffineUse(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
 			a.errorf(expr.Pos(), consumedFactUseMessage(affineHandleKind(field.Type), affineValueDisplayName(expr), state.ConsumedBy))
 		}
 		a.reportBorrowedOwnerRefUseAfterConsume(expr, field.Type)
@@ -109,7 +109,7 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 			}
 		}
 		a.reportInvalidRegionUse(expr, field.Type)
-		if state, ok := a.lookupAffineValueState(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
+		if state, ok := a.consumedAffineUse(expr); ok && a.containsAffineHandleValues(field.Type, map[string]bool{}) {
 			a.errorf(expr.Pos(), consumedFactUseMessage(affineHandleKind(field.Type), affineValueDisplayName(expr), state.ConsumedBy))
 		}
 		a.reportBorrowedOwnerRefUseAfterConsume(expr, field.Type)

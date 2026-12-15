@@ -69,7 +69,7 @@ func (a *Analyzer) analyzeIdentifierExpr(n *ast.Ident) (result Type) {
 				}
 			}
 			a.reportInvalidStorageViewUse(n)
-			if state, ok := a.lookupAffineValueState(n); ok && a.containsAffineHandleValues(result, map[string]bool{}) {
+			if state, ok := a.consumedAffineUse(n); ok && a.containsAffineHandleValues(result, map[string]bool{}) {
 				a.errorf(n.Pos(), consumedFactUseMessage(affineHandleKind(sym.Type), n.Name, state.ConsumedBy))
 				return
 			}
@@ -79,7 +79,7 @@ func (a *Analyzer) analyzeIdentifierExpr(n *ast.Ident) (result Type) {
 			}
 			if ownerType, ok := borrowableOwnerRefElemType(result); ok {
 				if key, ok := a.lookupBorrowedOwnerRefKey(n); ok {
-					if state, ok := a.lookupAffineValueStateForKey(key); ok && state.ConsumedBy != "" {
+					if state, ok := a.consumedAffineUseOfKey(n, key); ok && state.ConsumedBy != "" {
 						a.errorf(n.Pos(), consumedFactUseMessage(affineHandleKind(ownerType), n.Name, state.ConsumedBy))
 						return
 					}

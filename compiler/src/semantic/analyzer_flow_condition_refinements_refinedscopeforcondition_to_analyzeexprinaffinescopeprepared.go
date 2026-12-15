@@ -10,6 +10,7 @@ func (a *Analyzer) refinedScopeForCondition(parent *Scope, cond ast.Expr, truthy
 	a.applyConditionRefinementsInternal(scope, cond, truthy, false)
 	a.bindConditionPatternLocals(scope, cond, truthy)
 	a.forgetAffineBinders(scope)
+	a.consumeMovesOfCondition(cond)
 	return scope
 }
 
