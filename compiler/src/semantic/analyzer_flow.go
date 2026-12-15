@@ -66,6 +66,10 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.errorf(n.Pos(), "tuple destructuring requires a tuple value, got %s", valueType)
 			return
 		}
+		ownedProtocolTuple := OwnsDynamicProtocolValue(valueType)
+		if ownedProtocolTuple {
+			a.consumeAffineValueExpr(n.Value, valueType, "tuple destructuring")
+		}
 		if len(n.Names) != len(fields) {
 			a.errorf(n.Pos(), "tuple destructuring expects %d bindings, got %d", len(fields), len(n.Names))
 		}
@@ -78,7 +82,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			fieldExpr := &ast.FieldExpr{Position: binding.Position, Object: n.Value, Field: fields[i].Name}
 			a.recordAnalyzedExprType(fieldExpr, fields[i].Type)
 			if binding.Name == "_" {
-				if n.Declare {
+				if n.Declare || ownedProtocolTuple {
 					a.consumeAffineValueExpr(fieldExpr, fields[i].Type, "discard tuple element")
 				}
 				continue

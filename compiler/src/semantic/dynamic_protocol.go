@@ -32,6 +32,21 @@ func DynamicProtocolOf(t Type) (string, bool) {
 	return st.Dynamic.Name, true
 }
 
+// OwnsDynamicProtocolValue reports owned protocol values stored directly or in tuples.
+func OwnsDynamicProtocolValue(typ Type) bool {
+	if record, ok := StripAggregateStateType(typ).(*StructType); ok {
+		return record.Dynamic != nil && record.Dynamic.Owned
+	}
+	if tuple, ok := StripAggregateStateType(typ).(*TupleType); ok {
+		for _, field := range tuple.Fields {
+			if OwnsDynamicProtocolValue(field.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (p *StaticInterface) DynamicSlots() []string {
 	return slices.Sorted(maps.Keys(p.Methods))
 }

@@ -298,7 +298,11 @@ func (s *functionState) emitMoveExpr(expr *ast.MoveExpr, expected semantic.Type)
 	return s.emitMovedValue(expr.Operand, expected)
 }
 func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
-	if binding, ok := s.lookupScopedMoveBinding(operand); ok {
+	binding, ok, err := s.scopedMovePlace(operand)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ok {
 		value, err := s.loadValue(binding.ptr, binding.typ, binding.name)
 		if err != nil {
 			return nil, nil, err
@@ -323,22 +327,28 @@ func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type)
 	}
 	return s.emitExpr(operand, expected)
 }
-func (s *functionState) lookupScopedMoveBinding(expr ast.Expr) (scopedCleanupBinding, bool) {
+func (s *functionState) scopedMovePlace(expr ast.Expr) (scopedCleanupBinding, bool, error) {
 	switch n := expr.(type) {
 	case *ast.ParenExpr:
-		return s.lookupScopedMoveBinding(n.Inner)
+		return s.scopedMovePlace(n.Inner)
 	case *ast.Ident:
 		binding, ok := s.lookupBinding(n.Name)
 		if !ok {
-			return scopedCleanupBinding{}, false
+			return scopedCleanupBinding{}, false, nil
 		}
 		for i := len(s.scopedCleanups) - 1; i >= 0; i-- {
 			if s.scopedCleanups[i].ptr == binding.ptr {
-				return s.scopedCleanups[i], true
+				return s.scopedCleanups[i], true, nil
 			}
 		}
+	case *ast.IndexExpr:
+		if index, ok := s.evalConstExpr(n.Index); ok && index.Kind == semantic.ConstInt && n.Fallback == nil {
+			return s.protocolTupleMovePlace(n.Object, index.Int, "")
+		}
+	case *ast.FieldExpr:
+		return s.protocolTupleMovePlace(n.Object, -1, n.Field)
 	}
-	return scopedCleanupBinding{}, false
+	return scopedCleanupBinding{}, false, nil
 }
 func (s *functionState) buildCall(llvmFnType llvm.TypeRef, callee llvm.ValueRef, args []llvm.ValueRef, name string) llvm.ValueRef {
 	argCount := len(args)

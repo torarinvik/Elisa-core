@@ -52,6 +52,9 @@ func (a *Analyzer) analyzeLetDestructureStmt(stmt *ast.LetDestructureStmt) {
 		return
 	}
 	valueType := a.analyzeValueExpr(stmt.Value, nil)
+	if _, tuple := StripAggregateStateType(valueType).(*TupleType); tuple && OwnsDynamicProtocolValue(valueType) {
+		a.consumeAffineValueExpr(stmt.Value, valueType, "tuple destructuring")
+	}
 	fields, ok := a.resolveMoveBindStructPattern(stmt.Pattern, valueType)
 	if !ok {
 		return

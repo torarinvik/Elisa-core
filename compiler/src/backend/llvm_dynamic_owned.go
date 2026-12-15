@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"elisacore/src/ast"
 	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
 	"fmt"
@@ -58,6 +59,69 @@ func (s *functionState) emitDynamicDrop(binding scopedCleanupBinding) error {
 	destroy := llvm.BuildExtractValue(s.builder, value, 2, cStringFree("dyn.destroy"))
 	var empty llvm.Char
 	llvm.BuildCall2(s.builder, s.g.hiddenSignature(1), destroy, llvmValueSlicePtr([]llvm.ValueRef{receiver}), 1, &empty)
+	return nil
+}
+
+// Tuple ownership uses a zero destructor pointer to represent a moved field.
+func (s *functionState) protocolTupleMovePlace(base ast.Expr, index int64, fieldName string) (scopedCleanupBinding, bool, error) {
+	binding, found, err := s.scopedMovePlace(base)
+	if err != nil || !found || binding.kind != scopedCleanupDrop {
+		return scopedCleanupBinding{}, false, err
+	}
+	tuple, ok := semantic.StripAggregateStateType(binding.typ).(*semantic.TupleType)
+	if !ok {
+		return scopedCleanupBinding{}, false, nil
+	}
+	if fieldName != "" {
+		_, position, _, _, err := s.g.fieldInfo(binding.typ, fieldName)
+		if err != nil {
+			return scopedCleanupBinding{}, false, err
+		}
+		index = int64(position)
+	}
+	if index < 0 || index >= int64(len(tuple.Fields)) || !semantic.OwnsDynamicProtocolValue(tuple.Fields[index].Type) {
+		return scopedCleanupBinding{}, false, nil
+	}
+	layout, err := s.g.lowerType(binding.typ)
+	if err != nil {
+		return scopedCleanupBinding{}, false, err
+	}
+	address := llvm.BuildStructGEP2(s.builder, layout, binding.ptr, llvm.Unsigned(index), cStringFree("protocol.tuple.field"))
+	return scopedCleanupBinding{kind: scopedCleanupDrop, name: "protocol.tuple.field", ptr: address, typ: tuple.Fields[index].Type}, true, nil
+}
+
+func (s *functionState) emitProtocolTupleDrop(address llvm.ValueRef, typ semantic.Type) error {
+	if tuple, ok := semantic.StripAggregateStateType(typ).(*semantic.TupleType); ok {
+		layout, err := s.g.lowerType(typ)
+		if err != nil {
+			return err
+		}
+		for index := len(tuple.Fields) - 1; index >= 0; index-- {
+			field := tuple.Fields[index]
+			if semantic.OwnsDynamicProtocolValue(field.Type) {
+				fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(index), cStringFree("protocol.tuple.field"))
+				if err := s.emitProtocolTupleDrop(fieldAddress, field.Type); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	value, err := s.loadValue(address, typ, "protocol.tuple.owner")
+	if err != nil {
+		return err
+	}
+	destroy := llvm.BuildExtractValue(s.builder, value, 2, cStringFree("protocol.tuple.destroy"))
+	live := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), destroy, llvm.ConstNull(llvm.TypeOf(destroy)), cStringFree("protocol.tuple.live"))
+	run := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.tuple.drop"))
+	next := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("protocol.tuple.after"))
+	llvm.BuildCondBr(s.builder, live, run, next)
+	llvm.PositionBuilderAtEnd(s.builder, run)
+	if err := s.emitDynamicDrop(scopedCleanupBinding{ptr: address, typ: typ, name: "protocol.tuple.owner"}); err != nil {
+		return err
+	}
+	llvm.BuildBr(s.builder, next)
+	llvm.PositionBuilderAtEnd(s.builder, next)
 	return nil
 }
 

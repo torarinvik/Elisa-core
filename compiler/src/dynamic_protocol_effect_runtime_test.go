@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"elisacore/src/backend"
@@ -465,6 +466,77 @@ def main() -> i32:
     0 if code == 29 and cancelled == 11 else 2
 `
 	runResumableProtocolFixture(t, source)
+}
+
+func TestDynamicProtocolDropsUnmovedTupleParts(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Observe:
+    def visit(value: i64) -> i64
+
+handler static Cancel() for Observe:
+    def visit(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        value
+
+protocol Reader:
+    def read(self: Self&) -> i64
+
+struct Item:
+    log: mutable i64&
+    value: i64
+
+def __drop__(item: Item) -> void:
+    item.log[0] <- item.log[0] * 10 + item.value
+
+impl Reader for Item:
+    def read(self: Self&) -> i64:
+        self.value
+
+def consume(reader: owned dyn Reader) -> i64:
+    reader.read()
+
+def take_pair(pair: (first: owned dyn Reader, second: owned dyn Reader)) -> i64:
+    right = move pair.second
+    right.read()
+
+def run(log: mutable i64&, mode: i64) -> i64:
+    first = dyn Reader(move Item{log: log, value: 2})
+    second = dyn Reader(move Item{log: log, value: 5})
+    held: (first: owned dyn Reader, second: owned dyn Reader) = (move first, move second)
+    if mode == 0:
+        return take_pair(move held)
+    left, right = move held
+    left.read() + right.read()
+
+def suspend_with_tail(log: mutable i64&) -> i64 can Observe:
+    first = dyn Reader(move Item{log: log, value: 2})
+    second = dyn Reader(move Item{log: log, value: 5})
+    held = ((move first, 0), move second)
+    value = consume(move held[0][0])
+    Observe.visit(value)
+
+def cancel_with_tail(log: mutable i64&) -> i64:
+    can Observe with Cancel():
+        return suspend_with_tail(log)
+
+def main() -> i32:
+    transferred: mutable i64 = 0
+    return 1 if run(&transferred, 0) != 5 or transferred != 52
+    destructured: mutable i64 = 0
+    return 2 if run(&destructured, 1) != 7 or destructured != 52
+    cancelled: mutable i64 = 0
+    0 if cancel_with_tail(&cancelled) == 2 and cancelled == 25 else 3
+`
+	runResumableProtocolFixture(t, source)
+	bare := strings.Replace(source, "left, right = move held", "left, right = held", 1)
+	path := filepath.Join(t.TempDir(), "copied_protocol_tuple.elisa")
+	if err := os.WriteFile(path, []byte(bare), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if diagnostics, accepted := analyzeResumableFixture(t, path, nil); accepted || !strings.Contains(diagnostics, "must be moved explicitly before tuple destructuring") {
+		t.Fatalf("expected tuple destructuring to require a move, accepted=%v:\n%s", accepted, diagnostics)
+	}
 }
 
 func runResumableProtocolFixture(t *testing.T, source string) {

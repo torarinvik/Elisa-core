@@ -44,6 +44,11 @@ func (s *functionState) emitTupleBindStmt(stmt *ast.TupleBindStmt) error {
 			}
 			s.defineBinding(name, valueBinding{ptr: alloca, typ: fields[i].Type, mutable: false})
 			llvm.BuildStore(s.builder, fieldValue, alloca)
+			if semantic.OwnsDynamicProtocolValue(fields[i].Type) {
+				if _, err := s.registerDropCleanup(name, alloca, fields[i].Type); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		target := &ast.Ident{Position: stmt.Names[i].Position, Name: name}
@@ -116,6 +121,12 @@ func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) err
 		fieldValue := llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(field.Index), cStringFree("let.field"))
 		if err := s.emitMoveBindLocal(arg.Name, field.Type, fieldValue); err != nil {
 			return err
+		}
+		if _, tuple := semantic.StripAggregateStateType(valueType).(*semantic.TupleType); tuple && semantic.OwnsDynamicProtocolValue(field.Type) && arg.Name != "_" {
+			binding, _ := s.lookupBinding(arg.Name)
+			if _, err := s.registerDropCleanup(arg.Name, binding.ptr, field.Type); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

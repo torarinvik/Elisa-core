@@ -45,7 +45,7 @@ func (s *functionState) isOwnDropReceiver(paramType semantic.Type) bool {
 // the caller's code path is byte-for-byte what it was before this feature.
 func (s *functionState) registerDropCleanup(name string, alloca llvm.ValueRef, declType semantic.Type) (bool, error) {
 	hook := semantic.DropHookSymbol(declType)
-	if hook == "" {
+	if hook == "" && !semantic.OwnsDynamicProtocolValue(declType) {
 		return false, nil
 	}
 	boolType := s.g.namedType("bool")
@@ -99,7 +99,7 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 	if s.currentBlockTerminated() {
 		return nil
 	}
-	if binding.flagPtr == nil || binding.dropHook == "" {
+	if binding.flagPtr == nil {
 		return nil
 	}
 	boolType := s.g.namedType("bool")
@@ -118,7 +118,14 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 	// the same ABI, byval and sret handling as any hand-written call. The `move` also
 	// routes through emitMovedValue, which zeroes the slot and clears this very flag —
 	// so a `__drop__` body that itself exits cannot re-enter this drop.
-	if _, dynamic := semantic.DynamicProtocolOf(binding.typ); dynamic {
+	if binding.dropHook == "" {
+		if err := s.clearDropLiveFlag(binding); err != nil {
+			return err
+		}
+		if err := s.emitProtocolTupleDrop(binding.ptr, binding.typ); err != nil {
+			return err
+		}
+	} else if _, dynamic := semantic.DynamicProtocolOf(binding.typ); dynamic {
 		if err := s.emitDynamicDrop(binding); err != nil {
 			return err
 		}
