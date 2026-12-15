@@ -104,18 +104,18 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 			if !idx.mentions(n.Value, content) {
 				return
 			}
-			// A void call assigned through an lmut/thread slot stores through its call arguments;
-			// the call result itself is not the value written to the target. Its effects are
-			// checked at the CallExpr node below, matching calleeStoreModeIntoBody.
+			// Void calls assigned through an lmut/thread slot store through their call arguments;
+			// a call result itself is not the value written to the target. Their effects are
+			// checked at the CallExpr nodes below, matching calleeStoreModeIntoBody.
 			if call, ok := storeScanUnwrap(n.Value).(*ast.CallExpr); ok && call != nil {
 				// Builtin push returns this same destination header. The call
 				// node below checks every appended payload independently.
 				if field, ok := call.Func.(*ast.FieldExpr); ok && field != nil && field.Field == "push" && len(returnBorrowCallArgs(call)) == len(call.Args) && a.storeScanReceiverIsBuiltinDArray(decl, field.Object) && returnBorrowSamePlace(n.Target, field.Object) {
 					return
 				}
-				if callee, resolved := a.resolveReadOnlyScanCallee(call); resolved && callee != nil && a.declReturnsVoid(callee) {
-					return
-				}
+			}
+			if a.storeScanThreadsVoidCalls(n.Value) {
+				return
 			}
 			sawStoredPayload = true
 			if !valueIsProgramLived(n.Value) {

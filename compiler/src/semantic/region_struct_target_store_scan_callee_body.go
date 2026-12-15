@@ -370,6 +370,9 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 					return
 				}
 			}
+			if a.storeScanThreadsVoidCalls(n.Value) {
+				return
+			}
 			mode = a.storeScanRaise(decl, 167, n, mode, valueMode(n.Value))
 		case *ast.CallExpr:
 			if n == nil {

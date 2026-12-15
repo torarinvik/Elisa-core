@@ -85,3 +85,24 @@ func (thread *conditionalThread) complete() bool {
 	}
 	return true
 }
+
+// storeScanThreadsVoidCalls reports a conditional assignment whose every arm
+// ends in a call that returns nothing: `table <- visit(table, names) if leaf
+// else walk(table, names)`. Each result is the threaded argument itself, so the
+// assignment stores nothing else. What the calls store is scanned at the calls,
+// as are the statements before them and the conditions.
+func (a *Analyzer) storeScanThreadsVoidCalls(value ast.Expr) bool {
+	switch v := storeScanUnwrap(value).(type) {
+	case *ast.TernaryExpr:
+		return v != nil && a.storeScanThreadsVoidCalls(v.Value) && a.storeScanThreadsVoidCalls(v.Alt)
+	case *ast.ExprBlock:
+		return v != nil && a.storeScanThreadsVoidCalls(v.Value)
+	case *ast.CallExpr:
+		if v == nil {
+			return false
+		}
+		callee, ok := a.resolveReadOnlyScanCallee(v)
+		return ok && callee != nil && a.declReturnsVoid(callee)
+	}
+	return false
+}
