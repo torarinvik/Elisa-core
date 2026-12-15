@@ -36,6 +36,7 @@ enum class Role {
   Region,
   Cancel,
   Undriven,
+  Dispatches, // the driver of an installation, an ordinary function
   Unused,
 };
 
@@ -53,6 +54,8 @@ llvm::Function *calledFunction(const llvm::Instruction &I);
 llvm::BasicBlock *splitAfter(llvm::CallInst *Call);
 
 constexpr llvm::StringLiteral GuardedMetadata = "elisa.cancellation.guarded";
+// Which parameter of an operation or a driver is the store of the packed values it carries.
+constexpr llvm::StringLiteral StoreFact = "elisa.effect.store";
 constexpr llvm::StringLiteral CancelledName = "__elisa_resumable_cancelled";
 
 constexpr uint64_t FrameArenaUnits = 1024;
@@ -69,6 +72,7 @@ enum HeaderField : unsigned {
   Answers,       // the region the installation's answers live in
   ResultRegion,  // the region the root's result is built in, or null
   ReleaseRegion, // how to free it
+  Store,         // where the suspended operation keeps the store of its packed values
   HeaderFieldCount,
 };
 
@@ -127,6 +131,7 @@ private:
   void rewriteReturns(const Frame &Frame, llvm::ArrayRef<llvm::BasicBlock *> Blocks,
                       llvm::BasicBlock *Final);
   bool rewriteCalls(const Frame &Frame);
+  bool handOnStore(llvm::Function &Driver);
   void rewriteResumableCall(llvm::CallInst *Call, llvm::Function &Callee, const Frame &Frame);
   void rewriteOperation(llvm::CallInst *Call, llvm::Function &Suspend, const Frame &Frame);
 

@@ -46,10 +46,11 @@ func EffectRole(fn *ast.FuncDecl) []string {
 
 // The roles the semantic pass itself reads.
 const (
-	effectRoleClause    = "clause"    // an operation clause that takes the continuation
-	effectRoleGenerated = "generated" // ordinary code written by the compiler
-	effectRoleSuspended = "resumable" // a function that can be suspended
-	effectRoleContinued = "continue"  // the driver as a continuation calls it
+	effectRoleClause    = "clause"     // an operation clause that takes the continuation
+	effectRoleGenerated = "generated"  // ordinary code written by the compiler
+	effectRoleSuspended = "resumable"  // a function that can be suspended
+	effectRoleDriver    = "dispatches" // the loop that hands each operation to its clause
+	effectRoleContinued = "continue"   // the driver as a continuation calls it
 )
 
 const (

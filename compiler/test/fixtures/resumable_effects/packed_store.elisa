@@ -1,0 +1,53 @@
+# A packed enum's value is a handle into a store. A clause reads the values of an operation
+# from the store of the computation that performed it.
+include "std:effects.elisa"
+
+enum Expr:
+    Ident(sview, i64)
+    Index(Expr, Expr, i64)
+    Many(Expr, darray[Expr], i64)
+    Absent
+
+effect TypeParts:
+    def part(expression: Expr) -> void
+
+def type_parts(type_expression: Expr) -> bool can TypeParts:
+    TypeParts.part(type_expression)
+    match type_expression:
+        Expr.Index(head, argument, _):
+            _ = type_parts(head)
+            return type_parts(argument)
+        Expr.Many(head, arguments, _):
+            _ = type_parts(head)
+            for argument in arguments:
+                _ = type_parts(argument)
+        _: pass
+    false
+
+handler static Named(wanted: sview) for TypeParts:
+    def part(expression: Expr, rest: Effects::Resume[void, bool]) -> bool:
+        found: bool = match expression:
+            Expr.Ident(name, _): name == wanted
+            _: false
+        return Effects::proceed(move rest) if not found
+        Effects::cancel(move rest)
+        true
+
+# The store lives in the suspended computation, where neither the handler nor the
+# installation can name it.
+def built_parts() -> bool can[TypeParts, Memory.Allocate, Abort.Panic]:
+    region types(4096):
+        store: Expr.Store[Local] = Expr.Store(types)
+        in store:
+            inner: Expr = new[store] Expr.Index(new[store] Expr.Ident("dict", 1), new[store] Expr.Ident("a", 2), 3)
+            outer: Expr = new[store] Expr.Index(new[store] Expr.Ident("darray", 4), inner, 5)
+            return type_parts(outer)
+    false
+
+def built_names(wanted: sview) -> bool can[Memory.Allocate, Abort.Panic]:
+    can TypeParts with Named(wanted):
+        return built_parts()
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        return 0 if built_names("a") and built_names("darray") and not built_names("b") else 1

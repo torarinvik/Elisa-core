@@ -22,8 +22,12 @@ import (
 
 // loweredEffectRoles are the roles the native lowering acts on.
 var loweredEffectRoles = []string{
-	"resumable", "suspend", "begin", "run", "capture", "argument", "reads", "answers", "reply", "result", "region", "cancel", "undriven", "unused",
+	"resumable", "suspend", "begin", "run", "capture", "argument", "reads", "answers", "reply", "result", "region", "cancel", "undriven", "unused", dispatchingRole,
 }
+
+// dispatchingRole marks the driver of an installation, which stays an ordinary function:
+// the lowering only changes which store of packed values it hands on.
+const dispatchingRole = "dispatches"
 
 // suspendedFunctionRole marks a function that operations suspend.
 const suspendedFunctionRole = "resumable"
@@ -58,7 +62,9 @@ func (g *llvmGenerator) applyEffectRole(name string, value llvm.ValueRef, fn *se
 	if g.suspendedFunctions == nil {
 		g.suspendedFunctions = map[llvm.ValueRef]bool{}
 	}
-	g.suspendedFunctions[value] = role == suspendedFunctionRole
+	if role != dispatchingRole {
+		g.suspendedFunctions[value] = role == suspendedFunctionRole
+	}
 	g.addFunctionStringAttribute(value, "elisa.effect", role)
 	for _, fact := range facts {
 		key, stated, ok := strings.Cut(fact, "=")
@@ -80,9 +86,37 @@ func (g *llvmGenerator) applyEffectRole(name string, value llvm.ValueRef, fn *se
 		}
 	}
 	explicit := len(fn.Params) - len(fn.ImplicitParamNames)
+	if err := g.applyEffectStore(value, name, role, fn, layout.paramBase()+explicit); err != nil {
+		return err
+	}
 	if index := slices.Index(fn.ImplicitParamNames, semantic.RegionPolymorphicImplicitParamName); index >= 0 {
 		g.addFunctionStringAttribute(value, "elisa.effect.region", strconv.Itoa(layout.paramBase()+explicit+index))
 		return g.applyEffectStorage(value, "region.units", g.namedType("Arena"))
+	}
+	return nil
+}
+
+// applyEffectStore states which parameter of an operation, or of the driver that hands the
+// operation's values to a clause, is the store of packed values. FIRST is the index of its
+// first implicit parameter. A driver that takes packed values itself got them from the
+// installing function, together with their store.
+func (g *llvmGenerator) applyEffectStore(value llvm.ValueRef, name, role string, fn *semantic.FuncType, first int) error {
+	if role != "suspend" && role != dispatchingRole {
+		return nil
+	}
+	store := -1
+	for index, implicit := range fn.ImplicitParamNames {
+		enum, isStore := strings.CutPrefix(implicit, "__packed_store_")
+		if !isStore || role == dispatchingRole && semantic.FuncTypeConsumesPackedEnumRoot(fn, enum) {
+			continue
+		}
+		if store >= 0 {
+			return fmt.Errorf("resumable effects: %s carries packed values of two enums, and an operation keeps the store of one", name)
+		}
+		store = first + index
+	}
+	if store >= 0 {
+		g.addFunctionStringAttribute(value, "elisa.effect.store", strconv.Itoa(store))
 	}
 	return nil
 }

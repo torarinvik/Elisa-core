@@ -25,6 +25,31 @@ Value *Lowering::stateDelimiter(IRBuilder<> &B, Function &F) {
   return B.CreateIntToPtr(F.getArg(Signature(F).firstParameter()), Pointer);
 }
 
+// A packed value is a handle into a store. What Driver hands to a clause comes from the
+// suspended operation, so each call takes the store that operation was given, not the one
+// of the installing function. The result is read after the last operation and needs none.
+bool Lowering::handOnStore(Function &Driver) {
+  Argument *Given = Driver.getArg(factNumber(Driver, "store"));
+  SmallVector<Use *, 8> Uses;
+  for (Use &U : Given->uses())
+    Uses.push_back(&U);
+  for (Use *U : Uses) {
+    if (auto *Call = dyn_cast<CallInst>(U->getUser())) {
+      Function *Callee = Call->getCalledFunction();
+      if (Callee && roleOf(*Callee) == Role::Result)
+        continue;
+      IRBuilder<> B(Call);
+      U->set(B.CreateLoad(Given->getType(), loadHeader(B, stateDelimiter(B, Driver), Store)));
+      continue;
+    }
+    // The parameter's own variable, which nothing reads.
+    auto *Saved = dyn_cast<StoreInst>(U->getUser());
+    if (!Saved || !Saved->getPointerOperand()->hasOneUse())
+      return refuse(Driver.getName() + " uses the store of packed values outside a call");
+  }
+  return true;
+}
+
 std::optional<DelimiterLayout> Lowering::delimiterLayout(Function &Begin, Function &Root) {
   DelimiterLayout Layout;
   SmallVector<Type *, 24> Fields{Header};

@@ -1,0 +1,65 @@
+# A clause whose captures are values, plain references or views has nowhere to keep an
+# argument, so it reads in place even one that has no copy, such as a recursive enum.
+include "std:effects.elisa"
+
+enum Expr:
+    Ident(sview, i64)
+    Index(Expr, Expr, i64)
+    Many(Expr, darray[Expr], i64)
+    Absent
+
+effect TypeParts:
+    def part(expression: Expr) -> void
+
+def type_parts(type_expression: Expr) -> bool can TypeParts:
+    TypeParts.part(type_expression)
+    match type_expression:
+        Expr.Index(head, argument, _):
+            _ = type_parts(head)
+            return type_parts(argument)
+        Expr.Many(head, arguments, _):
+            _ = type_parts(head)
+            for argument in arguments:
+                _ = type_parts(argument)
+        _: pass
+    false
+
+handler static Named(wanted: sview) for TypeParts:
+    def part(expression: Expr, rest: Effects::Resume[void, bool]) -> bool:
+        found: bool = match expression:
+            Expr.Ident(name, _): name == wanted
+            _: false
+        return Effects::proceed(move rest) if not found
+        Effects::cancel(move rest)
+        true
+
+handler static Mentioned(wanted: darray[sview]&) for TypeParts:
+    def part(expression: Expr, rest: Effects::Resume[void, bool]) -> bool:
+        found: bool = match expression:
+            Expr.Ident(name, _): any one in wanted where one == name
+            _: false
+        return Effects::proceed(move rest) if not found
+        Effects::cancel(move rest)
+        true
+
+def mentions(type_expression: Expr, wanted: darray[sview]&) -> bool:
+    can TypeParts with Mentioned(wanted):
+        return type_parts(type_expression)
+
+def names(type_expression: Expr, wanted: sview) -> bool:
+    can TypeParts with Named(wanted):
+        return type_parts(type_expression)
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        region types(4096):
+            store: Expr.Store[Local] = Expr.Store(types)
+            in store:
+                arguments: darray[Expr] = [new[store] Expr.Ident("a", 2), new[store] Expr.Ident("b", 3)]
+                inner: Expr = new[store] Expr.Many(new[store] Expr.Ident("dict", 1), arguments, 4)
+                outer: Expr = new[store] Expr.Index(new[store] Expr.Ident("darray", 5), inner, 6)
+                found: darray[sview] = ["x", "b"]
+                missing: darray[sview] = ["x", "y"]
+                named: bool = names(outer, "b") and names(outer, "darray") and not names(outer, "c")
+                return 0 if named and mentions(outer, found) and not mentions(outer, missing) else 1
+    1

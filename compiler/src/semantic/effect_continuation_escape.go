@@ -93,10 +93,11 @@ func handlerWritesGlobals(handler *EffectHandler) bool {
 type heldValue int
 
 const (
-	heldContinuation heldValue = iota // an `Effects::Resume`
-	heldBorrow                        // a reference, a view or a string view
-	heldStorage                       // a container of its own
-	heldUncopied                      // a container of its own that `clone` has no copy of
+	heldContinuation   heldValue = iota // an `Effects::Resume`
+	heldBorrow                          // a reference, a view or a string view
+	heldWritableBorrow                  // a reference or a view that is written through
+	heldStorage                         // a container of its own
+	heldUncopied                        // a container of its own that `clone` has no copy of
 )
 
 // holds reports whether a value of typ is or can hold a wanted one.
@@ -139,9 +140,9 @@ func (a *Analyzer) typeReaches(typ Type, wanted heldValue, visited map[string]bo
 	case *ErrorUnionType:
 		return any(n.Value)
 	case *RefType:
-		return wanted == heldBorrow || wanted == heldContinuation && any(n.Elem)
+		return a.borrowReaches(n.Mutable, n.Elem, wanted, visited)
 	case *ViewType:
-		return wanted == heldBorrow || wanted == heldContinuation && any(n.Elem)
+		return a.borrowReaches(n.Mutable, n.Elem, wanted, visited)
 	case *SViewType:
 		return wanted == heldBorrow
 	case *ArrayType:
@@ -154,6 +155,18 @@ func (a *Analyzer) typeReaches(typ Type, wanted heldValue, visited map[string]bo
 		return wanted == heldStorage || wanted == heldUncopied || any(n.Elem)
 	}
 	return false
+}
+
+// borrowReaches is typeReaches for a reference to, or a view of, elem.
+func (a *Analyzer) borrowReaches(mutable bool, elem Type, wanted heldValue, visited map[string]bool) bool {
+	switch wanted {
+	case heldBorrow:
+		return true
+	case heldWritableBorrow:
+		return mutable || a.typeReaches(elem, wanted, visited)
+	default:
+		return wanted == heldContinuation && a.typeReaches(elem, wanted, visited)
+	}
 }
 
 func (a *Analyzer) isContinuationType(typ Type) bool {

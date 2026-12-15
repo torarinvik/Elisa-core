@@ -31,6 +31,7 @@ Role roleOf(const Function &F) {
       .Case("region", Role::Region)
       .Case("cancel", Role::Cancel)
       .Case("undriven", Role::Undriven)
+      .Case("dispatches", Role::Dispatches)
       .Case("unused", Role::Unused)
       .Default(Role::None);
 }
@@ -152,7 +153,7 @@ CallInst *Lowering::callRuntime(IRBuilder<> &B, StringRef Name, Type *Result, Ar
 }
 
 unsigned Lowering::run() {
-  SmallVector<Function *, 16> Resumable, Placeholders, Removed;
+  SmallVector<Function *, 16> Resumable, Placeholders, Drivers, Removed;
   for (Function &F : M) {
     switch (Role R = roleOf(F)) {
     case Role::None:
@@ -165,6 +166,10 @@ unsigned Lowering::run() {
     case Role::Suspend:
     case Role::Cancelled:
       Removed.push_back(&F);
+      break;
+    case Role::Dispatches:
+      if (!F.isDeclaration() && F.hasFnAttribute(StoreFact))
+        Drivers.push_back(&F);
       break;
     default:
       if (!F.isDeclaration())
@@ -182,6 +187,9 @@ unsigned Lowering::run() {
       return 0;
   for (Function *F : Placeholders)
     if (!buildPlaceholder(*F, roleOf(*F)))
+      return 0;
+  for (Function *F : Drivers)
+    if (!handOnStore(*F))
       return 0;
   for (Function *F : Removed)
     F->deleteBody();

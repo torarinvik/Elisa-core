@@ -252,6 +252,9 @@ void Lowering::rewriteOperation(CallInst *Call, Function &Suspend, const Frame &
                    B.CreateStructGEP(Record, Arguments, Index - First));
   storeHeader(B, Frame.Delimiter, ReplySlot, Reply);
   storeHeader(B, Frame.Delimiter, HeaderField::Arguments, Arguments);
+  if (Suspend.hasFnAttribute(StoreFact))
+    storeHeader(B, Frame.Delimiter, Store,
+                B.CreateStructGEP(Record, Arguments, factNumber(Suspend, "store") - First));
   storeHeader(B, Frame.Delimiter, HeaderField::Operation,
               ConstantInt::get(Word, factNumber(Suspend, "operation")));
   BasicBlock *Block = Call->getParent();

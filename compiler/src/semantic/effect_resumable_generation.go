@@ -313,7 +313,7 @@ func (g *resumableGenerator) install(helper *ast.FuncDecl, effect abstractEffect
 	answers := a.resolveType(value)
 	escapes := g.mayEscape(captured, answers)
 	_, scalar := answers.(*BuiltinType)
-	kept := !scalar || slices.ContainsFunc(captured, func(capture Type) bool { return a.holds(capture, heldBorrow) })
+	kept := !scalar || slices.ContainsFunc(captured, func(capture Type) bool { return a.holds(capture, heldWritableBorrow) })
 	g.operations()
 
 	root, begin := install.name("root"), install.name("begin")
@@ -361,7 +361,7 @@ func (g *resumableGenerator) install(helper *ast.FuncDecl, effect abstractEffect
 	case a.namedTypes["Arena"] != nil:
 		continuedBy = g.continuation(driver, begin, value)
 	}
-	driverDecl := g.generated(driver, driven, answer, g.driverBody(captures, drivenHere, kept, continuedBy, attempt, fallible), g.clauseCallees())
+	driverDecl := g.define(driver, driven, answer, g.driverBody(captures, drivenHere, kept, continuedBy, attempt, fallible), g.clauseCallees(), effectRole(position, effectRoleDriver))
 	startDecl := g.generated(install.name("start"), all, answer, "return "+attempt+driver+"("+started+")", nil)
 	if a.holds(answers, heldStorage) {
 		for _, fn := range []*ast.FuncDecl{beginDecl, rootDecl, result, driverDecl, startDecl} {
