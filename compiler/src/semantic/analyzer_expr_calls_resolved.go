@@ -74,7 +74,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			if callHasUnresolvedRegionContext(orderedArgs[i], expectedType, regionParams, bindings, regionBindings) {
 				argumentExpected = nil
 			}
-			orderedArgs[i], argType = a.analyzeCallLikeValueExpr(orderedArgs[i], argumentExpected)
+			orderedArgs[i], argType = a.analyzeCallArgument(ft, i, orderedArgs[i], argumentExpected)
 			if actualFuncType, ok := argType.(*FuncType); ok {
 				if !actualFuncType.ReturnProvenanceKnown {
 					a.inferFuncReturnProvenanceForExpr(orderedArgs[i], actualFuncType)
