@@ -152,6 +152,13 @@ func proofBindingWalkPtr_ast_QueryExpr(p *ast.QueryExpr, visit func(any, reflect
 }
 
 func proofBindingWalkVal_ast_QueryExpr(p *ast.QueryExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			if !proofBindingWalkAny(p.ProtocolLoop[i0], visit, seen, owner) {
+				proofBindingWalkReflect(reflect.ValueOf(p.ProtocolLoop[i0]), visit, seen, owner)
+			}
+		}
+	}
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {
 			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
@@ -580,17 +587,5 @@ func proofBindingWalkVal_ast_RestoreCheckpointStmt(p *ast.RestoreCheckpointStmt,
 	if retainedLocalGensymName(string(p.Name)) {
 		visit(p, reflect.TypeFor[ast.RestoreCheckpointStmt](), nil, proofBindingVisitStringField, "Name", string(p.Name), true)
 	}
-}
-
-func proofBindingWalkPtr_ast_RestoreStmt(p *ast.RestoreStmt, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	proofBindingWalkVal_ast_RestoreStmt(p, visit, seen, owner)
 }
 

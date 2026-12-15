@@ -45,6 +45,11 @@ func astScanWalkVal_ast_ImplDecl(p *ast.ImplDecl, visit func(any), seen map[uint
 	for i0 := range p.Annotations {
 		astScanWalkVal_ast_Annotation(&p.Annotations[i0], visit, seen)
 	}
+	for i0 := range p.InterfaceArgs {
+		if p.InterfaceArgs[i0] != nil {
+			astScanWalkIface_ast_TypeExpr(p.InterfaceArgs[i0], visit, seen)
+		}
+	}
 	for i0 := range p.GenericParams {
 		astScanWalkVal_ast_GenericParam(&p.GenericParams[i0], visit, seen)
 	}
@@ -236,6 +241,11 @@ func astScanWalkPtr_ast_IsPatternExpr(p *ast.IsPatternExpr, visit func(any), see
 }
 
 func astScanWalkVal_ast_IterForStmt(p *ast.IterForStmt, visit func(any), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astScanWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Pattern != nil {
 		astScanWalkIface_ast_MoveBindPattern(p.Pattern, visit, seen)
@@ -576,18 +586,5 @@ func astScanWalkPtr_ast_LexerLiteralEntry(p *ast.LexerLiteralEntry, visit func(a
 
 func astScanWalkVal_ast_LexerModeDecl(p *ast.LexerModeDecl, visit func(any), seen map[uintptr]bool) {
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
-}
-
-func astScanWalkPtr_ast_LexerModeDecl(p *ast.LexerModeDecl, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astScanWalkVal_ast_LexerModeDecl(p, visit, seen)
 }
 

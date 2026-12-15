@@ -9,6 +9,60 @@ import (
 	"unsafe"
 )
 
+func proofCoordinateWalkVal_ast_TailType(p *ast.TailType, add func(lexer.Pos), seen map[uintptr]bool) {
+	add(p.Position)
+	if p.Elem != nil {
+		if !proofCoordinateWalkAny(p.Elem, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Elem), add, seen)
+		}
+	}
+}
+
+func proofCoordinateWalkPtr_ast_TernaryExpr(p *ast.TernaryExpr, add func(lexer.Pos), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(p))
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	add(p.Pos())
+	proofCoordinateWalkVal_ast_TernaryExpr(p, add, seen)
+}
+
+func proofCoordinateWalkVal_ast_TernaryExpr(p *ast.TernaryExpr, add func(lexer.Pos), seen map[uintptr]bool) {
+	add(p.Position)
+	if p.Value != nil {
+		if !proofCoordinateWalkAny(p.Value, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Value), add, seen)
+		}
+	}
+	if p.Cond != nil {
+		if !proofCoordinateWalkAny(p.Cond, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Cond), add, seen)
+		}
+	}
+	if p.Alt != nil {
+		if !proofCoordinateWalkAny(p.Alt, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Alt), add, seen)
+		}
+	}
+}
+
+func proofCoordinateWalkPtr_ast_TokenSetDecl(p *ast.TokenSetDecl, add func(lexer.Pos), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(p))
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	add(p.Pos())
+	proofCoordinateWalkVal_ast_TokenSetDecl(p, add, seen)
+}
+
 func proofCoordinateWalkVal_ast_TokenSetDecl(p *ast.TokenSetDecl, add func(lexer.Pos), seen map[uintptr]bool) {
 	add(p.Position)
 	if p.ElemType != nil {

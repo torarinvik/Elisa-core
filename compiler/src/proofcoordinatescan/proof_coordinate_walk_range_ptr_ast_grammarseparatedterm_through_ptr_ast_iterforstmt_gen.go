@@ -375,6 +375,13 @@ func proofCoordinateWalkVal_ast_ImplDecl(p *ast.ImplDecl, add func(lexer.Pos), s
 	for i0 := range p.Annotations {
 		proofCoordinateWalkVal_ast_Annotation(&p.Annotations[i0], add, seen)
 	}
+	for i0 := range p.InterfaceArgs {
+		if p.InterfaceArgs[i0] != nil {
+			if !proofCoordinateWalkAny(p.InterfaceArgs[i0], add, seen) {
+				proofCoordinateWalkReflect(reflect.ValueOf(p.InterfaceArgs[i0]), add, seen)
+			}
+		}
+	}
 	for i0 := range p.GenericParams {
 		proofCoordinateWalkVal_ast_GenericParam(&p.GenericParams[i0], add, seen)
 	}

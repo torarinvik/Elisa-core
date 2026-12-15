@@ -444,6 +444,7 @@ func proofBindingWalkPtr_ast_ExprBlock(p *ast.ExprBlock, visit func(any, reflect
 }
 
 func proofBindingWalkVal_ast_ExprBlock(p *ast.ExprBlock, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	proofBindingWalkPtr_ast_ExprBlock(p.CursorFold, visit, seen, owner)
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {
 			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)

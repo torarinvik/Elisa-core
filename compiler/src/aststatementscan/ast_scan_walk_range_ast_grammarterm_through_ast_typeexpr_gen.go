@@ -7,6 +7,68 @@ import (
 	"reflect"
 )
 
+func astScanWalkIface_ast_GrammarTerm(v ast.GrammarTerm, visit func(any), seen map[uintptr]bool) {
+	switch x := v.(type) {
+	case *ast.GrammarApplyTerm: astScanWalkPtr_ast_GrammarApplyTerm(x, visit, seen)
+	case *ast.GrammarAssignTerm: astScanWalkPtr_ast_GrammarAssignTerm(x, visit, seen)
+	case *ast.GrammarAttemptTerm: astScanWalkPtr_ast_GrammarAttemptTerm(x, visit, seen)
+	case *ast.GrammarBindTerm: astScanWalkPtr_ast_GrammarBindTerm(x, visit, seen)
+	case *ast.GrammarCallTerm: astScanWalkPtr_ast_GrammarCallTerm(x, visit, seen)
+	case *ast.GrammarChoiceTerm: astScanWalkPtr_ast_GrammarChoiceTerm(x, visit, seen)
+	case *ast.GrammarConcatTerm: astScanWalkPtr_ast_GrammarConcatTerm(x, visit, seen)
+	case *ast.GrammarCutTerm: astScanWalkPtr_ast_GrammarCutTerm(x, visit, seen)
+	case *ast.GrammarDelimitedTerm: astScanWalkPtr_ast_GrammarDelimitedTerm(x, visit, seen)
+	case *ast.GrammarDynamicClimbTerm: astScanWalkPtr_ast_GrammarDynamicClimbTerm(x, visit, seen)
+	case *ast.GrammarEmptyTerm: astScanWalkPtr_ast_GrammarEmptyTerm(x, visit, seen)
+	case *ast.GrammarExprTerm: astScanWalkPtr_ast_GrammarExprTerm(x, visit, seen)
+	case *ast.GrammarFirstTerm: astScanWalkPtr_ast_GrammarFirstTerm(x, visit, seen)
+	case *ast.GrammarFlatRepeatTerm: astScanWalkPtr_ast_GrammarFlatRepeatTerm(x, visit, seen)
+	case *ast.GrammarGuardTerm: astScanWalkPtr_ast_GrammarGuardTerm(x, visit, seen)
+	case *ast.GrammarInfixTableTerm: astScanWalkPtr_ast_GrammarInfixTableTerm(x, visit, seen)
+	case *ast.GrammarListTerm: astScanWalkPtr_ast_GrammarListTerm(x, visit, seen)
+	case *ast.GrammarLookaheadTerm: astScanWalkPtr_ast_GrammarLookaheadTerm(x, visit, seen)
+	case *ast.GrammarMatchTerm: astScanWalkPtr_ast_GrammarMatchTerm(x, visit, seen)
+	case *ast.GrammarOptionalTerm: astScanWalkPtr_ast_GrammarOptionalTerm(x, visit, seen)
+	case *ast.GrammarPassTerm: astScanWalkPtr_ast_GrammarPassTerm(x, visit, seen)
+	case *ast.GrammarPostfixTerm: astScanWalkPtr_ast_GrammarPostfixTerm(x, visit, seen)
+	case *ast.GrammarPrecedenceTerm: astScanWalkPtr_ast_GrammarPrecedenceTerm(x, visit, seen)
+	case *ast.GrammarRecoverTerm: astScanWalkPtr_ast_GrammarRecoverTerm(x, visit, seen)
+	case *ast.GrammarRepeatTerm: astScanWalkPtr_ast_GrammarRepeatTerm(x, visit, seen)
+	case *ast.GrammarRequiredTerm: astScanWalkPtr_ast_GrammarRequiredTerm(x, visit, seen)
+	case *ast.GrammarReturnTerm: astScanWalkPtr_ast_GrammarReturnTerm(x, visit, seen)
+	case *ast.GrammarSeparatedTerm: astScanWalkPtr_ast_GrammarSeparatedTerm(x, visit, seen)
+	case *ast.GrammarSeqTerm: astScanWalkPtr_ast_GrammarSeqTerm(x, visit, seen)
+	case *ast.GrammarSingletonTerm: astScanWalkPtr_ast_GrammarSingletonTerm(x, visit, seen)
+	case *ast.GrammarSuffixTerm: astScanWalkPtr_ast_GrammarSuffixTerm(x, visit, seen)
+	case *ast.GrammarTokenKindTerm: astScanWalkPtr_ast_GrammarTokenKindTerm(x, visit, seen)
+	case *ast.GrammarTokenSetRefTerm: astScanWalkPtr_ast_GrammarTokenSetRefTerm(x, visit, seen)
+	case *ast.GrammarTokenTerm: astScanWalkPtr_ast_GrammarTokenTerm(x, visit, seen)
+	case *ast.GrammarWhenTerm: astScanWalkPtr_ast_GrammarWhenTerm(x, visit, seen)
+	default:
+		WalkReflect(reflect.ValueOf(v), visit, seen)
+	}
+}
+
+func astScanWalkIface_ast_ImplMember(v ast.ImplMember, visit func(any), seen map[uintptr]bool) {
+	switch x := v.(type) {
+	case *ast.ExternFuncDecl: astScanWalkPtr_ast_ExternFuncDecl(x, visit, seen)
+	case *ast.FuncDecl: astScanWalkPtr_ast_FuncDecl(x, visit, seen)
+	case *ast.ImplAssociatedTypeDecl: astScanWalkPtr_ast_ImplAssociatedTypeDecl(x, visit, seen)
+	default:
+		WalkReflect(reflect.ValueOf(v), visit, seen)
+	}
+}
+
+func astScanWalkIface_ast_InterfaceMember(v ast.InterfaceMember, visit func(any), seen map[uintptr]bool) {
+	switch x := v.(type) {
+	case *ast.AssociatedTypeDecl: astScanWalkPtr_ast_AssociatedTypeDecl(x, visit, seen)
+	case *ast.ExternFuncDecl: astScanWalkPtr_ast_ExternFuncDecl(x, visit, seen)
+	case *ast.FuncDecl: astScanWalkPtr_ast_FuncDecl(x, visit, seen)
+	default:
+		WalkReflect(reflect.ValueOf(v), visit, seen)
+	}
+}
+
 func astScanWalkIface_ast_MatchPattern(v ast.MatchPattern, visit func(any), seen map[uintptr]bool) {
 	switch x := v.(type) {
 	case *ast.MatchBindPattern: astScanWalkPtr_ast_MatchBindPattern(x, visit, seen)

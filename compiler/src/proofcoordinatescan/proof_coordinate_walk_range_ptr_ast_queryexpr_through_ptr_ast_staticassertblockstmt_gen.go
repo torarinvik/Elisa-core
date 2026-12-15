@@ -9,6 +9,60 @@ import (
 	"unsafe"
 )
 
+func proofCoordinateWalkVal_ast_QueryExpr(p *ast.QueryExpr, add func(lexer.Pos), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			if !proofCoordinateWalkAny(p.ProtocolLoop[i0], add, seen) {
+				proofCoordinateWalkReflect(reflect.ValueOf(p.ProtocolLoop[i0]), add, seen)
+			}
+		}
+	}
+	add(p.Position)
+	if p.Pattern != nil {
+		if !proofCoordinateWalkAny(p.Pattern, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Pattern), add, seen)
+		}
+	}
+	if p.Source != nil {
+		if !proofCoordinateWalkAny(p.Source, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Source), add, seen)
+		}
+	}
+	if p.Filter != nil {
+		if !proofCoordinateWalkAny(p.Filter, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Filter), add, seen)
+		}
+	}
+	if p.PatternFilter != nil {
+		if !proofCoordinateWalkAny(p.PatternFilter, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.PatternFilter), add, seen)
+		}
+	}
+	if p.Projection != nil {
+		if !proofCoordinateWalkAny(p.Projection, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Projection), add, seen)
+		}
+	}
+	if p.Owner != nil {
+		if !proofCoordinateWalkAny(p.Owner, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Owner), add, seen)
+		}
+	}
+}
+
+func proofCoordinateWalkPtr_ast_RaiseExpr(p *ast.RaiseExpr, add func(lexer.Pos), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(p))
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	add(p.Pos())
+	proofCoordinateWalkVal_ast_RaiseExpr(p, add, seen)
+}
+
 func proofCoordinateWalkVal_ast_RaiseExpr(p *ast.RaiseExpr, add func(lexer.Pos), seen map[uintptr]bool) {
 	add(p.Position)
 	if p.Error != nil {
@@ -537,59 +591,6 @@ func proofCoordinateWalkVal_ast_StaticAssertBlockStmt(p *ast.StaticAssertBlockSt
 	add(p.Position)
 	for i0 := range p.Assertions {
 		proofCoordinateWalkVal_ast_StaticAssertItem(&p.Assertions[i0], add, seen)
-	}
-}
-
-func proofCoordinateWalkPtr_ast_StaticAssertDecl(p *ast.StaticAssertDecl, add func(lexer.Pos), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	key := uintptr(unsafe.Pointer(p))
-	if seen[key] {
-		return
-	}
-	seen[key] = true
-	add(p.Pos())
-	proofCoordinateWalkVal_ast_StaticAssertDecl(p, add, seen)
-}
-
-func proofCoordinateWalkVal_ast_StaticAssertDecl(p *ast.StaticAssertDecl, add func(lexer.Pos), seen map[uintptr]bool) {
-	add(p.Position)
-	if p.Cond != nil {
-		if !proofCoordinateWalkAny(p.Cond, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Cond), add, seen)
-		}
-	}
-	if p.Message != nil {
-		if !proofCoordinateWalkAny(p.Message, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Message), add, seen)
-		}
-	}
-}
-
-func proofCoordinateWalkPtr_ast_StaticAssertItem(p *ast.StaticAssertItem, add func(lexer.Pos), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	key := uintptr(unsafe.Pointer(p))
-	if seen[key] {
-		return
-	}
-	seen[key] = true
-	proofCoordinateWalkVal_ast_StaticAssertItem(p, add, seen)
-}
-
-func proofCoordinateWalkVal_ast_StaticAssertItem(p *ast.StaticAssertItem, add func(lexer.Pos), seen map[uintptr]bool) {
-	add(p.Position)
-	if p.Cond != nil {
-		if !proofCoordinateWalkAny(p.Cond, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Cond), add, seen)
-		}
-	}
-	if p.Message != nil {
-		if !proofCoordinateWalkAny(p.Message, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Message), add, seen)
-		}
 	}
 }
 

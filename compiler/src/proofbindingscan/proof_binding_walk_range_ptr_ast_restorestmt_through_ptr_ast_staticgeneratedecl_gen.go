@@ -9,6 +9,18 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkPtr_ast_RestoreStmt(p *ast.RestoreStmt, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	proofBindingWalkVal_ast_RestoreStmt(p, visit, seen, owner)
+}
+
 func proofBindingWalkVal_ast_RestoreStmt(p *ast.RestoreStmt, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {
@@ -577,22 +589,5 @@ func proofBindingWalkPtr_ast_StaticGenerateDecl(p *ast.StaticGenerateDecl, visit
 	owner = p
 	visit(p, reflect.TypeFor[*ast.StaticGenerateDecl](), owner, proofBindingVisitNode, "", "", true)
 	proofBindingWalkVal_ast_StaticGenerateDecl(p, visit, seen, owner)
-}
-
-func proofBindingWalkVal_ast_StaticGenerateDecl(p *ast.StaticGenerateDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if proofBindingPositionSchemaValid {
-		if retainedLocalGensymName(p.Position.File) {
-			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
-		}
-	} else {
-		proofBindingWalkReflect(reflect.ValueOf(&p.Position).Elem(), visit, seen, owner)
-	}
-	for i0 := range p.Body {
-		if p.Body[i0] != nil {
-			if !proofBindingWalkAny(p.Body[i0], visit, seen, owner) {
-				proofBindingWalkReflect(reflect.ValueOf(p.Body[i0]), visit, seen, owner)
-			}
-		}
-	}
 }
 

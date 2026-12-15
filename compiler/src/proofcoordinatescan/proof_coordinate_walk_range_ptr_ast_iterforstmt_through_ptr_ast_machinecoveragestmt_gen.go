@@ -10,6 +10,13 @@ import (
 )
 
 func proofCoordinateWalkVal_ast_IterForStmt(p *ast.IterForStmt, add func(lexer.Pos), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			if !proofCoordinateWalkAny(p.ProtocolLoop[i0], add, seen) {
+				proofCoordinateWalkReflect(reflect.ValueOf(p.ProtocolLoop[i0]), add, seen)
+			}
+		}
+	}
 	add(p.Position)
 	if p.Pattern != nil {
 		if !proofCoordinateWalkAny(p.Pattern, add, seen) {
@@ -392,6 +399,13 @@ func proofCoordinateWalkPtr_ast_ListComprehensionExpr(p *ast.ListComprehensionEx
 }
 
 func proofCoordinateWalkVal_ast_ListComprehensionExpr(p *ast.ListComprehensionExpr, add func(lexer.Pos), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			if !proofCoordinateWalkAny(p.ProtocolLoop[i0], add, seen) {
+				proofCoordinateWalkReflect(reflect.ValueOf(p.ProtocolLoop[i0]), add, seen)
+			}
+		}
+	}
 	add(p.Position)
 	if p.Value != nil {
 		if !proofCoordinateWalkAny(p.Value, add, seen) {
@@ -577,17 +591,5 @@ func proofCoordinateWalkVal_ast_MachineCoverageStmt(p *ast.MachineCoverageStmt, 
 	for i0 := range p.States {
 		proofCoordinateWalkVal_ast_MachineCoverageState(&p.States[i0], add, seen)
 	}
-}
-
-func proofCoordinateWalkPtr_ast_MachineFromArm(p *ast.MachineFromArm, add func(lexer.Pos), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	key := uintptr(unsafe.Pointer(p))
-	if seen[key] {
-		return
-	}
-	seen[key] = true
-	proofCoordinateWalkVal_ast_MachineFromArm(p, add, seen)
 }
 

@@ -9,6 +9,26 @@ import (
 	"unsafe"
 )
 
+func proofCoordinateWalkPtr_ast_MoveBindTuplePattern(p *ast.MoveBindTuplePattern, add func(lexer.Pos), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(p))
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	add(p.Pos())
+	proofCoordinateWalkVal_ast_MoveBindTuplePattern(p, add, seen)
+}
+
+func proofCoordinateWalkVal_ast_MoveBindTuplePattern(p *ast.MoveBindTuplePattern, add func(lexer.Pos), seen map[uintptr]bool) {
+	add(p.Position)
+	for i0 := range p.Args {
+		proofCoordinateWalkVal_ast_MoveBindArg(&p.Args[i0], add, seen)
+	}
+}
+
 func proofCoordinateWalkPtr_ast_MoveBindVariantPattern(p *ast.MoveBindVariantPattern, add func(lexer.Pos), seen map[uintptr]bool) {
 	if p == nil {
 		return
@@ -541,52 +561,5 @@ func proofCoordinateWalkPtr_ast_QueryExpr(p *ast.QueryExpr, add func(lexer.Pos),
 	seen[key] = true
 	add(p.Pos())
 	proofCoordinateWalkVal_ast_QueryExpr(p, add, seen)
-}
-
-func proofCoordinateWalkVal_ast_QueryExpr(p *ast.QueryExpr, add func(lexer.Pos), seen map[uintptr]bool) {
-	add(p.Position)
-	if p.Pattern != nil {
-		if !proofCoordinateWalkAny(p.Pattern, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Pattern), add, seen)
-		}
-	}
-	if p.Source != nil {
-		if !proofCoordinateWalkAny(p.Source, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Source), add, seen)
-		}
-	}
-	if p.Filter != nil {
-		if !proofCoordinateWalkAny(p.Filter, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Filter), add, seen)
-		}
-	}
-	if p.PatternFilter != nil {
-		if !proofCoordinateWalkAny(p.PatternFilter, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.PatternFilter), add, seen)
-		}
-	}
-	if p.Projection != nil {
-		if !proofCoordinateWalkAny(p.Projection, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Projection), add, seen)
-		}
-	}
-	if p.Owner != nil {
-		if !proofCoordinateWalkAny(p.Owner, add, seen) {
-			proofCoordinateWalkReflect(reflect.ValueOf(p.Owner), add, seen)
-		}
-	}
-}
-
-func proofCoordinateWalkPtr_ast_RaiseExpr(p *ast.RaiseExpr, add func(lexer.Pos), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	key := uintptr(unsafe.Pointer(p))
-	if seen[key] {
-		return
-	}
-	seen[key] = true
-	add(p.Pos())
-	proofCoordinateWalkVal_ast_RaiseExpr(p, add, seen)
 }
 

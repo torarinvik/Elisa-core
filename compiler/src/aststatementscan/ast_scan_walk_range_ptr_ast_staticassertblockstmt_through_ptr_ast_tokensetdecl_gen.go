@@ -7,6 +7,42 @@ import (
 	"unsafe"
 )
 
+func astScanWalkPtr_ast_StaticAssertBlockStmt(p *ast.StaticAssertBlockStmt, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astScanWalkVal_ast_StaticAssertBlockStmt(p, visit, seen)
+}
+
+func astScanWalkVal_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
+	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Cond != nil {
+		astScanWalkIface_ast_Expr(p.Cond, visit, seen)
+	}
+	if p.Message != nil {
+		astScanWalkIface_ast_Expr(p.Message, visit, seen)
+	}
+}
+
+func astScanWalkPtr_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astScanWalkVal_ast_StaticAssertDecl(p, visit, seen)
+}
+
 func astScanWalkVal_ast_StaticAssertItem(p *ast.StaticAssertItem, visit func(any), seen map[uintptr]bool) {
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Cond != nil {
@@ -556,33 +592,5 @@ func astScanWalkPtr_ast_TokenSetDecl(p *ast.TokenSetDecl, visit func(any), seen 
 	seen[k] = true
 	visit(p)
 	astScanWalkVal_ast_TokenSetDecl(p, visit, seen)
-}
-
-func astScanWalkVal_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
-	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.Value != nil {
-		astScanWalkIface_ast_Expr(p.Value, visit, seen)
-	}
-	if p.Fallback != nil {
-		astScanWalkIface_ast_Expr(p.Fallback, visit, seen)
-	}
-	astScanWalkPtr_ast_RecoveryClause(p.Recovery, visit, seen)
-}
-
-func astScanWalkPtr_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astScanWalkVal_ast_TryExpr(p, visit, seen)
-}
-
-func astScanWalkVal_ast_TupleBindName(p *ast.TupleBindName, visit func(any), seen map[uintptr]bool) {
-	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 }
 

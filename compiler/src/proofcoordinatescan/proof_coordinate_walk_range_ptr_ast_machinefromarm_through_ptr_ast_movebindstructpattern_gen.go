@@ -9,6 +9,18 @@ import (
 	"unsafe"
 )
 
+func proofCoordinateWalkPtr_ast_MachineFromArm(p *ast.MachineFromArm, add func(lexer.Pos), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(p))
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	proofCoordinateWalkVal_ast_MachineFromArm(p, add, seen)
+}
+
 func proofCoordinateWalkVal_ast_MachineFromArm(p *ast.MachineFromArm, add func(lexer.Pos), seen map[uintptr]bool) {
 	add(p.Position)
 	for i0 := range p.Body {
@@ -572,26 +584,6 @@ func proofCoordinateWalkPtr_ast_MoveBindStructPattern(p *ast.MoveBindStructPatte
 }
 
 func proofCoordinateWalkVal_ast_MoveBindStructPattern(p *ast.MoveBindStructPattern, add func(lexer.Pos), seen map[uintptr]bool) {
-	add(p.Position)
-	for i0 := range p.Args {
-		proofCoordinateWalkVal_ast_MoveBindArg(&p.Args[i0], add, seen)
-	}
-}
-
-func proofCoordinateWalkPtr_ast_MoveBindTuplePattern(p *ast.MoveBindTuplePattern, add func(lexer.Pos), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	key := uintptr(unsafe.Pointer(p))
-	if seen[key] {
-		return
-	}
-	seen[key] = true
-	add(p.Pos())
-	proofCoordinateWalkVal_ast_MoveBindTuplePattern(p, add, seen)
-}
-
-func proofCoordinateWalkVal_ast_MoveBindTuplePattern(p *ast.MoveBindTuplePattern, add func(lexer.Pos), seen map[uintptr]bool) {
 	add(p.Position)
 	for i0 := range p.Args {
 		proofCoordinateWalkVal_ast_MoveBindArg(&p.Args[i0], add, seen)

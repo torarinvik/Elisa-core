@@ -9,6 +9,18 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkPtr_ast_TryExpr(p *ast.TryExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	proofBindingWalkVal_ast_TryExpr(p, visit, seen, owner)
+}
+
 func proofBindingWalkVal_ast_TryExpr(p *ast.TryExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if proofBindingPositionSchemaValid {
 		if retainedLocalGensymName(p.Position.File) {

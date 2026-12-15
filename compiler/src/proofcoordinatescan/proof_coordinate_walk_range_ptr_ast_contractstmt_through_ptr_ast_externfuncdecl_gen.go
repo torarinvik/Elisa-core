@@ -532,6 +532,7 @@ func proofCoordinateWalkPtr_ast_ExprBlock(p *ast.ExprBlock, add func(lexer.Pos),
 }
 
 func proofCoordinateWalkVal_ast_ExprBlock(p *ast.ExprBlock, add func(lexer.Pos), seen map[uintptr]bool) {
+	proofCoordinateWalkPtr_ast_ExprBlock(p.CursorFold, add, seen)
 	add(p.Position)
 	for i0 := range p.Stmts {
 		if p.Stmts[i0] != nil {

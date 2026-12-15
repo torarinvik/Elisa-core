@@ -7,7 +7,25 @@ import (
 	"unsafe"
 )
 
+func astScanWalkPtr_ast_LexerModeDecl(p *ast.LexerModeDecl, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astScanWalkVal_ast_LexerModeDecl(p, visit, seen)
+}
+
 func astScanWalkVal_ast_ListComprehensionExpr(p *ast.ListComprehensionExpr, visit func(any), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astScanWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Value != nil {
 		astScanWalkIface_ast_Expr(p.Value, visit, seen)
@@ -569,32 +587,5 @@ func astScanWalkPtr_ast_MatchTuplePattern(p *ast.MatchTuplePattern, visit func(a
 	seen[k] = true
 	visit(p)
 	astScanWalkVal_ast_MatchTuplePattern(p, visit, seen)
-}
-
-func astScanWalkVal_ast_MatchVariantPattern(p *ast.MatchVariantPattern, visit func(any), seen map[uintptr]bool) {
-	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
-	for i0 := range p.Args {
-		astScanWalkVal_ast_MatchPatternArg(&p.Args[i0], visit, seen)
-	}
-	for i0 := range p.ResolvedArgs {
-		astScanWalkPtr_ast_MatchPatternArg(p.ResolvedArgs[i0], visit, seen)
-	}
-}
-
-func astScanWalkPtr_ast_MatchVariantPattern(p *ast.MatchVariantPattern, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astScanWalkVal_ast_MatchVariantPattern(p, visit, seen)
-}
-
-func astScanWalkVal_ast_MatchWildcardPattern(p *ast.MatchWildcardPattern, visit func(any), seen map[uintptr]bool) {
-	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 }
 

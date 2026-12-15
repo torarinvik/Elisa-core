@@ -7,6 +7,41 @@ import (
 	"unsafe"
 )
 
+func astScanWalkPtr_ast_ProofBlockStmt(p *ast.ProofBlockStmt, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astScanWalkVal_ast_ProofBlockStmt(p, visit, seen)
+}
+
+func astScanWalkVal_ast_ProofUseStmt(p *ast.ProofUseStmt, visit func(any), seen map[uintptr]bool) {
+	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
+	for i0 := range p.Citations {
+		if p.Citations[i0] != nil {
+			astScanWalkIface_ast_Expr(p.Citations[i0], visit, seen)
+		}
+	}
+}
+
+func astScanWalkPtr_ast_ProofUseStmt(p *ast.ProofUseStmt, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astScanWalkVal_ast_ProofUseStmt(p, visit, seen)
+}
+
 func astScanWalkVal_ast_QuantifierExpr(p *ast.QuantifierExpr, visit func(any), seen map[uintptr]bool) {
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.In != nil {
@@ -31,6 +66,11 @@ func astScanWalkPtr_ast_QuantifierExpr(p *ast.QuantifierExpr, visit func(any), s
 }
 
 func astScanWalkVal_ast_QueryExpr(p *ast.QueryExpr, visit func(any), seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astScanWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Pattern != nil {
 		astScanWalkIface_ast_MoveBindPattern(p.Pattern, visit, seen)
@@ -553,41 +593,5 @@ func astScanWalkVal_ast_StaticAssertBlockStmt(p *ast.StaticAssertBlockStmt, visi
 	for i0 := range p.Assertions {
 		astScanWalkVal_ast_StaticAssertItem(&p.Assertions[i0], visit, seen)
 	}
-}
-
-func astScanWalkPtr_ast_StaticAssertBlockStmt(p *ast.StaticAssertBlockStmt, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astScanWalkVal_ast_StaticAssertBlockStmt(p, visit, seen)
-}
-
-func astScanWalkVal_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
-	astScanWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.Cond != nil {
-		astScanWalkIface_ast_Expr(p.Cond, visit, seen)
-	}
-	if p.Message != nil {
-		astScanWalkIface_ast_Expr(p.Message, visit, seen)
-	}
-}
-
-func astScanWalkPtr_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astScanWalkVal_ast_StaticAssertDecl(p, visit, seen)
 }
 

@@ -9,6 +9,23 @@ import (
 	"unsafe"
 )
 
+func proofBindingWalkVal_ast_StaticGenerateDecl(p *ast.StaticGenerateDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
+	if proofBindingPositionSchemaValid {
+		if retainedLocalGensymName(p.Position.File) {
+			visit(nil, reflect.TypeFor[lexer.Pos](), nil, proofBindingVisitPositionFile, "File", p.Position.File, false)
+		}
+	} else {
+		proofBindingWalkReflect(reflect.ValueOf(&p.Position).Elem(), visit, seen, owner)
+	}
+	for i0 := range p.Body {
+		if p.Body[i0] != nil {
+			if !proofBindingWalkAny(p.Body[i0], visit, seen, owner) {
+				proofBindingWalkReflect(reflect.ValueOf(p.Body[i0]), visit, seen, owner)
+			}
+		}
+	}
+}
+
 func proofBindingWalkPtr_ast_StaticGenerateElifDecl(p *ast.StaticGenerateElifDecl, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
 	if p == nil {
 		return
@@ -571,17 +588,5 @@ func proofBindingWalkVal_ast_TokenSetDecl(p *ast.TokenSetDecl, visit func(any, r
 		}
 	}
 	proofBindingWalkPtr_ast_ListLitExpr(p.Value, visit, seen, owner)
-}
-
-func proofBindingWalkPtr_ast_TryExpr(p *ast.TryExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	proofBindingWalkVal_ast_TryExpr(p, visit, seen, owner)
 }
 

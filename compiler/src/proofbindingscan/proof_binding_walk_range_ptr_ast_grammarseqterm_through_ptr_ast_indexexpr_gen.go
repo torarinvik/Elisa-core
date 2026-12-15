@@ -448,6 +448,13 @@ func proofBindingWalkVal_ast_ImplDecl(p *ast.ImplDecl, visit func(any, reflect.T
 	if retainedLocalGensymName(string(p.InterfaceName)) {
 		visit(p, reflect.TypeFor[ast.ImplDecl](), nil, proofBindingVisitStringField, "InterfaceName", string(p.InterfaceName), true)
 	}
+	for i0 := range p.InterfaceArgs {
+		if p.InterfaceArgs[i0] != nil {
+			if !proofBindingWalkAny(p.InterfaceArgs[i0], visit, seen, owner) {
+				proofBindingWalkReflect(reflect.ValueOf(p.InterfaceArgs[i0]), visit, seen, owner)
+			}
+		}
+	}
 	for i0 := range p.GenericParams {
 		proofBindingWalkVal_ast_GenericParam(&p.GenericParams[i0], visit, seen, owner)
 	}
