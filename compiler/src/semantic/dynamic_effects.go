@@ -271,7 +271,7 @@ func (a *Analyzer) dynamicEffectBindings(stmt *ast.CanStmt, handler *EffectHandl
 		}
 		name := dynamicEffectArgument(effect, operation)
 		// Even an unsupported clause shadows an enclosing installation.
-		bindings[name] = a.dynamicEffectCallback(stmt, handler, effect, bound, operation, signature)
+		bindings[name] = a.dynamicEffectCallback(stmt, handler, bound, operation, signature)
 
 	}
 	return bindings
@@ -279,7 +279,7 @@ func (a *Analyzer) dynamicEffectBindings(stmt *ast.CanStmt, handler *EffectHandl
 
 // The generated closure is an operand of a synchronous call only. Source
 // code cannot name the callback or forward it except as another such operand.
-func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandler, effect abstractEffect, bound map[string]ast.TypeExpr, operationName string, operation *FuncType) ast.Expr {
+func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandler, bound map[string]ast.TypeExpr, operationName string, operation *FuncType) ast.Expr {
 	if handler.Resumable {
 		return nil
 	}
@@ -292,12 +292,7 @@ func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandl
 	if captureCount == 0 && !generic {
 		return callee
 	}
-	var captureTypes []Type
-	if generic {
-		for _, parameter := range a.handlerCaptureParams(handler, effect) {
-			captureTypes = append(captureTypes, a.resolveType(parameter.Type))
-		}
-	} else {
+	if captureCount != 0 {
 		clause, found := a.globalScope.Lookup(handler.MethodSymbols[operationName])
 		if !found {
 			return nil
@@ -306,12 +301,22 @@ func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandl
 		if !valid || funcTypeExplicitParamCount(signature) != captureCount+len(operation.Params) {
 			return nil
 		}
-		captureTypes = signature.Params[:captureCount]
-	}
-	seen := make(map[Type]bool)
-	for index, capture := range stmt.HandlerArgs {
-		if _, binding := capture.(*ast.Ident); !binding || !dynamicEffectBorrowedValueSupported(captureTypes[index], seen) {
-			return nil
+		var bindings map[string]Type
+		if generic {
+			bindings = make(map[string]Type, len(bound))
+			for name, binding := range bound {
+				bindings[name] = a.resolveType(binding)
+			}
+		}
+		seen := make(map[Type]bool)
+		for index, capture := range stmt.HandlerArgs {
+			captureType := signature.Params[index]
+			if generic {
+				captureType = a.substituteType(captureType, bindings, nil, nil, nil)
+			}
+			if _, binding := capture.(*ast.Ident); !binding || !dynamicEffectBorrowedValueSupported(captureType, seen) {
+				return nil
+			}
 		}
 	}
 	arguments := slices.Clone(stmt.HandlerArgs)
