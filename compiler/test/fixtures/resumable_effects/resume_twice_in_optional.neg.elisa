@@ -1,0 +1,25 @@
+# Binding the continuation in an optional takes it out.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Twice(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        held: Effects::Resume[i64, i64]? = move rest
+        total: mutable i64 = 0
+        if held is found:
+            total += Effects::resume(move found, seed + offset)
+        if held is found:
+            total += Effects::resume(move found, seed)
+        total
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth)
+
+def answer() -> i64:
+    can Ask with Twice(40):
+        return leaf(3)
+
+def main() -> i64:
+    answer()

@@ -213,6 +213,7 @@ func (a *Analyzer) analyzeBlockWithConditionAffineClone(stmts []ast.Stmt, parent
 	snapshot := a.analyzeBlockWithAffineClonePrepared(stmts, scope, func() {
 		a.trackAffineBinders(scope)
 		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
+		a.settleAbsentOwners(cond, truthy)
 		a.applyIndexBoundsFactsForCondition(cond, truthy)
 		a.applyViewStaticLenForCondition(cond, truthy)
 		// docs/107 increment 4: a truthy `if base.size[mem] >= N:` guard establishes a size

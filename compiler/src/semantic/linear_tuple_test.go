@@ -76,15 +76,20 @@ func TestLinearValuesInTuples(t *testing.T) {
 		"plain tuple":        {"pair = (4, 3)\n    pair[0] + pair[0] + pair._0", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			source := linearTupleSource + "def run(flag: bool) -> i64:\n    " + test.body + "\n"
-			if test.refusal == "" {
-				analyzeTreeTestSource(t, "linear_tuple.elisa", source)
-				return
-			}
-			result := analyzeTreeTestSourceWithSemanticErrors(t, "linear_tuple.elisa", source)
-			if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, test.refusal) {
-				t.Fatalf("want a refusal containing %q, got: %s", test.refusal, errors)
-			}
+			checkLinearProgram(t, linearTupleSource+"def run(flag: bool) -> i64:\n    "+test.body+"\n", test.refusal)
 		})
+	}
+}
+
+// checkLinearProgram checks that source is accepted, or refused with words containing refusal.
+func checkLinearProgram(t *testing.T, source, refusal string) {
+	t.Helper()
+	if refusal == "" {
+		analyzeTreeTestSource(t, "linear.elisa", source)
+		return
+	}
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "linear.elisa", source)
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, refusal) {
+		t.Fatalf("want a refusal containing %q, got: %s", refusal, errors)
 	}
 }

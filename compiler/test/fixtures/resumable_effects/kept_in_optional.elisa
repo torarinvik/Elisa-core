@@ -1,0 +1,30 @@
+# A continuation parked in an optional is resumed once, where it is known to be there.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Later(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        held: mutable Effects::Resume[i64, i64]? = null
+        if seed > 0:
+            held <- move rest
+        else:
+            Effects::cancel(move rest)
+        if held is found:
+            return Effects::resume(move found, seed + offset) + 1
+        -1
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth) + Ask.get(depth - 1)
+
+def answer(depth: i64) -> i64:
+    can Ask with Later(40):
+        return leaf(depth)
+
+def main() -> i64:
+    # Both reads are answered: 42 + 41, and one more for each clause that goes on.
+    return 1 if answer(2) != 85
+    # The second read is cancelled: its clause answers -1, and the first adds one.
+    return 2 if answer(1) != 0
+    0

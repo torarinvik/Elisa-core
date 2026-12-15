@@ -114,6 +114,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.recordStorageViewAssignment(target, fieldExpr)
 			a.recordSpecializedValueTypeTarget(target, fields[i].Type)
 			a.recordNamedStateAssignmentTarget(target, fieldExpr, fields[i].Type)
+			a.reportOverwrittenOwner(target)
 			a.clearAffineValueTarget(target)
 			a.trackAffineValueTarget(target, targetType)
 			a.markCreatedProtocolTarget(target, fieldExpr, targetType)
@@ -256,6 +257,9 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			specializedValueTypeBranches = append(specializedValueTypeBranches, thenSnapshot.SpecializedValueTypes)
 			rangeBranches = append(rangeBranches, thenSnapshot.RangeFacts)
 		}
+		if len(n.Elifs) > 0 {
+			a.settleAbsentOwners(n.Cond, false)
+		}
 		for _, elif := range n.Elifs {
 			elifType := a.analyzeExpr(elif.Cond)
 			if !IsBoolType(elifType) && !IsInvalidType(elifType) {
@@ -278,6 +282,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 				specializedValueTypeBranches = append(specializedValueTypeBranches, elifSnapshot.SpecializedValueTypes)
 				rangeBranches = append(rangeBranches, elifSnapshot.RangeFacts)
 			}
+			a.settleAbsentOwners(elif.Cond, false)
 		}
 		if len(n.Elifs) == 0 {
 			elseSnapshot := a.analyzeBlockWithConditionAffineClone(n.Else, a.currentScope, n.Cond, false)
@@ -451,6 +456,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			mergedAffine = affineStatesAfterEndlessLoop(entryAffine, brokenAffine)
 		}
 		a.currentAffineValues = mergedAffine
+		a.settleAbsentOwnersAfterLoop(n.Cond, brokenAffine)
 		a.currentBorrowedOwnerRefs = mergedBorrowedOwnerRefs
 		a.currentFunctionValues = mergedFunctionValues
 		a.currentSpecializedValueTypes = mergedSpecializedValueTypes
@@ -526,6 +532,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.errorf(n.Pos(), "error union result must be handled with `try`, `match`, or `catch`, or propagated with `return`; it cannot be silently dropped")
 		}
 		a.checkDiscardedValue(n, exprType)
+		a.reportDiscardedOwner(n, exprType)
 		if _, bareMove := n.Expr.(*ast.MoveExpr); bareMove {
 			// reportBareMove refuses the statement; the value counts as moved so that the
 			// refusal is not followed by a leak report for the same value.

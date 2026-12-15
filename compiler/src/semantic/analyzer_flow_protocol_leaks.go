@@ -78,6 +78,12 @@ func (a *Analyzer) protocolLiveLeafPaths(t Type, prefix string, seen map[string]
 	switch tt := t.(type) {
 	case *AggregateStateType:
 		return a.protocolLiveLeafPaths(tt.Base, prefix, seen)
+	// Its value has no path of its own: the optional is consumed, or known to be null, whole.
+	case *OptionalType:
+		if len(a.protocolLiveLeafPaths(tt.Value, "", seen)) != 0 {
+			return map[string]Type{prefix: t}
+		}
+		return nil
 	case *TupleType:
 		paths := map[string]Type{}
 		for _, field := range tt.Fields {

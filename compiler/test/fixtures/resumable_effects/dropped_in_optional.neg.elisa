@@ -1,0 +1,20 @@
+# An optional that may hold a continuation answers for it.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Forget(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        held: Effects::Resume[i64, i64]? = move rest
+        seed
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth)
+
+def answer() -> i64:
+    can Ask with Forget(40):
+        return leaf(3)
+
+def main() -> i64:
+    answer()

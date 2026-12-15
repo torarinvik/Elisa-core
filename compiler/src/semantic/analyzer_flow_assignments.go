@@ -243,6 +243,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			a.recordWrittenFieldForTarget(n.Target, n.Value)
 			a.recordConstAssignmentRangeFact(n.Target, n.Value)
 			a.recordCastRangeFact(n.Target, n.Value)
+			a.reportOverwrittenOwner(n.Target)
 			if !n.WriteThrough {
 				a.clearInvalidUninitializedForExpr(n.Target)
 			}
@@ -361,6 +362,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		a.invalidateWrittenFieldForWrite(n.Target)
 		a.recordConstAssignmentRangeFact(n.Target, n.Value)
 		a.recordCastRangeFact(n.Target, n.Value)
+		a.reportOverwrittenOwner(n.Target)
 		a.clearInvalidUninitializedForExpr(n.Target)
 		a.clearAffineValueTarget(n.Target)
 		a.trackAffineValueTarget(n.Target, targetType)

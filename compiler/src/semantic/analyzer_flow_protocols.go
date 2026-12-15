@@ -57,6 +57,7 @@ func (a *Analyzer) markCreatedProtocolSymbol(sym *Symbol, value ast.Expr) {
 	if sym == nil {
 		return
 	}
+	a.settleStoredAbsence(affineValueKey{Root: sym}, value, sym.Type)
 	description := protocolCreationDescription(value, sym.Type)
 	if description == "" {
 		a.refreshTerminalTypestateTracking(sym, a.currentTrackedValueType(sym))
@@ -66,12 +67,16 @@ func (a *Analyzer) markCreatedProtocolSymbol(sym *Symbol, value ast.Expr) {
 }
 
 func (a *Analyzer) markCreatedProtocolTarget(target ast.Expr, value ast.Expr, expected Type) {
-	description := protocolCreationDescription(value, expected)
-	if description == "" {
+	if !a.rootMayHoldMustConsume(target) {
 		return
 	}
 	key, ok := a.lookupAffineValueKey(target)
 	if !ok {
+		return
+	}
+	a.settleStoredAbsence(key, value, expected)
+	description := protocolCreationDescription(value, expected)
+	if description == "" {
 		return
 	}
 	a.markLiveProtocolDescription(key, description)
@@ -264,6 +269,8 @@ func (a *Analyzer) containsTrackedProtocolCarrierValues(t Type, seen map[string]
 		return a.containsTrackedProtocolCarrierValues(tt.Key, seen) || a.containsTrackedProtocolCarrierValues(tt.Value, seen)
 	case *AggregateStateType:
 		return a.containsTrackedProtocolCarrierValues(tt.Base, seen)
+	case *OptionalType:
+		return a.containsTrackedProtocolCarrierValues(tt.Value, seen)
 	case *TupleType:
 		for _, field := range tt.Fields {
 			if a.containsTrackedProtocolCarrierValues(field.Type, seen) {
@@ -365,6 +372,8 @@ func (a *Analyzer) protocolKindsInType(t Type, seen map[string]bool) (bool, bool
 		return leftThread || rightThread, leftTask || rightTask, leftGuard || rightGuard
 	case *AggregateStateType:
 		return a.protocolKindsInType(tt.Base, seen)
+	case *OptionalType:
+		return a.protocolKindsInType(tt.Value, seen)
 	case *TupleType:
 		var hasThread, hasTask, hasGuard bool
 		for _, field := range tt.Fields {
