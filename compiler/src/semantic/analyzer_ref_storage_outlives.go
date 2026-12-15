@@ -174,6 +174,10 @@ func (a *Analyzer) checkStoredBorrowEscapesLocal(target ast.Expr, targetType Typ
 	// and could be a caller stack local, so it is rejected conservatively (the
 	// caller must promise `heap`/`static`, exactly Rust's `'static` store bound).
 	// Region-rooted forwards are deferred to the region escape machinery.
+	if _, view := valueType.(*ViewType); view {
+		a.checkAggregateBorrowEscapesLocal(value, "storing a borrowed view into longer-lived storage")
+		return
+	}
 	if isBorrowLikeType(valueType) && !isAddrOfRootedBorrow(value) {
 		a.checkForwardedRefStoreEscapes(value, valueType)
 		return

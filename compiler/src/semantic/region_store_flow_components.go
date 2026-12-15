@@ -116,8 +116,8 @@ func storeFlowBoolMatrix(n int) [][]bool {
 
 // newStoreFlowSummary is the least summary: each parameter reaches only itself.
 func newStoreFlowSummary(n int) *storeFlowSummary {
-	vectors := make([]bool, 2*n)
-	s := &storeFlowSummary{conn: storeFlowBoolMatrix(n), reach: storeFlowBoolMatrix(n), retConn: vectors[:n:n], written: vectors[n : 2*n : 2*n]}
+	vectors := make([]bool, 3*n)
+	s := &storeFlowSummary{conn: storeFlowBoolMatrix(n), reach: storeFlowBoolMatrix(n), retConn: vectors[:n:n], written: vectors[n : 2*n : 2*n], global: vectors[2*n:]}
 	for i := 0; i < n; i++ {
 		s.conn[i][i] = true
 		s.reach[i][i] = true
@@ -134,7 +134,7 @@ func storeFlowSummaryWithin(x, y *storeFlowSummary) bool {
 				return false
 			}
 		}
-		if x.retConn[i] && !y.retConn[i] || x.written[i] && !y.written[i] {
+		if x.retConn[i] && !y.retConn[i] || x.written[i] && !y.written[i] || x.retainsGlobally(i) && !y.retainsGlobally(i) {
 			return false
 		}
 	}
@@ -152,6 +152,7 @@ func storeFlowSummaryJoin(x, y *storeFlowSummary) *storeFlowSummary {
 		}
 		out.retConn[i] = x.retConn[i] || y.retConn[i]
 		out.written[i] = x.written[i] || y.written[i]
+		out.global[i] = x.retainsGlobally(i) || y.retainsGlobally(i)
 	}
 	return out
 }
@@ -292,13 +293,24 @@ func (a *Analyzer) computeStoreFlow(decl *ast.FuncDecl) *storeFlowSummary {
 		}
 	}
 	written := make([]bool, n)
-	for i := range decl.Params {
+	var global []bool
+	globalClass := c.storeFlowKey(storeFlowGlobalName)
+	for i, parameter := range decl.Params {
 		written[i] = !classes[i].pure
+		if c.hasGlobalStore {
+			if c.storeFlowKey(parameter.Name) == globalClass || reachMemo.reaches(parameter.Name, storeFlowGlobalName) {
+				if global == nil {
+					global = make([]bool, n)
+				}
+				global[i] = true
+			}
+		}
 	}
-	return &storeFlowSummary{conn: conn, reach: reach, retConn: retConn, written: written}
+	return &storeFlowSummary{conn: conn, reach: reach, retConn: retConn, written: written, global: global}
 }
 
 const storeFlowRetName = "\x00ret"
+const storeFlowGlobalName = "\x00global"
 
 func storeFlowEndsInReturn(body []ast.Stmt) bool {
 	if len(body) == 0 {

@@ -112,6 +112,12 @@ func (a *Analyzer) storeFlowUnitWithNested(stmt reflect.Value, c *storeFlowCtx, 
 		c.link(storeFlowRemoveNames(rhsNames, a.storeFlowPointerFreeAccessRoots(assign.Value)))
 		return nested
 	}
+	if assign, ok := stmt.Interface().(*ast.AssignStmt); ok && assign != nil {
+		if global := a.storeFlowGlobalPlace(assign.Target); global != nil && !storeFlowPointerFreeReturn(global.Type, map[Type]bool{}) {
+			rhs := a.storeFlowMentions(reflect.ValueOf(assign.Value), 0, handled, nil, nil, false)
+			c.retainGlobally(rhs)
+		}
+	}
 	if binding := a.storeFlowViewTarget(stmt); binding != "" && !binds && len(handled) == len(calls) {
 		// A view local (`v: sview = …` / `v <- …`) is never stored through: whatever the
 		// initializer mentions may reach v, but nothing flows back into those names, and they
@@ -150,6 +156,20 @@ func (a *Analyzer) storeFlowUnitWithNested(stmt reflect.Value, c *storeFlowCtx, 
 		c.link(outside)
 	}
 	return nested
+}
+
+// storeFlowGlobalPlace resolves the target in the summarized declaration,
+// independent of the caller's local scope.
+func (a *Analyzer) storeFlowGlobalPlace(expr ast.Expr) *Symbol {
+	root := returnBorrowPlaceRootName(returnBorrowStripAddr(expr))
+	if root == "" || a.storeFlowParams[root] || a.storeFlowEnv[root] != "" {
+		return nil
+	}
+	symbol, _, found := a.lookupVisibleGlobal(root)
+	if found && isGlobalStorageSymbol(symbol) {
+		return symbol
+	}
+	return nil
 }
 
 // storeFlowPointerFreePlace reports an assignment place whose resolved value cannot

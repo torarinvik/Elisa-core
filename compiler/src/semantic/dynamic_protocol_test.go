@@ -415,3 +415,34 @@ def consume(reader: dyn Reader) -> i64 can[Adjust]:
 		})
 	}
 }
+
+func TestDynamicProtocolRejectsViewRetentionThroughAggregate(t *testing.T) {
+	const source = `
+protocol Capture:
+    def keep(self: Self&, input: view[u8]) -> void can[Global.Write]
+
+struct Cell:
+    tag: u8
+
+struct Capsule:
+    data: view[u8]
+
+global mutable saved: Capsule? = null
+
+def retain(input: Capsule) -> void can[Global.Write]:
+    can Global.Write:
+        saved <- input
+
+impl Capture for Cell:
+    def keep(self: Self&, input: view[u8]) -> void can[Global.Write]:
+        retain(Capsule{data: input}) can Global.Write
+
+def call(capture: dyn Capture) -> void can[Global.Write]:
+    local: u8[1] = [42]
+    capture.keep(local[0:1]) can Global.Write
+`
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "dynamic_aggregate_view_escape.elisa", source)
+	if diagnostics := strings.Join(result.Errors(), "\n"); !strings.Contains(diagnostics, "protocol method may retain a borrowed view argument beyond the call") {
+		t.Fatalf("expected a borrow retention diagnostic, got:\n%s", diagnostics)
+	}
+}

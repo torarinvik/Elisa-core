@@ -131,6 +131,16 @@ func (a *Analyzer) typeCarriesBorrowedStorage(t Type, seen map[Type]bool) bool {
 // typeMayHoldFrameBorrow is typeCarriesBorrowedStorage restricted to borrows of a function
 // frame: a `heap`/`static` reference and a `tail` field's own storage cannot hold one.
 func (a *Analyzer) typeMayHoldFrameBorrow(t Type, seen map[Type]bool) bool {
+	return a.typeMayHoldFrameBorrowKind(t, seen, false)
+}
+
+// Global view retention shares the aggregate walk without treating raw
+// references to arena internals as views.
+func (a *Analyzer) typeMayHoldFrameView(t Type) bool {
+	return a.typeMayHoldFrameBorrowKind(t, map[Type]bool{}, true)
+}
+
+func (a *Analyzer) typeMayHoldFrameBorrowKind(t Type, seen map[Type]bool, viewOnly bool) bool {
 	if t == nil || seen[t] {
 		return false
 	}
@@ -139,7 +149,7 @@ func (a *Analyzer) typeMayHoldFrameBorrow(t Type, seen map[Type]bool) bool {
 	case *RefType:
 		// A `heap`/`static` reference cannot point into a frame: storing `&local` or a forwarded
 		// stack reference into one is rejected.
-		return !outlivesFrameStorage(tt.Storage)
+		return !viewOnly && !outlivesFrameStorage(tt.Storage)
 	case *ViewType:
 		return !a.isProgramRegion(tt.Region)
 	case *SViewType:
@@ -147,21 +157,23 @@ func (a *Analyzer) typeMayHoldFrameBorrow(t Type, seen map[Type]bool) bool {
 	case *CStrType:
 		return !a.isProgramRegion(tt.Region)
 	case *ArrayType:
-		return a.typeMayHoldFrameBorrow(tt.Elem, seen)
+		return a.typeMayHoldFrameBorrowKind(tt.Elem, seen, viewOnly)
 	case *DArrayType:
-		return a.typeMayHoldFrameBorrow(tt.Elem, seen)
+		return a.typeMayHoldFrameBorrowKind(tt.Elem, seen, viewOnly)
 	case *OptionalType:
-		return a.typeMayHoldFrameBorrow(tt.Value, seen)
+		return a.typeMayHoldFrameBorrowKind(tt.Value, seen, viewOnly)
+	case *ErrorUnionType:
+		return viewOnly && a.typeMayHoldFrameBorrowKind(tt.Value, seen, true)
 	case *TupleType:
 		for _, field := range tt.Fields {
-			if a.typeMayHoldFrameBorrow(field.Type, seen) {
+			if a.typeMayHoldFrameBorrowKind(field.Type, seen, viewOnly) {
 				return true
 			}
 		}
 	case *DictType:
-		return a.typeMayHoldFrameBorrow(tt.Key, seen) || a.typeMayHoldFrameBorrow(tt.Value, seen)
+		return a.typeMayHoldFrameBorrowKind(tt.Key, seen, viewOnly) || a.typeMayHoldFrameBorrowKind(tt.Value, seen, viewOnly)
 	case *SetType:
-		return a.typeMayHoldFrameBorrow(tt.Elem, seen)
+		return a.typeMayHoldFrameBorrowKind(tt.Elem, seen, viewOnly)
 	case *StructType:
 		for _, field := range tt.Fields {
 			fieldType := field.Type
@@ -169,19 +181,19 @@ func (a *Analyzer) typeMayHoldFrameBorrow(t Type, seen map[Type]bool) bool {
 			if ref, isRef := fieldType.(*RefType); isRef && ref != nil && field.IsTail {
 				fieldType = ref.Elem
 			}
-			if a.typeMayHoldFrameBorrow(fieldType, seen) {
+			if a.typeMayHoldFrameBorrowKind(fieldType, seen, viewOnly) {
 				return true
 			}
 		}
 	case *EnumType:
 		for _, field := range tt.Common {
-			if a.typeMayHoldFrameBorrow(field.Type, seen) {
+			if a.typeMayHoldFrameBorrowKind(field.Type, seen, viewOnly) {
 				return true
 			}
 		}
 		for _, variant := range tt.Variants {
 			for _, payload := range variant.Payload {
-				if a.typeMayHoldFrameBorrow(payload, seen) {
+				if a.typeMayHoldFrameBorrowKind(payload, seen, viewOnly) {
 					return true
 				}
 			}
@@ -196,7 +208,7 @@ func (a *Analyzer) typeMayHoldFrameBorrow(t Type, seen map[Type]bool) bool {
 			}
 			for _, field := range base.Fields {
 				fieldType := a.substituteType(field.Type, bindings, nil, nil, nil)
-				if a.typeMayHoldFrameBorrow(fieldType, seen) {
+				if a.typeMayHoldFrameBorrowKind(fieldType, seen, viewOnly) {
 					return true
 				}
 			}
@@ -309,6 +321,9 @@ func (a *Analyzer) returnBorrowFlowForExprInner(expr ast.Expr, aliases map[strin
 			return returnBorrowFlow{}
 		}
 		sym, ok := a.currentScope.Lookup(n.Name)
+		if index, borrowed := viewParameterIndex(sym); borrowed {
+			return returnBorrowFlow{Params: map[int]bool{index: true}}
+		}
 		if !ok || sym == nil || sym.Kind != SymbolLocal || localBindings[sym] {
 			return returnBorrowFlow{}
 		}

@@ -110,3 +110,34 @@ def items_of() -> darray[i64]:
 		analyzeTreeTestSource(t, name, source)
 	}
 }
+
+func TestBorrowedViewGlobalRetentionAcrossCalls(t *testing.T) {
+	const source = `
+global mutable saved: view[u8]? = null
+global mutable length: i64 = 0
+
+def retain(input: view[u8]) -> void can[Global.Write]:
+    alias = input
+    can Global.Write:
+        saved <- alias
+
+def forward(callback: fn(view[u8]) -> void can[Global.Write], input: view[u8]) -> void can[Global.Write]:
+    callback(input) can Global.Write
+
+def measure(input: view[u8]) -> void can[Global.Write]:
+    can Global.Write:
+        length <- input.len
+
+def call() -> void can[Global.Write]:
+    local: u8[1] = [42]
+    `
+	for _, call := range []string{"retain(local[0:1])", "forward(retain, local[0:1])"} {
+		t.Run(call, func(t *testing.T) {
+			result := analyzeTreeTestSourceWithSemanticErrors(t, "retained_view.elisa", source+call+" can Global.Write\n")
+			if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "call may retain a reference to function-local storage in a global") {
+				t.Fatalf("expected global retention diagnostic, got:\n%s", all)
+			}
+		})
+	}
+	analyzeTreeTestSource(t, "measured_view.elisa", source+"measure(local[0:1]) can Global.Write\n")
+}

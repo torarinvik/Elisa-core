@@ -169,6 +169,34 @@ func (a *Analyzer) dynamicProtocolType(name string, owned bool, pos lexer.Pos, a
 	return st
 }
 
+// A view argument of a protocol method is borrowed for the call. Its
+// lifetime must hold for every implementation, even in a separate object.
+func (a *Analyzer) protocolViewBorrowEscapes(fn *ast.FuncDecl, signature *FuncType, flow returnBorrowFlow) bool {
+	if fn == nil || signature == nil || len(signature.Params) == 0 || len(flow.Params) == 0 {
+		return false
+	}
+	receiver, borrowed := signature.Params[0].(*RefType)
+	if !borrowed || receiver.Elem == nil {
+		return false
+	}
+	for index := range flow.Params {
+		if index <= 0 || index >= len(signature.Params) {
+			continue
+		}
+		if _, view := signature.Params[index].(*ViewType); !view {
+			continue
+		}
+		for _, impl := range a.staticImplsForReceiver(receiver.Elem) {
+			for _, method := range impl.Methods {
+				if method != nil && (method.Node == fn || method == a.funcDeclSymbols[fn]) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func dynamicAssociatedValueType(value Type) bool {
 	if _, symbolic := value.(*TypeParamType); symbolic {
 		// The fixed-value constraint is checked when the parameter is bound.
@@ -287,8 +315,20 @@ func dynamicMethodSupported(m *StaticInterfaceMethod, hidden bool) bool {
 	}
 	for i, t := range f.Params[1:] {
 		param := d.Params[i+1]
-		if _, named := param.Type.(*ast.NamedType); !named || param.DefaultValue != nil || !valid(t) {
+		if param.DefaultValue != nil {
 			return false
+		}
+		switch view := t.(type) {
+		case *ViewType:
+			// A parameter borrows the caller's memory. The result and
+			// associated state still use the borrow-free value rules below.
+			if view.Region != "" || !dynamicValueType(view.Elem, seen) {
+				return false
+			}
+		default:
+			if _, named := param.Type.(*ast.NamedType); !named || !valid(t) {
+				return false
+			}
 		}
 	}
 	result := d.ReturnType

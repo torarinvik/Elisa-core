@@ -18,6 +18,7 @@ import (
 // argument pairs the callee provably keeps apart.
 type storeFlowSummary struct {
 	conn    [][]bool // conn[i][j]: parameters i and j may exchange contents
+	global  []bool   // parameter contents may be retained in global storage
 	retConn []bool   // parameter i may reach the call's result
 	written []bool   // parameter i may be written by the callee (a store destination)
 	reach   [][]bool // reach[i][j]: contents of parameter i may reach parameter j (directed conn)
@@ -36,6 +37,10 @@ func (s *storeFlowSummary) reaches(i, j int) bool {
 }
 
 // writtenParam reports whether the callee may write parameter i; unknown means it may.
+func (s *storeFlowSummary) retainsGlobally(index int) bool {
+	return s != nil && index >= 0 && index < len(s.global) && s.global[index]
+}
+
 func (s *storeFlowSummary) writtenParam(i int) bool {
 	return s == nil || i < 0 || i >= len(s.written) || s.written[i]
 }
@@ -55,11 +60,12 @@ func (s *storeFlowSummary) connected(i, j int) bool {
 // which written names it reaches. Sources being read-only, `stmt` feeding two different
 // containers does not let one container's contents reach the other.
 type storeFlowCtx struct {
-	u       nameUnion
-	pu      nameUnion
-	written map[string]bool
-	scalars map[string]bool
-	edges   [][2]string // (source, written name it feeds): a one-way flow
+	u              nameUnion
+	pu             nameUnion
+	written        map[string]bool
+	scalars        map[string]bool
+	hasGlobalStore bool
+	edges          [][2]string // (source, written name it feeds): a one-way flow
 }
 
 type storeFlowClass struct {
@@ -77,6 +83,11 @@ func (c *storeFlowCtx) storeFlowKey(n string) storeFlowClass {
 
 // flow records that the contents of the src names may be stored into the dst names, without
 // letting dst's contents reach src: a callee that reads a parameter and writes another.
+func (c *storeFlowCtx) retainGlobally(sources []string) {
+	c.hasGlobalStore = c.hasGlobalStore || len(sources) != 0
+	c.flow(sources, []string{storeFlowGlobalName})
+}
+
 func (c *storeFlowCtx) flow(src, dst []string) {
 	// A multi-source flow otherwise repeats the same scalar test for every
 	// source-destination pair. Keep destination order and duplicates intact.

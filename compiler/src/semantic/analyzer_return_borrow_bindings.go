@@ -112,6 +112,9 @@ func (a *Analyzer) returnBorrowRecordingIdentFlow(ident *ast.Ident, aliases map[
 		}
 		return a.returnBorrowConservativeFlow(ident, nil)
 	}
+	if index, borrowed := viewParameterIndex(sym); borrowed {
+		return mergeReturnBorrowFlow(flow, returnBorrowFlow{Params: map[int]bool{index: true}})
+	}
 	if sym.Kind != SymbolLocal {
 		return flow
 	}
@@ -119,6 +122,14 @@ func (a *Analyzer) returnBorrowRecordingIdentFlow(ident *ast.Ident, aliases map[
 		return mergeReturnBorrowFlow(flow, a.returnBorrowConservativeFlow(ident, sym.Type))
 	}
 	return mergeReturnBorrowFlow(flow, a.returnBorrowDeclRecording[returnBorrowBinderKey{node: sym.Node, name: ident.Name}])
+}
+
+func viewParameterIndex(sym *Symbol) (int, bool) {
+	if sym == nil || sym.Kind != SymbolParam {
+		return 0, false
+	}
+	_, view := sym.Type.(*ViewType)
+	return sym.ParamIndex, view
 }
 
 // returnBorrowNamesConst reports whether a name the walk did not bind is a visible module

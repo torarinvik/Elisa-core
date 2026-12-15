@@ -55,6 +55,9 @@ func (a *Analyzer) applyCallStoreFlow(call *ast.CallExpr, c *storeFlowCtx, handl
 		if !a.storeFlowDarrayElementPointerFree(fn.Object) {
 			group := a.storeFlowArgNames(call.Args[argumentIndex], handled)
 			c.link(group)
+			if a.storeFlowGlobalPlace(fn.Object) != nil {
+				c.retainGlobally(group)
+			}
 			if a.storeFlowPushedElemMayShare(fn.Object, call.Args[argumentIndex]) {
 				// An element that SHARES indirect storage (a container header, a reference) makes
 				// the receiver an alias of the source's storage: writes through the receiver's
@@ -102,6 +105,7 @@ func (a *Analyzer) applyCallStoreFlow(call *ast.CallExpr, c *storeFlowCtx, handl
 	callee := a.storeFlowCallee(call)
 	if callee == nil {
 		if !a.storeFlowOpaqueExternCall(call) {
+			a.storeFlowUnknownGlobalCall(call, c, handled)
 			return nil, false
 		}
 		// A native extern over scalars and opaque handles cannot hold an Elisa reference in
@@ -118,6 +122,7 @@ func (a *Analyzer) applyCallStoreFlow(call *ast.CallExpr, c *storeFlowCtx, handl
 	args := returnBorrowCallArgs(call)
 	summary := a.storeFlowSummaryFor(callee)
 	if summary == nil {
+		a.storeFlowUnknownGlobalCall(call, c, handled)
 		return nil, false
 	}
 	var localGroups [8][]string
@@ -130,6 +135,21 @@ func (a *Analyzer) applyCallStoreFlow(call *ast.CallExpr, c *storeFlowCtx, handl
 	for j, arg := range args {
 		groupNames[j] = a.storeFlowArgNames(arg, handled)
 		c.link(groupNames[j])
+		if summary.retainsGlobally(j) {
+			c.retainGlobally(groupNames[j])
+		}
+	}
+	for destination, arg := range args {
+		if !summary.writtenParam(destination) {
+			continue
+		}
+		if global := a.storeFlowGlobalPlace(arg); global != nil && !storeFlowPointerFreeReturn(global.Type, map[Type]bool{}) {
+			for index, group := range groupNames {
+				if index != destination && summary.reaches(index, destination) {
+					c.retainGlobally(group)
+				}
+			}
+		}
 	}
 	for i := 0; i < len(args); i++ {
 		if len(groupNames[i]) == 0 {
@@ -511,5 +531,29 @@ func releaseStoreFlowSeen(seen map[uintptr]bool) {
 	if len(seen) <= 8192 {
 		clear(seen)
 		storeFlowSeenPool.Put(seen)
+	}
+}
+
+// An opaque call with write authority may retain its arguments. Recover a
+// function parameter's permission row even before the body is type checked.
+func (a *Analyzer) storeFlowUnknownGlobalCall(call *ast.CallExpr, c *storeFlowCtx, handled map[*ast.CallExpr][]string) {
+	signature, _ := a.exprType(call.Func).(*FuncType)
+	mayRetain := mayWriteGlobal(signature)
+	if signature == nil && a.storeFlowCurrentDecl != nil {
+		if name, ok := returnBorrowStripParens(call.Func).(*ast.Ident); ok && name != nil && a.storeFlowParams[name.Name] && a.storeFlowEnv[name.Name] == "" {
+			for _, parameter := range a.storeFlowCurrentDecl.Params {
+				if parameter.Name == name.Name {
+					if function, ok := parameter.Type.(*ast.FuncTypeExpr); ok {
+						mayRetain = permissionRefsContain(function.Permissions, "Global", "Write")
+					}
+					break
+				}
+			}
+		}
+	}
+	if mayRetain {
+		for _, argument := range returnBorrowCallArgs(call) {
+			c.retainGlobally(a.storeFlowArgNames(argument, handled))
+		}
 	}
 }

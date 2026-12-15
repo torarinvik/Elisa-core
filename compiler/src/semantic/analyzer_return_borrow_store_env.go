@@ -245,8 +245,12 @@ func (a *Analyzer) evaluateReturnBorrowDeferFrame(fn *ast.FuncDecl, frame *retur
 		} else {
 			flow = a.returnBorrowFlowForExpr(check.value, nil, map[*ast.FuncDecl]bool{}, map[*Symbol]bool{})
 		}
+		if a.protocolViewBorrowEscapes(fn, a.currentFuncType, flow) {
+			a.errorf(check.value.Pos(), "protocol method may retain a borrowed view argument beyond the call")
+			continue
+		}
 		if flow.Local {
-			if storeScanTrace && check.call != nil {
+			if storeScanTrace && check.call != nil && check.callArg >= 0 {
 				a.traceLocalBorrowStoreArgs(check.call, check.callArg)
 			}
 			a.errorf(check.value.Pos(), "%s; it dangles once the function returns. Store the value or owner by value, or clone it into a longer-lived region", check.message)

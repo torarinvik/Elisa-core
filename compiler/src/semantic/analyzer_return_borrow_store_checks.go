@@ -115,6 +115,7 @@ func (a *Analyzer) queueCallArgumentStoreChecks(call *ast.CallExpr, regionReject
 		return
 	}
 	args := returnBorrowCallArgs(call)
+	a.queueGlobalBorrowStoreCheck(call)
 	for index, paramType := range fnType.Params {
 		if index >= len(args) {
 			break
@@ -159,7 +160,49 @@ func (a *Analyzer) queueCallArgumentStoreChecks(call *ast.CallExpr, regionReject
 	}
 }
 
+const globalBorrowDestination = -1
+
+func mayWriteGlobal(signature *FuncType) bool {
+	return signature != nil && (permissionRefsContain(signature.PermissionRefs, "Global", "Write") ||
+		permissionRefsContain(signature.DeclaredPermissionRefs, "Global", "Write"))
+}
+
+func (a *Analyzer) queueGlobalBorrowStoreCheck(call *ast.CallExpr) {
+	summary := a.storeFlowSummaryFor(a.storeFlowCalleeForArgCheck(call))
+	if summary != nil && len(summary.global) == 0 || summary == nil && !mayWriteGlobal(a.returnBorrowCalleeSignature(call)) {
+		return
+	}
+	message := "call may retain a reference to function-local storage in a global"
+	check := pendingLocalBorrowStore{value: call, message: message, call: call, callArg: globalBorrowDestination}
+	if a.deferLocalBorrowCheck(check) {
+		return
+	}
+	if a.returnBorrowGlobalStoreFlow(call).Local {
+		a.errorf(call.Pos(), "%s", message)
+	}
+}
+
+func (a *Analyzer) returnBorrowGlobalStoreFlow(call *ast.CallExpr) returnBorrowFlow {
+	summary := a.storeFlowSummaryFor(a.storeFlowCalleeForArgCheck(call))
+	unknown := summary == nil && mayWriteGlobal(a.returnBorrowCalleeSignature(call))
+	var flow returnBorrowFlow
+	for index, argument := range returnBorrowCallArgs(call) {
+		// Global view retention follows the view's backing storage. Arena
+		// handles and raw pointers have separate ownership checks.
+		if !a.typeMayHoldFrameView(a.exprType(argument)) {
+			continue
+		}
+		if summary.retainsGlobally(index) || unknown {
+			flow = mergeReturnBorrowFlow(flow, a.returnBorrowFlowForExpr(argument, nil, map[*ast.FuncDecl]bool{}, map[*Symbol]bool{}))
+		}
+	}
+	return flow
+}
+
 func (a *Analyzer) returnBorrowCallArgStoreFlow(call *ast.CallExpr, index int) returnBorrowFlow {
+	if index == globalBorrowDestination {
+		return a.returnBorrowGlobalStoreFlow(call)
+	}
 	fnType := a.returnBorrowCalleeSignature(call)
 	if fnType == nil {
 		return returnBorrowFlow{}

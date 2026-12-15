@@ -493,3 +493,32 @@ def main() -> i32:
 		})
 	}
 }
+
+func TestDynamicProtocolBorrowsViews(t *testing.T) {
+	const source = `
+protocol Transform:
+    def run(self: Self&, input: view[u8], output: mutable view[u8]) -> i64 can[Abort.Panic]
+
+struct Shift:
+    amount: u8
+
+impl Transform for Shift:
+    def run(self: Self&, input: view[u8], output: mutable view[u8]) -> i64 can[Abort.Panic]:
+        return 0 if input.len == 0 or output.len == 0
+        output[0] <- input[0] + self.amount
+        1
+
+def transform(expert: dyn Transform, input: view[u8], output: mutable view[u8]) -> i64 can[Abort.Panic]:
+    expert.run(input, output) can Abort.Panic
+
+@test
+def borrowed_views() -> void:
+    can Abort.Panic:
+        shift = Shift{amount: 9}
+        input: u8[1] = [10]
+        output: mutable u8[1] = []
+        result = transform(dyn Transform(&shift), input[0:1], output[0:1])
+        panic("view argument was not borrowed") if result != 1 or output[0] != 19
+`
+	runSingleTestProgramExpectOK(t, "borrowed_views", source, "views did not survive erased dispatch")
+}

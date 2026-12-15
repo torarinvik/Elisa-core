@@ -86,7 +86,7 @@ func buildStoreFlowBinderIndex(decl *ast.FuncDecl) *storeFlowBinderIndex {
 }
 
 func (c *storeFlowCtx) isPure(name string) bool {
-	return name != storeFlowRetName && !c.written[name]
+	return name != storeFlowRetName && name != storeFlowGlobalName && !c.written[name]
 }
 
 func (c *storeFlowCtx) link(names []string) {
