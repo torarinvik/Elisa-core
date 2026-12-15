@@ -63,11 +63,7 @@ func (s *functionState) resolveCallTarget(expr *ast.CallExpr) (llvmValueRef, *se
 			// generic path below — fnType.Name is the unique __impl__ symbol, so
 			// the mangled specialization name cannot collide across impls.
 			if decl, ok := sym.Node.(*ast.FuncDecl); ok && len(s.g.functionSpecializationParams(fnType)) > 0 {
-				argTypes := make([]semantic.Type, 0, len(expr.Args))
-				for _, arg := range expr.Args {
-					argTypes = append(argTypes, s.exprType(arg))
-				}
-				bindings := inferTypeBindingsFromCall(fnType, expr.Args, argTypes, s.exprType(expr))
+				bindings := s.inferCallTypeBindings(expr, fnType)
 				value, specialized, err := s.g.ensureSpecializedFunction(decl, fnType, bindings)
 				return value, specialized, true, err
 			}
@@ -96,20 +92,12 @@ func (s *functionState) resolveCallTarget(expr *ast.CallExpr) (llvmValueRef, *se
 			}
 			direct := sym.Kind == semantic.SymbolFunc || sym.Kind == semantic.SymbolExternFunc
 			if decl, ok := sym.Node.(*ast.FuncDecl); ok && len(s.g.functionSpecializationParams(fnType)) > 0 {
-				argTypes := make([]semantic.Type, 0, len(expr.Args))
-				for _, arg := range expr.Args {
-					argTypes = append(argTypes, s.exprType(arg))
-				}
-				bindings := inferTypeBindingsFromCall(fnType, expr.Args, argTypes, s.exprType(expr))
+				bindings := s.inferCallTypeBindings(expr, fnType)
 				value, specialized, err := s.g.ensureSpecializedFunction(decl, fnType, bindings)
 				return value, specialized, direct, err
 			}
 			if decl, ok := sym.Node.(*ast.ExternFuncDecl); ok && len(s.g.functionSpecializationParams(fnType)) > 0 {
-				argTypes := make([]semantic.Type, 0, len(expr.Args))
-				for _, arg := range expr.Args {
-					argTypes = append(argTypes, s.exprType(arg))
-				}
-				bindings := inferTypeBindingsFromCall(fnType, expr.Args, argTypes, s.exprType(expr))
+				bindings := s.inferCallTypeBindings(expr, fnType)
 				value, specialized, err := s.g.ensureSpecializedExternFunction(decl, fnType, bindings)
 				return value, specialized, direct, err
 			}

@@ -8,7 +8,19 @@ import (
 	"fmt"
 )
 
-func inferTypeBindingsFromCall(fn *semantic.FuncType, args []ast.Expr, argTypes []semantic.Type, resultType semantic.Type) map[string]semantic.Type {
+// inferCallTypeBindings finds the generic arguments a call leaves to inference. Labelled
+// arguments may be written in any order, so each is matched with the parameter it was
+// resolved to and not with the one at its written position.
+func (s *functionState) inferCallTypeBindings(expr *ast.CallExpr, fn *semantic.FuncType) map[string]semantic.Type {
+	args := backendLoweredCallArgsForFunc(expr, fn)
+	argTypes := make([]semantic.Type, 0, len(args))
+	for _, arg := range args {
+		argTypes = append(argTypes, s.exprType(arg))
+	}
+	return inferTypeBindingsFromCall(fn, argTypes, s.exprType(expr))
+}
+
+func inferTypeBindingsFromCall(fn *semantic.FuncType, argTypes []semantic.Type, resultType semantic.Type) map[string]semantic.Type {
 	bindings := map[string]semantic.Type{}
 	if fn == nil {
 		return bindings
@@ -36,7 +48,6 @@ func inferTypeBindingsFromCall(fn *semantic.FuncType, args []ast.Expr, argTypes 
 			}
 		}
 	}
-	_ = args
 	return bindings
 }
 
