@@ -37,8 +37,9 @@ func resumableProtocolCallbacks(fn *ast.FuncDecl) map[string]ast.Expr {
 	return callbacks
 }
 
-// Specialization is planned before value types are resolved. A direct call on
-// a dynamic protocol parameter can request an operation through its table.
+// Specialization precedes value typing. Detect dynamic parameter shapes
+// here because the typed signature can require callbacks even when a receiver
+// is extracted from a container or introduced by iteration.
 func dynamicProtocolParameterType(typ ast.TypeExpr) bool {
 	switch value := typ.(type) {
 	case *ast.NamedType:
@@ -46,27 +47,20 @@ func dynamicProtocolParameterType(typ ast.TypeExpr) bool {
 		return dynamic
 	case *ast.GenericType:
 		_, dynamic := ast.DynamicProtocol(value.Name)
-		return dynamic
+		return dynamic || slices.ContainsFunc(value.Args, dynamicProtocolParameterType)
+	case *ast.BuiltinTypeExpr:
+		return slices.ContainsFunc(value.TypeArgs, dynamicProtocolParameterType)
+	case *ast.ArrayType:
+		return dynamicProtocolParameterType(value.Elem)
 	case *ast.OwnedType:
+		return dynamicProtocolParameterType(value.Elem)
+	case *ast.MutableType:
 		return dynamicProtocolParameterType(value.Elem)
 	case *ast.RefType:
 		return dynamicProtocolParameterType(value.Elem)
 	default:
 		return false
 	}
-}
-
-func callsDynamicProtocolParameter(field *ast.FieldExpr, params []ast.ParamDecl) bool {
-	receiver, ok := field.Object.(*ast.Ident)
-	if !ok {
-		return false
-	}
-	for _, param := range params {
-		if param.Name == receiver.Name && dynamicProtocolParameterType(param.Type) {
-			return true
-		}
-	}
-	return false
 }
 
 // A compiler-created suspension placeholder uses synthetic parameter names.

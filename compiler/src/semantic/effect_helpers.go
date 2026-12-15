@@ -97,6 +97,11 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 			continue
 		}
 		plan.scopes[fn] = s
+		if slices.ContainsFunc(fn.Params, func(parameter ast.ParamDecl) bool {
+			return dynamicProtocolParameterType(parameter.Type)
+		}) {
+			plan.dynamicTemplates[joinQualifiedName(s.Namespace, fn.Name)] = fn
+		}
 		syntax := newSpecializationSyntax()
 		syntax.prepare(reflect.ValueOf(fn.Body))
 		for _, node := range syntax.prepared {
@@ -112,9 +117,6 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 				})
 			}
 			if field, ok := call.Func.(*ast.FieldExpr); ok {
-				if callsDynamicProtocolParameter(field, fn.Params) {
-					plan.dynamicTemplates[joinQualifiedName(s.Namespace, fn.Name)] = fn
-				}
 				if owner, _, ok := effectOperationOwner(field.Object); ok {
 					a.withResolutionContext(s.Namespace, s.Usings, func() {
 						if _, name, ok := a.lookupVisiblePermission(owner); ok && performed[name] {

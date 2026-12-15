@@ -277,6 +277,59 @@ def main() -> i64:
 	runResumableProtocolFixture(t, source)
 }
 
+func TestDynamicProtocolSuspendsInHeterogeneousCollection(t *testing.T) {
+	const source = `include "std:effects.elisa"
+
+effect Inspect:
+    def visit(value: i64) -> i64
+
+protocol Reader:
+    type State
+    def read(self: Self&) -> State can Inspect
+    def unpack(self: Self&, state: State) -> i64 can Inspect
+
+struct Wide:
+    value: i64
+
+struct Narrow:
+    value: i32
+
+impl Reader for Wide:
+    type State = i64
+    def read(self: Self&) -> i64 can Inspect:
+        Inspect.visit(self.value)
+    def unpack(self: Self&, state: i64) -> i64 can Inspect:
+        Inspect.visit(state)
+
+impl Reader for Narrow:
+    type State = i32
+    def read(self: Self&) -> i32 can Inspect:
+        Inspect.visit(self.value.i64()).i32()
+    def unpack(self: Self&, state: i32) -> i64 can Inspect:
+        Inspect.visit(state.i64())
+
+handler static ContinueRun() for Inspect:
+    def visit(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::resume(move rest, value + 1)
+
+def sum(readers: darray[dyn Reader]&) -> i64 can Inspect:
+    for reader in readers |total: i64 = 0| -> total:
+        state = reader.read() can Inspect
+        total <- total + (reader.unpack(state) can Inspect)
+
+def inspect(readers: darray[dyn Reader]&) -> i64:
+    can Inspect with ContinueRun():
+        return sum(readers)
+
+def main() -> i64:
+    wide = Wide{value: 13}
+    narrow = Narrow{value: 25}
+    readers: darray[dyn Reader] = [dyn Reader(&wide), dyn Reader(&narrow)]
+    0 if inspect(&readers) == 42 else 1
+`
+	runResumableProtocolFixture(t, source)
+}
+
 func runResumableProtocolFixture(t *testing.T, source string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "resumable_protocol.elisa")
