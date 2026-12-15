@@ -1,0 +1,81 @@
+# A computation that is resumed after the functions that installed it and held it have
+# returned: replies, arguments and answers with nested storage. main returns 0.
+include "std:effects.elisa"
+
+struct Item:
+    values: darray[i64]
+    name: dstr
+    notes: darray[dstr]
+    code: i64?
+
+effect Swap:
+    def swap(sent: Item) -> Item
+
+linear struct Step:
+    item: Item?
+    rest: Effects::Resume[Item, Step]?
+
+handler static Parked() for Swap:
+    def swap(sent: Item, rest: Effects::Resume[Item, Step]) -> Step:
+        Step{item: sent, rest: move rest}
+
+def text(from: i64, count: usize) -> dstr can[Memory.Allocate, Abort.Panic]:
+    [(65 + from).u8() for _ in 0..<count]
+
+def item(from: i64) -> Item can[Memory.Allocate, Abort.Panic]:
+    Item{values: [from + index for index in 0..<40], name: text(from, 9), notes: [text(from + index, 20) for index in 0..<5], code: from}
+
+def good(item: Item&, from: i64) -> bool can[Memory.Allocate, Abort.Panic]:
+    item.values.count == 40 and item.values[39] == from + 39 and item.name.count == 9 and item.name[8] == (65 + from).u8() and item.notes.count == 5 and item.notes[4][19] == (69 + from).u8() and (get item.code else 0) == from
+
+def noise() -> void can[Memory.Allocate, Abort.Panic]:
+    for round in 0..<20:
+        _ =
+            others: darray[i64] = [round - index for index in 0..<3000]
+            others[3]
+
+def worked(first: Item) -> Step can[Swap, Memory.Allocate, Abort.Panic]:
+    second: Item = Swap.swap(first)
+    noise()
+    third: Item = Swap.swap(item(1)) if good(&first, 1) and good(&second, 2) else item(0)
+    noise()
+    Step{item: third, rest: null}
+
+def begun() -> Step can[Memory.Allocate, Abort.Panic]:
+    can Swap with Parked():
+        return worked(item(1))
+
+# Keeps only the continuation of STEP.
+def rest_of(step: Step) -> Effects::Resume[Item, Step]? can[Memory.Allocate, Abort.Panic]:
+    rest: Effects::Resume[Item, Step]? = move step.rest
+    move rest
+
+def alone() -> Effects::Resume[Item, Step]? can[Memory.Allocate, Abort.Panic]:
+    step: Step = begun()
+    rest_of(move step)
+
+def advanced(rest: Effects::Resume[Item, Step]?, from: i64) -> Step can[Memory.Allocate, Abort.Panic]:
+    if move rest is next:
+        return Effects::resume(move next, item(from))
+    Step{item: null, rest: null}
+
+def main() -> i64 can[Memory.Allocate, Abort.Panic]:
+    first: Effects::Resume[Item, Step]? = alone()
+    noise()
+    second: Step = advanced(move first, 2)
+    noise()
+    sent: Item? = second.item
+    left: Effects::Resume[Item, Step]? = move second.rest
+    last: Step = advanced(move left, 3)
+    noise()
+    answer: Item? = last.item
+    done: Effects::Resume[Item, Step]? = move last.rest
+    if move done is unused:
+        Effects::cancel(move unused)
+    return 1 if sent is null
+    return 2 if answer is null
+    was_sent: Item = get sent else item(0)
+    answered: Item = get answer else item(0)
+    return 3 if not good(&was_sent, 1)
+    return 4 if not good(&answered, 3)
+    0

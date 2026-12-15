@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"elisacore/src/ast"
+	"elisacore/src/lexer"
 	"elisacore/src/unparse"
 )
 
@@ -29,7 +30,9 @@ type effectHelperPlan struct {
 	// beside holds the functions generated for the resumable installations of a function.
 	beside map[*ast.FuncDecl][]ast.Decl
 	// sharedEffects are the generated functions that every installation uses.
-	sharedEffects   []ast.Decl
+	sharedEffects []ast.Decl
+	// continuing are the library's functions that run a computation on.
+	continuing      []scopedDecl
 	installations   int
 	refusedCaptures map[*EffectHandler]bool
 }
@@ -76,6 +79,9 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 			continue
 		}
 		plan.counts[joinQualifiedName(s.Namespace, fn.Name)]++
+		if s.Namespace == "Effects" && (fn.Name == "resume" || fn.Name == "proceed") {
+			plan.continuing = append(plan.continuing, s)
+		}
 		performed := map[string]bool{}
 		a.withResolutionContext(s.Namespace, s.Usings, func() {
 			for _, ref := range fn.Permissions {
@@ -479,5 +485,20 @@ func (p *effectHelperPlan) checkUnused(a *Analyzer, decls []scopedDecl) {
 		a.withResolutionContext(s.Namespace, s.Usings, func() {
 			p.bind(a, &ast.CallExpr{Position: fn.Pos(), Func: &ast.Ident{Position: fn.Pos(), Name: name}}, ctx)
 		})
+	}
+}
+
+// placeAnswers has a continued computation answer in the region of whoever continues it.
+// The installation's own region may be gone by then.
+func (p *effectHelperPlan) placeAnswers(a *Analyzer, position lexer.Pos) {
+	for _, scoped := range p.continuing {
+		fn := scoped.Decl.(*ast.FuncDecl)
+		clone := copyTypeSyntax(fn)
+		last := len(clone.Body) - 1
+		clone.Body = slices.Insert(slices.Clone(clone.Body), last, a.parseGeneratedBody(position, effectAnswersName+"(record.state)", nil)...)
+		a.answerInCallerRegion(clone)
+		p.used[fn] = []ast.Decl{clone}
+		scoped.Decl = clone
+		p.generated = append(p.generated, scoped)
 	}
 }

@@ -1,0 +1,28 @@
+# A reply that holds a view of its clause's own storage: the clause must not return before the
+# rest of the computation has read it, though it resumes in tail position.
+include "std:effects.elisa"
+
+effect Read:
+    def read(size: i64) -> Part
+
+handler static Local() for Read:
+    def read(size: i64, rest: Effects::Resume[Part, i64]) -> i64 can[Memory.Allocate, Abort.Panic]:
+        local: darray[i64] = [size + index.i64() for index in 0..<100]
+        return Effects::resume(move rest, Part{bytes: local[0:10]})
+
+def summed() -> i64 can[Read, Memory.Allocate, Abort.Panic]:
+    part: Part = Read.read(5)
+    noise: darray[i64] = [0 for _ in 0..<400]
+    part.bytes[7] + noise[3]
+
+def run() -> i64 can[Memory.Allocate, Abort.Panic]:
+    can Read with Local():
+        return summed()
+
+# Declared after the handler whose replies hold it.
+struct Part:
+    bytes: view[i64]
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        return run() - 12

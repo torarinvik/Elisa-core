@@ -20,7 +20,7 @@ All notable changes to this repository should be documented in this file.
 
 ### Added
 
-- Resumable effect handlers: a clause that takes `Effects::Resume[Reply, Answer]` receives the rest of the computation and may resume, cancel or store it. `std:effects.elisa` and `std:generators.elisa` come with it. See `docs/130-resumable-effects.md`.
+- Resumable effect handlers: a clause that takes `Effects::Resume[Reply, Answer]` receives the rest of the computation and may resume, cancel or store it. `std:effects.elisa`, `std:generators.elisa`, `std:scheduling.elisa` and `std:parking.elisa` come with it. See `docs/130-resumable-effects.md`.
 - Postfix shorthand cast-hook resolution for `expr.TargetType()` syntax when a visible `def __cast__(value: Source) -> Target` hook matches exactly.
 - Tree `rewrite` expressions, backed by existing fold analysis and LLVM helper lowering, with named child bindings typed as the corresponding rewritten child edge.
 - Exact tree-member record updates via existing brace-update syntax, including explicit-owner forms like `new[owner] node{...}`.

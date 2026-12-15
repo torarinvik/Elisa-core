@@ -1,0 +1,20 @@
+# A struct passed by value may hold the borrow; a recursive one without any is accepted.
+include "std:scheduling.elisa"
+
+struct Holder:
+    target: i64&
+
+struct Chain:
+    next: darray[Chain]
+    size: i64
+
+def watched(held: Holder, chain: Chain) -> Scheduling::Routine[i64] can[Scheduling::Cooperate[i64]]:
+    Scheduling::Cooperate[i64].pause()
+    Scheduling::finished(held.target + chain.size)
+
+def started(held: Holder, chain: Chain) -> Scheduling::Routine[i64]:
+    can Scheduling::Cooperate[i64] with Scheduling::Park():
+        return watched(held, chain)
+
+def main() -> i64:
+    0

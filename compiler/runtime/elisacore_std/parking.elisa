@@ -1,0 +1,121 @@
+# Suspended computations handed across a foreign boundary as one-shot tickets.
+#
+# A library behind a C interface cannot return a linear continuation, and a computation may
+# never be suspended through a foreign frame. It parks the continuation instead, returns to
+# the caller, and later continues the one a ticket names. The cells live outside every region;
+# vacant ones are reused, and once nothing is parked they go back to the system.
+#
+# Tickets belong to one thread and to the unit that issued them. A ticket records no types:
+# `claim` must name those it was parked with, so each kind of computation keeps its own
+# tickets apart.
+include "std:arena.elisa"
+include "std:effects.elisa"
+
+module Parking:
+    public:
+        struct Ticket:
+            cell: u64
+            generation: u64
+
+        # Keeps REST until its ticket is claimed. Null when there is no memory for a cell; the
+        # computation is then cancelled.
+        def park[Reply, Answer](rest: Effects::Resume[Reply, Answer]) -> Ticket?:
+            address: uintptr = vacant_cell() can Global{Read,Write}
+            if address == 0:
+                Effects::cancel(move rest)
+                return null
+            can Global{Read,Write}:
+                cells.issued <- cells.issued + 1
+                cells.parked <- cells.parked + 1
+                filled(cell_at[Reply, Answer](address), cells.issued, move rest)
+                return Ticket{cell: address.u64(), generation: cells.issued}
+
+        # The computation TICKET names, or null where it was claimed before. The caller then
+        # owns it, and the ticket is spent.
+        def claim[Reply, Answer](ticket: Ticket) -> Effects::Resume[Reply, Answer]?:
+            can Global{Read,Write}:
+                # No cell issued since the last release has been given back, so it can be read.
+                return null if ticket.generation <= cells.released or ticket.generation > cells.issued
+                return null if cell_at[Reply, Answer](ticket.cell.uintptr()).generation != ticket.generation
+                rest: Effects::Resume[Reply, Answer]? = emptied(cell_at[Reply, Answer](ticket.cell.uintptr()))
+                vacated(ticket.cell.uintptr())
+                return move rest
+
+        # How many computations are parked.
+        def count() -> usize:
+            cells.parked can Global.Read
+
+    private:
+        linear struct Cell[Reply, Answer]:
+            # Nought while the cell is vacant.
+            generation: mutable u64
+            next_vacant: mutable uintptr
+            parked: mutable Effects::Resume[Reply, Answer]?
+
+        # Every instantiation of a cell has one layout: a continuation is a state and three
+        # functions whatever it replies.
+        def cell_bytes() -> usize:
+            size_of(Cell[Effects::NoReply, i64])
+
+        struct Cells:
+            first_vacant: mutable uintptr
+            parked: mutable usize
+            # The generation of the newest ticket, and of the newest when the cells last went
+            # back to the system.
+            issued: mutable u64
+            released: mutable u64
+
+        global mutable cells: Cells = zeroed
+
+        def cell_at[Reply, Answer](address: uintptr) -> mutable Cell[Reply, Answer]&:
+            trusted Unsafe.PointerCast:
+                return address.cast[mutable Cell[Reply, Answer]&]
+
+        def filled[Reply, Answer](cell: mutable Cell[Reply, Answer]&, generation: u64, rest: Effects::Resume[Reply, Answer]) -> void:
+            cell.generation <- generation
+            cell.parked <- move rest
+
+        # What CELL holds, which leaves it empty.
+        def emptied[Reply, Answer](cell: mutable Cell[Reply, Answer]&) -> Effects::Resume[Reply, Answer]?:
+            rest: Effects::Resume[Reply, Answer]? = move cell.parked
+            cell.parked <- null
+            cell.generation <- 0
+            move rest
+
+        # Takes back the emptied cell at ADDRESS, and gives every cell to the system when it was
+        # the last in use.
+        def vacated(address: uintptr) -> void:
+            can Global{Read,Write}:
+                cell_at[Effects::NoReply, i64](address).next_vacant <- cells.first_vacant
+                cells.first_vacant <- address
+                cells.parked <- cells.parked - 1
+                release_cells() if cells.parked == 0
+
+        def release_cells() -> void:
+            can Global{Read,Write}:
+                for _ in 0..<cells.issued - cells.released:
+                    vacant: uintptr = cells.first_vacant
+                    break if vacant == 0
+                    cells.first_vacant <- cell_at[Effects::NoReply, i64](vacant).next_vacant
+                    trusted Unsafe.RawExtern, Unsafe.PointerCast:
+                        free(vacant.cast[heap void&])
+                cells.released <- cells.issued
+
+        # The address of a cell that holds nothing: one given back, or a new one. Zero where
+        # there is no memory.
+        def vacant_cell() -> uintptr:
+            can Global{Read,Write}:
+                reused: uintptr = cells.first_vacant
+                if reused != 0:
+                    cells.first_vacant <- cell_at[Effects::NoReply, i64](reused).next_vacant
+                    return reused
+            trusted Unsafe.RawExtern, Unsafe.PointerCast:
+                memory: mutable heap void&? = malloc(cell_bytes())
+                if memory is block:
+                    cleared(block.cast[mutable u64&])
+                    return block.cast[uintptr]
+            0
+
+        def cleared(words: mutable u64&) -> void:
+            for word in 0..<cell_bytes() / 8 |words|:
+                words[word] <- 0

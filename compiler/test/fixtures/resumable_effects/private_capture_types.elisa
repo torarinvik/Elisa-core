@@ -1,0 +1,57 @@
+# A handler's captures may have types private to its module, while the helper it serves, and
+# the code that installs it, are in other modules.
+effect Ask:
+    def ask(output: i64) -> i64
+
+module Asking:
+    public:
+        def twice(output: i64) -> i64 can[Ask]:
+            Ask.ask(output) + Ask.ask(output)
+
+module Place:
+    private:
+        struct Loaded:
+            number: i64
+
+        struct Count:
+            asked: mutable i64
+
+        handler static Labelled(oracle: Loaded, others: darray[Loaded]&, count: mutable Count&) for Ask:
+            def ask(output: i64) -> i64:
+                labelled(oracle, others, count, output)
+
+        def labelled(oracle: Loaded, others: darray[Loaded]&, count: mutable Count&, output: i64) -> i64:
+            count.asked <- count.asked + 1
+            oracle.number + others[0].number + output
+
+        def answered(oracle: Loaded, others: darray[Loaded]&, count: mutable Count&) -> i64:
+            can Ask with Labelled(oracle, others, count):
+                return Asking::twice(1)
+
+    public:
+        struct Offset:
+            number: i64
+
+        handler static Shifted(offset: Offset&) for Ask:
+            def ask(output: i64) -> i64:
+                offset.number + output
+
+        def served() -> i64 can[Memory.Allocate, Abort.Panic]:
+            count: mutable Count = Count{asked: 0}
+            others: darray[Loaded] = [Loaded{number: 10}]
+            answer: i64 = answered(Loaded{number: 3}, others, &count)
+            answer + count.asked
+
+module Elsewhere:
+    public:
+        def installed() -> i64:
+            offset: Place::Offset = Place::Offset{number: 4}
+            can Ask with Place::Shifted(offset):
+                return Ask.ask(1) + Asking::twice(2)
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        # Twice 3 + 10 + 1, and two questions.
+        return 1 if Place::served() != 30
+        return 2 if Elsewhere::installed() != 17
+    0

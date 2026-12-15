@@ -26,7 +26,9 @@ def answered() -> i64:
 returns the installation's answer. For an operation that returns nothing the clause takes
 `Effects::Resume[void, Answer]` and calls `Effects::proceed(rest)`. `Effects::cancel(rest)`
 releases the computation: its deferred code and destructors run, innermost first.
-`std:generators.elisa` builds generators and two-way coroutines on this.
+`std:generators.elisa` builds generators and two-way coroutines on this,
+`std:scheduling.elisa` runs parked computations in turns, and `std:parking.elisa` keeps one
+under a ticket of two numbers, which foreign code can hold.
 
 ## Rules
 
@@ -35,8 +37,15 @@ releases the computation: its deferred code and destructors run, innermost first
   for a helper that can fail), outside any other installation.
 - Around a helper that can fail, a clause continues the computation only in tail position.
 - A continuation can outlive its installation through the answer, a capture or a global. The
-  captures, the helper's arguments and what its operations send may then hold no reference or
-  view, and the answer may own no region storage.
+  captures, the helper's arguments and what its operations send and reply may then hold no
+  reference or view. The captures may own no storage, such as an array, either: the helper's
+  arguments that do are copied for the computation.
+- A reply that owns storage is copied into the region where the computation reads it. An
+  operation's argument is copied where the answer, or storage that a capture borrows, may
+  keep it. A dict, a set or an enum that owns storage has no such copy and is refused.
+- An answer that owns storage belongs to whoever started or resumed the computation.
+- A clause may grow storage that a capture borrows only if every clause of the handler cancels
+  or resumes in tail position.
 - A capture is read again by every operation, so it must be a value that can be copied.
 - An operation replies with a plain value, not with an error.
 - Deferred code cannot perform an operation of a resumable handler.
@@ -55,9 +64,14 @@ cancellation. `backend/llvmnative/resumableeffects` then makes the helpers switc
 coroutines and replaces the placeholders, at every optimization level.
 
 A suspended computation lives in a delimiter, allocated on the heap once per installation and
-freed when the computation ends or is cancelled. The delimiter holds the captures, the result, the region of the
-computation and a fixed arena for helper frames; deeper chains spill to the heap. An answer
+freed when the computation ends or is cancelled. The delimiter holds the captures, the result,
+the region of the computation and a fixed arena for helper frames; deeper chains spill to the
+heap. An answer
 that owns region storage is built in the delimiter's region, which the caller's region adopts.
+
+A clause that only resumes in tail position or cancels returns to the driver's loop, which
+continues the computation, so a generator of any length runs in constant stack. A clause whose
+reply can hold a borrow, also inside a struct, or that defers code stays active instead.
 
 ## Relation to `@resumable`
 

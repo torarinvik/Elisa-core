@@ -1,0 +1,18 @@
+# A dict has no copy that the computation could read after its clause has ended.
+include "std:effects.elisa"
+
+effect Tell:
+    def told(sent: i64) -> dict[i64, i64]
+
+handler static Give() for Tell:
+    def told(sent: i64, rest: Effects::Resume[dict[i64, i64], i64]) -> i64:
+        reply: dict[i64, i64] = {sent: 2}
+        return Effects::resume(move rest, reply)
+
+def worked() -> i64 can[Tell, Memory.Allocate, Abort.Panic]:
+    got: dict[i64, i64] = Tell.told(1)
+    got.count.i64()
+
+def main() -> i64 can[Memory.Allocate, Abort.Panic]:
+    can Tell with Give():
+        return worked()

@@ -221,7 +221,9 @@ func (r *Result) specializePrivateFunction(fn *ast.FuncDecl, args []Type, option
 	// that context, symbolForFuncDecl can resolve the private bare name normally.
 	if symbol, ok := a.symbolForFuncDecl(fn); ok && symbol != nil {
 		if function, ok := symbol.Type.(*FuncType); ok && function != nil {
-			if split := strings.LastIndex(function.Name, "."); split >= 0 {
+			if handler := a.handlerOfClause(function.Name); handler != nil {
+				namespace = handler.Namespace
+			} else if split := strings.LastIndex(function.Name, "."); split >= 0 {
 				namespace = function.Name[:split]
 			}
 		}

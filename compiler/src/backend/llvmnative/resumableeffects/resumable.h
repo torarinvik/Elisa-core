@@ -29,6 +29,8 @@ enum class Role {
   Run,
   Capture,
   Argument,
+  Reads,   // the region a suspended operation is called in, where its reply goes
+  Answers, // makes the caller's region the one the installation answers in
   Reply,
   Result,
   Region,
@@ -135,6 +137,8 @@ private:
   void buildCancel(llvm::Function &F);
   bool buildCapture(llvm::Function &F);
   bool buildArgument(llvm::Function &F);
+  bool buildReads(llvm::Function &F);
+  bool buildAnswers(llvm::Function &F);
   bool buildResult(llvm::Function &F);
   void buildReply(llvm::Function &F);
   llvm::Value *stateDelimiter(llvm::IRBuilder<> &B, llvm::Function &F);

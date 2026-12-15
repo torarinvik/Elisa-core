@@ -1,8 +1,11 @@
 package semantic
 
 import (
-	"elisacore/src/ast"
+	"fmt"
 	"strconv"
+	"strings"
+
+	"elisacore/src/ast"
 )
 
 func (a *Analyzer) analyzeResolvedCallExpr(expr *ast.CallExpr, ft *FuncType, orderedArgs []ast.Expr) Type {
@@ -245,7 +248,7 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			}
 		}
 		if _, ok := regionBindings[name]; !ok {
-			a.errorf(expr.Pos(), "%s for call to %q", a.uninferredRegionParameterMessage(ft, name), ft.Name)
+			a.errorf(expr.Pos(), "%s", a.uninferredRegionMessage(ft, name))
 		}
 	}
 	a.checkRegionParamViewArgs(ft, orderedArgs, regionBindings)
@@ -517,6 +520,15 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 		resultType = callback
 	}
 	return resultType
+}
+
+func (a *Analyzer) uninferredRegionMessage(ft *FuncType, name string) string {
+	if handler := a.handlerOfClause(ft.Name); handler != nil && handler.Resumable {
+		if capture, ok := implicitParameterRegionOwner(name, ft.RegionParams, ft.InferredRegionParams); ok {
+			return fmt.Sprintf("a clause of this resumable installation, %q, grows storage that its capture %q borrows, but a clause that goes on after its resume is continued where the region of that storage is unknown; resume in tail position or cancel in every clause", strings.TrimPrefix(ft.Name, "__handler__"), capture)
+		}
+	}
+	return fmt.Sprintf("%s for call to %q", a.uninferredRegionParameterMessage(ft, name), ft.Name)
 }
 
 // uninferredRegionParameterMessage says which region a call left unbound, in the words

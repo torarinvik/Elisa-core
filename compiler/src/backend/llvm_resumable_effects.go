@@ -22,7 +22,7 @@ import (
 
 // loweredEffectRoles are the roles the native lowering acts on.
 var loweredEffectRoles = []string{
-	"resumable", "suspend", "begin", "run", "capture", "argument", "reply", "result", "region", "cancel", "undriven", "unused",
+	"resumable", "suspend", "begin", "run", "capture", "argument", "reads", "answers", "reply", "result", "region", "cancel", "undriven", "unused",
 }
 
 // suspendedFunctionRole marks a function that operations suspend.

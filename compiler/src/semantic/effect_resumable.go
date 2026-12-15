@@ -92,6 +92,17 @@ func typeNamesResume(typ ast.TypeExpr) (*ast.GenericType, bool) {
 	return generic, generic.Name == "Resume" || strings.HasSuffix(generic.Name, ".Resume")
 }
 
+// ResumeTypeArgs gives `Resume[void, Answer]`, wherever it is written, its meaning
+// `Resume[NoReply, Answer]`. lookup finds a type by its qualified name.
+func ResumeTypeArgs(name string, args []Type, lookup func(string) (Type, bool)) []Type {
+	if name == "Effects.Resume" && len(args) == 2 && isVoidType(args[0]) {
+		if noReply, ok := lookup("Effects.NoReply"); ok {
+			return []Type{noReply, args[1]}
+		}
+	}
+	return args
+}
+
 func clauseContinuation(fn *ast.FuncDecl) (*ast.GenericType, bool) {
 	if fn == nil || len(fn.Params) == 0 {
 		return nil, false
@@ -102,7 +113,15 @@ func clauseContinuation(fn *ast.FuncDecl) (*ast.GenericType, bool) {
 // lowerResumableClauses prepares the clauses that take a continuation. An operation
 // that returns nothing is continued with an `Effects::NoReply`, and a clause that
 // continues the computation in tail position leaves that to the installation's driver.
-func lowerResumableClauses(handler *EffectHandler) {
+func (a *Analyzer) lowerResumableHandlers() {
+	for _, handler := range a.effectHandlers {
+		a.withResolutionContext(handler.Namespace, handler.Usings, func() {
+			a.withGenericParams(handler.Decl.GenericParams, nil, func() { a.lowerResumableClauses(handler) })
+		})
+	}
+}
+
+func (a *Analyzer) lowerResumableClauses(handler *EffectHandler) {
 	for _, member := range handler.Decl.Members {
 		fn, ok := member.(*ast.FuncDecl)
 		if !ok {
@@ -122,7 +141,7 @@ func lowerResumableClauses(handler *EffectHandler) {
 			fn.Params = slices.Clone(fn.Params)
 			fn.Params[len(fn.Params)-1].Type = &replaced
 		}
-		if !clauseResumesFromDriverLoop(fn) {
+		if !a.clauseResumesFromDriverLoop(fn) {
 			fn.Annotations = append(slices.Clone(fn.Annotations), effectRole(fn.Pos(), effectRoleClause))
 			continue
 		}
@@ -142,14 +161,17 @@ func lowerResumableClauses(handler *EffectHandler) {
 // instead returns `Answer?`. Its tail resumes become `Effects::tail_resume` and
 // `Effects::tail_proceed`, which only deliver the reply and answer null, and the driver
 // continues the rest in a loop. The clause's own storage is released before the rest
-// runs, so a clause keeps nested resumption when its reply borrows or when deferred code
-// or an `ensure` must see the rest finish.
-func clauseResumesFromDriverLoop(fn *ast.FuncDecl) bool {
+// runs, so a clause keeps nested resumption when its reply can hold a borrow or when
+// deferred code or an `ensure` must see the rest finish.
+func (a *Analyzer) clauseResumesFromDriverLoop(fn *ast.FuncDecl) bool {
 	continuation, ok := clauseContinuation(fn)
-	if !ok || handlerReturnIsVoid(fn.ReturnType) || typeBorrows(continuation.Args[0]) || len(fn.EnsureValues) != 0 {
+	if !ok || handlerReturnIsVoid(fn.ReturnType) || len(fn.EnsureValues) != 0 {
 		return false
 	}
-	waits := false
+	suppressed := a.suppressDiagnostics
+	a.suppressDiagnostics = true // The clause's own analysis reports a type that does not resolve.
+	waits := a.holds(a.resolveType(continuation.Args[0]), heldBorrow)
+	a.suppressDiagnostics = suppressed
 	walkSyntax(reflect.ValueOf(fn.Body), func(node any) {
 		switch node.(type) {
 		case *ast.DeferStmt:
@@ -179,20 +201,43 @@ func continuingCallee(node any) *ast.Ident {
 	return nil
 }
 
-// clauseContinuesOutsideTail reports a clause that may run the rest of the computation
-// from inside itself rather than from the driver.
-func clauseContinuesOutsideTail(fn *ast.FuncDecl) bool {
+// clauseContinuesElsewhere reports a clause that may have the rest of the computation
+// continued outside the driver's loop: from inside itself, or later by whoever it gave the
+// continuation to.
+func clauseContinuesElsewhere(fn *ast.FuncDecl) bool {
 	if _, resumable := clauseContinuation(fn); !resumable {
 		return false
 	}
 	if !slices.Contains(EffectRole(fn), clauseResumesFromDriver) {
 		return true
 	}
-	outside := false
+	rest, uses, ended := fn.Params[len(fn.Params)-1].Name, 0, 0
 	walkSyntax(reflect.ValueOf(fn.Body), func(node any) {
-		outside = outside || continuingCallee(node) != nil
+		switch n := node.(type) {
+		case *ast.Ident:
+			if n.Name == rest {
+				uses++
+			}
+		case *ast.CallExpr:
+			callee, named := n.Func.(*ast.Ident)
+			if named && len(n.Args) != 0 && slices.Contains(endingCallees, callee.Name) && movesNamed(n.Args[0], rest) {
+				ended++
+			}
+		}
 	})
-	return outside
+	return uses != ended
+}
+
+// endingCallees use up a continuation without running it.
+var endingCallees = []string{"Effects.tail_resume", "Effects.tail_proceed", "Effects.cancel"}
+
+func movesNamed(argument ast.Expr, name string) bool {
+	moved, ok := explicitMoveOperand(argument)
+	if !ok {
+		return false
+	}
+	ident, ok := moved.(*ast.Ident)
+	return ok && ident.Name == name
 }
 
 // typeBorrows reports a reference, a view or a string view.
@@ -285,6 +330,16 @@ func (a *Analyzer) handlerCaptureParams(handler *EffectHandler, effect abstractE
 	return params
 }
 
+// resumableCaptureParams are the parameters that the arguments of an installation of a
+// resumable handler are for. It is nil for other handlers.
+func (a *Analyzer) resumableCaptureParams(node *ast.CanStmt) []ast.ParamDecl {
+	handler, _, ok := a.lookupVisibleEffectHandler(node.HandlerName)
+	if !ok || !handler.Resumable {
+		return nil
+	}
+	return a.handlerCaptureParams(handler, a.installedEffect(node.Permissions, handler))
+}
+
 // installedCall finds the helper call of `return helper(arguments)`, which may be
 // `return try helper(arguments)` and may carry a permission grant.
 func installedCall(body []ast.Stmt) *ast.CallExpr {
@@ -341,8 +396,8 @@ func (a *Analyzer) rewriteResumableInstallation(plan *effectHelperPlan, node *as
 		a.rewriteEffectTree(plan, reflect.ValueOf(node.Body), context)
 	}
 	generator := resumableGenerator{analyzer: a, plan: plan, installation: installation}
-	generator.operations()
 	if helper == nil {
+		generator.operations()
 		if len(a.diagnostics) == failures {
 			a.refuseInstallationShape(node, handler)
 		}

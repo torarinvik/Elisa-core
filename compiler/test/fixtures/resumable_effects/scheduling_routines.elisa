@@ -1,0 +1,19 @@
+# Routines take turns; round_robin answers their values in the order they finished.
+include "std:scheduling.elisa"
+
+def countdown(name: i64, turns: i64) -> Scheduling::Routine[i64] can[Scheduling::Cooperate[i64]]:
+    for turn in 0..<turns:
+        Scheduling::Cooperate[i64].pause()
+    Scheduling::finished(name)
+
+def started(name: i64, turns: i64) -> Scheduling::Routine[i64]:
+    can Scheduling::Cooperate[i64] with Scheduling::Park():
+        return countdown(name, turns)
+
+def main() -> i64:
+    tasks: mutable darray[Scheduling::Routine[i64]] = []
+    tasks.push(started(1, 3))
+    tasks.push(started(2, 1))
+    tasks.push(started(3, 2))
+    order: darray[i64] = Scheduling::round_robin(move tasks)
+    order[0] * 100 + order[1] * 10 + order[2] - 231

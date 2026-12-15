@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"elisacore/src/ast"
-	"elisacore/src/lexer"
 )
 
 // A continuation keeps what its computation was given until it is resumed or cancelled.
@@ -14,59 +13,53 @@ import (
 // a capture reaches, or through a global. Where one of those can hold a continuation,
 // nothing it keeps may be borrowed.
 
-// checkedInstallation is what is checked of an installation once drop types and regions
-// are known.
+// checkedInstallation is what is checked of an installation once drop types are known.
 type checkedInstallation struct {
 	handler  *EffectHandler
-	root     *ast.FuncDecl
 	captures []Type
-	escapes  bool
-	position lexer.Pos
 }
 
 func (a *Analyzer) checkResumableInstallations() {
 	for _, installation := range a.installations {
-		name := installation.handler.Decl.HandlerName
-		if installation.escapes && functionTypeIsRegionPolymorphic(a.funcTypeForRegionPoly(installation.root)) {
-			a.errorf(installation.position, "resumable handler %q answers a value allocated in the region of its installation, and its continuation can outlive the installation through its answer, a capture or a global; answer a value that owns no region storage", name)
-		}
 		for i, capture := range installation.captures {
 			if a.containsTrackedProtocolCarrierValues(capture, map[string]bool{}) || DropHookSymbol(capture) != "" {
-				a.errorf(installation.handler.Decl.HandlerParams[i].Position, "resumable handler %q captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied", name)
+				a.errorf(installation.handler.Decl.HandlerParams[i].Position, "resumable handler %q captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied", installation.handler.Decl.HandlerName)
 			}
 		}
 	}
 }
 
-// refuseEscapingBorrows looks at an installation's captures and at what else its
-// continuation holds: the helper's arguments and what its operations send.
-func (g *resumableGenerator) refuseEscapingBorrows(captures, held []ast.ParamDecl, answer ast.TypeExpr, root *ast.FuncDecl) {
+// mayEscape reports whether a continuation of the installation can outlive it.
+func (g *resumableGenerator) mayEscape(captures []Type, answer Type) bool {
+	a := g.analyzer
+	return handlerWritesGlobals(g.installation.handler) || a.holds(answer, heldContinuation) ||
+		slices.ContainsFunc(captures, func(capture Type) bool { return a.holds(capture, heldContinuation) })
+}
+
+// refuseEscapingValues looks at what a continuation that can outlive its installation
+// keeps: the captures, the helper's arguments and what the operations exchange. None may
+// borrow. The captures may not own storage either, since nothing copies them.
+func (g *resumableGenerator) refuseEscapingValues(captures []Type, held []ast.ParamDecl) {
 	a, handler := g.analyzer, g.installation.handler
-	holds := func(typ ast.TypeExpr, wanted heldValue) bool {
-		return typeReaches(a.resolveType(typ), wanted, map[Type]bool{})
-	}
-	checked := checkedInstallation{handler: handler, root: root, position: g.installation.position}
-	checked.escapes = handlerWritesGlobals(handler) || holds(answer, heldContinuation)
-	for _, capture := range captures {
-		checked.captures = append(checked.captures, a.resolveType(capture.Type))
-		checked.escapes = checked.escapes || holds(capture.Type, heldContinuation)
-	}
-	a.installations = append(a.installations, checked)
-	if !checked.escapes {
-		return
+	refuseCapture := func(i int, reason string) {
+		if g.plan.refusedCaptures == nil {
+			g.plan.refusedCaptures = map[*EffectHandler]bool{}
+		}
+		if !g.plan.refusedCaptures[handler] {
+			g.plan.refusedCaptures[handler] = true
+			a.errorf(handler.Decl.HandlerParams[i].Position, reason, handler.Decl.HandlerName)
+		}
 	}
 	for i, capture := range captures {
-		if holds(capture.Type, heldBorrow) && !g.plan.refusedCaptures[handler] {
-			if g.plan.refusedCaptures == nil {
-				g.plan.refusedCaptures = map[*EffectHandler]bool{}
-			}
-			g.plan.refusedCaptures[handler] = true
-			a.errorf(handler.Decl.HandlerParams[i].Position, "resumable handler %q captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only", handler.Decl.HandlerName)
+		if a.holds(capture, heldBorrow) {
+			refuseCapture(i, "resumable handler %q captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only")
+		} else if a.holds(capture, heldStorage) {
+			refuseCapture(i, "resumable handler %q captures a value that owns storage, such as an array, and its continuation can outlive the installation and that storage through its answer, a capture or a global; pass the value to the helper or send it with an operation, which copy it")
 		}
 	}
 	var refused []string
 	for _, value := range held {
-		if holds(value.Type, heldBorrow) && !slices.Contains(refused, value.Name) {
+		if a.holds(a.resolveType(value.Type), heldBorrow) && !slices.Contains(refused, value.Name) {
 			refused = append(refused, value.Name)
 			a.errorf(g.installation.position, "%q in this resumable installation is or holds a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; pass values only", value.Name)
 		}
@@ -102,32 +95,42 @@ type heldValue int
 const (
 	heldContinuation heldValue = iota // an `Effects::Resume`
 	heldBorrow                        // a reference, a view or a string view
+	heldStorage                       // a container of its own
+	heldUncopied                      // a container of its own that `clone` has no copy of
 )
 
-// typeReaches reports whether a value of typ is or can hold a wanted one. visited keeps
-// the search of a recursive type finite.
-func typeReaches(typ Type, wanted heldValue, visited map[Type]bool) bool {
-	if typ == nil || visited[typ] {
+// holds reports whether a value of typ is or can hold a wanted one.
+func (a *Analyzer) holds(typ Type, wanted heldValue) bool {
+	return a.typeReaches(typ, wanted, map[string]bool{})
+}
+
+// typeReaches is holds for a part of a type. visited keeps the search of a recursive type
+// finite.
+func (a *Analyzer) typeReaches(typ Type, wanted heldValue, visited map[string]bool) bool {
+	if typ == nil || visited[typ.String()] {
 		return false
 	}
-	visited[typ] = true
+	visited[typ.String()] = true
 	any := func(types ...Type) bool {
-		return slices.ContainsFunc(types, func(typ Type) bool { return typeReaches(typ, wanted, visited) })
+		return slices.ContainsFunc(types, func(typ Type) bool { return a.typeReaches(typ, wanted, visited) })
 	}
 	switch n := typ.(type) {
-	case *GenericInstanceType:
-		return any(n.Args...) || any(n.Base)
-	case *StructType:
-		if n.Name == "Effects.Resume" || strings.HasSuffix(n.Name, ".Effects.Resume") {
+	case *AggregateStateType:
+		return any(n.Base)
+	case *GenericInstanceType, *StructType:
+		if a.isContinuationType(typ) {
 			return wanted == heldContinuation
 		}
-		for _, field := range n.Fields {
-			if any(field.Type) {
+		for _, field := range a.storedFields(typ) {
+			if any(field) {
 				return true
 			}
 		}
 		return false
 	case *EnumType:
+		if wanted == heldUncopied {
+			return a.holds(typ, heldStorage)
+		}
 		return slices.ContainsFunc(n.Variants, func(variant *EnumVariant) bool { return any(variant.Payload...) })
 	case *TupleType:
 		return slices.ContainsFunc(n.Fields, func(field TupleField) bool { return any(field.Type) })
@@ -136,19 +139,27 @@ func typeReaches(typ Type, wanted heldValue, visited map[Type]bool) bool {
 	case *ErrorUnionType:
 		return any(n.Value)
 	case *RefType:
-		return wanted == heldBorrow || any(n.Elem)
+		return wanted == heldBorrow || wanted == heldContinuation && any(n.Elem)
 	case *ViewType:
-		return wanted == heldBorrow || any(n.Elem)
+		return wanted == heldBorrow || wanted == heldContinuation && any(n.Elem)
 	case *SViewType:
 		return wanted == heldBorrow
 	case *ArrayType:
 		return any(n.Elem)
 	case *DArrayType:
-		return any(n.Elem)
+		return wanted == heldStorage || any(n.Elem)
 	case *DictType:
-		return any(n.Key, n.Value)
+		return wanted == heldStorage || wanted == heldUncopied || any(n.Key, n.Value)
 	case *SetType:
-		return any(n.Elem)
+		return wanted == heldStorage || wanted == heldUncopied || any(n.Elem)
 	}
 	return false
+}
+
+func (a *Analyzer) isContinuationType(typ Type) bool {
+	if instance, ok := typ.(*GenericInstanceType); ok {
+		typ = instance.Base
+	}
+	base, ok := typ.(*StructType)
+	return ok && (base.Name == "Effects.Resume" || strings.HasSuffix(base.Name, ".Effects.Resume"))
 }

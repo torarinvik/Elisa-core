@@ -226,6 +226,7 @@ func (s *functionState) resolveTypeExpr(expr ast.TypeExpr) (semantic.Type, error
 				}
 				args = append(args, resolved)
 			}
+			args = semantic.ResumeTypeArgs(lookupName, args, s.g.lookupNamedType)
 			return semantic.DefaultAggregateStateType(&semantic.GenericInstanceType{Name: lookupName, Base: base, Args: args, Region: substituteRegionName(n.Region, s.typeMap)}), nil
 		}
 		if _, ok := base.(*semantic.OpaqueType); ok && len(n.Args) != 0 {

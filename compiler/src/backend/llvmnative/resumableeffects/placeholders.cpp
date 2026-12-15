@@ -201,6 +201,32 @@ bool Lowering::buildArgument(Function &F) {
   return true;
 }
 
+// `reads(state) -> region` of the suspended operation
+bool Lowering::buildReads(Function &F) {
+  Function *Suspend = factFunction(F, "suspend");
+  if (!Suspend)
+    return refuse(F.getName() + " belongs to no operation");
+  Signature Operation(*Suspend);
+  std::optional<unsigned> Region = Operation.regionParameter();
+  if (!Region)
+    return refuse(Suspend->getName() + " is told no region for its reply");
+  IRBuilder<> B(restart(F));
+  Value *Record = loadHeader(B, stateDelimiter(B, F), Arguments);
+  returnField(B, F, B.CreateStructGEP(recordType(*Suspend), Record, *Region - Operation.firstParameter()));
+  return true;
+}
+
+// `answers(state, region)`
+bool Lowering::buildAnswers(Function &F) {
+  std::optional<unsigned> Region = Signature(F).regionParameter();
+  if (!Region)
+    return refuse(F.getName() + " is told no region");
+  IRBuilder<> B(restart(F));
+  storeHeader(B, stateDelimiter(B, F), Answers, F.getArg(*Region));
+  B.CreateRetVoid();
+  return true;
+}
+
 // `result(state, [region]) -> Answer`: the root's value. Its region joins the caller's, and
 // the delimiter is freed.
 bool Lowering::buildResult(Function &F) {
@@ -243,6 +269,10 @@ bool Lowering::buildPlaceholder(Function &F, Role FunctionRole) {
     return buildCapture(F);
   case Role::Argument:
     return buildArgument(F);
+  case Role::Reads:
+    return buildReads(F);
+  case Role::Answers:
+    return buildAnswers(F);
   case Role::Reply:
     buildReply(F);
     return true;

@@ -24,6 +24,8 @@ Role roleOf(const Function &F) {
       .Case("run", Role::Run)
       .Case("capture", Role::Capture)
       .Case("argument", Role::Argument)
+      .Case("reads", Role::Reads)
+      .Case("answers", Role::Answers)
       .Case("reply", Role::Reply)
       .Case("result", Role::Result)
       .Case("region", Role::Region)

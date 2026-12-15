@@ -1,4 +1,5 @@
-# The answer lives in the region of the installation, which the parked rest outlives.
+# The parked rest outlives its installation, so its last answer is built in the region of
+# whoever resumes it. main returns 0.
 include "std:effects.elisa"
 
 effect Yield:
@@ -20,10 +21,18 @@ def start() -> Step:
     can Yield with Park():
         return produce()
 
+def summed(step: Step) -> i64:
+    noise: darray[i64] = [0 for _ in 0..<3000]
+    match step:
+        Step.Paused(value, rest):
+            Effects::cancel(move rest)
+            return -value
+        Step.Done(values):
+            return values[0] + values[1] + noise[9]
+
 def main() -> i64:
     match start():
         Step.Paused(value, rest):
-            Effects::cancel(move rest)
-            return value - 1
+            return summed(Effects::resume(move rest, value + 6)) - 14
         Step.Done(values):
             return values.count.i64()

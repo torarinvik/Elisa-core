@@ -1,0 +1,66 @@
+# Parked computations are continued by ticket, each ticket once: a spent or stale one is
+# refused, also after its cell was reused or given back. A million rounds keep no memory.
+include "std:parking.elisa"
+
+struct Question:
+    kind: i64
+    number: i64
+
+effect Ask:
+    def ask(question: Question) -> i64
+
+linear struct Turn:
+    question: Question
+    rest: Effects::Resume[i64, Turn]?
+
+handler static Wait() for Ask:
+    def ask(question: Question, rest: Effects::Resume[i64, Turn]) -> Turn:
+        Turn{question: question, rest: move rest}
+
+struct Asked:
+    number: i64
+    ticket: Parking::Ticket?
+
+def worker(size: i64) -> Turn can[Ask]:
+    first: i64 = Ask.ask(Question{kind: 1, number: size})
+    second: i64 = Ask.ask(Question{kind: 2, number: first + 1})
+    Turn{question: Question{kind: 0, number: first + second}, rest: null}
+
+def begun(size: i64) -> Turn:
+    can Ask with Wait():
+        return worker(size)
+
+def parked(turn: Turn) -> Asked:
+    number: i64 = turn.question.number
+    rest: Effects::Resume[i64, Turn]? = move turn.rest
+    if move rest is continuation:
+        ticket: Parking::Ticket? = Parking::park(move continuation) can Global{Read,Write}
+        return Asked{number: number, ticket: ticket}
+    Asked{number: number, ticket: null}
+
+def resumed(asked: Asked, reply: i64) -> Asked:
+    if asked.ticket is ticket:
+        rest: Effects::Resume[i64, Turn]? = Parking::claim[i64, Turn](ticket) can Global{Read,Write}
+        if move rest is continuation:
+            return parked(Effects::resume(move continuation, reply)) can Global{Read,Write}
+    Asked{number: -1, ticket: null}
+
+def checked() -> i64 can[Global{Read,Write}]:
+    can Global{Read,Write}:
+        left: Asked = parked(begun(5))
+        right: Asked = parked(begun(50))
+        next: Asked = resumed(left, 6)
+        return 1 if left.number != 5 or next.number != 7
+        other: Asked = resumed(right, 51)
+        return 2 if resumed(left, 6).number != -1
+        return 3 if resumed(next, 8).number != 14
+        return 4 if resumed(other, 53).number != 104
+        return 5 if resumed(next, 8).number != -1
+        for turn in 0..<1000000:
+            asked: Asked = resumed(resumed(parked(begun(turn)), 1), 2)
+            return 6 if asked.number != 3
+        return 7 if Parking::count() != 0
+        return 0
+
+def main() -> i64:
+    checked() can Global{Read,Write}

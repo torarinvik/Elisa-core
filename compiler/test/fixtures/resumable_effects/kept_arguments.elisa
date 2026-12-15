@@ -1,0 +1,61 @@
+# A continuation that leaves its installation keeps its own copy of the arguments its helper
+# was called with: the function that built them has returned by the time it is resumed.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(output: i64) -> i64
+
+struct Item:
+    value: darray[u8]
+    inputs: darray[darray[u8]]
+
+struct Job:
+    visited: darray[Item]
+    plain: darray[i64]
+
+linear struct Progress:
+    total: i64
+    rest: Effects::Resume[i64, Progress]?
+
+handler static Suspended() for Ask:
+    def ask(output: i64, rest: Effects::Resume[i64, Progress]) -> Progress:
+        Progress{total: output, rest: move rest}
+
+def worked(task: Job) -> Progress can[Ask, Memory.Allocate, Abort.Panic]:
+    total: i64 =
+        for item in task.visited |total: i64 = task.plain[0]| -> total:
+            total <- total + Ask.ask(total) + item.value[0].i64() + item.inputs[0][1].i64()
+    Progress{total: total, rest: null}
+
+def suspended(task: Job) -> Progress can[Memory.Allocate, Abort.Panic]:
+    can Ask with Suspended():
+        return worked(task)
+
+def built(fail: bool) -> Job error[PackedError] can[Memory.Allocate, Abort.Panic]:
+    raise PackedError.Malformed if fail
+    Job{visited: [Item{value: [(5 + index).u8()], inputs: [[1, 2 + index.u8()]]} for index in 0..<3], plain: [7, 8]}
+
+error PackedError:
+    Malformed
+
+def begun(fail: bool) -> Progress can[Memory.Allocate, Abort.Panic]:
+    catch built(fail):
+        task:
+            suspended(task)
+        PackedError.Malformed:
+            Progress{total: -1, rest: null}
+
+def finished(progress: Progress) -> i64 can[Memory.Allocate, Abort.Panic]:
+    total: i64 = progress.total
+    if move progress.rest is rest:
+        noise: darray[i64] = [index.i64() * 77 for index in 0..<500]
+        finished(Effects::resume(move rest, noise[1] - 76))
+    else:
+        total
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        # 7, and each item 5 + i, 2 + i and an answer of 1: 7 + 8 + 10 + 12.
+        total: i64 = finished(begun(false))
+        return 1 if total != 37
+    0

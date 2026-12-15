@@ -293,6 +293,7 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 		a.assignHierarchyEnumTags(generatedScopedDecls)
 		a.inheritHierarchyCommonFields(generatedScopedDecls)
 	}
+	a.lowerResumableHandlers()
 	// Resolve static helper calls before inference so generated bodies receive
 	// ordinary ownership, region and permission checking.
 	if specialized, decls := a.specializeEffectHelpers(activeFile, activeDecls); specialized != nil {

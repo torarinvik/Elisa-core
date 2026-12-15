@@ -66,7 +66,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 			}
 			return t
 		}
-		if t, canonical, ok := a.lookupVisibleType(n.Name); ok {
+		if t, canonical, ok := a.lookupTypeAt(n.Position, n.Name); ok {
 			// Record the resolved canonical (possibly namespace/using/import-qualified)
 			// name so the backend and interpreter consume the analyzer's resolution
 			// instead of re-resolving the bare name without namespace context.
@@ -282,7 +282,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		args := make([]Type, 0, len(n.Args))
 		surfaceName := n.Name
 		lookupName := n.Name
-		base, canonical, ok := a.lookupVisibleType(lookupName)
+		base, canonical, ok := a.lookupTypeAt(n.Position, lookupName)
 		if !ok {
 			if a.rejectRefineAliasAsOrdinaryType(n.Pos(), lookupName) {
 				return invalidType
@@ -327,6 +327,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 			for i, arg := range n.Args {
 				args = append(args, a.resolveGenericArgForParam(arg, params[i]))
 			}
+			args = ResumeTypeArgs(lookupName, args, func(name string) (Type, bool) { typ, ok := a.namedTypes[name]; return typ, ok })
 			if (base.Name == "atomic" || base.Name == "AtomicSlot") && len(args) == 1 {
 				if !a.typeStructurallyAtomicSafe(args[0], map[string]bool{}) {
 					a.errorf(n.Pos(), "atomic payload type must satisfy atomic_safe(T), got %s", args[0])

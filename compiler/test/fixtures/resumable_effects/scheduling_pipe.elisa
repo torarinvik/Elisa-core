@@ -1,0 +1,62 @@
+# A pipe delivers every item in order, holds the producer back at its capacity, and cancels
+# an endless producer once the consumer has finished.
+include "std:scheduling.elisa"
+
+struct Tally:
+    produced: mutable i64
+    received: mutable i64
+    widest: mutable i64
+    closed: mutable i64
+
+# A parked routine may not keep a reference, so the tally, which outlives both routines, is
+# passed as an address and read through a trusted cast.
+def tally_at(address: uintptr) -> mutable Tally&:
+    trusted Unsafe.PointerCast:
+        return address.cast[mutable Tally&]
+
+def address_of(tally: mutable Tally&) -> uintptr:
+    trusted Unsafe.PointerCast:
+        return tally.cast[uintptr]
+
+def numbers(limit: i64, address: uintptr) -> Scheduling::Producer[i64] can[Scheduling::Send[i64]]:
+    tally: mutable Tally& = tally_at(address)
+    defer block:
+        tally.closed <- tally.closed + 1
+    for number in 0..<limit:
+        tally.produced <- tally.produced + 1
+        tally.widest <- tally.produced - tally.received if tally.produced - tally.received > tally.widest
+        Scheduling::Send[i64].send(number)
+    Scheduling::exhausted[i64]()
+
+def total(most: i64, address: uintptr) -> Scheduling::Consumer[i64, i64] can[Scheduling::Receive[i64, i64]]:
+    tally: mutable Tally& = tally_at(address)
+    sum: mutable i64 = 0
+    while tally.received < most:
+        item: i64? = Scheduling::Receive[i64, i64].receive()
+        if item is number:
+            tally.received <- tally.received + 1
+            sum <- sum + number
+        else:
+            return Scheduling::consumed[i64, i64](sum)
+    Scheduling::consumed[i64, i64](sum)
+
+def producing(limit: i64, address: uintptr) -> Scheduling::Producer[i64]:
+    can Scheduling::Send[i64] with Scheduling::Offer():
+        return numbers(limit, address)
+
+def consuming(most: i64, address: uintptr) -> Scheduling::Consumer[i64, i64]:
+    can Scheduling::Receive[i64, i64] with Scheduling::Await():
+        return total(most, address)
+
+def main() -> i64:
+    tally: mutable Tally = Tally{produced: 0, received: 0, widest: 0, closed: 0}
+    shared: uintptr = address_of(&tally)
+    all: i64 = Scheduling::piped(producing(100, shared), consuming(1000, shared), 4)
+    return 1 if all != 4950 or tally.produced != 100 or tally.received != 100
+    return 2 if tally.widest > 5 or tally.closed != 1
+    tally.produced <- 0
+    tally.received <- 0
+    some: i64 = Scheduling::piped(producing(1000000000, shared), consuming(10, shared), 4)
+    return 3 if some != 45 or tally.produced > 15
+    return 4 if tally.closed != 2
+    0

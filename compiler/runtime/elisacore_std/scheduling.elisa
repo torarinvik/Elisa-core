@@ -1,0 +1,160 @@
+# Cooperative routines on one thread, built on resumable effect handlers.
+#
+# A routine is ordinary code that gives way to the others by performing an effect. Its handler
+# parks it: the suspended computation becomes a linear value that the scheduler owns, so a
+# routine is continued or cancelled exactly once and nothing runs between its turns. There are
+# no threads, stacks or hidden runtime here; a parked routine is its frames and nothing else.
+include "./effects.elisa"
+
+module Scheduling:
+    public:
+        # Performed by a routine that finishes with a FINAL value, to let the other routines run.
+        effect Cooperate[Final]:
+            def pause() -> void
+
+        # A routine between two turns: it finished with a value or is parked where it paused.
+        linear struct Routine[Final]:
+            private:
+                finished: Final?
+                parked: Effects::Resume[void, Routine[Final]]?
+
+        # What a routine returns when it is done.
+        def finished[Final](value: Final) -> Routine[Final]:
+            Routine[Final]{finished: value, parked: null}
+
+        handler static Park[Final]() for Cooperate[Final]:
+            def pause(rest: Effects::Resume[void, Routine[Final]]) -> Routine[Final]:
+                Routine[Final]{finished: null, parked: move rest}
+
+        # Runs the routines in turns, each up to its next pause, until all have finished. Their
+        # values are in the order in which they finished.
+        def round_robin[Final](routines: darray[Routine[Final]]) -> darray[Final]:
+            values: mutable darray[Final] = []
+            waiting: mutable darray[Routine[Final]] = move routines
+            while waiting.count > 0:
+                waiting <- one_round(move waiting, &values)
+            abandon(move waiting)
+            values
+
+        # Cancels the routines that have not finished: each runs its pending destructors and
+        # deferred actions and releases its frames.
+        def abandon[Final](routines: darray[Routine[Final]]) -> void:
+            for routine in move routines:
+                parked: Effects::Resume[void, Routine[Final]]? = move routine.parked
+                if move parked is rest:
+                    Effects::cancel(move rest)
+
+        # Performed by the producing end of a pipe.
+        effect Send[Item]:
+            def send(item: Item) -> void
+
+        # Performed by the consuming end of a pipe that finishes with a FINAL value. The
+        # answer is null once the producer has finished and every item was received.
+        effect Receive[Item, Final]:
+            def receive() -> Item?
+
+        # A producer between two turns: it offers an item and waits until the pipe takes it,
+        # or has no more.
+        linear struct Producer[Item]:
+            private:
+                offered: Item?
+                parked: Effects::Resume[void, Producer[Item]]?
+
+        # A consumer between two turns: it finished with a value or waits for an item.
+        linear struct Consumer[Item, Final]:
+            private:
+                finished: Final?
+                parked: Effects::Resume[Item?, Consumer[Item, Final]]?
+
+        # What a producer returns when it has no more items.
+        def exhausted[Item]() -> Producer[Item]:
+            Producer[Item]{offered: null, parked: null}
+
+        # What a consumer returns when it is done.
+        def consumed[Item, Final](value: Final) -> Consumer[Item, Final]:
+            Consumer[Item, Final]{finished: value, parked: null}
+
+        handler static Offer[Item]() for Send[Item]:
+            def send(item: Item, rest: Effects::Resume[void, Producer[Item]]) -> Producer[Item]:
+                Producer[Item]{offered: item, parked: move rest}
+
+        handler static Await[Item, Final]() for Receive[Item, Final]:
+            def receive(rest: Effects::Resume[Item?, Consumer[Item, Final]]) -> Consumer[Item, Final]:
+                Consumer[Item, Final]{finished: null, parked: move rest}
+
+        # Runs a producer and a consumer joined by a queue of at most CAPACITY items, until the
+        # consumer finishes, and returns its value. The producer runs only while the queue has
+        # room and the consumer only while it has an item or the producer is exhausted, so a
+        # fast producer waits instead of filling memory. A consumer that finishes early
+        # cancels the producer.
+        def piped[Item, Final](producer: Producer[Item], consumer: Consumer[Item, Final], capacity: usize) -> Final can[Abort.Panic]:
+            requires capacity > 0
+            queue: mutable darray[Item] = []
+            source: mutable Producer[Item] = move producer
+            sink: mutable Consumer[Item, Final] = move consumer
+            while sink.finished == null |source, sink, queue|:
+                queue.clear()
+                source <- filled(move source, &queue, capacity)
+                sink <- drained(move sink, &queue)
+            answer: Final? = sink.finished
+            stop(move source)
+            release(move sink)
+            if answer is value:
+                return value
+            panic("a pipe ends when its consumer has finished")
+
+    private:
+        # Gives each routine one turn. The values of finished routines go to VALUES; the answer
+        # holds the others.
+        def one_round[Final](routines: darray[Routine[Final]], values: mutable darray[Final]&) -> darray[Routine[Final]]:
+            waiting: mutable darray[Routine[Final]] = []
+            for routine in move routines:
+                value: Final? = routine.finished
+                parked: Effects::Resume[void, Routine[Final]]? = move routine.parked
+                if value is final:
+                    values.push(final)
+                if move parked is rest:
+                    waiting.push(Effects::proceed(move rest))
+            move waiting
+
+        # Takes the offered items of PRODUCER into QUEUE while it has room for them.
+        def filled[Item](producer: Producer[Item], queue: mutable darray[Item]&, capacity: usize) -> Producer[Item]:
+            source: mutable Producer[Item] = move producer
+            while source.offered != null and queue.count < capacity |source, queue|:
+                source <- accepted(move source, queue)
+            move source
+
+        # Takes the offered item of PRODUCER into QUEUE and runs it to its next offer.
+        def accepted[Item](producer: Producer[Item], queue: mutable darray[Item]&) -> Producer[Item]:
+            offered: Item? = producer.offered
+            parked: Effects::Resume[void, Producer[Item]]? = move producer.parked
+            if offered is item:
+                queue.push(item)
+            if move parked is rest:
+                return Effects::proceed(move rest)
+            exhausted()
+
+        # Hands CONSUMER the items of QUEUE in order, or the end where there are none.
+        def drained[Item, Final](consumer: Consumer[Item, Final], queue: darray[Item]&) -> Consumer[Item, Final]:
+            sink: mutable Consumer[Item, Final] = move consumer
+            for item in queue |sink|:
+                sink <- answered(move sink, item) if sink.finished == null
+            sink <- answered(move sink, null) if queue.count == 0
+            move sink
+
+        def answered[Item, Final](consumer: Consumer[Item, Final], item: Item?) -> Consumer[Item, Final]:
+            value: Final? = consumer.finished
+            parked: Effects::Resume[Item?, Consumer[Item, Final]]? = move consumer.parked
+            if move parked is rest:
+                return Effects::resume(move rest, item)
+            Consumer[Item, Final]{finished: value, parked: null}
+
+        def stop[Item](producer: Producer[Item]) -> void:
+            parked: Effects::Resume[void, Producer[Item]]? = move producer.parked
+            if move parked is rest:
+                Effects::cancel(move rest)
+
+        def release[Item, Final](consumer: Consumer[Item, Final]) -> void:
+            parked: Effects::Resume[Item?, Consumer[Item, Final]]? = move consumer.parked
+            if move parked is rest:
+                Effects::cancel(move rest)

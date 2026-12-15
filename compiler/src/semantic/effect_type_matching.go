@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"elisacore/src/ast"
+	"elisacore/src/lexer"
 	"elisacore/src/unparse"
 )
 
@@ -38,11 +39,15 @@ func (a *Analyzer) qualifiedTypeExpr(typ ast.TypeExpr, variables map[string]bool
 		return nil
 	}
 	qualified := copyTypeSyntax(typ)
-	rename := func(name string) string {
+	rename := func(position lexer.Pos, name string) string {
 		if variables[name] {
 			return name
 		}
 		if _, candidate, ok := a.lookupVisibleType(name); ok {
+			if a.qualifiedTypes == nil {
+				a.qualifiedTypes = map[writtenName]bool{}
+			}
+			a.qualifiedTypes[writtenName{position, candidate}] = true
 			return candidate
 		}
 		return name
@@ -50,18 +55,27 @@ func (a *Analyzer) qualifiedTypeExpr(typ ast.TypeExpr, variables map[string]bool
 	walkSyntax(reflect.ValueOf(&qualified).Elem(), func(node any) {
 		switch n := node.(type) {
 		case *ast.NamedType:
-			n.Name = rename(n.Name)
+			n.Name = rename(n.Position, n.Name)
 			n.Spelling = ast.ModulePathSpelling(n.Name)
 		case *ast.GenericType:
-			n.Name = rename(n.Name)
+			n.Name = rename(n.Position, n.Name)
 			n.Spelling = ast.ModulePathSpelling(n.Name)
 		case *ast.ErrorSetExpr:
 			for i := range n.Tags {
-				n.Tags[i].SetName = rename(n.Tags[i].SetName)
+				n.Tags[i].SetName = rename(n.Position, n.Tags[i].SetName)
 			}
 		}
 	})
 	return qualified
+}
+
+// lookupTypeAt finds the type that a name written at position means. A name that
+// qualifiedTypeExpr carried here keeps the access it had where it is written.
+func (a *Analyzer) lookupTypeAt(position lexer.Pos, name string) (Type, string, bool) {
+	if a.qualifiedTypes[writtenName{position, name}] {
+		return a.namedTypes[name], name, true
+	}
+	return a.lookupVisibleType(name)
 }
 
 // walkSyntax calls visit with every syntax node pointer reachable from value.
@@ -227,6 +241,22 @@ func (a *Analyzer) abstractEffectRef(ref ast.PermissionRef, variables map[string
 	return abstractEffect{name: name, args: a.qualifiedTypeArgs(ref.TypeArgs, variables)}, true
 }
 
+// typeWrittenAsExpr is the type that the single argument of `Effect[T]` names. It parses
+// as an index, so `view[i64]` there is an expression.
+func typeWrittenAsExpr(index ast.Expr) ast.TypeExpr {
+	if argument, ok := exprAsSpecializeTypeArg(index); ok {
+		return argument
+	}
+	statements, err := parseGeneratedStatements(index.Pos(), "written: "+unparse.FormatExpr(index)+" = zeroed")
+	if err != nil || len(statements) != 1 {
+		return nil
+	}
+	if written, ok := statements[0].(*ast.VarDeclStmt); ok {
+		return written.Type
+	}
+	return nil
+}
+
 // effectOperationOwner reads the object of `Effect[Args].operation`.
 func effectOperationOwner(object ast.Expr) (string, []ast.TypeExpr, bool) {
 	switch n := object.(type) {
@@ -234,8 +264,11 @@ func effectOperationOwner(object ast.Expr) (string, []ast.TypeExpr, bool) {
 		name, ok := qualifiedTypePathFromExpr(n.Operand)
 		return name, n.TypeArgs, ok
 	case *ast.IndexExpr:
-		argument, ok := exprAsSpecializeTypeArg(n.Index)
-		if !ok || n.Index2 != nil || n.Fallback != nil {
+		if n.Index2 != nil || n.Fallback != nil {
+			return "", nil, false
+		}
+		argument := typeWrittenAsExpr(n.Index)
+		if argument == nil {
 			return "", nil, false
 		}
 		name, ok := qualifiedTypePathFromExpr(n.Object)

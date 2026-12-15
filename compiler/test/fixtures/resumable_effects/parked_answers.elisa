@@ -1,0 +1,32 @@
+# Two computations parked in their answers outlive their installations and run in turns.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+enum Step:
+    Done(i64)
+    Waiting(i64, Effects::Resume[i64, Step])
+
+handler static Park() for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        Step.Waiting(seed, move rest)
+
+def worker(start: i64) -> Step can[Ask]:
+    first: i64 = Ask.get(start)
+    second: i64 = Ask.get(first + 1)
+    Step.Done(first + second)
+
+def begun(start: i64) -> Step:
+    can Ask with Park():
+        return worker(start)
+
+def finished(step: Step, reply: i64) -> i64:
+    match move step:
+        Step.Done(total): total
+        Step.Waiting(seed, rest): finished(Effects::resume(move rest, reply + seed), reply)
+
+def main() -> i64:
+    left: Step = begun(1)
+    right: Step = begun(100)
+    finished(move left, 10) + finished(move right, 10) - 264

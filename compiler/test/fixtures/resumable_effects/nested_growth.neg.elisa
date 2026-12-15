@@ -1,0 +1,25 @@
+# A clause that resumes before its end is continued from inside itself, where the region its
+# captured array grows in is not known: growing one there is refused.
+include "std:effects.elisa"
+
+effect Tell:
+    def told(value: i64) -> void
+
+handler static Gather(items: mutable darray[i64]&) for Tell:
+    def told(value: i64, rest: Effects::Resume[void, i64]) -> i64:
+        answer: i64 = Effects::proceed(move rest)
+        items.push(value)
+        answer
+
+def worker(count: i64) -> i64 can Tell:
+    for value in 0..<count:
+        Tell.told(value)
+    count
+
+def gathered(count: i64, items: mutable darray[i64]&) -> i64 can[Memory.Allocate, Abort.Panic]:
+    can Tell with Gather(items):
+        return worker(count)
+
+def main() -> i64 can[Memory.Allocate, Abort.Panic]:
+    items: mutable darray[i64] = []
+    gathered(4, items)

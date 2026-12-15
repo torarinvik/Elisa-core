@@ -1,0 +1,27 @@
+# The pipe would still hold views of storage that the producer has reused.
+include "std:scheduling.elisa"
+
+def windows() -> Scheduling::Producer[view[i64]] can[Scheduling::Send[view[i64]]]:
+    for number in 0..<3:
+        cells: mutable i64[2] = [number, number]
+        Scheduling::Send[view[i64]].send(cells[0..<2])
+    Scheduling::exhausted[view[i64]]()
+
+def total() -> Scheduling::Consumer[view[i64], i64] can[Scheduling::Receive[view[i64], i64]]:
+    sum: mutable i64 = 0
+    for turn in 0..<4:
+        item: view[i64]? = Scheduling::Receive[view[i64], i64].receive()
+        if item is cells:
+            sum <- sum * 10 + cells[0]
+    Scheduling::consumed[view[i64], i64](sum)
+
+def producing() -> Scheduling::Producer[view[i64]]:
+    can Scheduling::Send[view[i64]] with Scheduling::Offer():
+        return windows()
+
+def consuming() -> Scheduling::Consumer[view[i64], i64]:
+    can Scheduling::Receive[view[i64], i64] with Scheduling::Await():
+        return total()
+
+def main() -> i64:
+    Scheduling::piped(producing(), consuming(), 3)

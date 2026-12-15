@@ -1,0 +1,26 @@
+# The answer type that holds the continuation is declared in a module.
+include "std:effects.elisa"
+
+module Parking:
+    public:
+        effect Ask:
+            def get() -> i64
+
+        linear struct Turn:
+            finished: i64?
+            parked: Effects::Resume[i64, Turn]?
+
+        handler static Park(offset: i64&) for Ask:
+            def get(rest: Effects::Resume[i64, Turn]) -> Turn:
+                Turn{finished: offset + 0, parked: move rest}
+
+def worker() -> Parking::Turn can[Parking::Ask]:
+    number: i64 = Parking::Ask.get()
+    Parking::Turn{finished: number, parked: null}
+
+def started(offset: i64&) -> Parking::Turn:
+    can Parking::Ask with Parking::Park(offset):
+        return worker()
+
+def main() -> i64:
+    0

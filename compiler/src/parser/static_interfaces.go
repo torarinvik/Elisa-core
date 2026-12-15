@@ -433,7 +433,9 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 			params = append(params, fn.Params...)
 			fn.Params = params
 			addHandlerGenericParams(fn, genericParams)
-			fn.Body = normalizeFunctionTailReturns(fn.Body, fn.ReturnType)
+			fn.Body = wrapReclaimableLoopBodies(normalizeFunctionTailReturns(fn.Body, fn.ReturnType))
+			desugarDStrReturnLiterals(fn.Body, fn.ReturnType)
+			fn.Body = p.maybeWrapFunctionBodyInAutoRegion(fn.Body, fn.Params, fn.Position)
 		} else if fn, ok := member.(*ast.ExternFuncDecl); ok {
 			params := make([]ast.ParamDecl, 0, len(handlerParams)+len(fn.Params))
 			params = append(params, handlerParams...)

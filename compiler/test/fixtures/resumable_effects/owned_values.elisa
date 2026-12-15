@@ -1,0 +1,111 @@
+# Arrays that cross a suspension outlive whoever built them: a reply its clause, or the
+# function that resumed the computation later; an operation's argument the computation that
+# sent it; and one a clause stores in a capture the whole installation. main returns 0.
+include "std:effects.elisa"
+
+effect Tell:
+    def told(sent: darray[i64]) -> darray[i64]
+
+def counted(from: i64) -> darray[i64] can[Memory.Allocate, Abort.Panic]:
+    [from + index for index in 0..<50]
+
+def holds(values: darray[i64]&, from: i64) -> bool:
+    values.count == 50 and values[0] == from and values[49] == from + 49
+
+# Reuses whatever storage has been freed.
+def overwrite() -> void can[Memory.Allocate, Abort.Panic]:
+    for round in 0..<20:
+        _ =
+            others: darray[i64] = [round - index for index in 0..<3000]
+            others[3]
+
+def exchanged(first: i64, second: i64) -> i64 can[Tell, Memory.Allocate, Abort.Panic]:
+    first_sent: darray[i64] = counted(first)
+    first_reply: darray[i64] = Tell.told(first_sent)
+    overwrite()
+    second_sent: darray[i64] = counted(second)
+    second_reply: darray[i64] = Tell.told(second_sent)
+    overwrite()
+    1 if holds(first_reply, first + 1000) and holds(second_reply, second + 1000) else 0
+
+# The reply is the clause's own, and the clause ends before the computation goes on.
+handler static Shifted() for Tell:
+    def told(sent: darray[i64], rest: Effects::Resume[darray[i64], i64]) -> i64:
+        reply: darray[i64] = [value + 1000 for value in sent]
+        return Effects::resume(move rest, reply)
+
+# Keeps the first LIMIT arrays, then gives the computation up.
+handler static Kept(limit: usize, kept: mutable darray[darray[i64]]&) for Tell:
+    def told(sent: darray[i64], rest: Effects::Resume[darray[i64], i64]) -> i64:
+        kept.push(sent)
+        if kept.count < limit:
+            return Effects::resume(move rest, sent)
+        Effects::cancel(move rest)
+        -1
+
+linear struct Wait:
+    value: i64
+    sent: darray[i64]
+    rest: Effects::Resume[darray[i64], Wait]?
+
+handler static Parked() for Tell:
+    def told(sent: darray[i64], rest: Effects::Resume[darray[i64], Wait]) -> Wait:
+        Wait{value: 0, sent: sent, rest: move rest}
+
+def waiting(first: i64, second: i64) -> Wait can[Tell, Memory.Allocate, Abort.Panic]:
+    value: i64 = exchanged(first, second)
+    Wait{value: value, sent: [], rest: null}
+
+def shifted() -> i64 can[Memory.Allocate, Abort.Panic]:
+    can Tell with Shifted():
+        return exchanged(10, 20)
+
+def kept_until(limit: usize, kept: mutable darray[darray[i64]]&) -> i64 can[Memory.Allocate, Abort.Panic]:
+    can Tell with Kept(limit, kept):
+        return exchanged(10, 20)
+
+def parked() -> Wait can[Memory.Allocate, Abort.Panic]:
+    can Tell with Parked():
+        return waiting(10, 20)
+
+# Goes on with WAIT, whose reply is this function's own.
+def answered(wait: Wait, from: i64) -> Wait can[Memory.Allocate, Abort.Panic]:
+    reply: darray[i64] = counted(from)
+    rest: Effects::Resume[darray[i64], Wait]? = move wait.rest
+    if move rest is continuation:
+        return Effects::resume(move continuation, reply)
+    Wait{value: -1, sent: [], rest: null}
+
+def ended(wait: Wait) -> void:
+    rest: Effects::Resume[darray[i64], Wait]? = move wait.rest
+    if move rest is continuation:
+        Effects::cancel(move continuation)
+
+def resumed_later() -> i64 can[Memory.Allocate, Abort.Panic]:
+    first: Wait = parked()
+    second: Wait = answered(move first, 1010)
+    overwrite()
+    last: Wait = answered(move second, 1020)
+    value: i64 = last.value
+    ended(move last)
+    value
+
+def sent_outlives_cancelled() -> bool can[Memory.Allocate, Abort.Panic]:
+    wait: Wait = parked()
+    sent: darray[i64] = wait.sent
+    ended(move wait)
+    overwrite()
+    holds(sent, 10)
+
+def collected() -> bool can[Memory.Allocate, Abort.Panic]:
+    kept: mutable darray[darray[i64]] = []
+    given_up: i64 = kept_until(2, kept)
+    overwrite()
+    given_up == -1 and kept.count == 2 and holds(kept[0], 10) and holds(kept[1], 20)
+
+def main() -> i64 can[Memory.Allocate, Abort.Panic]:
+    return 1 if shifted() != 1
+    return 2 if resumed_later() != 1
+    return 3 if not sent_outlives_cancelled()
+    return 4 if not collected()
+    0

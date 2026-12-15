@@ -1,0 +1,61 @@
+# Arguments that a clause stores in captured arrays and also answers with, and a capture
+# that owns storage. main returns 0.
+include "std:effects.elisa"
+
+effect Tell:
+    def told(sent: darray[i64]) -> darray[i64]
+
+struct Item:
+    values: darray[i64]
+    name: dstr
+
+handler static Offset(offsets: darray[i64]) for Tell:
+    def told(sent: darray[i64], rest: Effects::Resume[darray[i64], darray[i64]]) -> darray[i64]:
+        return Effects::resume(move rest, [value + offsets[0] for value in sent])
+
+handler static Both(left: mutable darray[darray[i64]]&, right: mutable darray[darray[i64]]&, total: mutable i64&) for Tell:
+    def told(sent: darray[i64], rest: Effects::Resume[darray[i64], darray[i64]]) -> darray[i64]:
+        left.push(sent)
+        right.push(sent)
+        total <- total + sent[1]
+        if total > 100:
+            Effects::cancel(move rest)
+            return sent
+        return Effects::resume(move rest, sent)
+
+def noise() -> void can[Memory.Allocate, Abort.Panic]:
+    for round in 0..<20:
+        _ =
+            others: darray[i64] = [round - index for index in 0..<3000]
+            others[3]
+
+def worked(from: i64) -> darray[i64] can[Tell, Memory.Allocate, Abort.Panic]:
+    first: darray[i64] = Tell.told([from, from + 1])
+    noise()
+    second: darray[i64] = Tell.told([first[1], first[0]])
+    noise()
+    [second[0], second[1], first[0]]
+
+def offset(from: i64) -> darray[i64] can[Memory.Allocate, Abort.Panic]:
+    can Tell with Offset([100, 2]):
+        return worked(from)
+
+def both(from: i64, left: mutable darray[darray[i64]]&, right: mutable darray[darray[i64]]&, total: mutable i64&) -> darray[i64] can[Memory.Allocate, Abort.Panic]:
+    can Tell with Both(left, right, total):
+        return worked(from)
+
+def main() -> i64 can[Memory.Allocate, Abort.Panic]:
+    values: darray[i64] = offset(1)
+    noise()
+    return 1 if values[0] != 202 or values[1] != 201 or values[2] != 101
+    left: mutable darray[darray[i64]] = []
+    right: mutable darray[darray[i64]] = []
+    total: mutable i64 = 0
+    plain: darray[i64] = both(1, left, right, &total)
+    noise()
+    return 2 if plain[0] != 2 or plain[1] != 1 or plain[2] != 1
+    return 3 if left.count != 2 or right[1][0] != 2 or right[0][1] != 2 or total != 3
+    stopped: darray[i64] = both(400, left, right, &total)
+    noise()
+    return 4 if stopped[0] != 400 or stopped.count != 2 or left[2][0] != 400
+    0

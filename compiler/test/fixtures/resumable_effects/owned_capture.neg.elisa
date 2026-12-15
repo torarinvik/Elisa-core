@@ -1,0 +1,26 @@
+# A capture that owns storage would be read by a clause after its owner has returned.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(output: i64) -> i64
+
+linear struct Progress:
+    total: i64
+    rest: Effects::Resume[i64, Progress]?
+
+handler static Offset(offsets: darray[i64]) for Ask:
+    def ask(output: i64, rest: Effects::Resume[i64, Progress]) -> Progress:
+        Progress{total: output + offsets[0], rest: move rest}
+
+def worked() -> Progress can[Ask]:
+    Progress{total: Ask.ask(1) + Ask.ask(2), rest: null}
+
+def begun() -> Progress can[Memory.Allocate, Abort.Panic]:
+    can Ask with Offset([1, 2]):
+        return worked()
+
+def main() -> i64:
+    can Memory.Allocate, Abort.Panic:
+        progress: Progress = begun()
+        Effects::cancel(move rest) if move progress.rest is rest
+    0

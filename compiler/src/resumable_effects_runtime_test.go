@@ -14,17 +14,22 @@ import (
 
 // resumableRefusals gives the words that each refused fixture must be refused with.
 var resumableRefusals = map[string]string{
-	"borrowed_argument":    `"held" in this resumable installation is or holds a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; pass values only`,
-	"borrowed_capture":     `resumable handler "Into" captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only`,
-	"deferred_operation":   `deferred code cannot perform an operation of a resumable handler, because a cancelled computation runs it too`,
-	"dropped":              `linear value "rest" must be consumed before scope exit`,
-	"effect_role_source":   `unknown function annotation @elisa_effect on "pretend"`,
-	"fallible_operation":   `operation "ask" of resumable handler "Grow" replies with a value or an error; reply with a plain value, or an enum that names the failure`,
-	"fallible_resume":      "resumable handler \"Doubling\" is installed around a helper that can fail, so its clauses may continue the computation only by `return Effects::resume(...)` or `return Effects::proceed(...)` in tail position, where the installation raises the failure; cancel, or answer, otherwise",
-	"install_shape":        "resumable handler \"Twice\" must be installed around a single `return helper(arguments)` statement, outside any other handler installation",
-	"parked_region_answer": `resumable handler "Park" answers a value allocated in the region of its installation, and its continuation can outlive the installation through its answer, a capture or a global; answer a value that owns no region storage`,
-	"resume_twice":         `linear value "rest" cannot be used: usage facts were consumed by argument to call "Effects.resume"`,
-	"single_use_capture":   `resumable handler "Hold" captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied`,
+	"borrowed_argument":      `"held" in this resumable installation is or holds a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; pass values only`,
+	"borrowed_capture":       `resumable handler "Into" captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only`,
+	"borrowed_field":         `"held" in this resumable installation is or holds a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; pass values only`,
+	"borrowed_item":          `"receive" in this resumable installation is or holds a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; pass values only`,
+	"borrowed_module_answer": `resumable handler "Park" captures a reference or view, and its continuation can outlive the installation through its answer, a capture or a global; capture values only`,
+	"deferred_operation":     `deferred code cannot perform an operation of a resumable handler, because a cancelled computation runs it too`,
+	"dropped":                `linear value "rest" must be consumed before scope exit`,
+	"effect_role_source":     `unknown function annotation @elisa_effect on "pretend"`,
+	"fallible_operation":     `operation "ask" of resumable handler "Grow" replies with a value or an error; reply with a plain value, or an enum that names the failure`,
+	"fallible_resume":        "resumable handler \"Doubling\" is installed around a helper that can fail, so its clauses may continue the computation only by `return Effects::resume(...)` or `return Effects::proceed(...)` in tail position, where the installation raises the failure; cancel, or answer, otherwise",
+	"install_shape":          "resumable handler \"Twice\" must be installed around a single `return helper(arguments)` statement, outside any other handler installation",
+	"nested_growth":          `a clause of this resumable installation, "Gather__told", grows storage that its capture "items" borrows, but a clause that goes on after its resume is continued where the region of that storage is unknown; resume in tail position or cancel in every clause`,
+	"owned_capture":          `resumable handler "Offset" captures a value that owns storage, such as an array, and its continuation can outlive the installation and that storage through its answer, a capture or a global; pass the value to the helper or send it with an operation, which copy it`,
+	"resume_twice":           `linear value "rest" cannot be used: usage facts were consumed by argument to call "Effects.resume"`,
+	"single_use_capture":     `resumable handler "Hold" captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied`,
+	"uncopied_reply":         `a dict, a set or an enum owning storage cannot be sent to or kept from a suspended computation; send an array or a struct of arrays`,
 }
 
 // TestResumableEffects compiles every program in the fixture folder. A `.neg.elisa` one
@@ -77,7 +82,7 @@ func TestLargeResumableAnswersWithBoundsChecks(t *testing.T) {
 	}
 	t.Setenv("ELISACORE_FORCE_BOUNDS_CHECK", "1")
 	optimization := backend.OptimizationLevel2
-	for _, name := range []string{"fallible_production", "large_fallible_answer", "large_replies"} {
+	for _, name := range []string{"fallible_production", "kept_in_captures", "large_fallible_answer", "large_replies", "resumed_elsewhere"} {
 		path := filepath.Join(repoRootFromMainTest(t), "compiler", "test", "fixtures", "resumable_effects", name+".elisa")
 		if diagnostics, accepted := analyzeResumableFixture(t, path, &optimization); !accepted {
 			t.Fatalf("%s refused:\n%s", name, diagnostics)

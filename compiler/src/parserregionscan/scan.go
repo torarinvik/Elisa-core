@@ -2,6 +2,7 @@ package parserregionscan
 
 import (
 	"reflect"
+	"slices"
 
 	"elisacore/src/ast"
 	"elisacore/src/astprunedscan"
@@ -82,6 +83,12 @@ func (scan *Scan) statementBodyNeedsAutoRegion(stmts []ast.Stmt, checkForwarding
 		case *ast.InStoreStmt:
 			continue // `in <owner>:` establishes an ambient owner
 		case *ast.CanStmt:
+			// What a handler captures becomes a local of this body.
+			if slices.ContainsFunc(s.HandlerArgs, func(captured ast.Expr) bool {
+				return scan.isAllocatingLiteral(captured) || scan.exprTailNeedsAutoRegion(captured, false)
+			}) {
+				return true
+			}
 			if scan.statementBodyNeedsAutoRegion(s.Body, checkForwarding) {
 				return true
 			}

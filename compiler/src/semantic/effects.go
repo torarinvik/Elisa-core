@@ -3,6 +3,7 @@ package semantic
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	"elisacore/src/ast"
 	"elisacore/src/unparse"
@@ -134,7 +135,6 @@ func (a *Analyzer) collectEffectHandlers(decls []scopedDecl) {
 				Usings:        scoped.Usings,
 			}
 			handler.EffectArgs = a.qualifiedTypeArgs(effectTypeArgs(decl.HandlerEffect), handler.typeVariables())
-			lowerResumableClauses(handler)
 			a.validateAndLowerHandlerResumptions(handler)
 			seen := map[string]bool{}
 			for _, member := range decl.Members {
@@ -277,8 +277,12 @@ func (a *Analyzer) validateAndLowerHandlerResumptions(handler *EffectHandler) {
 		if resumeCount == 0 {
 			continue
 		}
-		last := len(fn.Body) - 1
-		reply, tail := tailResume(fn.Body[last])
+		body := fn.Body
+		if region, wrapped := body[0].(*ast.RegionStmt); wrapped && region.Lazy && len(body) == 1 {
+			body = region.Body // The parser gave the clause a region for its own storage.
+		}
+		last := len(body) - 1
+		reply, tail := tailResume(body[last])
 		if resumeCount != 1 || !tail {
 			a.errorf(fn.Pos(), "zero-overhead handler resume in %q must be exactly one final resume() statement or resume(value) for a non-void operation", fn.Name)
 			continue
@@ -288,7 +292,7 @@ func (a *Analyzer) validateAndLowerHandlerResumptions(handler *EffectHandler) {
 		} else if !handlerReturnIsVoid(fn.ReturnType) && reply.Value == nil {
 			a.errorf(fn.Pos(), "resume() in %q requires a void operation; supply resume(value)", fn.Name)
 		}
-		fn.Body[last] = reply
+		body[last] = reply
 	}
 }
 
@@ -296,6 +300,22 @@ func (a *Analyzer) validateAndLowerHandlerResumptions(handler *EffectHandler) {
 // member while still avoiding a nil dereference in the normal path.
 func (m *StaticInterfaceMethod) SignatureValid() bool {
 	return m != nil && m.Signature != nil
+}
+
+// handlerOfClause finds the handler whose operation clause has the given symbol. What
+// comes before the last dot of such a symbol is not the handler's module.
+func (a *Analyzer) handlerOfClause(symbol string) *EffectHandler {
+	if !strings.HasPrefix(symbol, "__handler__") {
+		return nil
+	}
+	for _, handler := range a.effectHandlers {
+		for _, clause := range handler.MethodSymbols {
+			if clause == symbol {
+				return handler
+			}
+		}
+	}
+	return nil
 }
 
 func (a *Analyzer) lookupVisibleEffectHandler(name string) (*EffectHandler, string, bool) {
@@ -416,11 +436,25 @@ func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value
 				next := context
 				captureDecls := make([]ast.Stmt, 0, len(node.HandlerArgs))
 				captureArgs := make([]ast.Expr, 0, len(node.HandlerArgs))
-				for _, argument := range node.HandlerArgs {
+				captureParams := a.resumableCaptureParams(node)
+				for i, argument := range node.HandlerArgs {
+					var declared ast.TypeExpr
+					if i < len(captureParams) {
+						declared = captureParams[i].Type
+						if _, named := argument.(*ast.Ident); named && typeBorrows(declared) {
+							// Through a local, the region behind a parameter would be lost.
+							captureArgs = append(captureArgs, argument)
+							continue
+						}
+						if typeBorrows(declared) {
+							declared = nil
+						}
+					}
 					name := a.nextHandlerCaptureName()
 					captureDecls = append(captureDecls, &ast.VarDeclStmt{
 						Position: node.Position,
 						Name:     name,
+						Type:     declared,
 						Value:    argument,
 					})
 					captureArgs = append(captureArgs, &ast.Ident{Position: node.Position, Name: name})
