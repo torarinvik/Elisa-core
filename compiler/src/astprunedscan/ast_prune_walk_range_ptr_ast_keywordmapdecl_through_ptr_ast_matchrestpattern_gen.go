@@ -6,6 +6,29 @@ import (
 	"elisacore/src/ast"
 )
 
+func astPruneWalkVal_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.InputType != nil {
+		astPruneWalkIface_ast_TypeExpr(p.InputType, visit, seen)
+	}
+	if p.ReturnType != nil {
+		astPruneWalkIface_ast_TypeExpr(p.ReturnType, visit, seen)
+	}
+	if p.Fallback != nil {
+		astPruneWalkIface_ast_Expr(p.Fallback, visit, seen)
+	}
+	for i0 := range p.Entries {
+		astPruneWalkVal_ast_KeywordMapEntry(&p.Entries[i0], visit, seen)
+	}
+}
+
+func astPruneWalkPtr_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astPruneWalkVal_ast_KeywordMapDecl(p, visit, seen)
+}
+
 func astPruneWalkVal_ast_KeywordMapEntry(p *ast.KeywordMapEntry, visit func(any) bool, seen map[uintptr]bool) {
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Value != nil {
@@ -205,6 +228,11 @@ func astPruneWalkPtr_ast_LexerModeDecl(p *ast.LexerModeDecl, visit func(any) boo
 }
 
 func astPruneWalkVal_ast_ListComprehensionExpr(p *ast.ListComprehensionExpr, visit func(any) bool, seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astPruneWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Value != nil {
 		astPruneWalkIface_ast_Expr(p.Value, visit, seen)
@@ -558,36 +586,5 @@ func astPruneWalkPtr_ast_MatchRestPattern(p *ast.MatchRestPattern, visit func(an
 		return
 	}
 	astPruneWalkVal_ast_MatchRestPattern(p, visit, seen)
-}
-
-func astPruneWalkVal_ast_MatchStmt(p *ast.MatchStmt, visit func(any) bool, seen map[uintptr]bool) {
-	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.Value != nil {
-		astPruneWalkIface_ast_Expr(p.Value, visit, seen)
-	}
-	if p.Store != nil {
-		astPruneWalkIface_ast_Expr(p.Store, visit, seen)
-	}
-	for i0 := range p.Arms {
-		astPruneWalkVal_ast_MatchArm(&p.Arms[i0], visit, seen)
-	}
-}
-
-func astPruneWalkPtr_ast_MatchStmt(p *ast.MatchStmt, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astPruneWalkVal_ast_MatchStmt(p, visit, seen)
-}
-
-func astPruneWalkVal_ast_MatchStringLiteralPattern(p *ast.MatchStringLiteralPattern, visit func(any) bool, seen map[uintptr]bool) {
-	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
-}
-
-func astPruneWalkPtr_ast_MatchStringLiteralPattern(p *ast.MatchStringLiteralPattern, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astPruneWalkVal_ast_MatchStringLiteralPattern(p, visit, seen)
 }
 

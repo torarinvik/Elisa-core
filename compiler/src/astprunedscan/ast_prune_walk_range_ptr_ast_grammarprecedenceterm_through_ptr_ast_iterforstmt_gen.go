@@ -394,6 +394,11 @@ func astPruneWalkVal_ast_ImplDecl(p *ast.ImplDecl, visit func(any) bool, seen ma
 	for i0 := range p.Annotations {
 		astPruneWalkVal_ast_Annotation(&p.Annotations[i0], visit, seen)
 	}
+	for i0 := range p.InterfaceArgs {
+		if p.InterfaceArgs[i0] != nil {
+			astPruneWalkIface_ast_TypeExpr(p.InterfaceArgs[i0], visit, seen)
+		}
+	}
 	for i0 := range p.GenericParams {
 		astPruneWalkVal_ast_GenericParam(&p.GenericParams[i0], visit, seen)
 	}
@@ -537,6 +542,11 @@ func astPruneWalkPtr_ast_IsPatternExpr(p *ast.IsPatternExpr, visit func(any) boo
 }
 
 func astPruneWalkVal_ast_IterForStmt(p *ast.IterForStmt, visit func(any) bool, seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astPruneWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Pattern != nil {
 		astPruneWalkIface_ast_MoveBindPattern(p.Pattern, visit, seen)
@@ -573,28 +583,5 @@ func astPruneWalkPtr_ast_IterForStmt(p *ast.IterForStmt, visit func(any) bool, s
 		return
 	}
 	astPruneWalkVal_ast_IterForStmt(p, visit, seen)
-}
-
-func astPruneWalkVal_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
-	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.InputType != nil {
-		astPruneWalkIface_ast_TypeExpr(p.InputType, visit, seen)
-	}
-	if p.ReturnType != nil {
-		astPruneWalkIface_ast_TypeExpr(p.ReturnType, visit, seen)
-	}
-	if p.Fallback != nil {
-		astPruneWalkIface_ast_Expr(p.Fallback, visit, seen)
-	}
-	for i0 := range p.Entries {
-		astPruneWalkVal_ast_KeywordMapEntry(&p.Entries[i0], visit, seen)
-	}
-}
-
-func astPruneWalkPtr_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astPruneWalkVal_ast_KeywordMapDecl(p, visit, seen)
 }
 

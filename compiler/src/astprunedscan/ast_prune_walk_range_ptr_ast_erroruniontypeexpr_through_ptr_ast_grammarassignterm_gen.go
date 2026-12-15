@@ -107,6 +107,7 @@ func astPruneWalkPtr_ast_ExportTypeDecl(p *ast.ExportTypeDecl, visit func(any) b
 }
 
 func astPruneWalkVal_ast_ExprBlock(p *ast.ExprBlock, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkPtr_ast_ExprBlock(p.CursorFold, visit, seen)
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
 	for i0 := range p.Stmts {
 		if p.Stmts[i0] != nil {

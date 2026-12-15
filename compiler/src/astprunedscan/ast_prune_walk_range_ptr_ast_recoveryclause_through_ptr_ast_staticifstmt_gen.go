@@ -6,6 +6,40 @@ import (
 	"elisacore/src/ast"
 )
 
+func astPruneWalkVal_ast_RecoveryClause(p *ast.RecoveryClause, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Value != nil {
+		astPruneWalkIface_ast_Expr(p.Value, visit, seen)
+	}
+	for i0 := range p.Body {
+		if p.Body[i0] != nil {
+			astPruneWalkIface_ast_Stmt(p.Body[i0], visit, seen)
+		}
+	}
+}
+
+func astPruneWalkPtr_ast_RecoveryClause(p *ast.RecoveryClause, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astPruneWalkVal_ast_RecoveryClause(p, visit, seen)
+}
+
+func astPruneWalkVal_ast_RefStateLiteralTypeExpr(p *ast.RefStateLiteralTypeExpr, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+}
+
+func astPruneWalkPtr_ast_RefStateLiteralTypeExpr(p *ast.RefStateLiteralTypeExpr, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astPruneWalkVal_ast_RefStateLiteralTypeExpr(p, visit, seen)
+}
+
+func astPruneWalkVal_ast_RefStorageLiteralTypeExpr(p *ast.RefStorageLiteralTypeExpr, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+}
+
 func astPruneWalkPtr_ast_RefStorageLiteralTypeExpr(p *ast.RefStorageLiteralTypeExpr, visit func(any) bool, seen map[uintptr]bool) {
 	if p == nil || !visit(p) {
 		return
@@ -562,33 +596,5 @@ func astPruneWalkPtr_ast_StaticIfStmt(p *ast.StaticIfStmt, visit func(any) bool,
 		return
 	}
 	astPruneWalkVal_ast_StaticIfStmt(p, visit, seen)
-}
-
-func astPruneWalkVal_ast_StoreDecl(p *ast.StoreDecl, visit func(any) bool, seen map[uintptr]bool) {
-	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
-	for i0 := range p.Annotations {
-		astPruneWalkVal_ast_Annotation(&p.Annotations[i0], visit, seen)
-	}
-	for i0 := range p.Fields {
-		astPruneWalkVal_ast_FieldDecl(&p.Fields[i0], visit, seen)
-	}
-}
-
-func astPruneWalkPtr_ast_StoreDecl(p *ast.StoreDecl, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astPruneWalkVal_ast_StoreDecl(p, visit, seen)
-}
-
-func astPruneWalkVal_ast_StringLit(p *ast.StringLit, visit func(any) bool, seen map[uintptr]bool) {
-	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
-}
-
-func astPruneWalkPtr_ast_StringLit(p *ast.StringLit, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astPruneWalkVal_ast_StringLit(p, visit, seen)
 }
 

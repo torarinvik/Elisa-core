@@ -6,6 +6,13 @@ import (
 	"elisacore/src/ast"
 )
 
+func astCanonicalWalkPtr_ast_GrammarAssignTerm(p *ast.GrammarAssignTerm, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astCanonicalWalkVal_ast_GrammarAssignTerm(p, visit, seen)
+}
+
 func astCanonicalWalkVal_ast_GrammarAttemptTerm(p *ast.GrammarAttemptTerm, visit func(any) bool, seen map[uintptr]bool) {
 	astCanonicalWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Expr != nil {
@@ -584,12 +591,5 @@ func astCanonicalWalkVal_ast_GrammarPrecedenceLevel(p *ast.GrammarPrecedenceLeve
 	for i0 := range p.Arms {
 		astCanonicalWalkVal_ast_GrammarPrecedenceArm(&p.Arms[i0], visit, seen)
 	}
-}
-
-func astCanonicalWalkPtr_ast_GrammarPrecedenceLevel(p *ast.GrammarPrecedenceLevel, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astCanonicalWalkVal_ast_GrammarPrecedenceLevel(p, visit, seen)
 }
 

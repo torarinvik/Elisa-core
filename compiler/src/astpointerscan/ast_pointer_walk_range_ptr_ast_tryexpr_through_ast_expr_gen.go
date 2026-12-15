@@ -9,6 +9,34 @@ import (
 	"unsafe"
 )
 
+func astWalkVal_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
+	astWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Value != nil {
+		astWalkIface_ast_Expr(p.Value, visit, seen)
+	}
+	if p.Fallback != nil {
+		astWalkIface_ast_Expr(p.Fallback, visit, seen)
+	}
+	astWalkPtr_ast_RecoveryClause(p.Recovery, visit, seen)
+}
+
+func astWalkPtr_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astWalkVal_ast_TryExpr(p, visit, seen)
+}
+
+func astWalkVal_ast_TupleBindName(p *ast.TupleBindName, visit func(any), seen map[uintptr]bool) {
+	astWalkVal_lexer_Pos(&p.Position, visit, seen)
+}
+
 func astWalkPtr_ast_TupleBindName(p *ast.TupleBindName, visit func(any), seen map[uintptr]bool) {
 	if p == nil {
 		return
@@ -527,68 +555,6 @@ func astWalkIface_ast_Expr(v ast.Expr, visit func(any), seen map[uintptr]bool) {
 	case *ast.UnwrapElseExpr: astWalkPtr_ast_UnwrapElseExpr(x, visit, seen)
 	case *ast.VariantTestExpr: astWalkPtr_ast_VariantTestExpr(x, visit, seen)
 	case *ast.ZeroedLit: astWalkPtr_ast_ZeroedLit(x, visit, seen)
-	default:
-		WalkPointersReflect(reflect.ValueOf(v), visit, seen)
-	}
-}
-
-func astWalkIface_ast_GrammarTerm(v ast.GrammarTerm, visit func(any), seen map[uintptr]bool) {
-	switch x := v.(type) {
-	case *ast.GrammarApplyTerm: astWalkPtr_ast_GrammarApplyTerm(x, visit, seen)
-	case *ast.GrammarAssignTerm: astWalkPtr_ast_GrammarAssignTerm(x, visit, seen)
-	case *ast.GrammarAttemptTerm: astWalkPtr_ast_GrammarAttemptTerm(x, visit, seen)
-	case *ast.GrammarBindTerm: astWalkPtr_ast_GrammarBindTerm(x, visit, seen)
-	case *ast.GrammarCallTerm: astWalkPtr_ast_GrammarCallTerm(x, visit, seen)
-	case *ast.GrammarChoiceTerm: astWalkPtr_ast_GrammarChoiceTerm(x, visit, seen)
-	case *ast.GrammarConcatTerm: astWalkPtr_ast_GrammarConcatTerm(x, visit, seen)
-	case *ast.GrammarCutTerm: astWalkPtr_ast_GrammarCutTerm(x, visit, seen)
-	case *ast.GrammarDelimitedTerm: astWalkPtr_ast_GrammarDelimitedTerm(x, visit, seen)
-	case *ast.GrammarDynamicClimbTerm: astWalkPtr_ast_GrammarDynamicClimbTerm(x, visit, seen)
-	case *ast.GrammarEmptyTerm: astWalkPtr_ast_GrammarEmptyTerm(x, visit, seen)
-	case *ast.GrammarExprTerm: astWalkPtr_ast_GrammarExprTerm(x, visit, seen)
-	case *ast.GrammarFirstTerm: astWalkPtr_ast_GrammarFirstTerm(x, visit, seen)
-	case *ast.GrammarFlatRepeatTerm: astWalkPtr_ast_GrammarFlatRepeatTerm(x, visit, seen)
-	case *ast.GrammarGuardTerm: astWalkPtr_ast_GrammarGuardTerm(x, visit, seen)
-	case *ast.GrammarInfixTableTerm: astWalkPtr_ast_GrammarInfixTableTerm(x, visit, seen)
-	case *ast.GrammarListTerm: astWalkPtr_ast_GrammarListTerm(x, visit, seen)
-	case *ast.GrammarLookaheadTerm: astWalkPtr_ast_GrammarLookaheadTerm(x, visit, seen)
-	case *ast.GrammarMatchTerm: astWalkPtr_ast_GrammarMatchTerm(x, visit, seen)
-	case *ast.GrammarOptionalTerm: astWalkPtr_ast_GrammarOptionalTerm(x, visit, seen)
-	case *ast.GrammarPassTerm: astWalkPtr_ast_GrammarPassTerm(x, visit, seen)
-	case *ast.GrammarPostfixTerm: astWalkPtr_ast_GrammarPostfixTerm(x, visit, seen)
-	case *ast.GrammarPrecedenceTerm: astWalkPtr_ast_GrammarPrecedenceTerm(x, visit, seen)
-	case *ast.GrammarRecoverTerm: astWalkPtr_ast_GrammarRecoverTerm(x, visit, seen)
-	case *ast.GrammarRepeatTerm: astWalkPtr_ast_GrammarRepeatTerm(x, visit, seen)
-	case *ast.GrammarRequiredTerm: astWalkPtr_ast_GrammarRequiredTerm(x, visit, seen)
-	case *ast.GrammarReturnTerm: astWalkPtr_ast_GrammarReturnTerm(x, visit, seen)
-	case *ast.GrammarSeparatedTerm: astWalkPtr_ast_GrammarSeparatedTerm(x, visit, seen)
-	case *ast.GrammarSeqTerm: astWalkPtr_ast_GrammarSeqTerm(x, visit, seen)
-	case *ast.GrammarSingletonTerm: astWalkPtr_ast_GrammarSingletonTerm(x, visit, seen)
-	case *ast.GrammarSuffixTerm: astWalkPtr_ast_GrammarSuffixTerm(x, visit, seen)
-	case *ast.GrammarTokenKindTerm: astWalkPtr_ast_GrammarTokenKindTerm(x, visit, seen)
-	case *ast.GrammarTokenSetRefTerm: astWalkPtr_ast_GrammarTokenSetRefTerm(x, visit, seen)
-	case *ast.GrammarTokenTerm: astWalkPtr_ast_GrammarTokenTerm(x, visit, seen)
-	case *ast.GrammarWhenTerm: astWalkPtr_ast_GrammarWhenTerm(x, visit, seen)
-	default:
-		WalkPointersReflect(reflect.ValueOf(v), visit, seen)
-	}
-}
-
-func astWalkIface_ast_ImplMember(v ast.ImplMember, visit func(any), seen map[uintptr]bool) {
-	switch x := v.(type) {
-	case *ast.ExternFuncDecl: astWalkPtr_ast_ExternFuncDecl(x, visit, seen)
-	case *ast.FuncDecl: astWalkPtr_ast_FuncDecl(x, visit, seen)
-	case *ast.ImplAssociatedTypeDecl: astWalkPtr_ast_ImplAssociatedTypeDecl(x, visit, seen)
-	default:
-		WalkPointersReflect(reflect.ValueOf(v), visit, seen)
-	}
-}
-
-func astWalkIface_ast_InterfaceMember(v ast.InterfaceMember, visit func(any), seen map[uintptr]bool) {
-	switch x := v.(type) {
-	case *ast.AssociatedTypeDecl: astWalkPtr_ast_AssociatedTypeDecl(x, visit, seen)
-	case *ast.ExternFuncDecl: astWalkPtr_ast_ExternFuncDecl(x, visit, seen)
-	case *ast.FuncDecl: astWalkPtr_ast_FuncDecl(x, visit, seen)
 	default:
 		WalkPointersReflect(reflect.ValueOf(v), visit, seen)
 	}

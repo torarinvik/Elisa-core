@@ -7,6 +7,42 @@ import (
 	"unsafe"
 )
 
+func astWalkPtr_ast_StaticAssertBlockStmt(p *ast.StaticAssertBlockStmt, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astWalkVal_ast_StaticAssertBlockStmt(p, visit, seen)
+}
+
+func astWalkVal_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
+	astWalkVal_lexer_Pos(&p.Position, visit, seen)
+	if p.Cond != nil {
+		astWalkIface_ast_Expr(p.Cond, visit, seen)
+	}
+	if p.Message != nil {
+		astWalkIface_ast_Expr(p.Message, visit, seen)
+	}
+}
+
+func astWalkPtr_ast_StaticAssertDecl(p *ast.StaticAssertDecl, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astWalkVal_ast_StaticAssertDecl(p, visit, seen)
+}
+
 func astWalkVal_ast_StaticAssertItem(p *ast.StaticAssertItem, visit func(any), seen map[uintptr]bool) {
 	astWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Cond != nil {
@@ -556,33 +592,5 @@ func astWalkPtr_ast_TokenSetDecl(p *ast.TokenSetDecl, visit func(any), seen map[
 	seen[k] = true
 	visit(p)
 	astWalkVal_ast_TokenSetDecl(p, visit, seen)
-}
-
-func astWalkVal_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
-	astWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.Value != nil {
-		astWalkIface_ast_Expr(p.Value, visit, seen)
-	}
-	if p.Fallback != nil {
-		astWalkIface_ast_Expr(p.Fallback, visit, seen)
-	}
-	astWalkPtr_ast_RecoveryClause(p.Recovery, visit, seen)
-}
-
-func astWalkPtr_ast_TryExpr(p *ast.TryExpr, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astWalkVal_ast_TryExpr(p, visit, seen)
-}
-
-func astWalkVal_ast_TupleBindName(p *ast.TupleBindName, visit func(any), seen map[uintptr]bool) {
-	astWalkVal_lexer_Pos(&p.Position, visit, seen)
 }
 

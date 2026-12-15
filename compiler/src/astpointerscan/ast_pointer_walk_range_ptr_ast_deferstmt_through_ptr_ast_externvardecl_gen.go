@@ -466,6 +466,7 @@ func astWalkPtr_ast_ExportTypeDecl(p *ast.ExportTypeDecl, visit func(any), seen 
 }
 
 func astWalkVal_ast_ExprBlock(p *ast.ExprBlock, visit func(any), seen map[uintptr]bool) {
+	astWalkPtr_ast_ExprBlock(p.CursorFold, visit, seen)
 	astWalkVal_lexer_Pos(&p.Position, visit, seen)
 	for i0 := range p.Stmts {
 		if p.Stmts[i0] != nil {

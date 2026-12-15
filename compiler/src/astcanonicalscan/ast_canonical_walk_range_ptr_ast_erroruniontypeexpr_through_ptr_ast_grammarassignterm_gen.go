@@ -108,6 +108,7 @@ func astCanonicalWalkPtr_ast_ExportTypeDecl(p *ast.ExportTypeDecl, visit func(an
 }
 
 func astCanonicalWalkVal_ast_ExprBlock(p *ast.ExprBlock, visit func(any) bool, seen map[uintptr]bool) {
+	astCanonicalWalkPtr_ast_ExprBlock(p.CursorFold, visit, seen)
 	astCanonicalWalkVal_lexer_Pos(&p.Position, visit, seen)
 	for i0 := range p.Stmts {
 		if p.Stmts[i0] != nil {
@@ -589,12 +590,5 @@ func astCanonicalWalkVal_ast_GrammarAssignTerm(p *ast.GrammarAssignTerm, visit f
 	if p.Term != nil {
 		astCanonicalWalkIface_ast_GrammarTerm(p.Term, visit, seen)
 	}
-}
-
-func astCanonicalWalkPtr_ast_GrammarAssignTerm(p *ast.GrammarAssignTerm, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astCanonicalWalkVal_ast_GrammarAssignTerm(p, visit, seen)
 }
 

@@ -6,6 +6,13 @@ import (
 	"elisacore/src/ast"
 )
 
+func astCanonicalWalkPtr_ast_GrammarPrecedenceLevel(p *ast.GrammarPrecedenceLevel, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astCanonicalWalkVal_ast_GrammarPrecedenceLevel(p, visit, seen)
+}
+
 func astCanonicalWalkVal_ast_GrammarPrecedenceTerm(p *ast.GrammarPrecedenceTerm, visit func(any) bool, seen map[uintptr]bool) {
 	astCanonicalWalkVal_lexer_Pos(&p.Position, visit, seen)
 	for i0 := range p.Levels {
@@ -394,6 +401,11 @@ func astCanonicalWalkVal_ast_ImplDecl(p *ast.ImplDecl, visit func(any) bool, see
 	for i0 := range p.Annotations {
 		astCanonicalWalkVal_ast_Annotation(&p.Annotations[i0], visit, seen)
 	}
+	for i0 := range p.InterfaceArgs {
+		if p.InterfaceArgs[i0] != nil {
+			astCanonicalWalkIface_ast_TypeExpr(p.InterfaceArgs[i0], visit, seen)
+		}
+	}
 	for i0 := range p.GenericParams {
 		astCanonicalWalkVal_ast_GenericParam(&p.GenericParams[i0], visit, seen)
 	}
@@ -537,6 +549,11 @@ func astCanonicalWalkPtr_ast_IsPatternExpr(p *ast.IsPatternExpr, visit func(any)
 }
 
 func astCanonicalWalkVal_ast_IterForStmt(p *ast.IterForStmt, visit func(any) bool, seen map[uintptr]bool) {
+	for i0 := range p.ProtocolLoop {
+		if p.ProtocolLoop[i0] != nil {
+			astCanonicalWalkIface_ast_Stmt(p.ProtocolLoop[i0], visit, seen)
+		}
+	}
 	astCanonicalWalkVal_lexer_Pos(&p.Position, visit, seen)
 	if p.Pattern != nil {
 		astCanonicalWalkIface_ast_MoveBindPattern(p.Pattern, visit, seen)
@@ -573,28 +590,5 @@ func astCanonicalWalkPtr_ast_IterForStmt(p *ast.IterForStmt, visit func(any) boo
 		return
 	}
 	astCanonicalWalkVal_ast_IterForStmt(p, visit, seen)
-}
-
-func astCanonicalWalkVal_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
-	astCanonicalWalkVal_lexer_Pos(&p.Position, visit, seen)
-	if p.InputType != nil {
-		astCanonicalWalkIface_ast_TypeExpr(p.InputType, visit, seen)
-	}
-	if p.ReturnType != nil {
-		astCanonicalWalkIface_ast_TypeExpr(p.ReturnType, visit, seen)
-	}
-	if p.Fallback != nil {
-		astCanonicalWalkIface_ast_Expr(p.Fallback, visit, seen)
-	}
-	for i0 := range p.Entries {
-		astCanonicalWalkVal_ast_KeywordMapEntry(&p.Entries[i0], visit, seen)
-	}
-}
-
-func astCanonicalWalkPtr_ast_KeywordMapDecl(p *ast.KeywordMapDecl, visit func(any) bool, seen map[uintptr]bool) {
-	if p == nil || !visit(p) {
-		return
-	}
-	astCanonicalWalkVal_ast_KeywordMapDecl(p, visit, seen)
 }
 

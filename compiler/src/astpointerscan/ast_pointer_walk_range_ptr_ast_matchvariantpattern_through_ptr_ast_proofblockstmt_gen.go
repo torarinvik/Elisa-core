@@ -7,6 +7,33 @@ import (
 	"unsafe"
 )
 
+func astWalkVal_ast_MatchVariantPattern(p *ast.MatchVariantPattern, visit func(any), seen map[uintptr]bool) {
+	astWalkVal_lexer_Pos(&p.Position, visit, seen)
+	for i0 := range p.Args {
+		astWalkVal_ast_MatchPatternArg(&p.Args[i0], visit, seen)
+	}
+	for i0 := range p.ResolvedArgs {
+		astWalkPtr_ast_MatchPatternArg(p.ResolvedArgs[i0], visit, seen)
+	}
+}
+
+func astWalkPtr_ast_MatchVariantPattern(p *ast.MatchVariantPattern, visit func(any), seen map[uintptr]bool) {
+	if p == nil {
+		return
+	}
+	k := uintptr(unsafe.Pointer(p))
+	if seen[k] {
+		return
+	}
+	seen[k] = true
+	visit(p)
+	astWalkVal_ast_MatchVariantPattern(p, visit, seen)
+}
+
+func astWalkVal_ast_MatchWildcardPattern(p *ast.MatchWildcardPattern, visit func(any), seen map[uintptr]bool) {
+	astWalkVal_lexer_Pos(&p.Position, visit, seen)
+}
+
 func astWalkPtr_ast_MatchWildcardPattern(p *ast.MatchWildcardPattern, visit func(any), seen map[uintptr]bool) {
 	if p == nil {
 		return
@@ -561,40 +588,5 @@ func astWalkVal_ast_ProofBlockStmt(p *ast.ProofBlockStmt, visit func(any), seen 
 			astWalkIface_ast_Stmt(p.Proof[i0], visit, seen)
 		}
 	}
-}
-
-func astWalkPtr_ast_ProofBlockStmt(p *ast.ProofBlockStmt, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astWalkVal_ast_ProofBlockStmt(p, visit, seen)
-}
-
-func astWalkVal_ast_ProofUseStmt(p *ast.ProofUseStmt, visit func(any), seen map[uintptr]bool) {
-	astWalkVal_lexer_Pos(&p.Position, visit, seen)
-	for i0 := range p.Citations {
-		if p.Citations[i0] != nil {
-			astWalkIface_ast_Expr(p.Citations[i0], visit, seen)
-		}
-	}
-}
-
-func astWalkPtr_ast_ProofUseStmt(p *ast.ProofUseStmt, visit func(any), seen map[uintptr]bool) {
-	if p == nil {
-		return
-	}
-	k := uintptr(unsafe.Pointer(p))
-	if seen[k] {
-		return
-	}
-	seen[k] = true
-	visit(p)
-	astWalkVal_ast_ProofUseStmt(p, visit, seen)
 }
 

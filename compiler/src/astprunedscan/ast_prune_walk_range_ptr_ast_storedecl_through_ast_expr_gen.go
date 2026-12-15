@@ -8,6 +8,34 @@ import (
 	"reflect"
 )
 
+func astPruneWalkVal_ast_StoreDecl(p *ast.StoreDecl, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+	for i0 := range p.Annotations {
+		astPruneWalkVal_ast_Annotation(&p.Annotations[i0], visit, seen)
+	}
+	for i0 := range p.Fields {
+		astPruneWalkVal_ast_FieldDecl(&p.Fields[i0], visit, seen)
+	}
+}
+
+func astPruneWalkPtr_ast_StoreDecl(p *ast.StoreDecl, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astPruneWalkVal_ast_StoreDecl(p, visit, seen)
+}
+
+func astPruneWalkVal_ast_StringLit(p *ast.StringLit, visit func(any) bool, seen map[uintptr]bool) {
+	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
+}
+
+func astPruneWalkPtr_ast_StringLit(p *ast.StringLit, visit func(any) bool, seen map[uintptr]bool) {
+	if p == nil || !visit(p) {
+		return
+	}
+	astPruneWalkVal_ast_StringLit(p, visit, seen)
+}
+
 func astPruneWalkVal_ast_StructDecl(p *ast.StructDecl, visit func(any) bool, seen map[uintptr]bool) {
 	astPruneWalkVal_lexer_Pos(&p.Position, visit, seen)
 	for i0 := range p.Annotations {
