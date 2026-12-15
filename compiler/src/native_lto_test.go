@@ -206,6 +206,38 @@ func TestEmitObjectFLTOWritesBitcode(t *testing.T) {
 	}
 }
 
+func TestOptimizedNativeLibraryKeepsElisaEntryPoint(t *testing.T) {
+	ltoToolchainOrSkip(t)
+	dir := t.TempDir()
+	sources := []struct {
+		name string
+		text string
+	}{
+		{"provider", "def answer() -> i32:\n    42\n"},
+		{"client", "extern answer() -> i32\n\ndef main() -> i32:\n    answer() - 42\n"},
+	}
+	objects := make([]string, 0, len(sources))
+	for _, source := range sources {
+		path := filepath.Join(dir, source.name+".elisa")
+		if err := os.WriteFile(path, []byte(source.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		object := filepath.Join(dir, source.name+".o")
+		var stdout, stderr bytes.Buffer
+		if code := runCLI([]string{"-emit", "obj", "-O2", "-o", object, path}, &stdout, &stderr); code != 0 {
+			t.Fatalf("compile %s failed:\n%s%s", source.name, stdout.String(), stderr.String())
+		}
+		objects = append(objects, object)
+	}
+	executable := filepath.Join(dir, "client")
+	if output, err := exec.Command("clang", "-o", executable, objects[0], objects[1]).CombinedOutput(); err != nil {
+		t.Fatalf("link optimized Elisa objects: %v\n%s", err, output)
+	}
+	if output, err := exec.Command(executable).CombinedOutput(); err != nil {
+		t.Fatalf("run linked Elisa objects: %v\n%s", err, output)
+	}
+}
+
 func TestLLCCodegenLevelFollowsOptimizationLevel(t *testing.T) {
 	if got := llcCodegenOptArg(backend.OptimizationLevel0); got != "-O0" {
 		t.Fatalf("-O0 build: llc %s, want -O0", got)

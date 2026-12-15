@@ -171,7 +171,16 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 	}
 	// Partition generators require stable external names for body ownership.
 	// Their finishing step gives non-owner definitions weak ODR linkage.
-	g.preferPrivateLinkage = optLevel != OptimizationLevel0 && g.partBody == nil
+	// A library unit has callers outside this module even when optimized.
+	// Keep its Elisa ABI available, including functions returning dynamic packages.
+	_, hasMain := g.result.GlobalScope.Lookup("main")
+	for _, exported := range g.result.ExportedFuncs {
+		if exported != nil && exported.PublicName == "main" {
+			hasMain = true
+			break
+		}
+	}
+	g.preferPrivateLinkage = optLevel != OptimizationLevel0 && g.partBody == nil && hasMain
 	if err := g.emitModule(); err != nil {
 		g.dispose()
 		return nil, err
