@@ -12,7 +12,7 @@ func formatPermissionRefs(refs []ast.PermissionRef) string {
 	return " can[" + formatPermissionRefSurfaceList(refs) + "]"
 }
 func formatPermissionRef(ref ast.PermissionRef) string {
-	name := ref.Name
+	name := ast.ModulePathSpelling(ref.Name)
 	if len(ref.TypeArgs) != 0 {
 		parts := make([]string, 0, len(ref.TypeArgs))
 		for _, arg := range ref.TypeArgs {

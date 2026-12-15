@@ -4,6 +4,7 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -33,6 +34,11 @@ func (a *Analyzer) validatePermissionUsage(decls []scopedDecl) {
 func (a *Analyzer) validateFunctionPermissionUsage(fn *ast.FuncDecl) {
 	// Ghost bodies are erased, so they need no local grants for runtime effects.
 	if fn != nil && fn.IsGhost {
+		return
+	}
+	// Compiler-written driver code has no source to write a grant in. What it needs is
+	// required of the installation that calls it.
+	if role := EffectRole(fn); len(role) != 0 && role[0] != effectRoleClause && !slices.Contains(role, suspendedHelper) {
 		return
 	}
 	granted := map[string]bool{}

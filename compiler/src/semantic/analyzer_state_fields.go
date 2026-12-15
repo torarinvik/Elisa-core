@@ -14,7 +14,7 @@ var analyzerStorageFields = func() []reflect.StructField {
 			switch field.Type {
 			case reflect.TypeFor[analyzerReturnBorrowState](), reflect.TypeFor[analyzerFunctionRegionState](),
 				reflect.TypeFor[analyzerControlFlowState](), reflect.TypeFor[analyzerProofSolverState](),
-				reflect.TypeFor[analyzerTypeMemoState]():
+				reflect.TypeFor[analyzerTypeMemoState](), reflect.TypeFor[resumableAnswers]():
 				grouped = true
 			}
 		}

@@ -1,0 +1,41 @@
+# A helper that can fail answers a large value, or raises through its installation.
+include "std:effects.elisa"
+
+error Broken:
+    Odd
+
+struct Big:
+    first: i64
+    middle: i64[300] = []
+    last: i64
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+handler static Twice() for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, Big]) -> Big:
+        return Effects::resume(move rest, value * 2)
+
+def level(step: i64, bad: i64) -> i64 error[Broken] can Ask:
+    got: i64 = Ask.ask(step)
+    raise Broken.Odd if step == bad
+    return got if step == 0
+    below: i64 = try level(step - 1, bad)
+    return below + got
+
+def body(bad: i64) -> Big error[Broken] can Ask:
+    sum: i64 = try level(5, bad)
+    return Big{first: sum, last: sum + 1}
+
+def start(bad: i64) -> Big error[Broken]:
+    can Ask with Twice():
+        return try body(bad)
+
+def summed(bad: i64) -> i64 error[Broken]:
+    whole: Big = try start(bad)
+    return whole.first + whole.last
+
+def main() -> i64:
+    good: i64 = try summed(9) else 1
+    bad: i64 = try summed(3) else 77
+    good - 61 + bad - 77

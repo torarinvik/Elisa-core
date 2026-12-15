@@ -158,7 +158,7 @@ func (p *Parser) parseInterfaceMethodDecl() ast.InterfaceMember {
 
 	var permissions []ast.PermissionRef
 	if p.matchIdentText("can") {
-		permissions = p.parsePermissionRefs(true)
+		permissions = p.parsePermissionRefs(false)
 	}
 
 	var ensures []ast.EnsuresClause
@@ -401,9 +401,13 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 		break
 	}
 	handlerName := p.expect(lexer.TOKEN_IDENT).Text
-	p.expect(lexer.TOKEN_LPAREN)
-	handlerParams, _ := p.parseExplicitSignatureParamList(false, false)
-	p.expect(lexer.TOKEN_RPAREN)
+	_, _, _, genericParams := p.parseFuncGenericParams()
+	// A handler without captures may be declared as `handler static Stop for Fail`.
+	var handlerParams []ast.ParamDecl
+	if p.match(lexer.TOKEN_LPAREN) {
+		handlerParams, _ = p.parseExplicitSignatureParamList(false, false)
+		p.expect(lexer.TOKEN_RPAREN)
+	}
 	p.expectIdentText("for")
 	effectType := p.parseTypeExpr()
 	p.expect(lexer.TOKEN_COLON)
@@ -428,6 +432,8 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 			params = append(params, handlerParams...)
 			params = append(params, fn.Params...)
 			fn.Params = params
+			addHandlerGenericParams(fn, genericParams)
+			fn.Body = normalizeFunctionTailReturns(fn.Body, fn.ReturnType)
 		} else if fn, ok := member.(*ast.ExternFuncDecl); ok {
 			params := make([]ast.ParamDecl, 0, len(handlerParams)+len(fn.Params))
 			params = append(params, handlerParams...)
@@ -445,8 +451,23 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 		ForType:       effectType,
 		IsHandler:     true,
 		HandlerStatic: handlerStatic,
+		GenericParams: genericParams,
 		Members:       members,
 	}
+}
+
+// addHandlerGenericParams makes an operation method of a generic handler an ordinary
+// generic function over the handler's type parameters, which come before its own.
+func addHandlerGenericParams(fn *ast.FuncDecl, genericParams []ast.GenericParam) {
+	if len(genericParams) == 0 {
+		return
+	}
+	typeParams := make([]string, 0, len(genericParams)+len(fn.TypeParams))
+	for _, param := range genericParams {
+		typeParams = append(typeParams, param.Name)
+	}
+	fn.TypeParams = append(typeParams, fn.TypeParams...)
+	fn.GenericParams = append(append([]ast.GenericParam(nil), genericParams...), fn.GenericParams...)
 }
 
 func (p *Parser) parseImplAssociatedTypeDecl() *ast.ImplAssociatedTypeDecl {
@@ -477,7 +498,7 @@ func (p *Parser) parseImplMethodDeclWithAnnotations(annotations []ast.Annotation
 
 	var permissions []ast.PermissionRef
 	if p.matchIdentText("can") {
-		permissions = p.parsePermissionRefs(true)
+		permissions = p.parsePermissionRefs(false)
 	}
 
 	var ensures []ast.EnsuresClause

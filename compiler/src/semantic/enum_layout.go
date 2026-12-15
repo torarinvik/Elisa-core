@@ -107,6 +107,7 @@ func computeEnumStoreSets(decls []scopedDecl) (map[string]bool, map[string]bool)
 	// hierarchy stays an inline value enum and its child container dangles on a region-poly return.
 	// References (`Node&`) and closure signatures are deliberately NOT descended: a borrow or a
 	// func-type mention is not by-value containment.
+	storage := newGenericArgumentStorage(decls)
 	var collectEnumRefs func(t ast.TypeExpr, out *[]string)
 	collectEnumRefs = func(t ast.TypeExpr, out *[]string) {
 		switch tt := t.(type) {
@@ -121,8 +122,10 @@ func computeEnumStoreSets(decls []scopedDecl) (map[string]bool, map[string]bool)
 				if _, isEnum := byName[tt.Name]; isEnum {
 					*out = append(*out, hierarchyOf(tt.Name)...)
 				}
-				for _, arg := range tt.Args {
-					collectEnumRefs(arg, out)
+				for i, arg := range tt.Args {
+					if storage.holds(tt, i) {
+						collectEnumRefs(arg, out)
+					}
 				}
 			}
 		case *ast.BuiltinTypeExpr: // darray[T], dict[K,V], set[T], view[T]: a self-typed element makes the node recursive

@@ -68,7 +68,7 @@ func (a *Analyzer) classifyRegionPolymorphicFunctions(decls []scopedDecl) {
 				a.regionPolyCandidateFnTypes[key] = append(a.regionPolyCandidateFnTypes[key], ft)
 			}
 			// Explicit arenas exclude every route to these implicit-region facts.
-			if !funcHasArenaParam(fn) {
+			if !funcHasArenaParam(fn) && !continuesInInstallerRegion(fn) {
 				candidates = append(candidates, regionPolyCandidate{
 					fn: fn, fnType: ft, scope: fnScope[fn],
 					localFactory: functionBuildsAndReturnsLocalContainer(fn) || functionBuildsAndReturnsLocalStruct(fn, ft),
@@ -92,7 +92,7 @@ func (a *Analyzer) classifyRegionPolymorphicFunctions(decls []scopedDecl) {
 			isPoly := false
 			returnsCallerArena := candidate.localFactory
 			a.withResolutionContext(sc.Namespace, sc.Usings, func() {
-				returnsCallerArena = returnsCallerArena || a.functionReturnsRegionAllocatedValue(fn)
+				returnsCallerArena = returnsCallerArena || a.functionReturnsRegionAllocatedValue(fn) || a.answersInCallerRegion(fn)
 				// docs/125: a function that WRITES a region-backed packed handle-enum through a scalar
 				// `mutable T&` out-param (`out <- (Ast::Expr.Foo(...))`) is region-polymorphic, exactly as
 				// one that RETURNS such a node. Threading `__region_auto` makes its node builders allocate
@@ -246,6 +246,7 @@ func (a *Analyzer) classifyRegionPolymorphicFunctions(decls []scopedDecl) {
 			a.injectStoreNeeds(fnType, storeNeeds[fnType])
 		}
 	}
+	a.checkResumableInstallations()
 	for _, fn := range funcs {
 		decision, known := a.preBodyClassify.preparation[fn]
 		if !known || len(fn.Body) != 1 {

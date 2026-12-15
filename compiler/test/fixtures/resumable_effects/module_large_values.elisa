@@ -1,0 +1,69 @@
+include "std:generators.elisa"
+
+# Resumable handlers installed inside a module, over the module's private types, with
+# values large enough that the backend passes them by pointer: a capture, an operation's
+# argument, its reply and the final answer. The generator allocates as it yields. Each
+# check subtracts its expected answer, so the program exits 0.
+module Wide:
+    public:
+        def swapped_total(rounds: i64) -> i64:
+            count: mutable i64 = 0
+            finished: Record = swapped(rounds, &count)
+            finished.first + finished.last + count * 1000
+
+        def generated_total(limit: i64) -> i64:
+            total: mutable i64 = 0
+            _ = consume(limit, &total)
+            total
+
+    private:
+        struct Record:
+            first: i64
+            middle: i64[17] = []
+            last: i64
+
+        def record(value: i64) -> Record:
+            Record{first: value, last: value}
+
+        effect Swap:
+            def swap(value: Record) -> Record
+
+        def body(rounds: i64) -> Record can Swap:
+            for round in 0..<rounds |held: Record = record(1)| -> held:
+                held <- Swap.swap(record(held.first + held.last + round))
+
+        handler static Doubling(base: Record, count: mutable i64&) for Swap:
+            def swap(value: Record, rest: Effects::Resume[Record, Record]) -> Record:
+                count <- count + 1
+                return Effects::resume(move rest, record(value.first * 2 + base.last - base.first))
+
+        def swapped(rounds: i64, count: mutable i64&) -> Record:
+            can Swap with Doubling(record(7), count):
+                return body(rounds)
+
+        struct Item:
+            value: i64
+
+        def items(count: i64) -> i64 can Generators::Generate[Item, i64], Memory:
+            for value in 0..<count |made: i64 = 0| -> made:
+                made <- made + 1
+                kept: darray[i64] = [value * 2]
+                Generators::Generate[Item, i64].yield(Item{value: kept[0]})
+
+        handler static Adding(total: mutable i64&, limit: i64) for Generators::Generate[Item, i64]:
+            def yield(item: Item, rest: Effects::Resume[void, i64]) -> i64:
+                total <- total + item.value
+                if total < limit:
+                    return Effects::proceed(move rest)
+                else:
+                    Effects::cancel(move rest)
+                    return -1
+
+        def consume(limit: i64, total: mutable i64&) -> i64:
+            can Generators::Generate[Item, i64] with Adding(total, limit):
+                return items(100)
+
+def main() -> i64:
+    # Swap rounds from 1: 2 -> 4, 9 -> 18, 38 -> 76; first + last is 152, three swaps.
+    # Generated values 0, 2, ..., 14 add to 56, the first total of at least 50.
+    (Wide::swapped_total(3) - 3152) + (Wide::generated_total(50) - 56)

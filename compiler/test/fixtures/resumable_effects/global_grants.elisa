@@ -1,0 +1,27 @@
+# A resumable helper that writes a global, with grants around its calls; the global is
+# re-homed at the store, so cancelling the suspended frames is safe. main returns 0.
+include "std:effects.elisa"
+
+effect Fail:
+    def fail(code: i64) -> i64
+
+handler static Stop() for Fail:
+    def fail(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        code
+
+global mutable seen: mutable darray[i64] = zeroed
+
+def climb(step: i64) -> i64 can Fail:
+    can Global.Write:
+        seen <- [step + index for index in 0..<4]
+    first: i64 = seen[0] can Global.Read
+    return Fail.fail(first) if step == 3
+    climb(step + 1) can Global{Read,Write}
+
+def attempt() -> i64:
+    can Fail with Stop():
+        return climb(0) can Global{Read,Write}
+
+def main() -> i64:
+    attempt() - 3 can Global{Read,Write}

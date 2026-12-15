@@ -306,7 +306,7 @@ func (f *formatter) writeStmt(level int, stmt ast.Stmt) {
 			for _, arg := range n.HandlerArgs {
 				args = append(args, formatExpr(arg))
 			}
-			line += " with " + n.HandlerName + "(" + strings.Join(args, ", ") + ")"
+			line += " with " + ast.ModulePathSpelling(n.HandlerName) + "(" + strings.Join(args, ", ") + ")"
 		}
 		f.writeLine(level, line+":")
 		for _, stmt := range n.Body {

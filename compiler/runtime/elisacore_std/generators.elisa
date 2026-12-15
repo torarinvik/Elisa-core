@@ -1,0 +1,40 @@
+# Generators and coroutines built on resumable effect handlers.
+#
+# A generator is ordinary code that performs `Generate[Item, Final].yield(item)` for each
+# item and returns its final value; a consumer installs a handler around one call of it.
+# The generator runs only when its consumer asks for the next item, so an unbounded one
+# is safe to consume partially, and stopping it releases its frames and runs its
+# destructors. A generator that can fail is consumed by a function declaring its error
+# set, `return try generator(...)`: its error reaches the consumer's caller after its frames
+# are released. `Exchange` is the two-way form: each `exchange(out)` receives an answer.
+include "./effects.elisa"
+
+module Generators:
+    public:
+        # A generator of ITEMs that finishes with a FINAL value.
+        effect Generate[Item, Final]:
+            def yield(item: Item) -> void
+
+        # Hands each item to `visit` while it returns true. The answer is the generator's
+        # final value, or `stopped` when `visit` stopped it; stopping releases the
+        # generator's frames and runs its destructors.
+        handler static Each[Item, Final](visit: fn(Item) -> bool, stopped: Final) for Generate[Item, Final]:
+            def yield(item: Item, rest: Effects::Resume[void, Final]) -> Final:
+                if visit(item):
+                    return Effects::proceed(move rest)
+                Effects::cancel(move rest)
+                stopped
+
+        # Appends every item to `items`.
+        handler static Collect[Item, Final](items: mutable darray[Item]&) for Generate[Item, Final]:
+            def yield(item: Item) -> void:
+                items.push(item)
+
+        # A coroutine that sends OUTs and receives an IN for each, finishing with FINAL.
+        effect Exchange[Out, In, Final]:
+            def exchange(out: Out) -> In
+
+        # Answers each exchange with `respond(out)` and continues the coroutine.
+        handler static Respond[Out, In, Final](respond: fn(Out) -> In) for Exchange[Out, In, Final]:
+            def exchange(out: Out, rest: Effects::Resume[In, Final]) -> Final:
+                Effects::resume(move rest, respond(out))

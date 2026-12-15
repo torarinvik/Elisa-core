@@ -412,6 +412,9 @@ type Analyzer struct {
 	currentPoolScopes         []poolScopeState
 	analyzerControlFlowState
 	suppressDiagnostics bool
+
+	resumableAnswers
+
 	// warnOnceSeen dedupes warnings emitted from multi-visit paths (warnOncef).
 	warnOnceSeen map[string]bool
 	// deprecatedSeen dedupes deprecation diagnostics emitted for the same site+message

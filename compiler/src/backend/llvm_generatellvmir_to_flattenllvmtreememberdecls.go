@@ -176,6 +176,10 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 		g.dispose()
 		return nil, err
 	}
+	if err := g.lowerResumableEffects(); err != nil {
+		g.dispose()
+		return nil, err
+	}
 	g.alignPackedRecordAccesses()
 	g.appendAppleX64SegmentReservations(targetTriple)
 	// Ordinary partition builds verify after finalization and exact bitcode-cache
@@ -264,6 +268,9 @@ type llvmGenerator struct {
 	specializedFuncTypes      map[string]*semantic.FuncType
 	genericSymbolKeys         map[string]string
 	functions                 map[string]llvm.ValueRef
+	// suspendedFunctions holds every function the resumable lowering replaces, and
+	// whether it is one that operations suspend.
+	suspendedFunctions map[llvm.ValueRef]bool
 	// sharedSymbolTypes holds, for a function name whose LLVM symbol an earlier
 	// name already declared with another type, the name's own function type.
 	sharedSymbolTypes        map[string]llvm.TypeRef

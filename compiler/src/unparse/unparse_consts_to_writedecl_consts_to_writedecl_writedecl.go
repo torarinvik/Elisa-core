@@ -296,7 +296,7 @@ func (f *formatter) writeDecl(level int, decl ast.Decl) {
 			if n.HandlerStatic {
 				mode += "static "
 			}
-			header := "handler " + mode + n.HandlerName + "(" + formatExplicitParamList(n.HandlerParams, false) + ") for " + formatTypeExpr(n.HandlerEffect) + ":"
+			header := "handler " + mode + n.HandlerName + formatGenericParams(n.GenericParams, nil, nil, nil) + "(" + formatExplicitParamList(n.HandlerParams, false) + ") for " + formatTypeExpr(n.HandlerEffect) + ":"
 			f.writeLine(level, header)
 			for _, member := range n.Members {
 				switch m := member.(type) {
@@ -306,7 +306,8 @@ func (f *formatter) writeDecl(level int, decl ast.Decl) {
 					if len(params) >= len(n.HandlerParams) {
 						params = params[len(n.HandlerParams):]
 					}
-					line := formatFuncHeader(m.Name, m.GenericParams, m.TypeParams, m.RegionParams, m.PermissionParams, params, m.ReturnType, m.Permissions, m.Ensures, m.Variadic)
+					own := len(n.GenericParams)
+					line := formatFuncHeader(m.Name, m.GenericParams[min(own, len(m.GenericParams)):], m.TypeParams[min(own, len(m.TypeParams)):], m.RegionParams, m.PermissionParams, params, m.ReturnType, m.Permissions, m.Ensures, m.Variadic)
 					f.writeLine(level+1, line)
 					for _, stmt := range m.Body {
 						f.writeStmt(level+2, stmt)

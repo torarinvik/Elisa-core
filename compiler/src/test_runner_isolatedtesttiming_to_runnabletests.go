@@ -129,9 +129,19 @@ func permissionGrantString(refs []ast.PermissionRef) string {
 	}
 	parts := make([]string, 0, len(refs))
 	for _, ref := range refs {
+		// The runner is parsed again, and a module path is written with `::` there.
+		ref.Name = ast.ModulePathSpelling(ref.Name)
 		parts = append(parts, semantic.PermissionRefString(ref))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// permissionRowString declares a grant in a function's signature.
+func permissionRowString(grant string) string {
+	if grant == "" {
+		return ""
+	}
+	return " can[" + grant + "]"
 }
 
 type selectedTestCase struct {

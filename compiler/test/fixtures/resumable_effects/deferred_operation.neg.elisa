@@ -1,0 +1,21 @@
+# Deferred code also runs when the computation is cancelled, when nobody can answer.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+handler static Stop() for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        return Effects::resume(move rest, value + 1)
+
+def body() -> i64 can Ask:
+    defer block:
+        _ = Ask.ask(1)
+    Ask.ask(2)
+
+def run() -> i64:
+    can Ask with Stop():
+        return body()
+
+def main() -> i64:
+    run()

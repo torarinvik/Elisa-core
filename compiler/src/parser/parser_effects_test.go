@@ -322,3 +322,37 @@ func TestGroupedPermissionFormattingPreservesOrderAndQualifications(t *testing.T
 		}
 	}
 }
+
+// Formatting must not lose a handler's type parameters, an operation's own ones, or the
+// module path of an effect or a handler.
+func TestFormatGenericHandlerAndQualifiedEffect(t *testing.T) {
+	src := `handler static Feed[Item](take: fn(Item) -> bool) for Yield[Item]:
+    def yield[Extra](item: Item, extra: Extra) -> void:
+        return
+
+def naturals(from: i64) -> i64 can Generators::Generate[i64, i64]:
+    return from
+
+def main() -> i64:
+    can Generators::Generate[i64, i64] with Generators::Stop(1):
+        return naturals(0)
+`
+	file, errs := parseSourceFile(t, src)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected parser errors: %v", errs)
+	}
+	formatted := unparse.FormatFile(file)
+	for _, want := range []string{
+		"handler static Feed[Item](take: ",
+		"def yield[Extra](item: Item, extra: Extra)",
+		"can[Generators::Generate[i64, i64]]",
+		"can Generators::Generate[i64, i64] with Generators::Stop(1):",
+	} {
+		if !strings.Contains(formatted, want) {
+			t.Errorf("formatter lost %q:\n%s", want, formatted)
+		}
+	}
+	if _, errs := parseSourceFile(t, formatted); len(errs) != 0 {
+		t.Fatalf("formatted program does not parse: %v\n%s", errs, formatted)
+	}
+}

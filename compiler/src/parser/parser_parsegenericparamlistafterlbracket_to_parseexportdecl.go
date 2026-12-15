@@ -105,13 +105,23 @@ func isBuiltinValueGenericParamTypeName(name string) bool {
 }
 func (p *Parser) parsePermissionRef() ast.PermissionRef {
 	pos := p.cur().Pos
-	name := p.expect(lexer.TOKEN_IDENT).Text
+	name := p.parsePermissionName()
 	typeArgs := p.parsePermissionTypeArgs()
 	member := ""
 	if p.match(lexer.TOKEN_DOT) {
 		member = p.expect(lexer.TOKEN_IDENT).Text
 	}
 	return ast.PermissionRef{Position: pos, Name: name, Member: member, TypeArgs: typeArgs}
+}
+
+// parsePermissionName parses a permission family or an abstract effect, which a
+// module may qualify: `Generators::Generate`. A `.` after it selects a member.
+func (p *Parser) parsePermissionName() string {
+	name := p.expect(lexer.TOKEN_IDENT).Text
+	for p.match(lexer.TOKEN_SCOPE) {
+		name += "." + p.expect(lexer.TOKEN_IDENT).Text
+	}
+	return name
 }
 
 func (p *Parser) parsePermissionTypeArgs() []ast.TypeExpr {
@@ -134,7 +144,7 @@ func (p *Parser) parsePermissionTypeArgs() []ast.TypeExpr {
 // `Family.M1, Family.M2`). `Family` and `Family.Member` yield a single ref.
 func (p *Parser) parsePermissionRefGroup() []ast.PermissionRef {
 	pos := p.cur().Pos
-	name := p.expect(lexer.TOKEN_IDENT).Text
+	name := p.parsePermissionName()
 	typeArgs := p.parsePermissionTypeArgs()
 	if p.match(lexer.TOKEN_LBRACE) {
 		var refs []ast.PermissionRef
@@ -354,7 +364,7 @@ func (p *Parser) parseFuncDeclRest(pos lexer.Pos, annotations []ast.Annotation, 
 
 	var permissions []ast.PermissionRef
 	if p.matchIdentText("can") {
-		permissions = p.parsePermissionRefs(true)
+		permissions = p.parsePermissionRefs(false)
 	}
 
 	var ensures []ast.EnsuresClause

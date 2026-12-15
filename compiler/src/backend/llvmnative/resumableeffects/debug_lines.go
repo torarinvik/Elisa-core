@@ -1,0 +1,11 @@
+//go:build cgo && !elisac_full_debug
+
+package resumableeffects
+
+// Match the default debug level of the other native LLVM passes.
+// The elisac_full_debug tag keeps the full debug information from cgo.
+
+/*
+#cgo CXXFLAGS: -g1
+*/
+import "C"

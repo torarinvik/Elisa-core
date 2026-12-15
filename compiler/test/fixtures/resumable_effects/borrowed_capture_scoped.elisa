@@ -1,0 +1,41 @@
+# A resumable handler may borrow a capture when its continuation cannot outlive the
+# installation: the answer is an i64 and the captures hold no continuation, so the
+# consumer adds each item to a borrowed total and stops the generator past a limit.
+include "std:effects.elisa"
+
+effect Yield:
+    def give(value: i64) -> void
+
+handler static Sum(total: mutable i64&, limit: i64) for Yield:
+    def give(value: i64, rest: Effects::Resume[void, i64]) -> i64:
+        total <- total + value
+        if total < limit:
+            return Effects::proceed(move rest)
+        Effects::cancel(move rest)
+        -1
+
+def naturals(from: i64) -> i64 can Yield:
+    Yield.give(from)
+    naturals(from + 1)
+
+def count_up(limit: i64) -> i64 can Yield:
+    for value in 0..<limit:
+        Yield.give(value)
+    limit
+
+def summed(total: mutable i64&, limit: i64) -> i64:
+    can Yield with Sum(total, limit):
+        return naturals(1)
+
+def finished(total: mutable i64&) -> i64:
+    can Yield with Sum(total, 1000000):
+        return count_up(5)
+
+def main() -> i64:
+    stopped_total: mutable i64 = 0
+    if summed(&stopped_total, 50) != -1 or stopped_total != 55:
+        return 1
+    finished_total: mutable i64 = 0
+    if finished(&finished_total) != 5 or finished_total != 10:
+        return 2
+    0

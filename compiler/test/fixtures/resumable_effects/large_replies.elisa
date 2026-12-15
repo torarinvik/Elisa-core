@@ -1,0 +1,52 @@
+# Arguments, captures, replies and arguments of helpers larger than any register.
+include "std:effects.elisa"
+
+struct Big:
+    first: i64
+    middle: i64[300] = []
+    last: i64
+
+def big(value: i64) -> Big:
+    Big{first: value, last: value + 1}
+
+effect Swap:
+    def swap(value: Big, scale: i64) -> Big
+
+enum Step:
+    Paused(value: i64, rest: Effects::Resume[Big, Step])
+    Done(final: i64)
+
+handler static Park(base: Big) for Swap:
+    def swap(value: Big, scale: i64, rest: Effects::Resume[Big, Step]) -> Step:
+        Step.Paused(value.first * scale + base.last, move rest)
+
+def inner(seed: Big, rounds: i64) -> Big can Swap:
+    for round in 0..<rounds |held: Big = seed| -> held:
+        held <- Swap.swap(held, round + 1)
+
+def body(seed: Big, rounds: i64) -> Step can Swap:
+    before: i64 = seed.last
+    answer: Big = inner(seed, rounds)
+    Step.Done(answer.last + before * 1000 + seed.first * 1000000)
+
+def start(seed: i64) -> Step:
+    can Swap with Park(big(5)):
+        return body(big(seed), 3)
+
+def clobber(depth: i64) -> i64:
+    noise: i64[400] = [depth for _ in 0..<400]
+    return noise[3] if depth == 0
+    clobber(depth - 1) + noise[7]
+
+def main() -> i64:
+    total: i64 = while true |step: Step = start(2), sum: mutable i64 = 0| -> sum:
+        _ = clobber(20)
+        match move step:
+            Step.Paused(value, rest):
+                sum <- sum + value
+                step <- Effects::resume(move rest, big(value))
+            Step.Done(final):
+                sum <- sum * 100000000 + final
+                break
+    # 2*1+6=8; 8*2+6=22; 22*3+6=72 => 102; final: 73 + 3000 + 2000000
+    total - (102 * 100000000 + 2003073)

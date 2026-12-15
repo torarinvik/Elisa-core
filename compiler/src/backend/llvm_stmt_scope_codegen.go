@@ -75,7 +75,11 @@ func (s *functionState) emitBlockStatements(stmts []ast.Stmt, loopHead bool) err
 	return nil
 }
 func (s *functionState) emitStmt(stmt ast.Stmt) error {
-	if err := s.emitStmtInner(stmt); err != nil {
+	emit := s.emitStmtInner
+	if s.currentFunctionSuspends() {
+		emit = s.emitSuspendingStmt
+	}
+	if err := emit(stmt); err != nil {
 		return err
 	}
 	if err := s.recheckInvariantsAfter(stmt); err != nil {

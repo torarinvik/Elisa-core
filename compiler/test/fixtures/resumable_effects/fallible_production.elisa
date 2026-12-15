@@ -1,0 +1,97 @@
+include "std:generators.elisa"
+
+# Generators whose producer can fail. The installation raises the producer's error, with
+# its payload, after the frames are released: before the first yield, after some, or
+# never; also when a clause cancels first, and for an answer large enough to be returned
+# by pointer. Twenty thousand failing runs must not keep their frames. Each check counts
+# a mismatch, so the program exits 0.
+
+module Fallible:
+    public:
+        def checked() -> i64:
+            first: i64 = expect(counted(5, -1), 5) + expect(counted(5, 3), -103) + expect(counted(5, 0), -100)
+            second: i64 = expect(stopped(10, 7), 3) + expect(stopped(2, 1), -101)
+            third: i64 = expect(wide(4, -1), 4 + 6000) + expect(wide(4, 2), -102)
+            first + second + third + expect(repeated(20000), 20000)
+
+    private:
+        error Broken:
+            Failed(at: i64)
+
+        struct Wide:
+            first: i64
+            middle: i64[17] = []
+            last: i64
+
+        def expect(actual: i64, wanted: i64) -> i64:
+            0 if actual == wanted else 1
+
+        def parts(count: i64, failing: i64) -> i64 error[Broken] can Generators::Generate[i64, i64]:
+            for part in 0..<count |made: i64 = 0| -> made:
+                raise Broken.Failed(part) if part == failing
+                made <- made + 1
+                Generators::Generate[i64, i64].yield(part)
+
+        handler static Adding(total: mutable i64&) for Generators::Generate[i64, i64]:
+            def yield(part: i64, rest: Effects::Resume[void, i64]) -> i64:
+                total <- total + part
+                return Effects::proceed(move rest)
+
+        handler static Stopping(limit: i64) for Generators::Generate[i64, i64]:
+            def yield(part: i64, rest: Effects::Resume[void, i64]) -> i64:
+                if part < limit:
+                    return Effects::proceed(move rest)
+                Effects::cancel(move rest)
+                return part
+
+        handler static WideAdding(total: mutable i64&) for Generators::Generate[i64, Wide]:
+            def yield(part: i64, rest: Effects::Resume[void, Wide]) -> Wide:
+                total <- total + part
+                return Effects::proceed(move rest)
+
+        def summed(count: i64, failing: i64, total: mutable i64&) -> i64 error[Broken]:
+            can Generators::Generate[i64, i64] with Adding(total):
+                return try parts(count, failing)
+
+        def limited(count: i64, failing: i64) -> i64 error[Broken]:
+            can Generators::Generate[i64, i64] with Stopping(3):
+                return try parts(count, failing)
+
+        def failure_or(result: i64 error[Broken]) -> i64:
+            catch result:
+                value: value
+                error failure:
+                    match failure:
+                        Broken.Failed(at): -100 - at
+
+        def counted(count: i64, failing: i64) -> i64:
+            total: mutable i64 = 0
+            failure_or(summed(count, failing, &total))
+
+        def stopped(count: i64, failing: i64) -> i64:
+            failure_or(limited(count, failing))
+
+        def wide_parts(count: i64, failing: i64) -> Wide error[Broken] can Generators::Generate[i64, Wide]:
+            for part in 0..<count |made: Wide = Wide{first: 0, last: 6000}| -> made:
+                raise Broken.Failed(part) if part == failing
+                Generators::Generate[i64, Wide].yield(part)
+                made <- Wide{first: made.first + 1, last: made.last}
+
+        def wide_summed(count: i64, failing: i64, total: mutable i64&) -> Wide error[Broken]:
+            can Generators::Generate[i64, Wide] with WideAdding(total):
+                return try wide_parts(count, failing)
+
+        def wide(count: i64, failing: i64) -> i64:
+            total: mutable i64 = 0
+            catch wide_summed(count, failing, &total):
+                value: value.first + value.last
+                error failure:
+                    match failure:
+                        Broken.Failed(at): -100 - at
+
+        def repeated(times: i64) -> i64:
+            for round in 0..<times |failed: i64 = 0| -> failed:
+                failed <- failed + (1 if counted(3, 1) == -101 else 0)
+
+def main() -> i64:
+    Fallible::checked()

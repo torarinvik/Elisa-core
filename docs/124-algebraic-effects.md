@@ -1,6 +1,6 @@
 # docs/124 — Algebraic Effects: Capability Handlers with Conserved Rows
 
-Status: DESIGN (nothing implemented)
+Status: DESIGN. Static handlers are implemented; resumable clauses, which §7 declined, are too, see docs/130.
 Depends on: the landed permission/effect surface (`permission` families + `includes`
 subsumption, `can[...]` rows, checked `can X as Y:` casts, `trusted` drops,
 set-polymorphism via `[permission E]`, `alias` capability sets), errors-as-types

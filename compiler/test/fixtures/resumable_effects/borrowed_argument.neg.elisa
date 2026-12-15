@@ -1,0 +1,27 @@
+# The parked computation keeps a reference to storage that may be gone.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+struct Holder:
+    target: i64&
+
+enum Step:
+    Paused(rest: Effects::Resume[i64, Step])
+    Done(total: i64)
+
+handler static Park() for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        Step.Paused(move rest)
+
+def produce(held: Holder) -> Step can Ask:
+    reply: i64 = Ask.ask(1)
+    Step.Done(reply + held.target)
+
+def start(held: Holder) -> Step:
+    can Ask with Park():
+        return produce(held)
+
+def main() -> i64:
+    0

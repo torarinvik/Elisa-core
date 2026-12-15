@@ -1,0 +1,25 @@
+# A suspended computation keeps its region storage, and an operation may borrow some.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(values: darray[i64]) -> i64
+
+handler static Grow(extra: darray[i64]) for Ask:
+    def ask(values: darray[i64], rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::resume(move rest, values[0] + values[1] + extra[1])
+
+def body(rounds: i64) -> i64 can Ask:
+    for round in 0..<rounds |sum: mutable i64 = 0| -> sum:
+        mine: mutable darray[i64] = [round, round + 1]
+        got: i64 = Ask.ask(mine)
+        mine.push(got)
+        sum <- sum + mine[0] + mine[1] + mine[2]
+
+def run(rounds: i64) -> i64:
+    extra: darray[i64] = [10, 20]
+    can Ask with Grow(extra):
+        return body(rounds)
+
+def main() -> i64:
+    # round r: 2(2r+1)+20: 22, 26, 30
+    run(3) - 78

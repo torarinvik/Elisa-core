@@ -1,0 +1,32 @@
+# A generator: a loop suspends at every yield with its locals intact, and the consumer
+# resumes it until it finishes. main returns 0.
+include "std:effects.elisa"
+
+enum Step:
+    Yielded(value: i64, rest: Effects::Resume[i64, Step])
+    Done(total: i64)
+
+effect Yield:
+    def give(value: i64) -> i64
+
+handler static Pause() for Yield:
+    def give(value: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        Step.Yielded(value, move rest)
+
+def count_up(limit: i64) -> Step can Yield:
+    for index in 0..<limit |sum: i64 = 0| -> Step.Done(sum):
+        sum <- sum + Yield.give(index)
+
+def start() -> Step:
+    can Yield with Pause():
+        return count_up(5)
+
+def main() -> i64:
+    total: i64 = while true |step: Step = start(), seen: i64 = 0| -> seen:
+        match move step:
+            Step.Yielded(value, rest):
+                seen <- seen + value
+                step <- Effects::resume(move rest, 0)
+            Step.Done(total):
+                break
+    total - 10

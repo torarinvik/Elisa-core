@@ -1,0 +1,22 @@
+# A clause that cancels its continuation ends the installation with its own answer; the
+# suspended frames of the helper are released without running the rest of it.
+include "std:effects.elisa"
+
+effect Fail:
+    def fail(code: i64) -> i64
+
+handler static Stop() for Fail:
+    def fail(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        code
+
+def climb(step: i64) -> i64 can Fail:
+    return Fail.fail(step * 11) if step == 9
+    climb(step + 1) + 1000
+
+def attempt() -> i64:
+    can Fail with Stop():
+        return climb(0)
+
+def main() -> i64:
+    attempt() - 99

@@ -54,7 +54,7 @@ func (p *Parser) parseCanStmt() *ast.CanStmt {
 	var handlerName string
 	var handlerArgs []ast.Expr
 	if p.match(lexer.TOKEN_WITH) {
-		handlerName = p.expect(lexer.TOKEN_IDENT).Text
+		handlerName = p.parsePermissionName()
 		// A zero-capture handler may be installed as `with Noop` as well as
 		// `with Noop()`. Keeping both forms preserves the concise static-handler
 		// spelling without changing the AST or lowering strategy.

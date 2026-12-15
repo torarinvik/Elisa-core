@@ -1,0 +1,41 @@
+# Deferred code runs once, on return and on cancellation, innermost first.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+handler static Stop(limit: i64) for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        if value == limit:
+            Effects::cancel(move rest)
+            return -1
+        return Effects::resume(move rest, value + 1)
+
+def note(log: mutable i64&, mark: i64) -> void:
+    log <- log * 10 + mark
+
+def body(log: mutable i64&) -> i64 can Ask:
+    defer block:
+        note(log, 1)
+    sum: mutable i64 = 0
+    for step in 0..<5:
+        defer block:
+            note(log, 2)
+        if step % 2 == 0:
+            defer block:
+                note(log, 3)
+            sum <- sum + Ask.ask(step)
+        else:
+            sum <- sum + Ask.ask(step) * 10
+    return sum
+
+def run(limit: i64, log: mutable i64&) -> i64:
+    can Ask with Stop(limit):
+        return body(log)
+
+def main() -> i64:
+    log: mutable i64 = 0
+    stopped: i64 = run(2, &log)
+    full_log: mutable i64 = 0
+    full: i64 = run(99, &full_log)
+    (stopped + 1) * 1000 + (log - 322321) + (full - 69) + (full_log - 322322321)

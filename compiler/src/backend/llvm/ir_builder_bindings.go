@@ -367,6 +367,10 @@ func GetInstructionParent(instruction ValueRef) BlockRef {
 	return C.LLVMGetInstructionParent(instruction)
 }
 
+func GetBasicBlockParent(block BlockRef) ValueRef {
+	return C.LLVMGetBasicBlockParent(block)
+}
+
 func PositionBuilderBefore(builder BuilderRef, instruction ValueRef) {
 	C.LLVMPositionBuilderBefore(builder, instruction)
 }

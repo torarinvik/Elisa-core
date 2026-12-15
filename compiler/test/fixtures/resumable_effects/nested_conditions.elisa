@@ -1,0 +1,31 @@
+# Operations in conditions, ternaries and short-circuiting operators run in order.
+include "std:effects.elisa"
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+handler static Count(limit: i64) for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        if value > limit:
+            Effects::cancel(move rest)
+            return 1000
+        return Effects::resume(move rest, value + 1)
+
+def both(a: i64, b: i64) -> i64 can Ask:
+    x: i64 = Ask.ask(a) + Ask.ask(b) * (Ask.ask(1) if a > 2 else Ask.ask(2))
+    return x if Ask.ask(0) == 1 and Ask.ask(3) == 4
+    0
+
+def body() -> i64 can Ask:
+    while Ask.ask(0) == 1 and both(1, 1) > 0 |turn: mutable i64 = 0, sum: mutable i64 = 0| -> sum:
+        turn <- Ask.ask(turn)
+        sum <- sum + (both(turn, 2) if turn % 2 == 0 else both(3, turn))
+        break if turn == 4
+
+def run(limit: i64) -> i64:
+    can Ask with Count(limit):
+        return body()
+
+def main() -> i64:
+    # turn1: both(3,1)= 4+2*2=8; 2: both(2,2)=3+3*3=12; 3: both(3,3)=4+4*2=12; 4: both(4,2)=5+3*2=11
+    (run(50) - 43) + (run(2) - 1000)

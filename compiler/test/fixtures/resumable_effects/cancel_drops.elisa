@@ -1,0 +1,36 @@
+# Cancelling a suspended computation runs the destructors of the values its frames hold,
+# innermost frame first, as returning from each frame would.
+include "std:effects.elisa"
+
+global mutable trace: i64 = 0
+
+struct Tracked:
+    mark: i64
+
+def __drop__(self: Tracked) -> void:
+    can Global{Read,Write}:
+        trace <- trace * 10 + self.mark
+
+effect Fail:
+    def fail(code: i64) -> i64
+
+handler static Stop() for Fail:
+    def fail(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        code
+
+def climb(step: i64) -> i64 can Fail:
+    can Global{Read,Write}:
+        held: Tracked = Tracked{mark: step + 1}
+        return Fail.fail(held.mark) if step == 3
+        return climb(step + 1) + held.mark
+
+def attempt() -> i64:
+    can Fail with Stop():
+        return climb(0) can Global{Read,Write}
+
+def main() -> i64:
+    code: i64 = attempt() can Global{Read,Write}
+    seen: i64 = trace can Global.Read
+    # 4321 when every suspended frame dropped its value, innermost first.
+    seen - 4321 + code - 4

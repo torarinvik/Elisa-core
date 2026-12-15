@@ -1,0 +1,43 @@
+# Early stop on an unbounded source: each round takes ten values and cancels the rest,
+# releasing the buffers the suspended producer owns. main returns 0.
+include "std:effects.elisa"
+
+enum Step:
+    Yielded(value: i64, rest: Effects::Resume[i64, Step])
+    Done(total: i64)
+
+effect Yield:
+    def give(value: i64) -> i64
+
+handler static Pause() for Yield:
+    def give(value: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        Step.Yielded(value, move rest)
+
+# An unbounded source: every natural number, each with a buffer it owns.
+def naturals() -> Step can Yield:
+    for index in 0..<9223372036854775807 |sum: i64 = 0| -> Step.Done(sum):
+        owned: darray[i64] = [index + offset for offset in 0..<1000]
+        sum <- sum + Yield.give(owned[0])
+
+def start() -> Step:
+    can Yield with Pause():
+        return naturals()
+
+# Take the first LIMIT values, then cancel the rest.
+def take_sum(limit: i64) -> i64:
+    while true |step: Step = start(), taken: i64 = 0, sum: i64 = 0| -> sum:
+        match move step:
+            Step.Yielded(value, rest):
+                if taken == limit:
+                    Effects::cancel(move rest)
+                    break
+                sum <- sum + value
+                taken <- taken + 1
+                step <- Effects::resume(move rest, 0)
+            Step.Done(total):
+                break
+
+def main() -> i64:
+    total: i64 = for round in 0..<2000 |sum: i64 = 0| -> sum:
+        sum <- sum + take_sum(10)
+    total - 2000 * 45

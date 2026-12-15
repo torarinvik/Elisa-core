@@ -1,0 +1,26 @@
+# Cancelling a continuation releases what the suspended helpers own. Each of the ten
+# suspended frames holds a buffer of about 800 KB; 200 cancelled runs would need 1.6 GB
+# if the frames' regions were kept.
+include "std:effects.elisa"
+
+effect Fail:
+    def fail(code: i64) -> i64
+
+handler static Stop() for Fail:
+    def fail(code: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::cancel(move rest)
+        code
+
+def climb(step: i64) -> i64 can Fail:
+    buffer: darray[i64] = [step + index for index in 0..<(100000 + step)]
+    return Fail.fail(buffer[0] * 11) if step == 9
+    climb(step + 1) + buffer[1]
+
+def attempt() -> i64:
+    can Fail with Stop():
+        return climb(0)
+
+def main() -> i64:
+    total: i64 = for round in 0..<200 |sum: i64 = 0| -> sum:
+        sum <- sum + attempt()
+    total - 19800

@@ -20,6 +20,7 @@ All notable changes to this repository should be documented in this file.
 
 ### Added
 
+- Resumable effect handlers: a clause that takes `Effects::Resume[Reply, Answer]` receives the rest of the computation and may resume, cancel or store it. `std:effects.elisa` and `std:generators.elisa` come with it. See `docs/130-resumable-effects.md`.
 - Postfix shorthand cast-hook resolution for `expr.TargetType()` syntax when a visible `def __cast__(value: Source) -> Target` hook matches exactly.
 - Tree `rewrite` expressions, backed by existing fold analysis and LLVM helper lowering, with named child bindings typed as the corresponding rewritten child edge.
 - Exact tree-member record updates via existing brace-update syntax, including explicit-owner forms like `new[owner] node{...}`.
@@ -63,8 +64,8 @@ All notable changes to this repository should be documented in this file.
 
 ### Fixed
 
-- A struct with two or more by-value fields of its own type (`left: Node`, `right: Node`) no longer hangs semantic analysis after the `cannot contain ... by value` diagnostic. Field-recursive type walks are bounded by depth only, so they visited 2^256 nodes; the fields that close a by-value cycle now get the invalid type once the cycle is reported. Generic structs that name an instance of themselves by value (`left: Node[T]`, `left: Node[Box[T]]`) are now rejected with the same diagnostic instead of overflowing the Go stack or hanging. Nesting through a type parameter (`Wrap[Wrap[i64]]`) stays legal.
 - A call through a function value now passes and returns aggregates of 1 KiB or more through memory, as a direct call does. The callee read unrelated memory before. Regression: `src/large_function_value_calls_runtime_test.go`.
+- A struct with two or more by-value fields of its own type (`left: Node`, `right: Node`) no longer hangs semantic analysis after the `cannot contain ... by value` diagnostic. Field-recursive type walks are bounded by depth only, so they visited 2^256 nodes; the fields that close a by-value cycle now get the invalid type once the cycle is reported. Generic structs that name an instance of themselves by value (`left: Node[T]`, `left: Node[Box[T]]`) are now rejected with the same diagnostic instead of overflowing the Go stack or hanging. Nesting through a type parameter (`Wrap[Wrap[i64]]`) stays legal.
 - A plain `assert(COND)` statement (no `by:` proof block) now lowers correctly instead of crashing with `unknown identifier "assert" during LLVM lowering`. The analyzer already treated it as a first-class assertion — discharging COND through the proof ladder and recording it as a downstream flow fact — but the LLVM backend fell through to ordinary call emission and failed to resolve the reserved `assert` identifier as a callee. The backend now special-cases the asserted-call form exactly like `assert … by:`: a debug-gated runtime check (panics on a false condition at `-O0`) that is erased at higher opt levels. This also makes the verifier's own "add `assert(...)` before the call" suggestion actionable. Regression: `src/plain_assert_lowering_runtime_test.go`.
 
 ### Changed

@@ -1,0 +1,20 @@
+# Only `return helper(arguments)` can be suspended as a whole: arithmetic around the
+# helper's result would have to run inside the installation's coroutine.
+include "std:effects.elisa"
+
+effect Ask:
+    def get(seed: i64) -> i64
+
+handler static Twice(offset: i64) for Ask:
+    def get(seed: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        Effects::resume(move rest, seed + offset)
+
+def leaf(depth: i64) -> i64 can Ask:
+    Ask.get(depth)
+
+def answer() -> i64:
+    can Ask with Twice(40):
+        return leaf(3) + 1
+
+def main() -> i64:
+    answer()

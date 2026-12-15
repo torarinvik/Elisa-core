@@ -1,0 +1,22 @@
+include "std:effects.elisa"
+
+# An operation that returns nothing: its clause takes `Resume[void, Answer]` and resumes
+# with no reply. The handler sums the yielded values, the producer's own result last.
+effect Yield:
+    def yield(value: i64) -> void
+
+handler static Sum() for Yield:
+    def yield(value: i64, rest: Effects::Resume[void, i64]) -> i64:
+        value + Effects::proceed(move rest)
+
+def produce(step: i64) -> i64 can Yield:
+    return 100 if step == 5
+    Yield.yield(step)
+    produce(step + 1)
+
+def total() -> i64:
+    can Yield with Sum():
+        return produce(0)
+
+def main() -> i64:
+    total() - 110

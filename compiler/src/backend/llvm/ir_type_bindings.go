@@ -219,6 +219,8 @@ func Int32TypeInContext(context ContextRef) TypeRef {
 	return C.LLVMInt32TypeInContext(context)
 }
 
+func GetReturnType(function TypeRef) TypeRef { return C.LLVMGetReturnType(function) }
+
 func GetTypeKind(typ TypeRef) TypeKind { return C.LLVMGetTypeKind(typ) }
 
 func TypeOf(value ValueRef) TypeRef { return C.LLVMTypeOf(value) }

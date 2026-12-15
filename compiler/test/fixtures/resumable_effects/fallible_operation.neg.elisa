@@ -1,0 +1,23 @@
+# An operation cannot reply with an error.
+include "std:effects.elisa"
+
+error Broken:
+    Odd
+
+effect Ask:
+    def ask(value: i64) -> i64 error[Broken]
+
+handler static Grow() for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64 error[Broken], i64]) -> i64:
+        return Effects::resume(move rest, value + 1)
+
+def body() -> i64 can Ask:
+    got: i64 = try Ask.ask(1) else 5
+    got
+
+def run() -> i64:
+    can Ask with Grow():
+        return body()
+
+def main() -> i64:
+    run() - 2

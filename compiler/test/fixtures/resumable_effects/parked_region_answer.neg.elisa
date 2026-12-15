@@ -1,0 +1,29 @@
+# The answer lives in the region of the installation, which the parked rest outlives.
+include "std:effects.elisa"
+
+effect Yield:
+    def yield(value: i64) -> i64
+
+enum Step:
+    Paused(value: i64, rest: Effects::Resume[i64, Step])
+    Done(values: darray[i64])
+
+handler static Park() for Yield:
+    def yield(value: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        Step.Paused(value, move rest)
+
+def produce() -> Step can Yield:
+    got: i64 = Yield.yield(1)
+    return Step.Done([got, got])
+
+def start() -> Step:
+    can Yield with Park():
+        return produce()
+
+def main() -> i64:
+    match start():
+        Step.Paused(value, rest):
+            Effects::cancel(move rest)
+            return value - 1
+        Step.Done(values):
+            return values.count.i64()

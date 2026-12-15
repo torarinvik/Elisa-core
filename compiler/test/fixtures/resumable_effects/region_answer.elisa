@@ -1,0 +1,37 @@
+include "std:effects.elisa"
+
+# Each installation answers a darray built in its caller's region. Half of them are
+# cancelled at the third value, where the handler answers a darray of its own. A run of
+# 100000 installations stays small only if every answer's region is released with the
+# caller's region and a cancelled root's region is freed.
+effect Yield:
+    def yield(value: i64) -> i64
+
+handler static Collect(limit: i64) for Yield:
+    def yield(value: i64, rest: Effects::Resume[i64, darray[i64]]) -> darray[i64]:
+        if value == limit:
+            Effects::cancel(move rest)
+            return [value, value, value]
+        later: mutable darray[i64] = Effects::resume(move rest, 0)
+        later.push(value)
+        later
+
+def produce(step: i64) -> darray[i64] can Yield:
+    return [step, step, step, step] if step == 64
+    _ = Yield.yield(step)
+    produce(step + 1)
+
+def gather(limit: i64) -> darray[i64]:
+    can Yield with Collect(limit):
+        return produce(0)
+
+def measure(round: i64) -> i64:
+    values: darray[i64] = gather(2 if round % 2 == 0 else 1000)
+    values.count.i64()
+
+def main() -> i64:
+    total: i64 = for round in 0..<100000 |sum: mutable i64 = 0| -> sum:
+        sum <- sum + measure(round)
+    # A cancelled round answers [2, 2, 2] at value 2, and the clauses of values 1 and 0
+    # push theirs on the way out: 5 values. A full round answers 4 + 64 values.
+    total - (50000 * 5 + 50000 * 68)

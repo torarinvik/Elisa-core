@@ -1,0 +1,42 @@
+# A cancellation at a declaration's initializer drops only what existed before that
+# declaration, and a reply with a destructor is handed over, never dropped twice.
+include "std:effects.elisa"
+
+global mutable trace: i64 = 0
+
+struct Tracked:
+    mark: i64
+
+def __drop__(self: Tracked) -> void:
+    can Global{Read,Write}:
+        trace <- trace * 10 + self.mark
+
+effect Ask:
+    def ask(step: i64) -> Tracked
+
+# Replies with a fresh value until step 3, then cancels.
+handler static Answer() for Ask:
+    def ask(step: i64, rest: Effects::Resume[Tracked, i64]) -> i64:
+        if step == 3:
+            Effects::cancel(move rest)
+            return 100
+        Effects::resume(move rest, Tracked{mark: step + 1})
+
+# Each iteration holds the value it was given; the declaration that is cancelled
+# never received one, so it must not be dropped.
+def gather() -> i64 can Ask:
+    can Global{Read,Write}:
+        outer: Tracked = Tracked{mark: 9}
+        return for step in 0..<10 |total: mutable i64 = 0| -> total + outer.mark:
+            given: Tracked = Ask.ask(step)
+            total <- total + given.mark
+
+def attempt() -> i64:
+    can Ask with Answer():
+        return gather() can Global{Read,Write}
+
+def main() -> i64:
+    code: i64 = attempt() can Global{Read,Write}
+    seen: i64 = trace can Global.Read
+    # Iterations drop 1, 2 and 3 as they end; the cancel then drops only outer (9).
+    seen - 1239 + code - 100

@@ -1,0 +1,36 @@
+# A resumable handler may not capture a reference: the continuation returned by start
+# outlives leak_slot, and resuming it would write into its dead local.
+include "std:effects.elisa"
+
+enum Step:
+    Yielded(rest: Effects::Resume[i64, Step])
+    Done
+
+effect Yield:
+    def give(value: i64) -> i64
+
+handler static Into(slot: mutable i64&) for Yield:
+    def give(value: i64, rest: Effects::Resume[i64, Step]) -> Step:
+        slot <- value
+        Step.Yielded(move rest)
+
+def produce() -> Step can Yield:
+    _ = Yield.give(1)
+    _ = Yield.give(2)
+    Step.Done
+
+def start(slot: mutable i64&) -> Step:
+    can Yield with Into(slot):
+        return produce()
+
+def leak_slot() -> Step:
+    local: mutable i64 = 0
+    start(&local)
+
+def main() -> i64:
+    step: Step = leak_slot()
+    match move step:
+        Step.Yielded(rest):
+            _ = Effects::resume(move rest, 0)
+            0
+        Step.Done: 1

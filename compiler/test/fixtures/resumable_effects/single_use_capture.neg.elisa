@@ -1,0 +1,28 @@
+# Every operation of the handler takes the captures again.
+include "std:effects.elisa"
+
+linear struct Token:
+    mark: i64
+
+def spend(token: Token) -> i64:
+    mark: i64 = token.mark
+    _ = move token
+    mark
+
+effect Ask:
+    def ask(value: i64) -> i64
+
+handler static Hold(held: Token) for Ask:
+    def ask(value: i64, rest: Effects::Resume[i64, i64]) -> i64:
+        bonus: i64 = spend(move held)
+        return Effects::resume(move rest, value + bonus)
+
+def body() -> i64 can Ask:
+    Ask.ask(1) + Ask.ask(2)
+
+def run() -> i64:
+    can Ask with Hold(Token{mark: 7}):
+        return body()
+
+def main() -> i64:
+    run() - 17

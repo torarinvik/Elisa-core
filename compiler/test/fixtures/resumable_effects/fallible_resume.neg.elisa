@@ -1,0 +1,26 @@
+include "std:generators.elisa"
+
+# A clause continuing the computation outside tail position, where a failure could not
+# propagate, is refused for a helper that can fail.
+error Broken:
+    Failed
+
+def parts(count: i64) -> i64 error[Broken] can Generators::Generate[i64, i64]:
+    for part in 0..<count |made: i64 = 0| -> made:
+        raise Broken.Failed if part == 3
+        made <- made + 1
+        Generators::Generate[i64, i64].yield(part)
+
+handler static Doubling for Generators::Generate[i64, i64]:
+    def yield(part: i64, rest: Effects::Resume[void, i64]) -> i64:
+        answer: i64 = Effects::proceed(move rest)
+        return answer * 2
+
+def doubled(count: i64) -> i64 error[Broken]:
+    can Generators::Generate[i64, i64] with Doubling:
+        return try parts(count)
+
+def main() -> i64:
+    catch doubled(5):
+        value: value
+        error failure: 7

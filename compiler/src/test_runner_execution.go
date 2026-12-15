@@ -31,7 +31,7 @@ func buildTestRunnerSource(source []byte, cases []selectedTestCase, filter strin
 		out.WriteString("extern puts(text: u8&) -> int can[Console.Write]\n\n")
 	}
 	out.WriteString("def ctx_test_main() -> int")
-	out.WriteString(semantic.PermissionRefsString(permissionRefs))
+	out.WriteString(permissionRowString(grant))
 	out.WriteString(":\n")
 	if grant != "" && len(cases) != 0 {
 		out.WriteString("\tcan ")
@@ -99,7 +99,7 @@ func buildIsolatedTestRunnerSource(source []byte, testCase selectedTestCase) str
 	}
 	out.WriteByte('\n')
 	out.WriteString("def ctx_test_main() -> int")
-	out.WriteString(semantic.PermissionRefsString(permissionRefs))
+	out.WriteString(permissionRowString(grant))
 	out.WriteString(":\n")
 	if testCase.Func != nil {
 		out.WriteString("\t")
@@ -153,7 +153,7 @@ func buildDispatchTestRunnerSource(source []byte, cases []selectedTestCase) stri
 		out.WriteString("def ")
 		out.WriteString(internalName)
 		out.WriteString("() -> int")
-		out.WriteString(semantic.PermissionRefsString(permissionRefs))
+		out.WriteString(permissionRowString(grant))
 		out.WriteString(":\n")
 		out.WriteString("\t")
 		out.WriteString(testCase.Func.Name)

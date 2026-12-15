@@ -304,5 +304,8 @@ func (g *llvmGenerator) addFunction(name string, fn *semantic.FuncType) (llvm.Va
 	}
 	g.applyAggregateAbiAttrs(value, fn)
 	g.applyLibcNoreturnAttr(value, name, symbolName, fnType)
+	if err := g.applyEffectRole(name, value, fn); err != nil {
+		return nil, err
+	}
 	return value, nil
 }

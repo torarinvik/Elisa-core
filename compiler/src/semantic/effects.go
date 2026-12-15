@@ -18,6 +18,13 @@ type EffectHandler struct {
 	MethodSymbols map[string]string
 	ConcreteRefs  []ast.PermissionRef
 	Static        bool
+	// EffectArgs are the effect's type arguments as the handler writes them, qualified.
+	EffectArgs []ast.TypeExpr
+	// Namespace and Usings are where the handler is declared.
+	Namespace string
+	Usings    []string
+	// Resumable handlers have an operation clause that takes the continuation.
+	Resumable bool
 }
 
 // EffectHandlerMethodSymbolName is deliberately stable and independent of the
@@ -123,7 +130,11 @@ func (a *Analyzer) collectEffectHandlers(decls []scopedDecl) {
 				Decl:          decl,
 				MethodSymbols: map[string]string{},
 				Static:        true,
+				Namespace:     scoped.Namespace,
+				Usings:        scoped.Usings,
 			}
+			handler.EffectArgs = a.qualifiedTypeArgs(effectTypeArgs(decl.HandlerEffect), handler.typeVariables())
+			lowerResumableClauses(handler)
 			a.validateAndLowerHandlerResumptions(handler)
 			seen := map[string]bool{}
 			for _, member := range decl.Members {
@@ -182,11 +193,15 @@ func isResumeCallName(call *ast.CallExpr) bool {
 // The immediate handler's caller already holds the continuation. Return
 // its reply through ordinary type, effect and ownership checking.
 func tailResume(stmt ast.Stmt) (*ast.ReturnStmt, bool) {
-	expr, ok := stmt.(*ast.ExprStmt)
-	if !ok || expr == nil {
-		return nil, false
+	var value ast.Expr
+	switch n := stmt.(type) {
+	case *ast.ExprStmt:
+		value = n.Expr
+	case *ast.ReturnStmt:
+		// The parser returns the last expression of an operation with a result.
+		value = n.Value
 	}
-	call, ok := expr.Expr.(*ast.CallExpr)
+	call, ok := value.(*ast.CallExpr)
 	if !ok || !isResumeCallName(call) || call.HasArgForward || len(call.Args) > 1 ||
 		(len(call.ArgNames) > 0 && call.ArgNames[0] != "") {
 		return nil, false
@@ -315,35 +330,6 @@ func (a *Analyzer) handlerForCan(stmt *ast.CanStmt, refs []ast.PermissionRef) *E
 	return handler
 }
 
-// permissionRefMatchesHandler requires an exact abstract-effect specialization.
-// Matching only the family would let a handler for Writer[sview] silently handle
-// Writer[i64], which is both unsound and incompatible with direct-call lowering.
-func (a *Analyzer) permissionRefMatchesHandler(ref ast.PermissionRef, handler *EffectHandler) bool {
-	if handler == nil || handler.Decl == nil || ref.Member != "" {
-		return false
-	}
-	qualified := ref.Name
-	if _, candidate, ok := a.lookupVisiblePermission(ref.Name); ok {
-		qualified = candidate
-	}
-	if qualified != handler.EffectName {
-		return false
-	}
-	target, ok := handler.Decl.HandlerEffect.(*ast.GenericType)
-	if !ok {
-		return len(ref.TypeArgs) == 0
-	}
-	if len(target.Args) != len(ref.TypeArgs) {
-		return false
-	}
-	for index, argument := range target.Args {
-		if unparse.FormatType(argument) != unparse.FormatType(ref.TypeArgs[index]) {
-			return false
-		}
-	}
-	return true
-}
-
 func handlerConcretePermissionRefs(handler *EffectHandler) []ast.PermissionRef {
 	if handler == nil {
 		return nil
@@ -375,6 +361,13 @@ type effectRewriteContext struct {
 	handler *EffectHandler
 	args    []ast.Expr
 	parent  *effectRewriteContext
+	// effect is the installed effect, its type arguments written for the function whose
+	// body is being rewritten.
+	effect abstractEffect
+	// installation is set where the computation runs suspended in a resumable handler.
+	installation *resumableInstallation
+	// inherited marks an installation made by a caller of a specialized helper.
+	inherited bool
 }
 
 // rewriteEffectHandlers performs the zero-runtime-cost part of handler
@@ -441,11 +434,15 @@ func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value
 						// Only an installed handler needs a persistent parent snapshot.
 						// Taking &context here would heap-allocate it for every visited node.
 						enclosing := context
-						next = effectRewriteContext{handler: handler, args: append([]ast.Expr(nil), captureArgs...), parent: &enclosing}
+						next = effectRewriteContext{handler: handler, args: append([]ast.Expr(nil), captureArgs...), parent: &enclosing, effect: a.installedEffect(node.Permissions, handler)}
 					}
 				}
 				body := node.Body
-				a.rewriteEffectTree(plan, reflect.ValueOf(body), next)
+				if next.handler != nil && next.handler.Resumable && node.HandlerName != "" {
+					a.rewriteResumableInstallation(plan, node, next)
+				} else {
+					a.rewriteEffectTree(plan, reflect.ValueOf(body), next)
+				}
 				if len(captureDecls) != 0 {
 					node.Body = append(captureDecls, body...)
 				}
@@ -483,7 +480,7 @@ func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteCo
 	if !ok || field == nil || field.Object == nil {
 		return
 	}
-	ownerName, ok := qualifiedTypePathFromExpr(field.Object)
+	ownerName, ownerArgs, ok := effectOperationOwner(field.Object)
 	if !ok || ownerName == "" {
 		return
 	}
@@ -494,10 +491,11 @@ func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteCo
 	if _, ok := effect.Methods[field.Field]; !ok {
 		return
 	}
+	called := abstractEffect{name: qualifiedOwner, args: a.qualifiedTypeArgs(ownerArgs, nil)}
 	var selected *effectRewriteContext
 	var matching *effectRewriteContext
 	for current := &context; current != nil; current = current.parent {
-		if current.handler == nil || current.handler.EffectName != qualifiedOwner {
+		if current.handler == nil || !current.performs(called) {
 			continue
 		}
 		if matching == nil {
@@ -516,16 +514,16 @@ func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteCo
 		a.errorf(call.Pos(), "handler %q does not implement operation %q of effect %q, and no enclosing handler forwards it", matching.handler.Name, field.Field, matching.handler.EffectName)
 		return
 	}
-	symbolName := selected.handler.MethodSymbols[field.Field]
-	if symbolName == "" {
-		a.errorf(call.Pos(), "handler %q does not implement operation %q of effect %q", selected.handler.Name, field.Field, selected.handler.EffectName)
+	if selected.installation != nil {
+		// The helper runs suspended: the operation hands its arguments to the driver.
+		call.Func = &ast.Ident{Position: field.Position, Name: selected.installation.suspension(field.Field)}
 		return
 	}
 	originalArgs := append([]ast.Expr(nil), call.Args...)
 	call.Args = make([]ast.Expr, 0, len(selected.args)+len(originalArgs))
 	call.Args = append(call.Args, selected.args...)
 	call.Args = append(call.Args, originalArgs...)
-	call.Func = &ast.Ident{Position: field.Position, Name: symbolName}
+	call.Func = selected.clauseCallee(field.Field, field.Position)
 	// The handler capture arguments are positional and the rewrite invalidates
 	// every parser/analyzer argument-order cache attached to the old callee.
 	call.ArgNames = nil
