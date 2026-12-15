@@ -106,6 +106,44 @@ def instantiated_callbacks() -> void:
 	runSingleTestProgramExpectOK(t, "instantiated_callbacks", source, "generic dynamic effect dispatch failed")
 }
 
+func TestDynamicProtocolBindsGenericHandlers(t *testing.T) {
+	const source = `
+effect Ask[T]:
+    def pick(value: T) -> T
+
+handler static Identity[T]() for Ask[T]:
+    def pick(value: T) -> T:
+        resume value
+
+handler static Override[T](chosen: T) for Ask[T]:
+    def pick(value: T) -> T:
+        resume chosen
+
+protocol Reader:
+    def read(self: Self&) -> i64 can[Ask[i64], Ask[i32]]
+
+struct Cell:
+    value: i64
+
+impl Reader for Cell:
+    def read(self: Self&) -> i64 can[Ask[i64], Ask[i32]]:
+        Ask[i64].pick(self.value) + Ask[i32].pick(7).i64()
+
+def run(reader: dyn Reader) -> i64:
+    can Ask[i64] with Identity():
+        can Ask[i32] with Override(18.i32()):
+            return reader.read()
+
+@test
+def instantiated_handlers() -> void:
+    cell = Cell{value: 24}
+    can Abort.Panic:
+        if run(dyn Reader(&cell)) != 42:
+            panic("generic handler callback used the wrong instance")
+`
+	runSingleTestProgramExpectOK(t, "instantiated_handlers", source, "generic protocol handler dispatch failed")
+}
+
 func TestDynamicProtocolPassesBorrowToEffect(t *testing.T) {
 	const source = `
 struct Entry:

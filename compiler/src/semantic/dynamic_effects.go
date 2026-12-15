@@ -252,10 +252,14 @@ func (a *Analyzer) bindDynamicEffectArguments(fn *ast.FuncDecl, signature *FuncT
 }
 
 func (a *Analyzer) dynamicEffectBindings(stmt *ast.CanStmt, handler *EffectHandler) map[string]ast.Expr {
-	if handler == nil || len(handler.EffectArgs) != 0 && len(handler.Decl.GenericParams) != 0 {
+	if handler == nil {
 		return nil
 	}
-	effect := abstractEffect{name: handler.EffectName, args: handler.EffectArgs}
+	effect := a.installedEffect(stmt.Permissions, handler)
+	bound, matches := handler.typeBindings(effect)
+	if !matches {
+		return nil
+	}
 	var bindings map[string]ast.Expr
 	for operation, signature := range a.dynamicEffectOperations(effect) {
 		symbol := handler.MethodSymbols[operation]
@@ -267,7 +271,7 @@ func (a *Analyzer) dynamicEffectBindings(stmt *ast.CanStmt, handler *EffectHandl
 		}
 		name := dynamicEffectArgument(effect, operation)
 		// Even an unsupported clause shadows an enclosing installation.
-		bindings[name] = a.dynamicEffectCallback(stmt, handler, symbol, signature)
+		bindings[name] = a.dynamicEffectCallback(stmt, handler, effect, bound, operation, signature)
 
 	}
 	return bindings
@@ -275,26 +279,38 @@ func (a *Analyzer) dynamicEffectBindings(stmt *ast.CanStmt, handler *EffectHandl
 
 // The generated closure is an operand of a synchronous call only. Source
 // code cannot name the callback or forward it except as another such operand.
-func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandler, symbol string, operation *FuncType) ast.Expr {
-	if handler.Resumable || len(handler.Decl.GenericParams) != 0 {
+func (a *Analyzer) dynamicEffectCallback(stmt *ast.CanStmt, handler *EffectHandler, effect abstractEffect, bound map[string]ast.TypeExpr, operationName string, operation *FuncType) ast.Expr {
+	if handler.Resumable {
 		return nil
 	}
-	callee := &ast.Ident{Position: stmt.Pos(), Name: symbol}
-	if len(handler.Decl.HandlerParams) == 0 {
+	callee := handler.clauseCallee(operationName, bound, stmt.Pos())
+	captureCount := len(stmt.HandlerArgs)
+	if captureCount != len(handler.Decl.HandlerParams) {
+		return nil
+	}
+	generic := len(handler.Decl.GenericParams) != 0
+	if captureCount == 0 && !generic {
 		return callee
 	}
-	clause, found := a.globalScope.Lookup(symbol)
-	if !found {
-		return nil
-	}
-	signature, valid := clause.Type.(*FuncType)
-	captureCount := len(stmt.HandlerArgs)
-	if !valid || captureCount != len(handler.Decl.HandlerParams) || funcTypeExplicitParamCount(signature) != captureCount+len(operation.Params) {
-		return nil
+	var captureTypes []Type
+	if generic {
+		for _, parameter := range a.handlerCaptureParams(handler, effect) {
+			captureTypes = append(captureTypes, a.resolveType(parameter.Type))
+		}
+	} else {
+		clause, found := a.globalScope.Lookup(handler.MethodSymbols[operationName])
+		if !found {
+			return nil
+		}
+		signature, valid := clause.Type.(*FuncType)
+		if !valid || funcTypeExplicitParamCount(signature) != captureCount+len(operation.Params) {
+			return nil
+		}
+		captureTypes = signature.Params[:captureCount]
 	}
 	seen := make(map[Type]bool)
 	for index, capture := range stmt.HandlerArgs {
-		if _, binding := capture.(*ast.Ident); !binding || !dynamicEffectBorrowedValueSupported(signature.Params[index], seen) {
+		if _, binding := capture.(*ast.Ident); !binding || !dynamicEffectBorrowedValueSupported(captureTypes[index], seen) {
 			return nil
 		}
 	}
