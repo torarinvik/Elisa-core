@@ -34,38 +34,46 @@ func DynamicProtocolOf(t Type) (string, bool) {
 
 // OwnsDynamicProtocolValue reports packages owned directly, in tuples, or in
 // ordinary records without a user destructor.
-func OwnsDynamicProtocolValue(typ Type) bool {
-	return ownsDynamicProtocolValue(typ, nil)
+func OwnsDynamicProtocolValue(typ Type, impls map[string]*StaticImpl) bool {
+	analyzer := Analyzer{staticImpls: impls}
+	return analyzer.ownsDynamicProtocolValue(typ, nil, 0)
 }
 
-func ownsDynamicProtocolValue(typ Type, visiting map[Type]bool) bool {
+func (a *Analyzer) ownsDynamicProtocolValue(typ Type, visiting map[Type]bool, depth int) bool {
 	typ = StripAggregateStateType(typ)
-	if visiting[typ] {
+	if visiting[typ] || depth > semanticSubstitutionDepthLimit {
 		return false
 	}
-	switch value := typ.(type) {
-	case *StructType:
-		if value.Dynamic != nil {
-			return value.Dynamic.Owned
-		}
-		if value.Decl == nil || value.DropHook != "" || value.PackedLayout || value.Layout == ast.StructLayoutSOA {
-			return false
-		}
-		if visiting == nil {
-			visiting = make(map[Type]bool)
-		}
-		visiting[typ] = true
-		defer delete(visiting, typ)
-		for _, field := range value.Fields {
-			if ownsDynamicProtocolValue(field.Type, visiting) {
+	if tuple, ok := typ.(*TupleType); ok {
+		for _, field := range tuple.Fields {
+			if a.ownsDynamicProtocolValue(field.Type, visiting, depth+1) {
 				return true
 			}
 		}
-	case *TupleType:
-		for _, field := range value.Fields {
-			if ownsDynamicProtocolValue(field.Type, visiting) {
-				return true
-			}
+		return false
+	}
+	record, bindings, regions, ok := structLiteralBaseAndBindings(typ)
+	if !ok || record == nil {
+		return false
+	}
+	if record.Dynamic != nil {
+		return record.Dynamic.Owned
+	}
+	if record.Decl == nil || record.DropHook != "" || record.PackedLayout || record.Layout == ast.StructLayoutSOA {
+		return false
+	}
+	if visiting == nil {
+		visiting = make(map[Type]bool)
+	}
+	visiting[typ] = true
+	defer delete(visiting, typ)
+	for _, field := range record.Fields {
+		fieldType := field.Type
+		if len(bindings)+len(regions) != 0 {
+			fieldType = a.substituteType(fieldType, bindings, nil, regions, nil)
+		}
+		if a.ownsDynamicProtocolValue(fieldType, visiting, depth+1) {
+			return true
 		}
 	}
 	return false

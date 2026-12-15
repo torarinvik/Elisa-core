@@ -44,7 +44,7 @@ func (s *functionState) emitTupleBindStmt(stmt *ast.TupleBindStmt) error {
 			}
 			s.defineBinding(name, valueBinding{ptr: alloca, typ: fields[i].Type, mutable: false})
 			llvm.BuildStore(s.builder, fieldValue, alloca)
-			if semantic.OwnsDynamicProtocolValue(fields[i].Type) {
+			if s.g.ownsDynamicProtocolValue(fields[i].Type) {
 				if _, err := s.registerDropCleanup(name, alloca, fields[i].Type); err != nil {
 					return err
 				}
@@ -129,7 +129,7 @@ func (s *functionState) emitOwnedProtocolRecordBindings(pattern *ast.MoveBindStr
 	}
 	for index := len(fields) - 1; index >= 0; index-- {
 		field := fields[index]
-		if !bound[field.Index] && semantic.OwnsDynamicProtocolValue(field.Type) {
+		if !bound[field.Index] && s.g.ownsDynamicProtocolValue(field.Type) {
 			element := llvm.BuildExtractValue(s.builder, value, llvm.Unsigned(field.Index), cStringFree("protocol.unbound"))
 			if err := s.bindOwnedProtocolValue("_", element, field.Type); err != nil {
 				return err
@@ -147,7 +147,7 @@ func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) err
 	if err != nil {
 		return err
 	}
-	if semantic.OwnsDynamicProtocolValue(valueType) {
+	if s.g.ownsDynamicProtocolValue(valueType) {
 		return s.emitOwnedProtocolRecordBindings(stmt.Pattern, value, valueType)
 	}
 	if _, ok := semantic.StripAggregateStateType(valueType).(*semantic.StoreRowViewType); ok {
@@ -185,7 +185,7 @@ func (s *functionState) emitLetDestructureStmt(stmt *ast.LetDestructureStmt) err
 		if err := s.emitMoveBindLocal(arg.Name, field.Type, fieldValue); err != nil {
 			return err
 		}
-		if _, tuple := semantic.StripAggregateStateType(valueType).(*semantic.TupleType); tuple && semantic.OwnsDynamicProtocolValue(field.Type) && arg.Name != "_" {
+		if _, tuple := semantic.StripAggregateStateType(valueType).(*semantic.TupleType); tuple && s.g.ownsDynamicProtocolValue(field.Type) && arg.Name != "_" {
 			binding, _ := s.lookupBinding(arg.Name)
 			if _, err := s.registerDropCleanup(arg.Name, binding.ptr, field.Type); err != nil {
 				return err
@@ -198,7 +198,7 @@ func (s *functionState) emitMoveBindStmt(stmt *ast.MoveBindStmt) error {
 	if stmt == nil {
 		return nil
 	}
-	if semantic.OwnsDynamicProtocolValue(s.exprType(stmt.Value)) {
+	if s.g.ownsDynamicProtocolValue(s.exprType(stmt.Value)) {
 		value, valueType, err := s.emitMovedValue(stmt.Value, nil)
 		if err != nil {
 			return err

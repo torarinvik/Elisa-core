@@ -602,6 +602,13 @@ def main() -> i32:
     0 if bind(&moved, true) == 2 and moved == 52 else 3
 `
 	runResumableProtocolFixture(t, source)
+	generic := strings.NewReplacer(
+		"struct Holding:", "struct Holding[Value]:",
+		"first: owned dyn Reader", "first: Value",
+		"second: owned dyn Reader", "second: Value",
+		"Holding{", "Holding[owned dyn Reader]{",
+	).Replace(source)
+	runResumableProtocolFixture(t, generic)
 	bare := strings.Replace(source, "let {first: first_reader} = move held", "let {first: first_reader} = held", 1)
 	path := filepath.Join(t.TempDir(), "copied_protocol_record.elisa")
 	if err := os.WriteFile(path, []byte(bare), 0600); err != nil {

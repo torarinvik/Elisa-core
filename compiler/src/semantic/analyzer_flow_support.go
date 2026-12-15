@@ -129,7 +129,7 @@ func (a *Analyzer) analyzeMoveBindStmt(stmt *ast.MoveBindStmt) {
 		return
 	}
 	valueType := a.analyzeExpr(stmt.Value)
-	if OwnsDynamicProtocolValue(valueType) {
+	if a.ownsDynamicProtocolValue(valueType, nil, 0) {
 		a.consumeAffineValueExpr(&ast.MoveExpr{Position: stmt.Position, Operand: stmt.Value}, valueType, "move binding")
 	}
 	valueState, hasValueState := a.regionRefStateForExpr(stmt.Value)

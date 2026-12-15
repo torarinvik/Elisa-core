@@ -123,7 +123,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 		// memory class, where the binding would otherwise alias the caller's copy —
 		// the drop zeroes the slot it drops, and that must never reach back into the
 		// caller's frame.
-		if (semantic.OwnsDynamicProtocolValue(paramType) || semantic.DropHookSymbol(paramType) != "") && !state.isOwnDropReceiver(paramType) {
+		if (g.ownsDynamicProtocolValue(paramType) || semantic.DropHookSymbol(paramType) != "") && !state.isOwnDropReceiver(paramType) {
 			alloca, err := state.createEntryAlloca(name, paramType)
 			if err != nil {
 				return err

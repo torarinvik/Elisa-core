@@ -63,13 +63,17 @@ func (s *functionState) emitDynamicDrop(binding scopedCleanupBinding) error {
 }
 
 // Tuple ownership uses a zero destructor pointer to represent a moved field.
+func (g *llvmGenerator) ownsDynamicProtocolValue(typ semantic.Type) bool {
+	return semantic.OwnsDynamicProtocolValue(typ, g.result.StaticImpls)
+}
+
 func (s *functionState) protocolAggregateMovePlace(base ast.Expr, index int64, fieldName string) (scopedCleanupBinding, bool, error) {
 	binding, found, err := s.scopedMovePlace(base)
 	if err != nil || !found || binding.kind != scopedCleanupDrop {
 		return scopedCleanupBinding{}, false, err
 	}
 	aggregate := semantic.StripAggregateStateType(binding.typ)
-	if !semantic.OwnsDynamicProtocolValue(aggregate) {
+	if !s.g.ownsDynamicProtocolValue(aggregate) {
 		return scopedCleanupBinding{}, false, nil
 	}
 	if _, dynamic := semantic.DynamicProtocolOf(aggregate); dynamic {
@@ -88,7 +92,7 @@ func (s *functionState) protocolAggregateMovePlace(base ast.Expr, index int64, f
 	} else if _, tuple := aggregate.(*semantic.TupleType); !tuple {
 		return scopedCleanupBinding{}, false, nil
 	}
-	if index < 0 || index >= int64(len(fields)) || !semantic.OwnsDynamicProtocolValue(fields[index].Type) {
+	if index < 0 || index >= int64(len(fields)) || !s.g.ownsDynamicProtocolValue(fields[index].Type) {
 		return scopedCleanupBinding{}, false, nil
 	}
 	layout, err := s.g.lowerType(binding.typ)
@@ -112,7 +116,7 @@ func (s *functionState) emitProtocolAggregateDrop(address llvm.ValueRef, typ sem
 		}
 		for index := len(fields) - 1; index >= 0; index-- {
 			field := fields[index]
-			if semantic.OwnsDynamicProtocolValue(field.Type) {
+			if s.g.ownsDynamicProtocolValue(field.Type) {
 				fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(field.Index), cStringFree("protocol.aggregate.field"))
 				if err := s.emitProtocolAggregateDrop(fieldAddress, field.Type); err != nil {
 					return err

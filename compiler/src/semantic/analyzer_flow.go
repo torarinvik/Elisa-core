@@ -66,7 +66,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.errorf(n.Pos(), "tuple destructuring requires a tuple value, got %s", valueType)
 			return
 		}
-		ownedProtocolTuple := OwnsDynamicProtocolValue(valueType)
+		ownedProtocolTuple := a.ownsDynamicProtocolValue(valueType, nil, 0)
 		if ownedProtocolTuple {
 			a.consumeAffineValueExpr(n.Value, valueType, "tuple destructuring")
 		}

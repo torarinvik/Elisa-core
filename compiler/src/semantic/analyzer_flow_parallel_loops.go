@@ -52,7 +52,7 @@ func (a *Analyzer) analyzeLetDestructureStmt(stmt *ast.LetDestructureStmt) {
 		return
 	}
 	valueType := a.analyzeValueExpr(stmt.Value, nil)
-	if OwnsDynamicProtocolValue(valueType) {
+	if a.ownsDynamicProtocolValue(valueType, nil, 0) {
 		a.consumeAffineValueExpr(stmt.Value, valueType, "record destructuring")
 	}
 	fields, ok := a.resolveMoveBindStructPattern(stmt.Pattern, valueType)
@@ -66,7 +66,7 @@ func (a *Analyzer) analyzeLetDestructureStmt(stmt *ast.LetDestructureStmt) {
 		fieldExpr := &ast.FieldExpr{Position: arg.Position, Object: stmt.Value, Field: fields[i].Name}
 		a.recordAnalyzedExprType(fieldExpr, fields[i].Type)
 		if arg.Name == "_" {
-			if !OwnsDynamicProtocolValue(fields[i].Type) {
+			if !a.ownsDynamicProtocolValue(fields[i].Type, nil, 0) {
 				a.consumeAffineValueExpr(fieldExpr, fields[i].Type, "discard destructured field")
 			}
 			continue
