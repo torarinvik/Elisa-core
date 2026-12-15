@@ -16,7 +16,7 @@ import (
 )
 
 func TestIndirectResumableCallRequiresCancellationGuard(t *testing.T) {
-	const source = `
+	const provider = `
 @callback_table = constant [1 x ptr] [ptr @target.resumable]
 declare ptr @target.resumable(ptr, i64, ptr) "elisa.resumable.entry"
 
@@ -36,6 +36,11 @@ cleanup:
 completed:
   ret i64 %reply
 }
+!0 = !{}
+`
+	const client = `
+@callback_table = external constant [1 x ptr]
+@cleanups = external global i64
 
 define i64 @invoke(i64 %argument) "elisa.effect"="resumable" {
 entry:
@@ -94,7 +99,7 @@ failure:
 			name = "guarded"
 		}
 		t.Run(name, func(t *testing.T) {
-			generator, err := parseLLVMIRForSplitHalfTest(source)
+			generator, err := parseLLVMIRForSplitHalfTest(client)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -124,20 +129,19 @@ failure:
 			if err := resumableeffects.Lower(unsafe.Pointer(generator.module)); err != nil {
 				t.Fatal(err)
 			}
-			var message *llvm.Char
-			if status := llvm.VerifyModule(generator.module, llvm.ReturnStatusAction, &message); status != 0 {
-				defer llvm.DisposeMessage(message)
-				t.Fatal(llvm.GoString(message))
+			ir := verifiedResumableIR(t, generator.module)
+			providerModule, err := parseLLVMIRForSplitHalfTest(provider)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if message != nil {
-				llvm.DisposeMessage(message)
+			defer providerModule.dispose()
+			if err := resumableeffects.Lower(unsafe.Pointer(providerModule.module)); err != nil {
+				t.Fatal(err)
 			}
-			module := llvm.PrintModuleToString(generator.module)
-			defer llvm.DisposeMessage(module)
-			ir := llvm.GoString(module)
-			if !strings.Contains(ir, "@callback_table = constant [1 x ptr] [ptr @target.resumable]") ||
-				!strings.Contains(ir, "define ptr @target.resumable(") {
-				t.Fatalf("method table did not retain its defined coroutine entry:\n%s", ir)
+			providerIR := verifiedResumableIR(t, providerModule.module)
+			if !strings.Contains(providerIR, "@callback_table = constant [1 x ptr] [ptr @target.resumable]") ||
+				!strings.Contains(providerIR, "define ptr @target.resumable(") {
+				t.Fatalf("method table did not retain its defined coroutine entry:\n%s", providerIR)
 			}
 			indirectEntry := regexp.MustCompile(`call ptr %[^ (,]+\(ptr %[^ ,]+, i64 %[^ ,]+, ptr %[^ )]+\)`)
 			if !indirectEntry.MatchString(ir) {
@@ -152,8 +156,12 @@ failure:
 			if err := os.WriteFile(input, []byte(ir), 0600); err != nil {
 				t.Fatal(err)
 			}
+			providerInput := filepath.Join(dir, "provider.ll")
+			if err := os.WriteFile(providerInput, []byte(providerIR), 0600); err != nil {
+				t.Fatal(err)
+			}
 			executable := filepath.Join(dir, "indirect")
-			if output, err := exec.Command(clang, "-Wno-override-module", input, "-o", executable).CombinedOutput(); err != nil {
+			if output, err := exec.Command(clang, "-Wno-override-module", input, providerInput, "-o", executable).CombinedOutput(); err != nil {
 				t.Fatalf("compile lowered coroutine: %v\n%s", err, output)
 			}
 			if output, err := exec.Command(executable).CombinedOutput(); err != nil {
@@ -161,4 +169,19 @@ failure:
 			}
 		})
 	}
+}
+
+func verifiedResumableIR(t *testing.T, module llvm.ModuleRef) string {
+	t.Helper()
+	var message *llvm.Char
+	status := llvm.VerifyModule(module, llvm.ReturnStatusAction, &message)
+	if message != nil {
+		defer llvm.DisposeMessage(message)
+	}
+	if status != 0 {
+		t.Fatal(llvm.GoString(message))
+	}
+	text := llvm.PrintModuleToString(module)
+	defer llvm.DisposeMessage(text)
+	return llvm.GoString(text)
 }
