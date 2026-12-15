@@ -405,6 +405,16 @@ func (p *Parser) parseBaseType(storage ast.RefStorage, explicit bool, label stri
 			if hasTopLevelComma {
 				isArray = false
 			}
+			if afterBracket == lexer.TOKEN_IDENT && p.hasToken(p.pos+2) {
+				argument := p.tokenAt(p.pos + 1)
+				next := p.tokenAt(p.pos + 2)
+				// Dynamic protocol types are multi-token arguments, never array extents.
+				if argument.Text == "dyn" && next.Kind == lexer.TOKEN_IDENT ||
+					argument.Text == "owned" && next.Kind == lexer.TOKEN_IDENT && next.Text == "dyn" &&
+						p.hasToken(p.pos+3) && p.tokenAt(p.pos+3).Kind == lexer.TOKEN_IDENT {
+					isArray = false
+				}
+			}
 
 			if isArray {
 				p.advance()
