@@ -188,10 +188,14 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 		builder: builder,
 	}
 
-	paramOffset := 0
-	if _, ok := nonVoidErrorUnion(helperType.Return); ok {
+	layout, err := s.g.computeFuncAbiLayout(helperType)
+	if err != nil {
+		return nil, err
+	}
+	paramOffset := layout.paramBase()
+	if paramOffset != 0 {
 		state.resultSlot = llvm.GetParam(fnValue, 0)
-		paramOffset = 1
+		state.sretReturn = layout.sret
 	}
 	if hasEnv {
 		envParam := llvm.GetParam(fnValue, llvm.Unsigned(paramOffset))
@@ -216,11 +220,16 @@ func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semanti
 		if i >= len(funcType.Params) {
 			break
 		}
+		paramValue := llvm.GetParam(fnValue, llvm.Unsigned(i+paramOffset))
+		if s.g.aggregateIsMemoryClassABI(funcType.Params[i], funcTypeIsCABI(helperType)) {
+			// The parameter points to this call's own copy of the value.
+			state.defineBinding(param.Name, valueBinding{ptr: paramValue, typ: funcType.Params[i], mutable: param.Mutable})
+			continue
+		}
 		alloca, err := state.createEntryAlloca(param.Name, funcType.Params[i])
 		if err != nil {
 			return nil, err
 		}
-		paramValue := llvm.GetParam(fnValue, llvm.Unsigned(i+paramOffset))
 		llvm.BuildStore(builder, paramValue, alloca)
 		state.defineBinding(param.Name, valueBinding{ptr: alloca, typ: funcType.Params[i], mutable: param.Mutable})
 		state.bindPackedStoreValue(funcType.Params[i], paramValue)
@@ -315,9 +324,25 @@ func (s *functionState) emitLambdaExpr(expr *ast.LambdaExpr) (llvm.ValueRef, sem
 	return closureValue, funcType, nil
 }
 
-func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcType *semantic.FuncType, callArgs []llvm.ValueRef, callName string) (llvm.ValueRef, error) {
+// emitFunctionValueCall calls a function value, which is a plain function or a closure.
+// tag gives a built call the attributes of its arguments, the first of which follows
+// base hidden ones.
+func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcType *semantic.FuncType, callArgs []llvm.ValueRef, callName string, tag func(call llvm.ValueRef, base int)) (llvm.ValueRef, error) {
 	if funcType == nil {
 		return nil, fmt.Errorf("missing function type for dynamic call")
+	}
+	layout, err := s.g.computeFuncAbiLayout(funcType)
+	if err != nil {
+		return nil, err
+	}
+	hidden := layout.paramBase()
+	attribute := func(call llvm.ValueRef, base int) {
+		if layout.sret {
+			s.addCallSretAttr(call, layout.sretType)
+		}
+		if tag != nil {
+			tag(call, base)
+		}
 	}
 	rawLLVMType, err := s.g.lowerFunctionType(funcType)
 	if err != nil {
@@ -357,7 +382,7 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 
 	incomingValues := make([]llvm.ValueRef, 0, 2)
 	incomingBlocks := make([]llvm.BlockRef, 0, 2)
-	returnsVoid := isVoidType(funcType.Return)
+	returnsVoid := isVoidType(funcType.Return) || layout.sret
 	rawCallName := callName + ".raw"
 	closureCallName := callName + ".closure"
 	if returnsVoid {
@@ -367,6 +392,7 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 
 	llvm.PositionBuilderAtEnd(s.builder, rawBB)
 	rawCall := s.buildTypedCall(rawLLVMType, calleeValue, callArgs, rawCallName, funcType)
+	attribute(rawCall, hidden)
 	if !s.currentBlockTerminated() {
 		rawEnd := llvm.GetInsertBlock(s.builder)
 		llvm.BuildBr(s.builder, mergeBB)
@@ -384,14 +410,11 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 	codePtr := llvm.BuildLoad2(s.builder, ptrType, codePtrPtr, cStringFree(callName+".closure.code"))
 	envPtr := llvm.BuildLoad2(s.builder, ptrType, envPtrPtr, cStringFree(callName+".closure.env"))
 	closureArgs := make([]llvm.ValueRef, 0, len(callArgs)+1)
-	if _, ok := nonVoidErrorUnion(funcType.Return); ok {
-		closureArgs = append(closureArgs, callArgs[0], envPtr)
-		closureArgs = append(closureArgs, callArgs[1:]...)
-	} else {
-		closureArgs = append(closureArgs, envPtr)
-		closureArgs = append(closureArgs, callArgs...)
-	}
+	closureArgs = append(closureArgs, callArgs[:hidden]...)
+	closureArgs = append(closureArgs, envPtr)
+	closureArgs = append(closureArgs, callArgs[hidden:]...)
 	closureCall := s.buildTypedCall(closureLLVMType, codePtr, closureArgs, closureCallName, funcType)
+	attribute(closureCall, hidden+1)
 	if !s.currentBlockTerminated() {
 		closureEnd := llvm.GetInsertBlock(s.builder)
 		llvm.BuildBr(s.builder, mergeBB)

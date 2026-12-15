@@ -97,7 +97,7 @@
       "classification": "function-body-wrapper"
     },
     "llvm_lambda.go": {
-      "sha256": "d81b639a5c658cceb99b3a73df82c0cd6e8223b34dd5a2e5b9fc7852f23f5640",
+      "sha256": "74f4c5af0d99fa391ac6050bf4bd3c011bb1402e83bb71dac6d48ba20f6daf4b",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

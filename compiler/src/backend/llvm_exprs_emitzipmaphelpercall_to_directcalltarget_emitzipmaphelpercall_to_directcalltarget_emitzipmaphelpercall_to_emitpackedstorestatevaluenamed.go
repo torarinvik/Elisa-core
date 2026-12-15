@@ -135,7 +135,7 @@ func (s *functionState) emitZipMapHelperCall(expr *ast.CallExpr) (llvm.ValueRef,
 		}
 		s.attachAliasScopeMetadataWithNames(src2Elem, domainName, src2ScopeName, noAliasScopes)
 	}
-	resultValue, err := s.emitFunctionValueCall(callbackValue, callbackType, []llvm.ValueRef{src1Elem, src2Elem}, "zip_map.call")
+	resultValue, err := s.emitFunctionValueCall(callbackValue, callbackType, []llvm.ValueRef{src1Elem, src2Elem}, "zip_map.call", nil)
 	if err != nil {
 		return nil, nil, true, err
 	}

@@ -384,7 +384,7 @@ func (s *functionState) emitReduceSumHelperCall(expr *ast.CallExpr) (llvm.ValueR
 	callArgs := make([]llvm.ValueRef, 0, len(extraArgs)+1)
 	callArgs = append(callArgs, srcElem)
 	callArgs = append(callArgs, extraArgs...)
-	mappedValue, err := s.emitFunctionValueCall(callbackValue, callbackType, callArgs, "reduce_sum.call")
+	mappedValue, err := s.emitFunctionValueCall(callbackValue, callbackType, callArgs, "reduce_sum.call", nil)
 	if err != nil {
 		return nil, nil, true, err
 	}

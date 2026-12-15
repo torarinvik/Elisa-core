@@ -278,7 +278,7 @@ func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *se
 	// applyByvalCallAttrs tags the byval pointer arguments on a built call. On
 	// arm64 the memory-class arg convention is a plain indirect pointer, so the
 	// attribute is suppressed there (the pointer-to-copy is still passed).
-	applyByvalCallAttrs := func(call llvm.ValueRef) {
+	applyByvalCallAttrs := func(call llvm.ValueRef, base int) {
 		if !s.g.aggregateArgUsesByval(funcTypeIsCABI(funcType)) {
 			return
 		}
@@ -306,13 +306,13 @@ func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *se
 		var call llvm.ValueRef
 		if direct || statusPlan.llvmType != nil {
 			call = s.buildTypedCall(llvmFnType, callee, callArgs, callName, funcType)
+			applyByvalCallAttrs(call, base)
 		} else {
-			call, err = s.emitFunctionValueCall(callee, funcType, callArgs, callName)
+			call, err = s.emitFunctionValueCall(callee, funcType, callArgs, callName, applyByvalCallAttrs)
 			if err != nil {
 				return nil, nil, err
 			}
 		}
-		applyByvalCallAttrs(call)
 		status := call
 		if statusPlan.sret {
 			s.addCallSretAttr(call, statusPlan.llvmType)
@@ -340,17 +340,16 @@ func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *se
 		callArgs := make([]llvm.ValueRef, 0, len(args)+1)
 		callArgs = append(callArgs, resultSlot)
 		callArgs = append(callArgs, args...)
-		var call llvm.ValueRef
 		if direct {
-			call = s.buildTypedCall(llvmFnType, callee, callArgs, "", funcType)
+			call := s.buildTypedCall(llvmFnType, callee, callArgs, "", funcType)
+			s.addCallSretAttr(call, layout.sretType)
+			applyByvalCallAttrs(call, base)
 		} else {
-			call, err = s.emitFunctionValueCall(callee, funcType, callArgs, "")
+			_, err = s.emitFunctionValueCall(callee, funcType, callArgs, "calltmp", applyByvalCallAttrs)
 			if err != nil {
 				return nil, nil, err
 			}
 		}
-		s.addCallSretAttr(call, layout.sretType)
-		applyByvalCallAttrs(call)
 		result, err := s.loadValue(resultSlot, funcType.Return, "call.sret.val")
 		if err != nil {
 			return nil, nil, err
@@ -365,13 +364,13 @@ func (s *functionState) emitResolvedCallInner(callee llvm.ValueRef, funcType *se
 	var call llvm.ValueRef
 	if direct {
 		call = s.buildTypedCall(llvmFnType, callee, args, callName, funcType)
+		applyByvalCallAttrs(call, base)
 	} else {
-		call, err = s.emitFunctionValueCall(callee, funcType, args, "calltmp")
+		call, err = s.emitFunctionValueCall(callee, funcType, args, "calltmp", applyByvalCallAttrs)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	applyByvalCallAttrs(call)
 	// An extern returning `T?` returned the bare payload pointer; rebuild the optional
 	// Elisa expects from a null test. See externOptionalABI.
 	if _, ok := externNicheOptionalPayload(funcType, funcType.Return); ok {
