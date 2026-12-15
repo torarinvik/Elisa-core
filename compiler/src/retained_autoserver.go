@@ -107,6 +107,7 @@ func ensureRetainedServer(socket string, entry string, stderr io.Writer) bool {
 	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	cmd.SysProcAttr = detachedServerAttributes()
+	keepInheritedFilesFromServer()
 	if err := cmd.Start(); err != nil {
 		return false
 	}

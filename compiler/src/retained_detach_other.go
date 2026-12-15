@@ -9,3 +9,6 @@ import "syscall"
 func detachedServerAttributes() *syscall.SysProcAttr {
 	return nil
 }
+
+// keepInheritedFilesFromServer does nothing where the host has no known way to list them.
+func keepInheritedFilesFromServer() {}
