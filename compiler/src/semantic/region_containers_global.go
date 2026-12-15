@@ -462,6 +462,13 @@ func (a *Analyzer) checkCallArgumentRegionStoreEscape(call *ast.CallExpr) map[in
 				continue
 			}
 		}
+		if ref, isRef := paramType.(*RefType); isRef && ref != nil && ref.Mutable && a.checkKeptOwnedArguments(call, args, index) {
+			if rejected == nil {
+				rejected = make(map[int]bool)
+			}
+			rejected[index] = true
+			continue
+		}
 		if !a.returnBorrowWritableParam(paramType) {
 			continue
 		}
@@ -512,7 +519,7 @@ func (a *Analyzer) checkCallArgumentRegionStoreEscape(call *ast.CallExpr) map[in
 					continue
 				}
 				if a.regionStoreEscapes(targetRegion, region) {
-					a.errorf(arg.Pos(), "call may store a value in region %q into longer-lived region %q through argument %d; region %q is freed first, leaving a dangling reference. Copy it into region %q (or a region that outlives %q) before the call", a.regionDisplayName(region), a.regionDisplayName(targetRegion), index+1, a.regionDisplayName(region), a.regionDisplayName(targetRegion), a.regionDisplayName(targetRegion))
+					a.reportCallStoreEscape(arg, region, targetRegion, index)
 					if rejected == nil {
 						rejected = make(map[int]bool)
 					}

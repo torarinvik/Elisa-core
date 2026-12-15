@@ -160,6 +160,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 	// changing after prepareCollectionAppends, while the worklist may revisit a
 	// function after a callee gains a region parameter.
 	bodyFacts := make(map[regionParamBodyFactsKey]*regionParamBodyFacts)
+	stores := newKeptParameters(funcByName)
 	// Worklist fixpoint. A function's verdict reads other functions only through names that
 	// resolve in funcByName (forwarding targets, callee return types), so after the first full
 	// pass only the callers of a function that just changed can gain a param (a recursive
@@ -177,7 +178,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 			ahead[fn] = i
 		}
 		for i, fn := range pending {
-			if !a.inferRegionParamsForGrownContainerParamsIn(fn, funcByName, permRoots, funcScopes, forwardingByFunc[fn], bodyFacts) {
+			if !a.inferRegionParamsForGrownContainerParamsIn(fn, funcByName, permRoots, funcScopes, forwardingByFunc[fn], bodyFacts, stores) {
 				continue
 			}
 			for _, dep := range callers[fn] {
@@ -210,7 +211,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 	}
 	if os.Getenv("ELISA_REGION_FIXPOINT_SHADOW") != "" {
 		for _, fn := range cands {
-			if fn != nil && !funcHasArenaParam(fn) && a.inferRegionParamsForGrownContainerParamsIn(fn, funcByName, permRoots, funcScopes, forwardingByFunc[fn], bodyFacts) {
+			if fn != nil && !funcHasArenaParam(fn) && a.inferRegionParamsForGrownContainerParamsIn(fn, funcByName, permRoots, funcScopes, forwardingByFunc[fn], bodyFacts, stores) {
 				panic("region inference worklist missed a dependency of " + fn.Name)
 			}
 		}
@@ -270,7 +271,7 @@ func bodyFactsForParam(cache map[regionParamBodyFactsKey]*regionParamBodyFacts, 
 	return facts
 }
 
-func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, permRoots map[string]bool, funcScopes map[*ast.FuncDecl]scopedDecl, forwarding regionParamForwarding, bodyFacts map[regionParamBodyFactsKey]*regionParamBodyFacts) bool {
+func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, permRoots map[string]bool, funcScopes map[*ast.FuncDecl]scopedDecl, forwarding regionParamForwarding, bodyFacts map[regionParamBodyFactsKey]*regionParamBodyFacts, stores *keptParameters) bool {
 	if fn == nil || len(fn.Body) == 0 {
 		return false
 	}
@@ -316,6 +317,9 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 			grownWithRegionValue := false
 			if forwarding.grownContainers[p.Name] {
 				grownWithRegionValue = a.containerParamGrownWithRegionValue(fn, p.Name, funcByName, funcScopes)
+			}
+			if !grownWithRegionValue && len(forwarding.direct[p.Name]) != 0 {
+				grownWithRegionValue = a.containerParamForwardedWithRegionValue(fn, p.Name, stores, funcScopes)
 			}
 			needsRegion := grownWithRegionValue || a.forwardTargetsRequireRegion(forwarding.direct[p.Name])
 			if !needsRegion {

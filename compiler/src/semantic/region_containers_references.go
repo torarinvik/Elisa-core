@@ -558,12 +558,12 @@ func (a *Analyzer) checkNestedRegionElementStoreEscape(argExpr ast.Expr, contain
 		if valueRegion == "" {
 			return
 		}
-		// Sanctioned adopted cases (mirrors the backend's regionPolyAutoAdopts): the function's
-		// synthesized auto region ADOPTS a caller-provided arena, so the wrapped payload actually
-		// lands in caller-owned storage and nothing dangles.
-		if a.isCompilerGeneratedAutoRegion(valueRegion) && a.autoRegionAdoptsCallerArena(targetRegion) {
-			return
-		}
+	}
+	// Sanctioned adopted cases (mirrors the backend's regionPolyAutoAdopts): the function's
+	// synthesized auto region ADOPTS a caller-provided arena, so the stored value's own storage
+	// actually lands in caller-owned storage and nothing dangles.
+	if (containerOrEntryRegion(valueType) == "" || a.holds(valueType, heldStorage)) && a.isCompilerGeneratedAutoRegion(valueRegion) && a.autoRegionAdoptsCallerArena(targetRegion) {
+		return
 	}
 	if a.regionStoreEscapes(targetRegion, valueRegion) {
 		a.errorf(argExpr.Pos(), "value in region %q is stored into longer-lived region %q; region %q is freed first, leaving a dangling reference. Copy it into region %q (or a region that outlives %q) before storing", a.regionDisplayName(valueRegion), a.regionDisplayName(targetRegion), a.regionDisplayName(valueRegion), a.regionDisplayName(targetRegion), a.regionDisplayName(targetRegion))

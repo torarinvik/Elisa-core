@@ -186,6 +186,7 @@ func (a *Analyzer) regionValueTester(fn *ast.FuncDecl, funcByName map[string]*as
 					if callee, ok := funcByName[cn]; ok && callee != nil && callee.ReturnType != nil {
 						return a.typeIsRegionValued(resolveCalleeReturnType(callee))
 					}
+					return cn == "clone" // the builtin, whose copy is built here
 				}
 				return false
 			case *ast.StructLitExpr:

@@ -65,17 +65,23 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 	// match only threads the caller's region, which is sound.
 	// Only calls that can share a local argument need the whole-body
 	// header-only binding analysis. A receiver is handled independently.
+	// A value the call is handed straight from another call (`return same(made())`) is
+	// shared just as a local holding it would be.
 	var viewElementLocals map[string]bool
+	var regiony func(value ast.Expr) bool
 	callSharesRegionLocal := func(callee ast.Expr, args []ast.Expr) bool {
-		if !retCarriesRegionStorage || len(regionLocals) == 0 {
+		if !retCarriesRegionStorage {
 			return false
 		}
-		if fe, ok := unwrapParenForRegionPoly(callee).(*ast.FieldExpr); ok && fe != nil && rootedInRegionLocal(fe.Object) {
+		if fe, ok := unwrapParenForRegionPoly(callee).(*ast.FieldExpr); ok && fe != nil && (rootedInRegionLocal(fe.Object) || a.builtValueMayOwnStorage(fe.Object) && regiony(fe.Object)) {
 			return true
 		}
 		for _, arg := range args {
 			root := regionLocalRoot(arg)
 			if root == nil {
+				if arg != nil && a.builtValueMayOwnStorage(arg) && regiony(arg) {
+					return true
+				}
 				continue
 			}
 			if viewElementLocals == nil {
@@ -87,7 +93,6 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 		}
 		return false
 	}
-	var regiony func(value ast.Expr) bool
 	regiony = func(value ast.Expr) bool {
 		value = unwrapParenForRegionPoly(value)
 		switch e := value.(type) {
@@ -117,6 +122,9 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			if retCarriesRegionStorage {
 				if root := rootIdentExpr(e); root != nil && regionLocals[root.Name] {
 					return true
+				}
+				if a.builtValueMayOwnStorage(e.Object) && regiony(e.Object) {
+					return true // a field of a value that was just built
 				}
 			}
 		case *ast.StructLitExpr:
