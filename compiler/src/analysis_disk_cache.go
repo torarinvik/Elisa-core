@@ -477,7 +477,13 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 	}
 	if state != nil && !unchanged && (!replayed || rebaseline) {
 		saveStart := time.Now()
-		data, err := state.MarshalState()
+		capacity := 0
+		if buildCheckpoint != nil && buildCheckpoint.bytes >= 32<<20 {
+			// The completed snapshot adds comparison metadata to the analyzed
+			// graph. Use the checkpoint as a lower bound for the wire size.
+			capacity = min(buildCheckpoint.bytes+buildCheckpoint.bytes/4, 1<<30)
+		}
+		data, err := state.MarshalStateWithCapacity(capacity)
 		if err == nil {
 			current, valid := analysisDiskArtifactFor(program, options)
 			if valid && current.key == artifact.key {

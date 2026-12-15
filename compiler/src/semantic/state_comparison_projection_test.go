@@ -16,7 +16,7 @@ func TestSemanticSnapshotProjectsOnlyPristineBodies(t *testing.T) {
 			originals[fn] = len(fn.Body)
 		}
 	}
-	data, err := state.MarshalState()
+	data, err := state.MarshalStateWithCapacity(4096)
 	if err != nil {
 		t.Fatal(err)
 	}

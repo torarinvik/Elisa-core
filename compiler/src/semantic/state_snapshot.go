@@ -32,6 +32,11 @@ var semanticStateRegistry = sync.OnceValue(func() *statecache.Registry {
 // unsupported aliases or invocation resources reject publication entirely.
 // The CLI admits it only in the opt-in disk-cache mode during qualification.
 func (r *RetainedAnalysis) MarshalState() ([]byte, error) {
+	return r.MarshalStateWithCapacity(0)
+}
+
+// MarshalStateWithCapacity optionally reserves the expected wire size.
+func (r *RetainedAnalysis) MarshalStateWithCapacity(capacity int) ([]byte, error) {
 	if r == nil || r.a == nil || r.result == nil || r.rbUpdating || r.indexProofsUpdating || r.indexProofsByFunc != nil || r.indexProofsByDecl != nil || r.depth != 0 || r.hasFuncNameUsageTransientState() {
 		return nil, fmt.Errorf("analysis is not idle")
 	}
@@ -86,7 +91,7 @@ func (r *RetainedAnalysis) MarshalState() ([]byte, error) {
 		return nil, fmt.Errorf("proof report checkpoint: %s", why)
 	}
 	r.pre = r.pre.comparisonState()
-	return r.marshalComparisonProjection()
+	return r.marshalComparisonProjection(capacity)
 }
 
 func RestoreAnalysisState(data []byte) (*RetainedAnalysis, error) {

@@ -10,7 +10,7 @@ import (
 // comparisons, not analyzed bodies. Project its bodies out of the disk graph
 // after recording those comparisons. Live declarations always keep their bodies.
 // Projection leaves the caller's separate pristine parse completely unchanged.
-func (r *RetainedAnalysis) marshalComparisonProjection() ([]byte, error) {
+func (r *RetainedAnalysis) marshalComparisonProjection(capacity int) ([]byte, error) {
 	live := make(map[*ast.FuncDecl]bool, len(r.a.funcDeclSymbols))
 	for fn := range r.a.funcDeclSymbols {
 		live[fn] = true
@@ -47,14 +47,14 @@ func (r *RetainedAnalysis) marshalComparisonProjection() ([]byte, error) {
 	}
 	registry := semanticStateRegistry()
 	if len(omitted) == 0 {
-		return registry.EncodeFramed(r)
+		return registry.EncodeFramedWithCapacity(r, capacity)
 	}
 	fnType := reflect.TypeFor[ast.FuncDecl]()
 	retainedType := reflect.TypeFor[RetainedAnalysis]()
 	body, _ := fnType.FieldByName("Body")
 	textField, _ := retainedType.FieldByName("texts")
 	root := reflect.ValueOf(r).Pointer()
-	return registry.EncodeFramedWithFieldAccess(r, func(v reflect.Value, i int) reflect.Value {
+	return registry.EncodeFramedWithFieldAccessAndCapacity(r, func(v reflect.Value, i int) reflect.Value {
 		if v.Type() == retainedType && i == textField.Index[0] && v.CanAddr() && v.Addr().Pointer() == root {
 			return reflect.ValueOf(texts)
 		}
@@ -64,5 +64,5 @@ func (r *RetainedAnalysis) marshalComparisonProjection() ([]byte, error) {
 			}
 		}
 		return settable(v.Field(i))
-	})
+	}, capacity)
 }

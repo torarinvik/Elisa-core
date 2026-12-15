@@ -534,9 +534,15 @@ func (r *Registry) EncodeWithFieldAccess(root any, access FieldAccess) ([]byte, 
 
 // EncodeFramedWithFieldAccess applies the same read projection as EncodeWithFieldAccess.
 func (r *Registry) EncodeFramedWithFieldAccess(root any, access FieldAccess) ([]byte, error) {
+	return r.EncodeFramedWithFieldAccessAndCapacity(root, access, 0)
+}
+
+// EncodeFramedWithFieldAccessAndCapacity applies a field projection and reserves
+// encoder storage using the expected wire size.
+func (r *Registry) EncodeFramedWithFieldAccessAndCapacity(root any, access FieldAccess, capacity int) ([]byte, error) {
 	projected := *r
 	if access != nil {
 		projected.access = access
 	}
-	return projected.EncodeFramed(root)
+	return projected.EncodeFramedWithCapacity(root, capacity)
 }
