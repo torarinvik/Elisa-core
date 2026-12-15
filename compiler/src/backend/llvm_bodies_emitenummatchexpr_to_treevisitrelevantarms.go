@@ -152,14 +152,14 @@ func (s *functionState) emitEnumMatchExpr(expr *ast.MatchExpr, resultType semant
 			if wildcardBB != nil {
 				patternFailureBB = wildcardBB
 			}
-			s.beginMatchArm()
+			s.pushScope()
 			armDecodedValue, armPayloadValues, err := s.emitMatchedVariantPayloadPatternTest(pattern, enumValue, decodedMatchValue, enumType, variant, storeBinding, expr.Value, bodyBB, patternFailureBB)
 			if err != nil {
 				s.popScope()
 				return nil, nil, err
 			}
 
-			s.enterMatchArmBody(bodyBB)
+			llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 			if hasValueIdent && enumType.Packed && armDecodedValue != nil {
 				s.bindPackedEnumStorage(valueIdent.Name, enumType, armDecodedValue)
 			}
@@ -245,14 +245,14 @@ func (s *functionState) emitEnumMatchExpr(expr *ast.MatchExpr, resultType semant
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		armDecodedValue, armPayloadValues, err := s.emitMatchPatternTest(arm.Pattern, enumValue, decodedMatchValue, enumType, storeBinding, expr.Value, matchTagValue, bodyBB, nextBB)
 		if err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if hasValueIdent && enumType.Packed && armDecodedValue != nil {
 			s.bindPackedEnumStorage(valueIdent.Name, enumType, armDecodedValue)
 		}
@@ -334,13 +334,13 @@ func (s *functionState) emitConstEnumMatchExpr(expr *ast.MatchExpr, resultType s
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
@@ -419,13 +419,13 @@ func (s *functionState) emitErrorSetMatchExpr(expr *ast.MatchExpr, resultType se
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err

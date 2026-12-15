@@ -360,16 +360,34 @@ func (s *functionState) emitRefinementPostconditionChecks() error {
 	return nil
 }
 
+// emitContractConditionBranch branches to the first block when cond holds, else to the second.
+func (s *functionState) emitContractConditionBranch(cond ast.Expr) (llvm.BlockRef, llvm.BlockRef, error) {
+	appendBlocks := func() (llvm.BlockRef, llvm.BlockRef) {
+		return llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.ok")),
+			llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.fail"))
+	}
+	if s.conditionTestsPattern(cond) {
+		okBB, failBB := appendBlocks()
+		s.pushScope()
+		defer s.popScope()
+		return okBB, failBB, s.emitConditionBranchWithBindings(cond, okBB, failBB, ast.BranchHintNone)
+	}
+	condVal, _, err := s.emitExpr(cond, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	okBB, failBB := appendBlocks()
+	llvm.BuildCondBr(s.builder, condVal, okBB, failBB)
+	return okBB, failBB, nil
+}
+
 // emitContractCheck lowers a single boolean contract: if the condition is false, panic with a
 // backtrace at the contract's source location; otherwise fall through.
 func (s *functionState) emitContractCheck(cond ast.Expr, label string) error {
-	condVal, _, err := s.emitExpr(cond, nil)
+	okBB, failBB, err := s.emitContractConditionBranch(cond)
 	if err != nil {
 		return err
 	}
-	okBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.ok"))
-	failBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("contract.fail"))
-	llvm.BuildCondBr(s.builder, condVal, okBB, failBB)
 	llvm.PositionBuilderAtEnd(s.builder, failBB)
 	if err := s.emitPanicWithBacktrace(cond.Pos(), &ast.StringLit{Position: cond.Pos(), Value: label}); err != nil {
 		return err

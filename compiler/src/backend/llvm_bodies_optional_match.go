@@ -80,7 +80,7 @@ func (s *functionState) emitOptionalMatch(stmt *ast.MatchStmt, optionalType *sem
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.optional.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, wildcard := arm.Pattern.(*ast.MatchWildcardPattern); wildcard {
 			// `_` matches absence too; only its guard may send control onward.
 			llvm.BuildBr(s.builder, bodyBB)
@@ -100,7 +100,7 @@ func (s *functionState) emitOptionalMatch(stmt *ast.MatchStmt, optionalType *sem
 			}
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err
@@ -163,7 +163,7 @@ func (s *functionState) emitOptionalMatchExpr(expr *ast.MatchExpr, resultType se
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.optional.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, wildcard := arm.Pattern.(*ast.MatchWildcardPattern); wildcard {
 			// `_` matches absence too; only its guard may send control onward.
 			llvm.BuildBr(s.builder, bodyBB)
@@ -183,7 +183,7 @@ func (s *functionState) emitOptionalMatchExpr(expr *ast.MatchExpr, resultType se
 			}
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err

@@ -234,12 +234,10 @@ func (s *functionState) emitSequenceRewriteArms(elemValue llvm.ValueRef, elemTyp
 			if nextBB == nil {
 				nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(name+".guard.next"))
 			}
-			guardValue, _, err := s.emitExpr(arm.Guard, s.g.namedType("bool"))
-			if err != nil {
+			if err := s.emitConditionBranchWithBindings(arm.Guard, bodyBB, nextBB, ast.BranchHintNone); err != nil {
 				s.popScope()
 				return err
 			}
-			llvm.BuildCondBr(s.builder, guardValue, bodyBB, nextBB)
 			llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		}
 		saved := s.currentSequenceRewrite

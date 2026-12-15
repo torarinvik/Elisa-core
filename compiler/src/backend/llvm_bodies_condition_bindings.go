@@ -14,78 +14,6 @@ import (
 )
 
 func (s *functionState) collectTruthyConditionBindings(expr ast.Expr) ([]conditionBindingInfo, error) {
-	var collectPattern func(pattern ast.MatchPattern, expected semantic.Type, out map[string]semantic.Type) error
-	collectPattern = func(pattern ast.MatchPattern, expected semantic.Type, out map[string]semantic.Type) error {
-		if pattern == nil || expected == nil || out == nil {
-			return nil
-		}
-		switch p := pattern.(type) {
-		case *ast.MatchBindPattern:
-			if p.Name == "" || p.Name == "_" {
-				return nil
-			}
-			if s.predicateMatchPatternFuncType(p.Name) != nil {
-				return nil
-			}
-			if prev, ok := out[p.Name]; ok && !semantic.SameType(prev, expected) {
-				return fmt.Errorf("condition binding %q has inconsistent types %s and %s", p.Name, prev.String(), expected.String())
-			}
-			out[p.Name] = expected
-			return nil
-		case *ast.MatchListPattern:
-			elemType, ok := semantic.SequenceMatchElementType(expected)
-			if !ok {
-				return nil
-			}
-			for _, elem := range p.Elems {
-				if _, ok := elem.(*ast.MatchRestPattern); ok {
-					continue
-				}
-				if err := collectPattern(elem, elemType, out); err != nil {
-					return err
-				}
-			}
-			return nil
-		case *ast.MatchStructPattern:
-			if _, ok, err := countMatchPatternExpectedLen(p); ok || err != nil {
-				return err
-			}
-			fields, orderedArgs, err := s.resolveStructMatchPatternArgs(p, expected)
-			if err != nil {
-				return err
-			}
-			for i, arg := range orderedArgs {
-				if arg == nil {
-					continue
-				}
-				if err := collectPattern(arg.Pattern, fields[i].Type, out); err != nil {
-					return err
-				}
-			}
-			return nil
-		case *ast.MatchVariantPattern:
-			switch base := expected.(type) {
-			case *semantic.EnumType:
-				variant, ok := base.Variant(p.Variant)
-				if !ok {
-					return nil
-				}
-				orderedArgs, err := s.resolveMatchPatternArgs(p, variant)
-				if err != nil {
-					return err
-				}
-				for i, arg := range orderedArgs {
-					if arg == nil {
-						continue
-					}
-					if err := collectPattern(arg.Pattern, variant.Payload[i], out); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	}
 	var collectExpr func(expr ast.Expr, truthy bool) (map[string]semantic.Type, error)
 	collectExpr = func(expr ast.Expr, truthy bool) (map[string]semantic.Type, error) {
 		if expr == nil || !truthy {
@@ -174,7 +102,7 @@ func (s *functionState) collectTruthyConditionBindings(expr ast.Expr) ([]conditi
 			return nil, nil
 		}
 		out := map[string]semantic.Type{}
-		leftType := s.exprType(leftExpr)
+		leftType := s.conditionSubjectType(leftExpr)
 		if binary, ok := expr.(*ast.BinaryExpr); ok && binary != nil {
 			if name, typ, ok := s.conditionAliasBindingType(binary.Right, leftType); ok && typ != nil {
 				if backendConditionAliasNeedsValueSlot(typ) {
@@ -182,7 +110,7 @@ func (s *functionState) collectTruthyConditionBindings(expr ast.Expr) ([]conditi
 				}
 			}
 		}
-		if err := collectPattern(pattern, leftType, out); err != nil {
+		if err := s.collectMatchPatternBindings(pattern, leftType, out); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 {
@@ -208,23 +136,14 @@ func (s *functionState) collectTruthyConditionBindings(expr ast.Expr) ([]conditi
 	}
 	return out, nil
 }
-func (s *functionState) createConditionBindingScope(expr ast.Expr) (*codegenScope, bool, error) {
-	infos, err := s.collectTruthyConditionBindings(expr)
-	if err != nil {
-		return nil, false, err
+
+// createConditionBindingScope makes the scope that holds the names a condition binds. The
+// branch that the condition guards runs in the same scope; the other branches do not.
+func (s *functionState) createConditionBindingScope(expr ast.Expr) (*codegenScope, bool) {
+	if !s.conditionTestsPattern(expr) && !s.conditionCanBindVariantView(expr) {
+		return nil, false
 	}
-	if len(infos) == 0 && !s.conditionCanBindVariantView(expr) {
-		return nil, false, nil
-	}
-	scope := &codegenScope{parent: s.scope}
-	for _, info := range infos {
-		alloca, err := s.createEntryAlloca(info.name+".cond", info.typ)
-		if err != nil {
-			return nil, false, err
-		}
-		defineBindingInCodegenScope(scope, info.name, valueBinding{ptr: alloca, typ: info.typ, mutable: false})
-	}
-	return scope, true, nil
+	return &codegenScope{parent: s.scope}, true
 }
 
 func (s *functionState) conditionCanBindVariantView(expr ast.Expr) bool {
@@ -262,9 +181,6 @@ func (s *functionState) bindConditionVariantViews(expr ast.Expr) error {
 		}
 		if n.Op != lexer.TOKEN_IS {
 			return nil
-		}
-		if err := s.bindConditionAliasValue(n); err != nil {
-			return err
 		}
 		name, viewType, ok := s.conditionVariantViewInfo(n)
 		if !ok || name == "" || viewType == nil || viewType.Enum == nil {
@@ -490,8 +406,8 @@ func (s *functionState) emitConditionPatternTestAndBind(pattern ast.MatchPattern
 			return err
 		}
 		if bindPattern.Name != "" && bindPattern.Name != "_" {
-			if binding, ok := s.lookupBinding(bindPattern.Name); ok && binding.ptr != nil {
-				llvm.BuildStore(s.builder, actualValue, binding.ptr)
+			if err := s.bindPatternName(bindPattern.Name, actualValue, actualType); err != nil {
+				return err
 			}
 		}
 		llvm.BuildBr(s.builder, successBB)

@@ -28,13 +28,13 @@ func (s *functionState) emitStringMatchExpr(expr *ast.MatchExpr, resultType sema
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if err := s.emitStringMatchPatternTest(arm.Pattern, actualValue, expr.Value, actualType, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
@@ -109,13 +109,13 @@ func (s *functionState) emitStructMatch(stmt *ast.MatchStmt) error {
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err
@@ -169,13 +169,13 @@ func (s *functionState) emitTupleMatch(stmt *ast.MatchStmt) error {
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err
@@ -229,13 +229,13 @@ func (s *functionState) emitSequenceMatch(stmt *ast.MatchStmt) error {
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, stmt.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return err
@@ -290,13 +290,13 @@ func (s *functionState) emitStructMatchExpr(expr *ast.MatchExpr, resultType sema
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
@@ -372,13 +372,13 @@ func (s *functionState) emitTupleMatchExpr(expr *ast.MatchExpr, resultType seman
 		} else {
 			nextBB = llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.expr.next"))
 		}
-		s.beginMatchArm()
+		s.pushScope()
 		if _, _, err := s.emitMatchPatternTest(arm.Pattern, value, nil, actualType, nil, expr.Value, nil, bodyBB, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err
 		}
 
-		s.enterMatchArmBody(bodyBB)
+		llvm.PositionBuilderAtEnd(s.builder, bodyBB)
 		if err := s.emitMatchArmGuard(arm.Guard, nextBB); err != nil {
 			s.popScope()
 			return nil, nil, err

@@ -59,6 +59,8 @@ func (s *functionState) emitSimpleConditionBranch(expr ast.Expr, trueBB, falseBB
 	return s.emitConditionBranchWithBindings(expr, trueBB, falseBB, hint)
 }
 
+// emitConditionBranchWithBindings branches on a condition and declares the names it binds in
+// the current scope, where the true branch and the right side of an `and` see them.
 func (s *functionState) emitConditionBranchWithBindings(expr ast.Expr, trueBB llvm.BlockRef, falseBB llvm.BlockRef, hint ast.BranchHint) error {
 	switch n := expr.(type) {
 	case *ast.ParenExpr:
@@ -67,6 +69,9 @@ func (s *functionState) emitConditionBranchWithBindings(expr ast.Expr, trueBB ll
 		return s.emitOptionalBindCondition(n, trueBB, falseBB, hint)
 	case *ast.UnaryExpr:
 		if n.Op == lexer.TOKEN_NOT {
+			// The true branch of a negation is the one where the operand bound nothing.
+			s.pushScope()
+			defer s.popScope()
 			return s.emitConditionBranchWithBindings(n.Operand, falseBB, trueBB, invertBranchHint(hint))
 		}
 	case *ast.BinaryExpr:
@@ -79,16 +84,37 @@ func (s *functionState) emitConditionBranchWithBindings(expr ast.Expr, trueBB ll
 			llvm.PositionBuilderAtEnd(s.builder, rhsBB)
 			return s.emitConditionBranchWithBindings(n.Right, trueBB, falseBB, ast.BranchHintNone)
 		case lexer.TOKEN_OR:
-			rhsBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.or.rhs"))
-			if err := s.emitConditionBranchWithBindings(n.Left, trueBB, rhsBB, hint); err != nil {
-				return err
+			return s.emitOrConditionBranch(n, trueBB, falseBB, hint)
+		case lexer.TOKEN_IS:
+			if alias, aliasType, ok := s.conditionAliasBindingType(n.Right, s.exprType(n.Left)); ok && backendConditionAliasNeedsValueSlot(aliasType) {
+				return s.emitAliasedConditionBranch(n, alias, aliasType, trueBB, falseBB, hint)
 			}
-			llvm.PositionBuilderAtEnd(s.builder, rhsBB)
-			return s.emitConditionBranchWithBindings(n.Right, trueBB, falseBB, ast.BranchHintNone)
 		}
 	}
+	return s.emitConditionTestBranch(expr, trueBB, falseBB, hint)
+}
+
+// emitAliasedConditionBranch lowers `value is Target as alias`: the alias names the tested value.
+func (s *functionState) emitAliasedConditionBranch(expr *ast.BinaryExpr, alias string, aliasType semantic.Type, trueBB, falseBB llvm.BlockRef, hint ast.BranchHint) error {
+	aliasBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.alias"))
+	if err := s.emitConditionTestBranch(expr, aliasBB, falseBB, hint); err != nil {
+		return err
+	}
+	llvm.PositionBuilderAtEnd(s.builder, aliasBB)
+	value, _, err := s.emitExpr(expr.Left, aliasType)
+	if err != nil {
+		return err
+	}
+	if err := s.bindPatternName(alias, value, aliasType); err != nil {
+		return err
+	}
+	llvm.BuildBr(s.builder, trueBB)
+	return nil
+}
+
+func (s *functionState) emitConditionTestBranch(expr ast.Expr, trueBB, falseBB llvm.BlockRef, hint ast.BranchHint) error {
 	if leftExpr, pattern, ok := s.directConditionPattern(expr); ok {
-		leftType := s.exprType(leftExpr)
+		leftType := s.conditionSubjectType(leftExpr)
 		leftValue, _, err := s.emitExpr(leftExpr, leftType)
 		if err != nil {
 			return err
@@ -104,9 +130,7 @@ func (s *functionState) emitConditionBranchWithBindings(expr ast.Expr, trueBB ll
 }
 func (s *functionState) emitIf(stmt *ast.IfStmt) error {
 	stmt = normalizeIf(stmt)
-	if condScope, ok, err := s.createConditionBindingScope(stmt.Cond); err != nil {
-		return err
-	} else if ok {
+	if condScope, ok := s.createConditionBindingScope(stmt.Cond); ok {
 		parentScope := s.scope
 		s.scope = condScope
 		thenBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("if.then"))
@@ -214,9 +238,7 @@ func (s *functionState) emitIf(stmt *ast.IfStmt) error {
 	return nil
 }
 func (s *functionState) emitWhile(stmt *ast.WhileStmt) error {
-	if condScope, ok, err := s.createConditionBindingScope(stmt.Cond); err != nil {
-		return err
-	} else if ok {
+	if condScope, ok := s.createConditionBindingScope(stmt.Cond); ok {
 		parentScope := s.scope
 		condBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("while.cond"))
 		bodyBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("while.body"))

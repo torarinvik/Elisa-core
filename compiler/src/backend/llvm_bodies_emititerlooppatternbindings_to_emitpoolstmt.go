@@ -289,6 +289,9 @@ func (s *functionState) emitIterFilterBranch(pattern ast.MoveBindPattern, source
 		llvm.BuildBr(s.builder, passBB)
 		return nil
 	}
+	if s.conditionTestsPattern(filter) {
+		return s.emitConditionBranchWithBindings(filter, passBB, failBB, ast.BranchHintNone)
+	}
 	if binary, ok := filter.(*ast.BinaryExpr); ok && binary != nil {
 		switch binary.Op {
 		case lexer.TOKEN_AND:

@@ -59,19 +59,8 @@ func (s *functionState) emitMatchPatternTest(pattern ast.MatchPattern, actualVal
 			return decodedActualValue, packedPayloadValueCache{}, err
 		}
 		if p.Name != "" && p.Name != "_" {
-			if existing, ok := s.patternBindingSlot(p.Name); ok && existing.ptr != nil && semantic.SameType(existing.typ, actualType) {
-				if err := s.storeValue(existing.ptr, actualValue, actualType, p.Name); err != nil {
-					return nil, packedPayloadValueCache{}, err
-				}
-			} else {
-				alloca, err := s.createEntryAlloca(p.Name, actualType)
-				if err != nil {
-					return nil, packedPayloadValueCache{}, err
-				}
-				if err := s.storeValue(alloca, actualValue, actualType, p.Name); err != nil {
-					return nil, packedPayloadValueCache{}, err
-				}
-				s.defineBinding(p.Name, valueBinding{ptr: alloca, typ: actualType})
+			if err := s.bindPatternName(p.Name, actualValue, actualType); err != nil {
+				return nil, packedPayloadValueCache{}, err
 			}
 		}
 		if enumType, ok := actualType.(*semantic.EnumType); ok && enumType.Packed && decodedActualValue != nil {
@@ -120,15 +109,12 @@ func (s *functionState) emitMatchPatternTest(pattern ast.MatchPattern, actualVal
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(bindings)) { // map: sort so the allocas land in a stable order
-			typ := bindings[name]
-			if _, ok := s.patternBindingSlot(name); ok {
+			if _, ok := s.patternSlot(name); ok {
 				continue
 			}
-			alloca, err := s.createEntryAlloca(name+".or", typ)
-			if err != nil {
+			if err := s.declarePatternSlot(name, bindings[name], ".or"); err != nil {
 				return nil, packedPayloadValueCache{}, err
 			}
-			s.defineBinding(name, valueBinding{ptr: alloca, typ: typ, mutable: false})
 		}
 		for i, option := range p.Options {
 			nextFailure := failureBB

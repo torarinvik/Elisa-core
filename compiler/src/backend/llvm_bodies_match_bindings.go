@@ -149,11 +149,9 @@ func (s *functionState) emitExpectPatternStmt(stmt *ast.ExpectPatternStmt) error
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			alloca, err := s.createEntryAlloca(name+".expect", bindings[name])
-			if err != nil {
+			if err := s.declarePatternSlot(name, bindings[name], ".expect"); err != nil {
 				return err
 			}
-			s.defineBinding(name, valueBinding{ptr: alloca, typ: bindings[name], mutable: false})
 		}
 	}
 	successBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("expect.ok"))

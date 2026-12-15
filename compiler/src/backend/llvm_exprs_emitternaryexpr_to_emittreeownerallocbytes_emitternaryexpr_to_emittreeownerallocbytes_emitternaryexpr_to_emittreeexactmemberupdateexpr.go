@@ -12,10 +12,7 @@ import (
 func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	resultType := s.exprType(expr)
 	parentScope := s.scope
-	condScope, hasConditionBindings, err := s.createConditionBindingScope(expr.Cond)
-	if err != nil {
-		return nil, nil, err
-	}
+	condScope, hasConditionBindings := s.createConditionBindingScope(expr.Cond)
 	if hasConditionBindings {
 		s.scope = condScope
 	}

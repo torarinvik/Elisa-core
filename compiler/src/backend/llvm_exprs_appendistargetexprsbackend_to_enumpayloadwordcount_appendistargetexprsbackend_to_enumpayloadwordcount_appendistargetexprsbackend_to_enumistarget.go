@@ -75,7 +75,11 @@ func (s *functionState) emitEnumIsTest(leftExpr ast.Expr, enumType *semantic.Enu
 		successBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.variant.ok"))
 		failureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.variant.fail"))
 		contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.variant.cont"))
-		if _, _, err := s.emitMatchPatternTest(pattern, enumValue, nil, enumType, storeBinding, leftExpr, nil, successBB, failureBB); err != nil {
+		// A value has no branch that could see the names its pattern binds.
+		s.pushScope()
+		_, _, err := s.emitMatchPatternTest(pattern, enumValue, nil, enumType, storeBinding, leftExpr, nil, successBB, failureBB)
+		s.popScope()
+		if err != nil {
 			return nil, nil, err
 		}
 
@@ -269,7 +273,10 @@ func (s *functionState) emitStructIsTest(leftExpr ast.Expr, pattern *ast.MatchSt
 	successBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.struct.ok"))
 	failureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.struct.fail"))
 	contBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("is.struct.cont"))
-	if _, _, err := s.emitMatchPatternTest(pattern, value, nil, leftType, nil, leftExpr, nil, successBB, failureBB); err != nil {
+	s.pushScope()
+	_, _, err = s.emitMatchPatternTest(pattern, value, nil, leftType, nil, leftExpr, nil, successBB, failureBB)
+	s.popScope()
+	if err != nil {
 		return nil, nil, err
 	}
 

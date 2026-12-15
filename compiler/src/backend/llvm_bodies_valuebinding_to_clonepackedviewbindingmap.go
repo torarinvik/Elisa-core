@@ -13,6 +13,8 @@ type valueBinding struct {
 	ptr     llvm.ValueRef
 	typ     semantic.Type
 	mutable bool
+	// Storage declared for the alternatives of a pattern to fill (declarePatternSlot).
+	patternSlot bool
 }
 type conditionBindingInfo struct {
 	name string
@@ -45,7 +47,6 @@ type codegenScope struct {
 	packedViewName           string
 	packedViewBinding        packedVariantViewBinding
 	packedViewPtrs           map[string]packedVariantViewBinding
-	testingArmPattern        bool // a match arm whose pattern test is still being emitted (llvm_match_arm_scope.go)
 }
 type functionState struct {
 	hiddenCoroutineArena      llvm.ValueRef

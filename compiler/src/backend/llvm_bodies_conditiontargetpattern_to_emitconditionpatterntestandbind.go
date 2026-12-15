@@ -49,6 +49,16 @@ func (s *functionState) directConditionPattern(expr ast.Expr) (ast.Expr, ast.Mat
 	}
 }
 
+// conditionSubjectType is the type a condition's pattern is tested against. A value that an
+// earlier test narrowed to one variant is still tested as a value of its enum.
+func (s *functionState) conditionSubjectType(expr ast.Expr) semantic.Type {
+	subjectType := s.exprType(expr)
+	if view, ok := subjectType.(*semantic.PackedVariantViewType); ok && view != nil && view.Enum != nil {
+		return view.Enum
+	}
+	return subjectType
+}
+
 func backendMatchableEnumType(actual semantic.Type) (*semantic.EnumType, bool) {
 	switch tt := actual.(type) {
 	case *semantic.EnumType:
@@ -122,25 +132,6 @@ func backendConditionAliasNeedsValueSlot(typ semantic.Type) bool {
 	}
 }
 
-func (s *functionState) bindConditionAliasValue(expr *ast.BinaryExpr) error {
-	if expr == nil || expr.Op != lexer.TOKEN_IS {
-		return nil
-	}
-	name, typ, ok := s.conditionAliasBindingType(expr.Right, s.exprType(expr.Left))
-	if !ok || name == "" || typ == nil || !backendConditionAliasNeedsValueSlot(typ) {
-		return nil
-	}
-	binding, ok := s.lookupBinding(name)
-	if !ok || binding.ptr == nil {
-		return nil
-	}
-	value, _, err := s.emitExpr(expr.Left, typ)
-	if err != nil {
-		return err
-	}
-	llvm.BuildStore(s.builder, value, binding.ptr)
-	return nil
-}
 func (s *functionState) optionalBindSourceType(expr *ast.OptionalBindExpr) semantic.Type {
 	if expr == nil {
 		return nil
@@ -269,7 +260,7 @@ func (s *functionState) emitOptionalBindExpr(expr *ast.OptionalBindExpr) (llvm.V
 	return presentValue, s.g.namedType("bool"), nil
 }
 func (s *functionState) emitOptionalBindCondition(expr *ast.OptionalBindExpr, trueBB llvm.BlockRef, falseBB llvm.BlockRef, hint ast.BranchHint) error {
-	presentValue, boundValue, _, err := s.emitOptionalBindTest(expr)
+	presentValue, boundValue, boundType, err := s.emitOptionalBindTest(expr)
 	if err != nil {
 		return err
 	}
@@ -280,8 +271,11 @@ func (s *functionState) emitOptionalBindCondition(expr *ast.OptionalBindExpr, tr
 	bindBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("cond.let.bind"))
 	s.buildCondBrWithHint(presentValue, bindBB, falseBB, hint)
 	llvm.PositionBuilderAtEnd(s.builder, bindBB)
-	if binding, ok := s.lookupBinding(expr.Name); ok && binding.ptr != nil {
-		llvm.BuildStore(s.builder, boundValue, binding.ptr)
+	if declared, ok := s.backendOptionalBindBoundType(expr); ok {
+		boundType = declared
+	}
+	if err := s.bindPatternName(expr.Name, boundValue, boundType); err != nil {
+		return err
 	}
 	llvm.BuildBr(s.builder, trueBB)
 	return nil

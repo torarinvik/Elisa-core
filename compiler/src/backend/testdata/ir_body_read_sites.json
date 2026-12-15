@@ -17,17 +17,17 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatch_to_emitmatchexpr.go": {
-      "sha256": "0f6ca4b89464d22e0cf4837a12090784f4a3af24360473abc6e3a0786196cd18",
+      "sha256": "5537906e0cb8f884cc3a3d3805cf01602e14ea1728c01aba836ec785b021ac55",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitenummatchexpr_to_treevisitrelevantarms.go": {
-      "sha256": "881d81af0a857d073092d3dba795a06d19200f32af7847cf5c027edfb870d7a6",
+      "sha256": "07c91c7fa27fc75b9d2b7c0ac563a52ae49c43a83ab95304ac4be50193abd476",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emititerlooppatternbindings_to_emitpoolstmt.go": {
-      "sha256": "5cca75b2ab665e80cd079027346d2915b1233f7307e2407d4b17698ec44e4a88",
+      "sha256": "b347c80e30e40aca6c0ecc5f831aa9af8239f1d52c9408dfe89ffb057b3c954f",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -37,7 +37,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emitstringmatchexpr_to_countmatchpatternexpectedlen.go": {
-      "sha256": "d546a75f936c9c274cd06f2a05fffddfe8b74b0df24acbeb76a8888f02c7566a",
+      "sha256": "0b931447531395dfc719fd0ae90008a95b4521dc5cb5174c89079d745bb9f9f4",
       "selectors": 6,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -52,12 +52,12 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_invertbranchhint_to_emitexpectpatternstmt.go": {
-      "sha256": "5ca96ac8a00e3a9b9b1a09dec003e032e28c7af74a00d0b8cf7c4e5b9de778af",
+      "sha256": "056488950c5fb9bfb134cc9b972867bbd93f256b121b01639287c3b56381f07a",
       "selectors": 5,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_optional_match.go": {
-      "sha256": "ce7573564933ec628bcdfe879edac9a2fc4f43f735c841d77e10eca644c036b8",
+      "sha256": "1bcc074aad604ea5cd066cf02785b3d2e532063bad50e676269284ceb26eebeb",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -67,7 +67,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_treevisitrelevantexactarms_to_emitstringmatch.go": {
-      "sha256": "418d6df066cccbdae7f506586236fba4e9feaa2caf0a0f2beaf9c9e97e9416a1",
+      "sha256": "685f413c0270de0dc11f88ae019d829c2288f170600f5378002feb5ee7d84130",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -142,7 +142,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_sequence_rewrite.go": {
-      "sha256": "0c699a969a089bcc11de9fbf3c4181cda7e6f9a0df7c9708cdbeca7618096b6d",
+      "sha256": "eedff178cabd729ac6b3e443b8d95a9d6021272b56e85ff29e2c64bec0e7837b",
       "selectors": 1,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
