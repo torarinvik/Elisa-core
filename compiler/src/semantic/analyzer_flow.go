@@ -421,7 +421,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 			mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)
 		}
-		continuedAffine := a.finishLoopAffineFrame(entryAffine, bodySnapshot.Affine, blockDefinitelyExits(n.Body), outerScope, n.Pos())
+		continuedAffine, brokenAffine := a.finishLoopAffineFrame(entryAffine, bodySnapshot.Affine, blockDefinitelyExits(n.Body), outerScope, n.Pos())
 		a.finishProgressLoopObligation(progressObligationIndex, a.currentFunctionUsedPermissionRefs[bodyPermissionRefStart:])
 		if !blockDefinitelyExits(n.Body) {
 			mergedAffine = mergeAffineValueStates(mergedAffine, bodySnapshot.Affine)
@@ -434,6 +434,9 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			mergedStorageViewDeps = mergeStorageViewDependencyStates(mergedStorageViewDeps, bodySnapshot.StorageViewDeps)
 		}
 		mergedAffine = mergeAffineValueStates(mergedAffine, continuedAffine)
+		if cond, literal := n.Cond.(*ast.BoolLit); literal && cond.Value {
+			mergedAffine = affineStatesAfterEndlessLoop(entryAffine, brokenAffine)
+		}
 		a.currentAffineValues = mergedAffine
 		a.currentBorrowedOwnerRefs = mergedBorrowedOwnerRefs
 		a.currentFunctionValues = mergedFunctionValues

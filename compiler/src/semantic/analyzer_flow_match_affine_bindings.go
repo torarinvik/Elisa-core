@@ -22,6 +22,38 @@ func (a *Analyzer) recordAffineMatchPatternBindings(pattern ast.MatchPattern, ex
 	a.recordAffineMatchPatternBindingsInScope(pattern, expected, valueExpr, scope)
 }
 
+// markAffineScrutinee starts an arm of a match over an affine enum, which takes VALUE
+// apart. The arm settles it at its end, through consumeAffineScrutinee.
+func (a *Analyzer) markAffineScrutinee(value ast.Expr, valueType Type) {
+	if !a.containsAffineHandleValues(valueType, map[string]bool{}) {
+		return
+	}
+	if key, ok := a.lookupAffineValueKey(value); ok && a.currentAffineValues != nil {
+		state := a.currentAffineValues[key]
+		state.Matched = true
+		a.currentAffineValues[key] = state
+	}
+}
+
+// consumeAffineScrutinee ends that arm in AFTER, the arm's final flow state: the matched
+// value is consumed unless the arm gave the variable a new one.
+func (a *Analyzer) consumeAffineScrutinee(value ast.Expr, after map[affineValueKey]affineValueState, reason string) {
+	key, ok := a.lookupAffineValueKey(value)
+	if !ok {
+		return
+	}
+	state := after[key]
+	if !state.Matched {
+		return
+	}
+	state.Matched = a.currentAffineValues[key].Matched // An enclosing arm may match it too.
+	after[key] = state
+	entry := a.currentAffineValues
+	a.currentAffineValues = after
+	a.recordAffineConsumption(key, reason)
+	a.currentAffineValues = entry
+}
+
 // refineAffineEnumVariant drops the affine leaf obligations for sibling variants in
 // the current arm's cloned flow state. An enum owns only the payload of its active
 // tag; registering every variant's fields at the enum root is necessary before a
@@ -161,6 +193,20 @@ func (a *Analyzer) recordAffineMatchPatternBindingsInScope(pattern ast.MatchPatt
 			a.recordAffineMatchPatternBindingsInScope(arg.Pattern, variant.Payload[i], fieldExpr, scope)
 		}
 	}
+}
+
+// enumPayloadCarriesProtocol reports whether LABEL names a must-consume payload of some
+// variant. Only a match arm's binder projects a payload from an enum value, so the arm
+// has already established the variant.
+func (a *Analyzer) enumPayloadCarriesProtocol(enumType *EnumType, label string) bool {
+	for _, variant := range enumType.Variants {
+		for i, payloadType := range variant.Payload {
+			if variant.PayloadLabel(i) == label && a.containsTrackedProtocolCarrierValues(payloadType, map[string]bool{}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func affineMatchFieldExpr(object ast.Expr, field string, pos lexer.Pos) ast.Expr {

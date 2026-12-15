@@ -10,6 +10,7 @@ func (a *Analyzer) analyzeListLitExprWithExpected(expr *ast.ListLitExpr, expecte
 	if expr == nil {
 		return invalidType
 	}
+	expected = OptionalContainerElem(expected)
 	if expr.Brace {
 		// `{k: v, ...}` is a dict literal: build a populated dict. Like `{}`/`[]` it is an
 		// allocating literal, so it triggers auto-region inference and its key/value types are
@@ -188,6 +189,7 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 	if expr == nil {
 		return invalidType
 	}
+	expected = OptionalContainerElem(expected)
 	if target, ok := fixedArrayComprehensionTarget(expected); ok {
 		if result, filled := a.analyzeFixedArrayComprehension(expr, target); filled {
 			return result
@@ -211,6 +213,9 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		}
 	} else if a.activeContainerRegionName() == "" && !regionAvailable {
 		a.errorf(expr.Pos(), "%s", NoContainerRegionMessage("comprehension"))
+	} else if useExpectedDArray && expectedDArray.Region == "" && a.activeContainerRegionName() == "perm" {
+		// A store into a global builds its darray in the permanent region, as a literal does.
+		expr.Owner = &ast.Ident{Position: expr.Position, Name: "perm"}
 	}
 	var itemType Type
 	loopScope := NewScope(a.currentScope)

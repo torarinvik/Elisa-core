@@ -165,15 +165,26 @@ func affineKeyLiveAtEntry(entry map[affineValueKey]affineValueState, key affineV
 // fall-through state, unless the body always leaves, joined with every
 // `continue` state) and returns the `continue` and `break` states joined: both
 // reach the code after the loop, which must see a value consumed on any of them
-// as consumed.
-func (a *Analyzer) finishLoopAffineFrame(entry, bodyAffine map[affineValueKey]affineValueState, bodyExits bool, outer *Scope, pos lexer.Pos) map[affineValueKey]affineValueState {
+// as consumed. It also returns the `break` states alone, for a loop that only
+// they can leave.
+func (a *Analyzer) finishLoopAffineFrame(entry, bodyAffine map[affineValueKey]affineValueState, bodyExits bool, outer *Scope, pos lexer.Pos) (jumps, broken map[affineValueKey]affineValueState) {
 	frame := a.popLoopAffineFrame()
 	backEdge := mergeAffineValueStates(nil, frame.continued)
 	if !bodyExits {
 		backEdge = mergeAffineValueStates(backEdge, bodyAffine)
 	}
 	a.checkLoopRepeatedConsume(entry, backEdge, outer, pos)
-	return affineStatesVisibleFrom(mergeAffineValueStates(frame.continued, frame.broken), outer)
+	broken = affineStatesVisibleFrom(frame.broken, outer)
+	return affineStatesVisibleFrom(mergeAffineValueStates(frame.continued, frame.broken), outer), broken
+}
+
+// affineStatesAfterEndlessLoop is the state after a `while true`: the condition never
+// lets the loop end, so only a `break` reaches the code below it.
+func affineStatesAfterEndlessLoop(entry, broken map[affineValueKey]affineValueState) map[affineValueKey]affineValueState {
+	if broken == nil {
+		return affineStatesAfterDivergence(entry)
+	}
+	return broken
 }
 
 // affineStatesVisibleFrom keeps the keys whose root is declared in outer or an

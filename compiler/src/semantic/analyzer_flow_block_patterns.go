@@ -210,6 +210,7 @@ func (a *Analyzer) analyzeBlockWithConditionAffineClone(stmts []ast.Stmt, parent
 	savedRangeFacts := cloneScopeRangeFacts(scope)
 	savedSizeGuards := len(a.overlaySizeGuards)
 	snapshot := a.analyzeBlockWithAffineClonePrepared(stmts, scope, func() {
+		a.trackAffineBinders(scope)
 		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
 		a.applyIndexBoundsFactsForCondition(cond, truthy)
 		a.applyViewStaticLenForCondition(cond, truthy)

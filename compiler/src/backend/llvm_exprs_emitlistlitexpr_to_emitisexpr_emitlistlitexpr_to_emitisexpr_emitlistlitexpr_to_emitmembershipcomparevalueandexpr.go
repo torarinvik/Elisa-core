@@ -11,6 +11,7 @@ import (
 )
 
 func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic.Type) (llvm.ValueRef, semantic.Type, error) {
+	expected = semantic.OptionalContainerElem(expected)
 	// A `{k: v, ...}` brace literal is a populated dict literal: materialize an empty dict and
 	// insert each pair (arena sourced from the active region scope).
 	if expr.Brace && len(expr.Keys) > 0 {
@@ -270,6 +271,17 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 	resultType, ok := s.exprType(expr).(*semantic.DArrayType)
 	if !ok || resultType == nil {
 		return nil, nil, fmt.Errorf("list comprehension requires a resolved darray result type")
+	}
+	if expr.Owner != nil {
+		owner, known, err := s.classifyTreeAllocOwnerExpr(expr.Owner)
+		if err != nil {
+			return nil, nil, err
+		}
+		if known {
+			ambient := s.treeAllocOwner
+			s.treeAllocOwner = owner
+			defer func() { s.treeAllocOwner = ambient }()
+		}
 	}
 	resultName := s.g.nextSyntheticName("list.comp.result.")
 	resultInit := &ast.ListLitExpr{Position: expr.Position, Owner: expr.Owner}

@@ -49,6 +49,7 @@ func mergeAffineValueStates(dst map[affineValueKey]affineValueState, src map[aff
 		if state.ScheduledForDefer {
 			existing.ScheduledForDefer = true
 		}
+		existing.Matched = existing.Matched || state.Matched
 		dst[key] = existing
 	}
 	return dst

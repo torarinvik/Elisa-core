@@ -148,6 +148,10 @@ type affineValueState struct {
 	// every function exit), may still be borrowed/read, but must NOT be consumed
 	// again inline (that would double-consume the resource at runtime).
 	ScheduledForDefer bool
+	// Matched marks the scrutinee of a match over an affine enum inside its arms. An
+	// assignment to it clears the mark: an arm that ends with the mark still owns only
+	// what its pattern took apart, while one without it holds a new value.
+	Matched bool
 }
 
 type affineValueKey struct {

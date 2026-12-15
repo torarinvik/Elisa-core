@@ -9,8 +9,32 @@ func (a *Analyzer) refinedScopeForCondition(parent *Scope, cond ast.Expr, truthy
 	scope := NewScope(parent)
 	a.applyConditionRefinementsInternal(scope, cond, truthy, false)
 	a.bindConditionPatternLocals(scope, cond, truthy)
+	a.forgetAffineBinders(scope)
 	return scope
 }
+
+// forgetAffineBinders undoes the ownership tracking of the names a condition binds. They
+// exist only in the branch the condition guards, whose own flow state tracks them
+// (trackAffineBinders); left in the state before the branch, a must-consume value that
+// the branch consumes would still be owed on the path that skips it.
+func (a *Analyzer) forgetAffineBinders(scope *Scope) {
+	for _, sym := range scope.Symbols {
+		if a.containsAffineHandleValues(sym.Type, map[string]bool{}) {
+			for key := range a.currentAffineValues {
+				if key.Root == sym {
+					delete(a.currentAffineValues, key)
+				}
+			}
+		}
+	}
+}
+
+func (a *Analyzer) trackAffineBinders(scope *Scope) {
+	for _, sym := range scope.Symbols {
+		a.trackAffineValueSymbol(sym)
+	}
+}
+
 func (a *Analyzer) applyConditionRefinements(scope *Scope, expr ast.Expr, truthy bool) {
 	a.applyConditionRefinementsInternal(scope, expr, truthy, true)
 }

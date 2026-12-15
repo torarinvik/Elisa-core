@@ -390,7 +390,7 @@ func (a *Analyzer) analyzeForStmt(stmt *ast.ForStmt) {
 		mergedFunctionValues = a.mergeLoopJumpFunctionValues(mergedFunctionValues)
 		mergedSpecializedValueTypes = a.mergeLoopJumpSpecializedTypes(mergedSpecializedValueTypes)
 	}
-	continuedAffine := a.finishLoopAffineFrame(entryAffine, bodySnapshot.Affine, blockDefinitelyExits(stmt.Body), outerScope, stmt.Pos())
+	continuedAffine, _ := a.finishLoopAffineFrame(entryAffine, bodySnapshot.Affine, blockDefinitelyExits(stmt.Body), outerScope, stmt.Pos())
 	a.currentIndexBounds, a.indexBoundsShared = savedIndexBounds, savedIndexBoundsShared
 	a.currentBoundEqual, a.boundEqualShared = savedBoundEqual, savedBoundEqualShared
 	a.currentViewStaticLen = savedViewStaticLen

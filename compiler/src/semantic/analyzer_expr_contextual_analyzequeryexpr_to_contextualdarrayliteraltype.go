@@ -190,6 +190,21 @@ func contextualArrayLiteralType(expected Type) (*ArrayType, bool) {
 	}
 	return arrayType, true
 }
+
+// OptionalContainerElem is the container an optional holds when a literal meets `T?`:
+// `[a, b]` is a darray[i64] value for an expected `darray[i64]?`, wrapped afterwards.
+func OptionalContainerElem(expected Type) Type {
+	optional, ok := expected.(*OptionalType)
+	if !ok || optional == nil {
+		return expected
+	}
+	switch StripAggregateStateType(optional.Value).(type) {
+	case *ArrayType, *DArrayType, *DictType, *SetType:
+		return optional.Value
+	}
+	return expected
+}
+
 func contextualDArrayLiteralType(expected Type) (*DArrayType, bool) {
 	darrayType, ok := expected.(*DArrayType)
 	if !ok {

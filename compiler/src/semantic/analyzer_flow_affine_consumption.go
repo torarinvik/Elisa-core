@@ -407,6 +407,10 @@ func (a *Analyzer) lookupAffineValueKey(expr ast.Expr) (affineValueKey, bool) {
 				return base, true
 			}
 		}
+		if enumType, plain := objType.(*EnumType); plain && a.enumPayloadCarriesProtocol(enumType, n.Field) {
+			base.Path = joinAffinePath(base.Path, n.Field)
+			return base, true
+		}
 		field, ok := a.lookupField(objType, n.Field, n.Pos())
 		if !ok || !a.containsTrackedProtocolCarrierValues(field.Type, map[string]bool{}) {
 			return affineValueKey{}, false

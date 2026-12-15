@@ -51,6 +51,7 @@ func (a *Analyzer) analyzeEnumMatchStmt(stmt *ast.MatchStmt, valueType Type, enu
 		scope := NewScope(a.currentScope)
 		armHasWildcard := false
 		armSnapshot := a.analyzeBlockWithAffineClonePrepared(arm.Body, scope, func() {
+			a.markAffineScrutinee(stmt.Value, valueType)
 			armHasWildcard = a.analyzeTopLevelMatchPattern(arm.Pattern, enumType, stmt.Value, scope, i, len(stmt.Arms), matchArmCoverageSink(arm.Guard, covered))
 			if armHasWildcard && arm.Guard == nil {
 				hasWildcard = true
@@ -67,6 +68,7 @@ func (a *Analyzer) analyzeEnumMatchStmt(stmt *ast.MatchStmt, valueType Type, enu
 			// type rather than the enum's common-field table.
 			a.recordAffineMatchPatternBindings(arm.Pattern, enumType, stmt.Value, scope)
 		})
+		a.consumeAffineScrutinee(stmt.Value, armSnapshot.Affine, "match over affine enum")
 		if !blockDefinitelyExits(arm.Body) {
 			fallthroughPatterns = append(fallthroughPatterns, arm.Pattern)
 			if arm.Guard != nil {
@@ -122,7 +124,6 @@ func (a *Analyzer) analyzeEnumMatchStmt(stmt *ast.MatchStmt, valueType Type, enu
 	if a.matchCoversAllVariants(enumType, covered, hasWildcard) && !fallthroughGuarded {
 		a.recordEnumMatchFallthroughFact(stmt.Value, fallthroughPatterns)
 	}
-	a.recordAffineDestructureConsumption(stmt.Value, valueType, "match over affine enum")
 }
 
 func (a *Analyzer) analyzeMatchExpr(expr *ast.MatchExpr) Type {

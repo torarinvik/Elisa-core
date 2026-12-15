@@ -228,6 +228,7 @@ func (a *Analyzer) analyzeExprInAffineScope(expr ast.Expr, scope *Scope) (Type, 
 func (a *Analyzer) analyzeExprInConditionAffineScope(expr ast.Expr, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeExprInAffineScopePrepared(expr, scope, func() {
+		a.trackAffineBinders(scope)
 		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
 	})
 }

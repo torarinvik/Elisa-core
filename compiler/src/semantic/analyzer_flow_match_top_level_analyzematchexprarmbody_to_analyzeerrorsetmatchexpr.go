@@ -38,7 +38,7 @@ func (a *Analyzer) analyzeMatchExprArmBody(body []ast.Stmt, scope *Scope) Type {
 			return a.analyzeExpr(exprStmt.Expr)
 		}
 		a.analyzeStmt(stmt)
-		if stmtDefinitelyExits(stmt) {
+		if stmtDefinitelyExits(stmt) || matchArmsAllExit(stmt) {
 			return neverType
 		}
 		a.errorf(stmt.Pos(), "match expression arm must end with an expression")
@@ -46,6 +46,22 @@ func (a *Analyzer) analyzeMatchExprArmBody(body []ast.Stmt, scope *Scope) Type {
 	}
 	return invalidType
 }
+
+// matchArmsAllExit reports a match that cannot be left except by one of its arms'
+// exits: a match statement that does not cover its value is refused on its own.
+func matchArmsAllExit(stmt ast.Stmt) bool {
+	match, ok := stmt.(*ast.MatchStmt)
+	if !ok || len(match.Arms) == 0 {
+		return false
+	}
+	for _, arm := range match.Arms {
+		if !blockDefinitelyExits(arm.Body) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *Analyzer) analyzeTopLevelMatchPattern(pattern ast.MatchPattern, enumType *EnumType, valueExpr ast.Expr, scope *Scope, index int, armCount int, covered map[string]bool) bool {
 	savedScope := a.currentScope
 	a.currentScope = scope
