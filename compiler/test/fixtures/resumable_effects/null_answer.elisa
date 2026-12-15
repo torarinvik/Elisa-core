@@ -1,0 +1,47 @@
+include "std:effects.elisa"
+
+# A clause whose answer is an optional may answer null without continuing: the driver
+# tells that from a delivered reply. The walk is long enough to overflow the stack if a
+# delivered reply continued from inside its clause.
+effect Walk:
+    def visit(item: i64) -> void
+
+type Found = i64?
+
+def walk(count: i64) -> Found can Walk:
+    for item in 0..<count:
+        Walk.visit(item)
+    count
+
+handler static StopAt(last: i64) for Walk:
+    def visit(item: i64, rest: Effects::Resume[void, Found]) -> Found:
+        return Effects::proceed(move rest) if item != last
+        Effects::cancel(move rest)
+        null
+
+# An answer of another kind than the walk's, through the same kind of clause.
+handler static FirstOver(limit: i64) for Walk:
+    def visit(item: i64, rest: Effects::Resume[void, i64?]) -> i64?:
+        return Effects::proceed(move rest) if item <= limit
+        Effects::cancel(move rest)
+        item
+
+def until(count: i64, last: i64) -> Found:
+    can Walk with StopAt(last):
+        return walk(count)
+
+def first_over(count: i64, limit: i64) -> i64?:
+    can Walk with FirstOver(limit):
+        return walk(count)
+
+def number(found: i64?) -> i64:
+    return value if found is value
+    -1
+
+def main() -> i64:
+    return 1 if number(until(1000000, 999999)) != -1
+    return 2 if number(until(1000000, -5)) != 1000000
+    return 3 if number(until(3, 0)) != -1
+    return 4 if number(first_over(1000000, 500000)) != 500001
+    return 5 if number(first_over(10, 10)) != 10
+    0

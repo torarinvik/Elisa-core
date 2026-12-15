@@ -1,0 +1,21 @@
+include "std:effects.elisa"
+
+# The clause is declared to answer an `i64`, which null is not, although its tail resume
+# makes the generated clause answer null.
+effect Walk:
+    def visit(item: i64) -> void
+
+handler static StopAt(last: i64) for Walk:
+    def visit(item: i64, rest: Effects::Resume[void, i64]) -> i64:
+        return Effects::proceed(move rest) if item != last
+        Effects::cancel(move rest)
+        null
+
+def walk(count: i64) -> i64 can Walk:
+    for item in 0..<count:
+        Walk.visit(item)
+    count
+
+def main() -> i64:
+    can Walk with StopAt(3):
+        return walk(10)

@@ -430,6 +430,9 @@ func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, e
 	}
 	if expectedOptional, ok := expected.(*semantic.OptionalType); ok {
 		if actualOptional, ok := actual.(*semantic.OptionalType); ok {
+			if semantic.SameType(expectedOptional.Value, actualOptional) {
+				return s.buildOptionalSome(expectedOptional, value) // `T?` is the payload of `T??`.
+			}
 			presentValue, err := s.extractOptionalPresent(value, actualOptional)
 			if err != nil {
 				return nil, err

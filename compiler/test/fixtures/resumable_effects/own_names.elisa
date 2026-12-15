@@ -1,0 +1,55 @@
+include "std:effects.elisa"
+
+# The types of an effect, its helpers and its handlers are written as each one's own
+# module names them, while the generated functions live with the installation.
+module Outer:
+    module Shapes:
+        public:
+            struct Item:
+                size: i64
+
+            struct Verdict:
+                keep: bool
+
+            effect Walk:
+                def item(value: Item, beside: (item: Item, size: i64)) -> Verdict
+
+            def walk(first: Item, rest: (item: Item, size: i64)) -> Item? can Walk:
+                opening: Verdict = Walk.item(first, rest)
+                return first if not opening.keep
+                closing: Verdict = Walk.item(Item{size: first.size + 1}, (item: first, size: 5))
+                return Item{size: 100} if closing.keep
+                Item{size: rest.size}
+
+    module Readers:
+        public:
+            handler static Until(limit: i64, last: Shapes::Item) for Shapes::Walk:
+                def item(value: Shapes::Item, beside: (item: Outer::Shapes::Item, size: i64), rest: Effects::Resume[Outer::Shapes::Verdict, Outer::Shapes::Item?]) -> Shapes::Item?:
+                    keep: bool = value.size + beside.item.size < limit
+                    if value.size == last.size:
+                        Effects::cancel(move rest)
+                        return null
+                    Effects::resume(move rest, Shapes::Verdict{keep: keep})
+
+            # A relative path to the helper, from a sibling module.
+            def read(limit: i64) -> Shapes::Item?:
+                first: Shapes::Item = Shapes::Item{size: 1}
+                can Shapes::Walk with Until(limit, Shapes::Item{size: 9}):
+                    return Shapes::walk(first, (item: first, size: 7))
+
+def outside(limit: i64, last: i64) -> Outer::Shapes::Item?:
+    first: Outer::Shapes::Item = Outer::Shapes::Item{size: 1}
+    can Outer::Shapes::Walk with Outer::Readers::Until(limit, Outer::Shapes::Item{size: last}):
+        return Outer::Shapes::walk(first, (item: first, size: 7))
+
+def measured(item: Outer::Shapes::Item?) -> i64:
+    return found.size if item is found
+    -1
+
+def main() -> i64:
+    return 1 if measured(Outer::Readers::read(1)) != 1
+    return 2 if measured(Outer::Readers::read(3)) != 7
+    return 3 if measured(Outer::Readers::read(50)) != 100
+    return 4 if measured(outside(50, 2)) != -1
+    return 5 if measured(outside(50, 9)) != 100
+    0

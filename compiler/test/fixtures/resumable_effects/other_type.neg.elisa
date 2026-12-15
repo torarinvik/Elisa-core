@@ -1,0 +1,33 @@
+include "std:effects.elisa"
+
+# Two modules each declare an `Item`; a clause for the other one's does not implement the
+# operation, although both spell the type the same way.
+module Shapes:
+    public:
+        struct Item:
+            size: i64
+
+        effect Walk:
+            def item(value: Item) -> void
+
+        def walk() -> bool can Walk:
+            Walk.item(Item{size: 1})
+            false
+
+module Letters:
+    public:
+        struct Item:
+            text: sview
+
+        handler static Seen for Shapes::Walk:
+            def item(value: Item, rest: Effects::Resume[void, bool]) -> bool:
+                return Effects::proceed(move rest) if value.text == ""
+                Effects::cancel(move rest)
+                true
+
+def seen() -> bool:
+    can Shapes::Walk with Letters::Seen:
+        return Shapes::walk()
+
+def main() -> i64:
+    1 if seen() else 0

@@ -147,7 +147,8 @@ func (g *llvmGenerator) ensureOptionalType(optionalType *semantic.OptionalType) 
 	if optionalType == nil || optionalType.Value == nil {
 		return nil, fmt.Errorf("missing optional metadata")
 	}
-	name := "Optional__" + sanitizeIdentifier(optionalType.Value.String())
+	// An optional of an optional is its own type, so its name must differ from the inner one.
+	name := llvmTypeSymbolName(optionalType)
 	ty, err := g.ensureNamedStructType(name)
 	if err != nil {
 		return nil, err

@@ -147,12 +147,14 @@ func (a *Analyzer) lowerResumableClauses(handler *EffectHandler) {
 			continue
 		}
 		fn.Annotations = append(slices.Clone(fn.Annotations), effectRole(fn.Pos(), effectRoleClause, clauseResumesFromDriver))
+		declared := fn.ReturnType
 		fn.ReturnType = &ast.OptionalTypeExpr{Position: fn.ReturnType.Pos(), Value: fn.ReturnType}
 		walkSyntax(reflect.ValueOf(fn.Body), func(node any) {
 			if statement, ok := node.(*ast.ReturnStmt); ok {
 				deliverReplyOnly(statement.Value)
 			}
 		})
+		bindAnswers(reflect.ValueOf(&fn.Body), declared)
 	}
 }
 
@@ -188,6 +190,66 @@ func deliverReplyOnly(value ast.Expr) {
 	if callee := continuingCallee(value); callee != nil {
 		callee.Name = strings.Replace(callee.Name, "Effects.", "Effects.tail_", 1)
 	}
+}
+
+// clauseAnswerName is the name diagnostics give the answer of a clause.
+const clauseAnswerName = "clause answer"
+
+// bindAnswers gives every other value that a clause in that form returns the type the
+// clause was declared with, by way of a local. A null that is the clause's answer is then
+// a present one, unlike the null of a delivered reply, and a null that the declared type
+// does not have is refused.
+func bindAnswers(value reflect.Value, declared ast.TypeExpr) {
+	switch value.Kind() {
+	case reflect.Interface:
+		if !value.IsNil() {
+			bindAnswers(value.Elem(), declared)
+		}
+	case reflect.Pointer:
+		if _, lambda := value.Interface().(*ast.LambdaExpr); !value.IsNil() && !lambda {
+			bindAnswers(value.Elem(), declared)
+		}
+	case reflect.Slice:
+		for i := 0; i < value.Len(); i++ {
+			bindAnswers(value.Index(i), declared)
+		}
+		if statements, ok := value.Interface().([]ast.Stmt); ok && len(statements) != 0 {
+			value.Set(reflect.ValueOf(withBoundAnswers(statements, declared)))
+		}
+	case reflect.Struct:
+		for _, i := range syntaxWalkFields(value.Type()) {
+			if field := value.Field(i); field.CanSet() {
+				bindAnswers(field, declared)
+			}
+		}
+	}
+}
+
+func withBoundAnswers(statements []ast.Stmt, declared ast.TypeExpr) []ast.Stmt {
+	bound := make([]ast.Stmt, 0, len(statements)+1)
+	for _, statement := range statements {
+		returned, ok := statement.(*ast.ReturnStmt)
+		if !ok || returned.Value == nil || deliversReply(returned.Value) {
+			bound = append(bound, statement)
+			continue
+		}
+		position := returned.Value.Pos()
+		answer := &ast.Ident{Position: position, Name: clauseAnswerName}
+		bound = append(bound,
+			&ast.VarDeclStmt{Position: position, Name: clauseAnswerName, Type: copyTypeSyntax(declared), Value: returned.Value},
+			&ast.ReturnStmt{Position: returned.Position, Value: &ast.MoveExpr{Position: position, Operand: answer}})
+	}
+	return bound
+}
+
+// deliversReply reports a tail resume that deliverReplyOnly has rewritten.
+func deliversReply(value ast.Expr) bool {
+	call, ok := value.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	callee, ok := call.Func.(*ast.Ident)
+	return ok && (callee.Name == "Effects.tail_resume" || callee.Name == "Effects.tail_proceed")
 }
 
 func continuingCallee(node any) *ast.Ident {

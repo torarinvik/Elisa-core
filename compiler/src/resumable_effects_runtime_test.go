@@ -27,6 +27,8 @@ var resumableRefusals = map[string]string{
 	"install_shape":          "resumable handler \"Twice\" must be installed around a single `return helper(arguments)` statement, outside any other handler installation",
 	"nested_growth":          `a clause of this resumable installation, "Gather__told", grows storage that its capture "items" borrows, but a clause that goes on after its resume is continued where the region of that storage is unknown; resume in tail position or cancel in every clause`,
 	"owned_capture":          `resumable handler "Offset" captures a value that owns storage, such as an array, and its continuation can outlive the installation and that storage through its answer, a capture or a global; pass the value to the helper or send it with an operation, which copy it`,
+	"null_for_value":         `variable "clause answer" expects i64, got null`,
+	"other_type":             `struct literal "Item" has no field "size"`,
 	"resume_twice":           `linear value "rest" cannot be used: usage facts were consumed by argument to call "Effects.resume"`,
 	"single_use_capture":     `resumable handler "Hold" captures a value that can be used only once, and each of its operations takes the captures again; capture a value that can be copied`,
 	"uncopied_reply":         `a dict, a set or an enum owning storage cannot be sent to or kept from a suspended computation; send an array or a struct of arrays`,
