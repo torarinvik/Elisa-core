@@ -117,9 +117,14 @@ Lowering::Frame Lowering::buildFrame(Function &F, Function &Coroutine) {
     B.SetCurrentDebugLocation(DILocation::get(C, Subprogram->getScopeLine(), 0, Subprogram));
 
   // The coroutine passes place the static allocas of the entry block in the frame.
-  for (Instruction &I : make_early_inc_range(*Body))
-    if (auto *Alloca = dyn_cast<AllocaInst>(&I); Alloca && isa<Constant>(Alloca->getArraySize()))
+  SmallVector<AllocaInst *, 2> FrameArenas;
+  for (Instruction &I : make_early_inc_range(*Body)) {
+    if (auto *Alloca = dyn_cast<AllocaInst>(&I); Alloca && isa<Constant>(Alloca->getArraySize())) {
+      if (Alloca->getMetadata(FrameArenaMetadata))
+        FrameArenas.push_back(Alloca);
       Alloca->moveBefore(*Entry, Entry->end());
+    }
+  }
   B.SetInsertPoint(Entry);
   Frame Result;
   Result.Coroutine = &Coroutine;
@@ -164,6 +169,8 @@ Lowering::Frame Lowering::buildFrame(Function &F, Function &Coroutine) {
   // A frame destroyed while it is the top, by a cancellation, makes the next one out the
   // top.
   B.SetInsertPoint(Result.Cleanup);
+  for (AllocaInst *Arena : reverse(FrameArenas))
+    callRuntime(B, "arena_free", B.getVoidTy(), {Arena});
   Value *Current = loadHeader(B, Result.Delimiter, Top);
   Value *Restored = B.CreateSelect(B.CreateICmpEQ(Current, Result.Handle),
                                    B.CreateLoad(Pointer, Result.Previous), Current);

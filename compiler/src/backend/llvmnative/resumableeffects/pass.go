@@ -19,6 +19,7 @@ package resumableeffects
 struct LLVMOpaqueModule;
 struct LLVMOpaqueValue;
 struct LLVMOpaqueBasicBlock;
+void elisacoreMarkResumableFrameArena(struct LLVMOpaqueValue *);
 void elisacoreMarkIndirectResumableCall(struct LLVMOpaqueValue *);
 unsigned elisacoreSuspendingCalls(struct LLVMOpaqueValue *, struct LLVMOpaqueValue **, unsigned);
 struct LLVMOpaqueBasicBlock *elisacoreGuardSuspension(struct LLVMOpaqueValue *, struct LLVMOpaqueBasicBlock **);
@@ -41,6 +42,11 @@ func SuspendingCalls(function unsafe.Pointer) []unsafe.Pointer {
 	calls := make([]unsafe.Pointer, count)
 	C.elisacoreSuspendingCalls(fn, (**C.struct_LLVMOpaqueValue)(unsafe.Pointer(&calls[0])), count)
 	return calls
+}
+
+// MarkFrameArena associates an entry-block arena with the coroutine's cleanup.
+func MarkFrameArena(alloca unsafe.Pointer) {
+	C.elisacoreMarkResumableFrameArena((*C.struct_LLVMOpaqueValue)(alloca))
 }
 
 // MarkIndirectCall records that the target uses the coroutine entry ABI.

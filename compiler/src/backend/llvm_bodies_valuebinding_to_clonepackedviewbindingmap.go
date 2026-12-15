@@ -48,6 +48,7 @@ type codegenScope struct {
 	testingArmPattern        bool // a match arm whose pattern test is still being emitted (llvm_match_arm_scope.go)
 }
 type functionState struct {
+	hiddenCoroutineArena      llvm.ValueRef
 	resumableCallTarget       llvm.ValueRef
 	resumableProtocolProvider bool
 	hiddenLoopOutputs         map[*ast.CallExpr]llvm.ValueRef

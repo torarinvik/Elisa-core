@@ -311,7 +311,11 @@ func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, e
 			return nil, err
 		}
 		pair := llvm.GetUndef(layout)
-		for i := llvm.Unsigned(0); i < 2; i++ {
+		fields := llvm.Unsigned(2)
+		if expected.(*semantic.StructType).Dynamic.Owned {
+			fields++
+		}
+		for i := llvm.Unsigned(0); i < fields; i++ {
 			part := llvm.BuildExtractValue(s.builder, value, i, cStringFree("dyn.part"))
 			pair = llvm.BuildInsertValue(s.builder, pair, part, i, cStringFree("dyn.hide"))
 		}

@@ -339,9 +339,9 @@ The status layout follows from the declared error family.
 
 A helper can call a dynamic protocol method from a resumable handler.
 The helper and method suspend together. Cancelling the continuation
-unwinds both frames and releases the packages they own. This path uses
-methods with concrete associated types and operation callbacks supplied
-by resumable installations.
+unwinds both frames and releases the packages they own. Hidden associated
+values stay in the caller's frame-owned storage while the method is
+suspended. Operation callbacks come from resumable installations.
 
 ### Separate compilation
 

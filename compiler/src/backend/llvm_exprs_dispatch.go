@@ -147,10 +147,13 @@ func (s *functionState) emitExpr(expr ast.Expr, expected semantic.Type) (llvm.Va
 	case *ast.TryExpr:
 		value, actualType, err = s.emitTryExpr(n)
 	case *ast.CatchExpr:
-		mark := s.saveHiddenCatch(n)
+		mark, markErr := s.saveHiddenCatch(n)
+		if markErr != nil {
+			return nil, nil, markErr
+		}
 		value, actualType, err = s.emitCatchExpr(n)
 		if err == nil && value != nil {
-			s.restoreHiddenStorage(mark)
+			err = s.restoreHiddenStorage(mark)
 		}
 	case *ast.UnwrapElseExpr:
 		value, actualType, err = s.emitUnwrapElseExpr(n)
@@ -311,6 +314,10 @@ func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type)
 		// the destination, so this scope must no longer run it.
 		if err := s.clearDropLiveFlag(binding); err != nil {
 			return nil, nil, err
+		}
+		if semantic.HidesDynamicBindings(expected, binding.typ) {
+			value, err := s.coerceValue(value, binding.typ, expected)
+			return value, expected, err
 		}
 		return value, binding.typ, nil
 	}

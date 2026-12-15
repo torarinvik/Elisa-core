@@ -5,8 +5,10 @@ package backend
 import (
 	"elisacore/src/ast"
 	"elisacore/src/backend/llvm"
+	"elisacore/src/backend/llvmnative/resumableeffects"
 	"elisacore/src/semantic"
 	"slices"
+	"unsafe"
 )
 
 // After the direct slots each method has an adapter and a result byte
@@ -20,7 +22,7 @@ func (g *llvmGenerator) hiddenSignature(count int) llvm.TypeRef {
 	return llvm.FunctionType(llvm.VoidTypeInContext(g.context), llvmTypeSlicePtr(params), llvm.Unsigned(count), 0)
 }
 
-func (g *llvmGenerator) hiddenAdapter(target llvm.ValueRef, f *semantic.FuncType) (llvm.ValueRef, llvm.ValueRef, error) {
+func (g *llvmGenerator) hiddenAdapter(target llvm.ValueRef, f *semantic.FuncType, resumable bool) (llvm.ValueRef, llvm.ValueRef, error) {
 	union, fallible := nonVoidErrorUnion(f.Return)
 	arity := len(f.Params) + 1
 	if fallible {
@@ -28,6 +30,9 @@ func (g *llvmGenerator) hiddenAdapter(target llvm.ValueRef, f *semantic.FuncType
 	}
 	fn := llvm.AddFunction(g.module, cStringFree("dyn.open."+llvm.ValueName(target)), g.hiddenSignature(arity))
 	llvm.SetLinkage(fn, llvm.PrivateLinkage)
+	if resumable {
+		g.markProtocolResumable(fn)
+	}
 	b := llvm.CreateBuilderInContext(g.context)
 	defer llvm.DisposeBuilder(b)
 	llvm.PositionBuilderAtEnd(b, llvm.AppendBasicBlockInContext(g.context, fn, cStringFree("entry")))
@@ -52,6 +57,13 @@ func (g *llvmGenerator) hiddenAdapter(target llvm.ValueRef, f *semantic.FuncType
 	if err != nil {
 		return nil, nil, err
 	}
+	if resumable {
+		for _, call := range resumableeffects.SuspendingCalls(unsafe.Pointer(fn)) {
+			if err := s.guardSuspension(call, suspensionCleanup{}); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	if fallible {
 		result = llvm.BuildExtractValue(b, result, 0, cStringFree("status"))
 	}
@@ -74,7 +86,7 @@ func (g *llvmGenerator) hiddenAdapter(target llvm.ValueRef, f *semantic.FuncType
 	return fn, llvm.ConstIntToPtr(llvm.ConstInt(llvm.Int64TypeInContext(g.context), size, 0), llvm.PointerTypeInContext(g.context, 0)), nil
 }
 
-func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr, data, table llvm.ValueRef, slot int) (llvm.ValueRef, semantic.Type, error) {
+func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr, data, table llvm.ValueRef, slot, coroutineSlot int, suspensions map[ast.Expr]*semantic.Symbol) (llvm.ValueRef, semantic.Type, error) {
 	g, b := s.g, s.builder
 	ptr := llvm.PointerTypeInContext(g.context, 0)
 	load := func(i int) llvm.ValueRef {
@@ -85,7 +97,13 @@ func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr,
 	signature := s.exprType(field).(*semantic.FuncType)
 	args := []llvm.ValueRef{data}
 	for i, arg := range backendLoweredCallArgsForFunc(call, signature) {
-		v, _, err := s.emitCallArg(arg, signature.Params[i], signature, i)
+		var v llvm.ValueRef
+		var err error
+		if symbol := suspensions[arg]; symbol != nil {
+			v, err = s.coroutineOperation(symbol)
+		} else {
+			v, _, err = s.emitCallArg(arg, signature.Params[i], signature, i)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -105,20 +123,27 @@ func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr,
 	var payload llvm.ValueRef
 	out := llvm.ConstNull(ptr)
 	var layout llvm.TypeRef
-	allocateState := func() llvm.ValueRef {
+	allocateState := func() (llvm.ValueRef, error) {
 		if buffer := s.hiddenLoopOutputs[call]; buffer != nil {
-			return buffer
+			return buffer, nil
 		}
 		return s.hiddenStorage(load(slot + 1))
 	}
 	if hidden {
-		out = allocateState()
+		var err error
+		out, err = allocateState()
+		if err != nil {
+			return nil, nil, err
+		}
 	} else if fallible {
 		var err error
 		if _, projected := union.Value.(*semantic.AssociatedTypeProjection); projected {
 			// The adapter writes the concrete bytes. The error union
 			// stores the address of the erased value, itself a pointer.
-			storage := allocateState()
+			storage, err := allocateState()
+			if err != nil {
+				return nil, nil, err
+			}
 			args = append(args, storage)
 			payload, err = s.createTempStorage("dyn.payload", union.Value)
 			if err != nil {
@@ -153,7 +178,14 @@ func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr,
 	}
 	args = append(args, out)
 	var emptyName llvm.Char
-	llvm.BuildCall2(b, g.hiddenSignature(len(args)), load(slot), llvmValueSlicePtr(args), llvm.Unsigned(len(args)), &emptyName)
+	methodSlot := slot
+	if coroutineSlot >= 0 {
+		methodSlot = coroutineSlot
+	}
+	invoke := llvm.BuildCall2(b, g.hiddenSignature(len(args)), load(methodSlot), llvmValueSlicePtr(args), llvm.Unsigned(len(args)), &emptyName)
+	if coroutineSlot >= 0 {
+		resumableeffects.MarkIndirectCall(unsafe.Pointer(invoke))
+	}
 	if hidden {
 		return out, t, nil
 	}
@@ -170,22 +202,46 @@ func (s *functionState) emitHiddenCall(call *ast.CallExpr, field *ast.FieldExpr,
 
 // Only an open existential needs runtime-sized temporary storage.
 // Restore after the last use, including cleanups, of all values in scope.
-func (s *functionState) saveHiddenStorage(t semantic.Type) llvm.ValueRef {
+func (s *functionState) saveHiddenStorage(t semantic.Type) (llvm.ValueRef, error) {
 	record, ok := t.(*semantic.StructType)
 	if !ok || record.Dynamic == nil || !record.Dynamic.Hidden {
-		return nil
+		return nil, nil
+	}
+	if s.currentFunctionSuspends() {
+		arena, err := s.hiddenStateArena()
+		if err != nil {
+			return nil, err
+		}
+		return s.emitArenaSnapshot(arena, s.g.namedType("Arena"))
 	}
 	fn := s.stackIntrinsic("llvm.stacksave")
-	return llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(fn), fn, nil, 0, cStringFree("dyn.stack"))
+	return llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(fn), fn, nil, 0, cStringFree("dyn.stack")), nil
 }
 
-func (s *functionState) restoreHiddenStorage(mark llvm.ValueRef) {
+func (s *functionState) restoreHiddenStorage(mark llvm.ValueRef) error {
 	if mark == nil {
-		return
+		return nil
+	}
+	if s.currentFunctionSuspends() {
+		return s.emitArenaRewind(s.hiddenCoroutineArena, s.g.namedType("Arena"), mark, s.g.namedType("ArenaMark"))
 	}
 	fn := s.stackIntrinsic("llvm.stackrestore")
 	var empty llvm.Char
 	llvm.BuildCall2(s.builder, llvm.GlobalGetValueType(fn), fn, &mark, 1, &empty)
+	return nil
+}
+
+func (s *functionState) hiddenStateArena() (llvm.ValueRef, error) {
+	if s.hiddenCoroutineArena != nil {
+		return s.hiddenCoroutineArena, nil
+	}
+	arena, err := s.createEntryAllocaZeroed("dyn.frame.arena", s.g.namedType("Arena"))
+	if err != nil {
+		return nil, err
+	}
+	resumableeffects.MarkFrameArena(unsafe.Pointer(arena))
+	s.hiddenCoroutineArena = arena
+	return arena, nil
 }
 
 func (s *functionState) stackIntrinsic(name string) llvm.ValueRef {
@@ -194,12 +250,32 @@ func (s *functionState) stackIntrinsic(name string) llvm.ValueRef {
 	return llvm.GetIntrinsicDeclaration(s.g.module, id, &ptr, 1)
 }
 
-func (s *functionState) hiddenStorage(encoded llvm.ValueRef) llvm.ValueRef {
+func (s *functionState) hiddenStorage(encoded llvm.ValueRef) (llvm.ValueRef, error) {
 	b, g := s.builder, s.g
-	size := llvm.BuildPtrToInt(b, encoded, llvm.Int64TypeInContext(g.context), cStringFree("dyn.size"))
-	storage := llvm.BuildArrayAlloca(b, llvm.Int8TypeInContext(g.context), size, cStringFree("dyn.state"))
-	llvm.SetAlignment(storage, 16)
-	return storage
+	sizeType := g.namedType("usize")
+	llvmSizeType, err := g.lowerType(sizeType)
+	if err != nil {
+		return nil, err
+	}
+	size := llvm.BuildPtrToInt(b, encoded, llvmSizeType, cStringFree("dyn.size"))
+	if !s.currentFunctionSuspends() {
+		storage := llvm.BuildArrayAlloca(b, llvm.Int8TypeInContext(g.context), size, cStringFree("dyn.state"))
+		llvm.SetAlignment(storage, 16)
+		return storage, nil
+	}
+	arena, err := s.hiddenStateArena()
+	if err != nil {
+		return nil, err
+	}
+	signature := g.cachedRuntimeHelperType("arena_alloc", func() *semantic.FuncType {
+		arenaType := &semantic.RefType{Elem: g.namedType("Arena"), State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
+		return &semantic.FuncType{Name: "arena_alloc", Params: []semantic.Type{arenaType, sizeType}, Return: s.lambdaVoidRefType()}
+	})
+	allocate, err := g.ensureFunctionDeclared("arena_alloc", signature)
+	if err != nil {
+		return nil, err
+	}
+	return s.buildCall(llvm.GlobalGetValueType(allocate), allocate, []llvm.ValueRef{arena, size}, "dyn.state"), nil
 }
 
 // Reserve one destination per direct recurrence. The adapter loads its input
@@ -262,7 +338,11 @@ func (s *functionState) hiddenRangeOutputs(body []ast.Stmt) (map[*ast.CallExpr]l
 		ptr := llvm.PointerTypeInContext(s.g.context, 0)
 		index := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), llvm.UnsignedLongLong(len(protocol.Methods)+2*slot+1), 0)
 		addr := llvm.BuildGEP2(s.builder, ptr, table, &index, 1, cStringFree("dyn.entry"))
-		outputs[call] = s.hiddenStorage(llvm.BuildLoad2(s.builder, ptr, addr, cStringFree("dyn.size.slot")))
+		storage, err := s.hiddenStorage(llvm.BuildLoad2(s.builder, ptr, addr, cStringFree("dyn.size.slot")))
+		if err != nil {
+			return nil, err
+		}
+		outputs[call] = storage
 	}
 	return outputs, nil
 }
@@ -312,18 +392,18 @@ func hiddenValueArm(arm ast.CatchArm) bool {
 	return ok && hiddenValueExpression(tail.Expr)
 }
 
-func (s *functionState) saveHiddenCatch(expr *ast.CatchExpr) llvm.ValueRef {
+func (s *functionState) saveHiddenCatch(expr *ast.CatchExpr) (llvm.ValueRef, error) {
 	call, ok := expr.Value.(*ast.CallExpr)
 	if !ok || !isNumericType(s.exprType(expr)) {
-		return nil
+		return nil, nil
 	}
 	field, ok := call.Func.(*ast.FieldExpr)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	receiver, ok := s.exprType(field.Object).(*semantic.StructType)
 	if !ok || receiver.Dynamic == nil || !receiver.Dynamic.Hidden || !hiddenValueExpression(expr) {
-		return nil
+		return nil, nil
 	}
 	return s.saveHiddenStorage(receiver)
 }

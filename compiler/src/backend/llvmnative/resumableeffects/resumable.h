@@ -59,6 +59,7 @@ constexpr llvm::StringLiteral GuardedMetadata = "elisa.cancellation.guarded";
 constexpr llvm::StringLiteral IndirectMetadata = "elisa.resumable.indirect";
 // A method table may refer to the coroutine ABI before the pass creates its body.
 constexpr llvm::StringLiteral EntryDeclaration = "elisa.resumable.entry";
+constexpr llvm::StringLiteral FrameArenaMetadata = "elisa.resumable.frame_arena";
 
 inline bool isResumableIndirectCall(const llvm::Instruction &Instruction) {
   const auto *Call = llvm::dyn_cast<llvm::CallInst>(&Instruction);

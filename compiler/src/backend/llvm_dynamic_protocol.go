@@ -45,7 +45,7 @@ func (g *llvmGenerator) dynamicTable(dynamic *semantic.DynamicProtocol, receiver
 	ptr := llvm.PointerTypeInContext(g.context, 0)
 	if len(g.result.StaticInterfaces[protocol].AssociatedTypes) > 0 {
 		for i := range slots {
-			adapter, size, err := g.hiddenAdapter(functions[i], signatures[i])
+			adapter, size, err := g.hiddenAdapter(functions[i], signatures[i], false)
 			if err != nil {
 				return nil, err
 			}
@@ -53,11 +53,18 @@ func (g *llvmGenerator) dynamicTable(dynamic *semantic.DynamicProtocol, receiver
 		}
 	}
 	coroutines := make([]llvm.ValueRef, len(slots))
+	var hiddenCoroutines []llvm.ValueRef
+	if len(g.result.StaticInterfaces[protocol].AssociatedTypes) > 0 {
+		hiddenCoroutines = make([]llvm.ValueRef, len(slots))
+	}
 	hasCoroutines := false
 	for index, slot := range slots {
 		slotType := dynamic.Methods[slot]
 		if !protocolHasCallbacks(slotType) {
 			coroutines[index] = llvm.ConstNull(ptr)
+			if hiddenCoroutines != nil {
+				hiddenCoroutines[index] = llvm.ConstNull(ptr)
+			}
 			continue
 		}
 		symbol := impl.Methods[slot]
@@ -66,14 +73,22 @@ func (g *llvmGenerator) dynamicTable(dynamic *semantic.DynamicProtocol, receiver
 		if err != nil {
 			return nil, err
 		}
-		entry, err := g.dynamicCoroutineMethod(symbol, method, actual, slotType)
+		body, abi, err := g.dynamicCoroutineMethod(symbol, method, actual, slotType)
 		if err != nil {
 			return nil, err
 		}
-		coroutines[index], hasCoroutines = entry, true
+		coroutines[index], hasCoroutines = g.protocolCoroutineEntry(body), true
+		if hiddenCoroutines != nil {
+			adapter, _, err := g.hiddenAdapter(body, abi, true)
+			if err != nil {
+				return nil, err
+			}
+			hiddenCoroutines[index] = g.protocolCoroutineEntry(adapter)
+		}
 	}
 	if hasCoroutines {
 		functions = append(functions, coroutines...)
+		functions = append(functions, hiddenCoroutines...)
 	}
 	count := llvm.Uint64(len(functions))
 	table := llvm.AddGlobal(g.module, llvm.ArrayType2(ptr, count), name)
@@ -157,20 +172,22 @@ func (s *functionState) emitDynamicMethod(call *ast.CallExpr, field *ast.FieldEx
 		}
 	}
 	resumable := len(suspensions) != 0
+	if resumable && len(suspensions) != len(signature.ImplicitParamNames) {
+		return nil, nil, fmt.Errorf("resumable protocol call requires coroutine entries for every operation")
+	}
+	ordinarySlots := len(p.Methods)
+	if len(p.AssociatedTypes) != 0 {
+		ordinarySlots += 2 * len(p.Methods)
+	}
 	if dynamic.Hidden {
+		coroutineSlot := -1
 		if resumable {
-			return nil, nil, fmt.Errorf("resumable protocol call with hidden associated state requires a coroutine adapter")
+			coroutineSlot = ordinarySlots + len(p.Methods) + slot
 		}
-		return s.emitHiddenCall(call, field, data, table, len(p.Methods)+2*slot)
+		return s.emitHiddenCall(call, field, data, table, len(p.Methods)+2*slot, coroutineSlot, suspensions)
 	}
 	if resumable {
-		if len(suspensions) != len(signature.ImplicitParamNames) {
-			return nil, nil, fmt.Errorf("resumable protocol call requires coroutine entries for every operation")
-		}
-		slot += len(p.Methods)
-		if len(p.AssociatedTypes) != 0 {
-			slot += 2 * len(p.Methods)
-		}
+		slot += ordinarySlots
 	}
 	ptr := llvm.PointerTypeInContext(s.g.context, 0)
 	index := llvm.ConstInt(llvm.Int32TypeInContext(s.g.context), llvm.UnsignedLongLong(slot), 0)

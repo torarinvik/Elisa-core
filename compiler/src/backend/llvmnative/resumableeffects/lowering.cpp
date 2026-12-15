@@ -232,6 +232,11 @@ static Function *cancelledFunction(Module &M) {
 
 using namespace elisa::resumable;
 
+extern "C" void elisacoreMarkResumableFrameArena(LLVMValueRef AllocaRef) {
+  auto *Alloca = unwrap<AllocaInst>(AllocaRef);
+  Alloca->setMetadata(FrameArenaMetadata, MDNode::get(Alloca->getContext(), {}));
+}
+
 extern "C" void elisacoreMarkIndirectResumableCall(LLVMValueRef CallRef) {
   auto *Call = unwrap<CallInst>(CallRef);
   Call->setMetadata(IndirectMetadata, MDNode::get(Call->getContext(), {}));

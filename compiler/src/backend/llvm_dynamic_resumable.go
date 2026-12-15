@@ -51,7 +51,7 @@ func (g *llvmGenerator) protocolCoroutineEntry(body llvm.ValueRef) llvm.ValueRef
 
 // The coroutine variant reads its operation parameters as coroutine entries.
 // The ordinary method and its synchronous callback convention stay available.
-func (g *llvmGenerator) dynamicCoroutineMethod(symbol *semantic.Symbol, method llvm.ValueRef, actual, slot *semantic.FuncType) (llvm.ValueRef, error) {
+func (g *llvmGenerator) dynamicCoroutineMethod(symbol *semantic.Symbol, method llvm.ValueRef, actual, slot *semantic.FuncType) (llvm.ValueRef, *semantic.FuncType, error) {
 	body := method
 	if protocolHasCallbacks(actual) {
 		name := resumableProtocolBodyPrefix + llvm.ValueName(method)
@@ -59,25 +59,21 @@ func (g *llvmGenerator) dynamicCoroutineMethod(symbol *semantic.Symbol, method l
 		if body == nil {
 			declaration, ok := symbol.Node.(*ast.FuncDecl)
 			if !ok {
-				return nil, fmt.Errorf("missing body for resumable protocol method %s", symbol.Name)
+				return nil, nil, fmt.Errorf("missing body for resumable protocol method %s", symbol.Name)
 			}
 			var err error
 			body, err = g.addFunction(name, actual)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			llvm.SetLinkage(body, llvm.PrivateLinkage)
 			g.markProtocolResumable(body)
 			if err := g.defineFunctionBody(declaration, actual, body); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	adapter, _, err := g.dynamicEffectAdapter(body, actual, slot, true)
-	if err != nil {
-		return nil, err
-	}
-	return g.protocolCoroutineEntry(adapter), nil
+	return g.dynamicEffectAdapter(body, actual, slot, true)
 }
 
 func (s *functionState) protocolSuspensionSymbol(argument ast.Expr) *semantic.Symbol {
