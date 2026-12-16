@@ -42,7 +42,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_bodies_emittuplebindstmt_to_emittreevariantstructuralchildcount.go": {
-      "sha256": "f0c2c47a56667fc6c36438ed48f539f073a9f4589848458cb5dc1dbb4f8ee8ab",
+      "sha256": "bda549ac637bb2e55c58de1e4b9b182398583a372b24a06f2fbad806687dd84a",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
@@ -82,7 +82,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_dynamic_hidden.go": {
-      "sha256": "49953a8fe54caa25e541e01785de09a738b20db3275576a2e62bff92387a110b",
+      "sha256": "e71bd22e7a7dfadb33d9ddbcbbb3ff58f6dca056bb1cdc642b0c4093f9360af6",
       "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
