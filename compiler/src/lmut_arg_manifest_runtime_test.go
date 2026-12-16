@@ -47,3 +47,94 @@ func TestLmutArgManifest(t *testing.T) {
 	exit, stdout, stderr := runStressProgram(t, "arg_manifest", argManifestBody)
 	assertAllPassed(t, exit, stdout, stderr, "arg_manifest_multi_and_single", "arg_manifest_chained_in_sequence")
 }
+
+func TestLmutFallibleManifest(t *testing.T) {
+	expectRunsAtO0AndO2(t, `error Failure:
+    Stop
+
+struct Draft:
+    count: mutable i64
+
+def add(draft: lmut Draft, stop: bool) -> void error[Failure]:
+    draft.count <- draft.count + 1
+    raise Failure.Stop if stop
+
+def apply(draft: lmut Draft, stop: bool) -> void error[Failure]:
+    draft <- try add(draft, stop)
+    draft.count <- draft.count + 10
+
+def run(draft: mutable Draft&, stop: bool) -> void error[Failure]:
+    draft <- try apply(draft, stop)
+
+def main() -> i32:
+    draft: mutable Draft = Draft{count: 0}
+    success = catch run(&draft, false):
+        _:
+            true
+        error failure:
+            false
+    return 1 if not success or draft.count != 11
+    catch run(&draft, true):
+        _:
+            2
+        error failure:
+            0 if draft.count == 12 else 3
+`)
+}
+
+func TestLmutFallibleTupleManifest(t *testing.T) {
+	expectRunsAtO0AndO2(t, `error Failure:
+    Stop
+
+struct Draft:
+    count: mutable i64
+
+def increment(a: lmut Draft, b: lmut Draft) -> void error[Failure]:
+    a.count <- a.count + 1
+    b.count <- b.count + 2
+
+def check() -> i32 error[Failure]:
+    a: mutable Draft = Draft{count: 3}
+    b: mutable Draft = Draft{count: 4}
+    a, b <- try increment(a, b)
+    0 if a.count == 4 and b.count == 6 else 1
+
+def main() -> i32:
+    catch check():
+        code:
+            code
+        error failure:
+            2
+`)
+}
+
+func TestLmutFallibleLocal(t *testing.T) {
+	expectRunsAtO0AndO2(t, `error Failure:
+    Stop
+
+struct Draft:
+    count: mutable i64
+
+def add(draft: lmut Draft, stop: bool) -> void error[Failure]:
+    draft.count <- draft.count + 1
+    raise Failure.Stop if stop
+
+def apply(stop: bool) -> i64 error[Failure]:
+    draft: mutable Draft = Draft{count: 4}
+    draft <- try add(draft, stop)
+    draft.count
+
+def main() -> i32:
+    first = catch apply(false):
+        value:
+            value
+        error failure:
+            0
+    return 1 if first != 5
+    catch apply(true):
+        _:
+            2
+        error failure:
+            0 if failure == Failure.Stop else 3
+`)
+}

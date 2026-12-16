@@ -20,7 +20,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		// falls through to the normal path using the already-analyzed type.
 		manifestCandidate := false
 		if !n.Declare {
-			if call, ok := n.Value.(*ast.CallExpr); ok && a.namesAreMutableArgRoots(n.Names, call) {
+			if call, ok := unwrapToCall(n.Value); ok && a.namesAreMutableArgRoots(n.Names, call) {
 				manifestCandidate = true
 			}
 		}
