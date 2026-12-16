@@ -87,6 +87,17 @@ def mt_large_seed_tests() -> void:
         assert_eq(mt_random_res53(&rng), 0.06594882679433545)
         assert_eq(mt_random_res53(&rng), 0.004832175111760928)
 
+def mt_borrowed_tests() -> void:
+    can Abort.Panic:
+        rng: mutable MT19937 = mt19937_new()
+        mt_seed_int(&rng, 42)
+        before = rng.mt[0]
+        assert_eq(mt_twist(rng.mt[0:MT_N - 1]), false)
+        assert_eq(rng.mt[0], before)
+        assert_eq(mt_twist(rng.mt[:]), true)
+        assert_eq(mt_temper(rng.mt[0]), 2746317213.u32())
+        assert_eq(mt_temper(rng.mt[1]), 478163327.u32())
+
 def main() -> i64:
     can Abort.Panic:
         splitmix_tests()
@@ -95,4 +106,5 @@ def main() -> i64:
         mt_seed42_tests()
         mt_seed0_tests()
         mt_large_seed_tests()
+        mt_borrowed_tests()
         return 0
