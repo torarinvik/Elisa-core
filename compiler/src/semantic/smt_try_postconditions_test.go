@@ -45,3 +45,83 @@ func TestSMTTryViewPostconditions(t *testing.T) {
 		})
 	}
 }
+
+func TestSMTTryScalarPostconditions(t *testing.T) {
+	const prefix = `
+error Budget:
+    Invalid
+
+def validate(limit: i64) -> void error[Budget]:
+    ensure limit >= 0
+    raise Budget.Invalid if limit < 0
+
+def spend(limit: i64) -> i64:
+    requires limit >= 0
+    limit
+
+def apply(amount: i64) -> i64 error[Budget]:
+    try validate(amount)`
+	for _, recovery := range []string{"", " else void"} {
+		result := analyzeContractStrict(t, "budget.elisa", prefix+recovery+"\n    spend(amount)\n")
+		if errs := result.Errors(); (recovery == "" && len(errs) != 0) || (recovery != "" && preconditionFailures(errs) != 1) {
+			t.Fatalf("recovery %q: %v", recovery, errs)
+		}
+	}
+}
+
+func TestSMTViewLengthSurvivesElementWrites(t *testing.T) {
+	result := analyzeContractStrict(t, "element_write.elisa", fixedArraySliceRequires+`
+def apply(values: mutable view[i64], source: view[i64]) -> usize can[Abort.Panic]:
+    requires source.len == values.len
+    for i in 0..<source.len |values|:
+        values[i] <- source[i]
+    exact(values, source.len)
+`)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+}
+
+func TestSMTViewElementWritesDiscardContents(t *testing.T) {
+	result := analyzeContractStrict(t, "changed_element.elisa", `
+def read(values: darray[i64]) -> usize can[Abort.Panic]:
+    requires values.count > 0 and values[0] == 1
+    values.count
+
+def apply(values: mutable darray[i64]) -> usize can[Abort.Panic]:
+    requires values.count > 0 and values[0] == 1
+    values[0] <- 0
+    read(values)
+`)
+	if errs := result.Errors(); len(errs) != 1 || preconditionFailures(errs) != 1 {
+		t.Fatalf("expected stale element fact to be dropped: %v", errs)
+	}
+}
+
+func TestSMTViewLengthInvalidatedByResizeInLoop(t *testing.T) {
+	result := analyzeContractStrict(t, "resize_loop.elisa", fixedArraySliceRequires+`
+def apply(source: view[i64]) -> usize can[Abort.Panic, Memory.Allocate]:
+    values: mutable darray[i64] = [0 for _ in source]
+    for i in 0..<source.len |values|:
+        values[i] <- source[i]
+        values.push(1)
+    exact(values[0:values.count], source.len)
+`)
+	if errs := result.Errors(); len(errs) != 1 || preconditionFailures(errs) != 1 {
+		t.Fatalf("expected invalidated count: %v", errs)
+	}
+}
+
+func TestSMTViewLengthsWithOpaqueGuard(t *testing.T) {
+	for _, op := range []string{"or", "and"} {
+		src := fixedArraySliceRequires + `
+def apply(xs: view[i64], ys: view[i64]) -> usize can[Abort.Panic]:
+    return 0 if xs.len != ys.len ` + op + ` (any value in xs where value < 0)
+    exact(xs, ys.len)
+`
+		result := analyzeContractStrict(t, "opaque_guard.elisa", src)
+		if errs := result.Errors(); (op == "or" && len(errs) != 0) || (op == "and" && preconditionFailures(errs) != 1) {
+			t.Fatalf("operator %s: %v", op, errs)
+		}
+	}
+}

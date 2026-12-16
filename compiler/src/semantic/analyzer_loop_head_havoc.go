@@ -38,7 +38,11 @@ func (a *Analyzer) havocLoopWrittenFacts(body []ast.Stmt, cond ast.Expr) {
 		a.invalidateWrittenConst(name)
 		a.invalidateWrittenFieldsForRoot(name)
 		a.invalidatePredFacts(name)
-		a.invalidateSMTAssertFactsForTarget(target)
+		if elementOnly[name] {
+			a.invalidateTargetFacts(target, "", name)
+		} else {
+			a.invalidateSMTAssertFactsForTarget(target)
+		}
 		if elementOnly[name] && a.loopRootIsBuiltinIndexable(name) {
 			// Element stores (`a[i] <- v`) never change the container's length, so index-bound and
 			// length-equality facts about it (`i < a.count`) still hold at every loop head.

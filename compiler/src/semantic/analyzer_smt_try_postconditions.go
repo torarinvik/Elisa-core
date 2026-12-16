@@ -1,14 +1,11 @@
 package semantic
 
-import (
-	"elisacore/src/ast"
-	"elisacore/src/lexer"
-)
+import "elisacore/src/ast"
 
 // A bare try falls through only on success. By-value immutable view headers
 // retain their lengths even if the callee writes through another alias.
 // Never import a fact about a recovered error, result, or mutable binding.
-func (a *Analyzer) recordTryViewPostconditions(expr ast.Expr) {
+func (a *Analyzer) recordTryPostconditions(expr ast.Expr) {
 	propagated, ok := expr.(*ast.TryExpr)
 	if !ok || !a.smtEnabled || propagated.Fallback != nil || propagated.Recovery != nil || a.currentFuncDecl == nil {
 		return
@@ -25,36 +22,52 @@ func (a *Analyzer) recordTryViewPostconditions(expr ast.Expr) {
 	if len(args) != len(decl.Params) {
 		return
 	}
+	signature, ok := a.exprType(call.Func).(*FuncType)
+	if !ok || len(signature.Params) != len(args) {
+		return
+	}
 	subst := map[string]ast.Expr{}
 	for i, param := range decl.Params {
 		id, ok := args[i].(*ast.Ident)
-		formal, typed := param.Type.(*ast.BuiltinTypeExpr)
-		if !ok || !typed || formal.Name != "view" || a.paramIsMutable(param) {
+		if !ok || a.paramIsMutable(param) {
 			continue
 		}
 		sym, found := a.currentScope.Lookup(id.Name)
 		if !found || sym == nil || sym.Kind != SymbolParam || sym.Node != a.currentFuncDecl || symbolRootMutable(sym) {
 			continue
 		}
-		if _, view := sym.Type.(*ViewType); view {
+		// A conversion can change the value seen by the callee.
+		if !SameType(sym.Type, signature.Params[i]) {
+			continue
+		}
+		_, view := sym.Type.(*ViewType)
+		if view || IsIntegralType(sym.Type) {
 			subst[param.Name] = id
 		}
 	}
-	length := func(e ast.Expr) bool {
-		field, ok := stripOptimizationParens(e).(*ast.FieldExpr)
-		if !ok || field.Safe || field.Field != "len" {
-			return false
+	operand := func(e ast.Expr) bool {
+		switch n := stripOptimizationParens(e).(type) {
+		case *ast.IntLit:
+			return true
+		case *ast.Ident:
+			return subst[n.Name] != nil && IsIntegralType(a.exprType(subst[n.Name]))
+		case *ast.FieldExpr:
+			id, ok := n.Object.(*ast.Ident)
+			if !ok || n.Safe || n.Field != "len" || subst[id.Name] == nil {
+				return false
+			}
+			_, view := a.exprType(subst[id.Name]).(*ViewType)
+			return view
 		}
-		id, ok := field.Object.(*ast.Ident)
-		return ok && subst[id.Name] != nil
+		return false
 	}
 	for _, ensure := range decl.EnsureValues {
 		for _, part := range splitConjuncts(ensure) {
-			eq, ok := stripOptimizationParens(part).(*ast.BinaryExpr)
-			if !ok || eq.Op != lexer.TOKEN_EQEQ || eq.LoweredCall != nil || !length(eq.Left) || !length(eq.Right) {
+			comparison, ok := stripOptimizationParens(part).(*ast.BinaryExpr)
+			if !ok || !isNumericComparisonOperator(comparison.Op) || comparison.LoweredCall != nil || !operand(comparison.Left) || !operand(comparison.Right) {
 				continue
 			}
-			if fact, ok := a.substituteTypedIdents(eq, subst, 0); ok {
+			if fact, ok := a.substituteTypedIdents(comparison, subst, 0); ok {
 				a.addProofReportOrigin(decl)
 				a.recordSMTAssertFact(fact)
 			}
