@@ -245,6 +245,9 @@ func (a *Analyzer) bindExpectPatternLocal(scope *Scope, name string, typ Type, n
 		return
 	}
 	sym := &Symbol{Name: name, Kind: SymbolLocal, Type: typ, Node: node, Mutable: false}
+	if valueExpr == nil {
+		sym.TakenFrom = a.patternStorageFallback
+	}
 	a.defineLocalInScope(scope, sym, pos)
 	if valueExpr != nil {
 		a.recordValueBinding(sym, valueExpr)

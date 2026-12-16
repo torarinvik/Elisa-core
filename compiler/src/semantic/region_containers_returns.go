@@ -411,7 +411,7 @@ func (a *Analyzer) exprIsRegionPolyResultCarryingRegionData(valueExpr ast.Expr, 
 	unwrapped := unwrapParenForRegionPoly(valueExpr)
 	// A value-forwarding expression (`get make() else ...`, `try`, a value `if`, ...) yields
 	// one of its operands, so it carries the ambient region when any operand it yields does.
-	for _, forwarded := range regionPolyForwardedValues(unwrapped) {
+	for _, forwarded := range yieldedValues(unwrapped, true) {
 		if a.exprIsRegionPolyResultCarryingRegionData(forwarded, valueType) {
 			return true
 		}

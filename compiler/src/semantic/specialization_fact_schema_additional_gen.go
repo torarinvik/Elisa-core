@@ -248,6 +248,7 @@ var sparseFactSchemasAdditional = map[reflect.Type]sparseFactSchema{
 		{name: "Ghost", typ: reflect.TypeFor[bool](), anonymous: false, tag: ""},
 		{name: "Deprecated", typ: reflect.TypeFor[string](), anonymous: false, tag: ""},
 		{name: "HomeRegion", typ: reflect.TypeFor[string](), anonymous: false, tag: ""},
+		{name: "TakenFrom", typ: reflect.TypeFor[ast.Expr](), anonymous: false, tag: ""},
 	}},
 	reflect.TypeFor[SymbolKind](): {kind: reflect.String},
 	reflect.TypeFor[TaskGroupSubmitInfo](): {kind: reflect.Struct, fields: []sparseFactField{

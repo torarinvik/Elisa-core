@@ -37,6 +37,14 @@ def placed(rows: darray[Row]) -> (rows: darray[Row], count: i64) @source:
         result: darray[Row] @source = made(rows)
         return (result, 3)
 
+enum Choice:
+    Some(rows: darray[Row])
+    Nothing
+
+def chosen(rows: darray[Row]) -> Choice:
+    can Memory.Allocate:
+        return Choice.Some(made(rows))
+
 def kept(rows: darray[Row]) -> darray[Row] @source:
     can Memory.Allocate:
 `
@@ -61,6 +69,13 @@ func TestProgramLivedCallResults(t *testing.T) {
 		{"through_a_struct", "        both = held(rows)\n        return both.rows\n", []string{refused}},
 		{"through_a_tuple", "        result, count = counted(rows)\n        return result\n", []string{refused}},
 		{"through_an_optional", "        found = maybe(rows)\n        return get found else made(rows)\n", []string{refused}},
+		{"match_binder", "        return match chosen(rows):\n            Choice.Some(found): found\n            Choice.Nothing: made(rows)\n", nil},
+		{"through_a_matched_local", "        choice = chosen(rows)\n        return match choice:\n            Choice.Some(found): found\n            Choice.Nothing: made(rows)\n", []string{refused}},
+		{"through_a_match_statement", "        match chosen(rows):\n            Choice.Some(found):\n                return found\n            Choice.Nothing:\n                return made(rows)\n", []string{refused}},
+		{"through_an_optional_match", "        match maybe(rows):\n            null:\n                return made(rows)\n            found:\n                return found\n", []string{refused}},
+		{"through_a_condition", "        choice = chosen(rows)\n        if choice is Choice.Some(found):\n            return found\n        return made(rows)\n", []string{refused}},
+		{"through_a_conditional", "        choice = chosen(rows)\n        return found if choice is Choice.Some(found) else made(rows)\n", []string{refused}},
+		{"through_a_conditional_local", "        result = made(rows)\n        return result if rows.count > 3 else made(rows)\n", []string{refused}},
 		{"through_an_assignment", "        both: mutable Holder = Holder{rows: []}\n        both <- held(rows)\n        return both.rows\n", []string{refused}},
 	}
 	for _, tt := range cases {

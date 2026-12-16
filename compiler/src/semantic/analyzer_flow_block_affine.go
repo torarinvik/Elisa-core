@@ -34,6 +34,9 @@ func (a *Analyzer) bindConditionStructPatternLocals(scope *Scope, pattern ast.Ma
 			return
 		}
 		sym := &Symbol{Name: p.Name, Kind: SymbolLocal, Type: expected, Node: p, Mutable: false}
+		if valueExpr == nil {
+			sym.TakenFrom = a.patternStorageFallback
+		}
 		a.defineLocalInScope(scope, sym, p.Pos())
 		if valueExpr != nil {
 			a.recordValueBinding(sym, valueExpr)
