@@ -109,6 +109,14 @@ func TestParseReverseIterableForScopeStatements(t *testing.T) {
 		t.Fatalf("expected formatter to preserve reverse/scope syntax, got:\n%s", formatted)
 	}
 }
+
+func TestParseCheckpointBinding(t *testing.T) {
+	_, errs := parseSourceFile(t, "def index(step: usize) -> usize:\n    checkpoint: usize = step / 2\n    checkpoint\n")
+	if len(errs) != 0 {
+		t.Fatalf("typed checkpoint binding: %v", errs)
+	}
+}
+
 func TestParseCheckpointStatementRejected(t *testing.T) {
 	for _, src := range []string{
 		"def walk(items: darray[int], others: darray[int]) -> void:\n    checkpoint items, others:\n        pass\n",

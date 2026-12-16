@@ -265,7 +265,8 @@ func (p *Parser) looksLikeCheckpointStmt() bool {
 				depth--
 			}
 		case lexer.TOKEN_COLON:
-			return depth == 0
+			// A colon immediately after the name introduces a typed binding.
+			return i > p.pos+1 && depth == 0
 		case lexer.TOKEN_NEWLINE, lexer.TOKEN_EOF:
 			return false
 		}
