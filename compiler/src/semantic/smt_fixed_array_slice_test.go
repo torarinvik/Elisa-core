@@ -93,3 +93,33 @@ def read(xs: view[f32]) -> usize:
 		t.Fatalf("only the length is known: %v", result.Errors())
 	}
 }
+
+func TestSMTViewSliceLengthClamps(t *testing.T) {
+	result := analyzeContractStrict(t, "view_slice_length.elisa", typedViewLengths+fixedArraySliceRequires+`
+def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> void:
+    return if total.len != added.len
+    accumulate(added[lo:hi], total[lo:hi])
+
+def reversed(data: view[i64], lo: usize, hi: usize) -> usize:
+    requires hi <= lo
+    exact(data[lo:hi], 0.usize())
+
+def clipped(data: view[i64], lo: usize, hi: usize) -> usize:
+    requires data.len == 5 and lo == 3 and hi == 9
+    exact(data[lo:hi], 2.usize())
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected independently clamped view lengths: %v", errors)
+	}
+}
+
+func TestSMTViewSliceLengthRejectsDifferentExtents(t *testing.T) {
+	result := analyzeContractStrict(t, "short_view_slice.elisa", typedViewLengths+`
+def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> void:
+    requires total.len == 1 and added.len == 3 and lo == 0 and hi == 3
+    accumulate(added[lo:hi], total[lo:hi])
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("identical bounds can clamp to different lengths: %v", result.Errors())
+	}
+}

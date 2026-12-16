@@ -2,10 +2,10 @@ package semantic
 
 import "elisacore/src/ast"
 
-// fixedArraySliceLengthTerm mirrors the unsigned clamp used to lower slices
-// of fixed arrays. Model only bounds already typed as usize, so a conversion
+// typedSliceLengthTerm mirrors the unsigned clamp used to lower slices
+// of fixed arrays and typed views. Model only bounds already typed as usize, so a conversion
 // at the slice boundary cannot silently change the translated value.
-func (tr *smtTranslator) fixedArraySliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
+func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
 	if tr.a == nil {
 		return "", false
 	}
@@ -24,8 +24,29 @@ func (tr *smtTranslator) fixedArraySliceLengthTerm(expr ast.Expr, env map[string
 	if !ok || slice == nil || slice.Start == nil || slice.End == nil {
 		return "", false
 	}
-	array, ok := stripRefForBounds(tr.a.exprType(slice.Object)).(*ArrayType)
-	if !ok || !array.HasConstSize || array.ConstSize < 0 {
+	var length string
+	switch source := stripRefForBounds(tr.a.exprType(slice.Object)).(type) {
+	case *ArrayType:
+		if !source.HasConstSize || source.ConstSize < 0 {
+			return "", false
+		}
+		length = smtInt(source.ConstSize)
+	case *ViewType:
+		// Only use an existing by-value header. Two slices with identical
+		// bounds can still differ when their source lengths differ.
+		base, named := stripOptimizationParens(slice.Object).(*ast.Ident)
+		if !named {
+			return "", false
+		}
+		if _, byValue := tr.a.exprType(base).(*ViewType); !byValue {
+			return "", false
+		}
+		length, ok = tr.arrayLenSymForAnyElem(base, env)
+		if !ok {
+			return "", false
+		}
+		tr.lenDecls[length] = true
+	default:
 		return "", false
 	}
 	if _, ok := stripRefForBounds(tr.a.exprType(slice)).(*ViewType); !ok {
@@ -45,7 +66,6 @@ func (tr *smtTranslator) fixedArraySliceLengthTerm(expr ast.Expr, env map[string
 	if !ok {
 		return "", false
 	}
-	length := smtInt(array.ConstSize)
 	clamp := func(bound string) string {
 		return "(ite (> " + bound + " " + length + ") " + length + " " + bound + ")"
 	}
