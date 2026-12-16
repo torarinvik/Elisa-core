@@ -264,6 +264,75 @@ func aliasExprIsExplicitBorrow(expr ast.Expr) bool {
 	}
 }
 
+// Direct slices of a borrowed view share its elements even though the view
+// does not own the backing allocation. Keep this separate from owner lifetime
+// checks: a borrow of the view header need not borrow the elements.
+func borrowedViewPart(arg ast.Expr) (string, *ast.SliceExpr) {
+	expr := stripOptimizationParens(arg)
+	part, _ := expr.(*ast.SliceExpr)
+	if part != nil {
+		expr = stripOptimizationParens(part.Object)
+	}
+	if name, ok := expr.(*ast.Ident); ok {
+		return name.Name, part
+	}
+	return "", nil
+}
+
+// Only consecutive arguments with stable bounds can share a split point.
+// This proof is not transitive: a reversed middle slice clamps to empty.
+func adjacentViewParts(first, second *ast.SliceExpr) bool {
+	if first == nil || second == nil {
+		return false
+	}
+	for _, outer := range []ast.Expr{first.Start, second.End} {
+		switch b := stripOptimizationParens(outer).(type) {
+		case *ast.Ident, *ast.IntLit:
+		case *ast.FieldExpr:
+			if _, ok := b.Object.(*ast.Ident); !ok || (b.Field != "len" && b.Field != "count") {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	left, right := stripOptimizationParens(first.End), stripOptimizationParens(second.Start)
+	switch bound := left.(type) {
+	case *ast.Ident:
+		other, ok := right.(*ast.Ident)
+		return ok && bound.Name == other.Name
+	case *ast.IntLit:
+		other, ok := right.(*ast.IntLit)
+		return ok && bound.Value == other.Value && bound.Suffix == other.Suffix && bound.IsHex == other.IsHex
+	}
+	return false
+}
+
+func (a *Analyzer) borrowedViewConflict(args []ast.Expr, types []Type, i int, mode aliasAccessMode) bool {
+	name, part := borrowedViewPart(args[i])
+	if name == "" {
+		return false
+	}
+	source := args[i]
+	if part != nil {
+		source = part.Object
+	}
+	if _, ok := StripAggregateStateType(stripRefForBounds(a.exprType(source))).(*ViewType); !ok {
+		return false
+	}
+	for j, earlier := range args[:i] {
+		prior, ok := viewAliasAccessMode(types[j])
+		if !ok || (prior == aliasAccessRead && mode == aliasAccessRead) {
+			continue
+		}
+		other, previous := borrowedViewPart(earlier)
+		if other == name && !(j+1 == i && adjacentViewParts(previous, part)) {
+			return true
+		}
+	}
+	return false
+}
+
 // validateCallArgAliasAccess records a call whose mutable arguments overlap, which needs an
 // explicit `can Unsafe.Alias`. ARGS lists the written arguments first and then the implicit ones
 // the compiler supplies (a region's arena, a packed store), counted by WRITTEN. An implicit
@@ -292,6 +361,10 @@ func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []T
 			// A view argument (`buf.as_sview()`, `buf[0:n]`, a bound view of buf) borrows the
 			// storage it views exactly like `&buf[0]` does: `use(&buf, buf.as_sview())` lets the
 			// callee grow buf through its mutable reference and then read the dangling view.
+			if i > 0 && a.borrowedViewConflict(args, paramTypes, i, viewMode) {
+				a.recordUnsafeAliasExpr(call)
+				return
+			}
 			roots = a.viewArgAliasRoots(args[i])
 			mode = viewMode
 			if len(roots) == 0 {
