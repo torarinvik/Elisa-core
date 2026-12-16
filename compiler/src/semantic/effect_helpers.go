@@ -488,7 +488,10 @@ func (p *effectHelperPlan) checkUnused(a *Analyzer, decls []scopedDecl) {
 			}
 			h := abstract[effect.name]
 			if h == nil {
-				h = &EffectHandler{Name: "$abstract$" + effect.name, EffectName: effect.name, Decl: &ast.ImplDecl{HandlerEffect: &ast.NamedType{Name: effect.name}}, MethodSymbols: map[string]string{}}
+				// The signature lives at the root. A dot in its generated name
+				// would give it a fictitious module owner during visibility checks.
+				symbol := "$abstract$" + strings.ReplaceAll(effect.name, ".", "$")
+				h = &EffectHandler{Name: symbol, EffectName: effect.name, Decl: &ast.ImplDecl{HandlerEffect: &ast.NamedType{Name: effect.name}}, MethodSymbols: map[string]string{}}
 				for _, member := range perm.Effect.Members {
 					op, ok := member.(*ast.ExternFuncDecl)
 					if !ok {

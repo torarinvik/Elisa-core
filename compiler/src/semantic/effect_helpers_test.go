@@ -125,3 +125,22 @@ func TestEffectUnusedHelperChecksSignature(t *testing.T) {
 		t.Fatal(all)
 	}
 }
+
+func TestEffectUnusedModuleHelperChecksSignature(t *testing.T) {
+	const source = `
+module Network:
+    public:
+        effect Ask:
+            def read(key: i64) -> i64
+        def unused() -> i64 can[Ask]:
+            return Ask.read(1)
+def main() -> i64:
+    return 0
+`
+	analyzeTreeTestSource(t, "unused_module.elisa", source)
+	bad := strings.Replace(source, "Ask.read(1)", "Ask.read()", 1)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "invalid_module.elisa", bad)
+	if all := strings.Join(result.Errors(), "\n"); strings.Contains(all, "private to module") || !strings.Contains(all, "argument") {
+		t.Fatal(all)
+	}
+}
