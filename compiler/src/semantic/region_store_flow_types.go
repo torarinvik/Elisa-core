@@ -150,6 +150,15 @@ func (a *Analyzer) storeFlowOpaqueExternCall(call *ast.CallExpr) bool {
 	return true
 }
 
+// storeFlowExprType is the type of an expression in the body being summarized, nil when neither
+// its analysis nor its declarations give one.
+func (a *Analyzer) storeFlowExprType(expr ast.Expr) Type {
+	if analysed := a.exprType(expr); analysed != nil || a.storeFlowCurrentDecl == nil {
+		return analysed
+	}
+	return a.storeScanExprTypeOrNil(a.storeFlowCurrentDecl, expr)
+}
+
 // storeFlowPushedElemMayShare: an element pushed into receiver may share indirect storage. The
 // element is stored as the receiver's element type: a receiver whose element type shares none
 // (`darray[u8]`) stores no alias, whatever (untyped literal) expression produced it.
@@ -157,12 +166,12 @@ func (a *Analyzer) storeFlowPushedElemMayShare(receiver, elem ast.Expr) bool {
 	if a.storeFlowDeclaredViewOrScalarElements(receiver) {
 		return false
 	}
-	if rt := a.exprType(receiver); rt != nil && !a.containsTypeParamCached(rt) {
+	if rt := a.storeFlowExprType(receiver); rt != nil && !a.containsTypeParamCached(rt) {
 		if d, ok := StripAggregateStateType(stripRefForBounds(rt)).(*DArrayType); ok && d != nil && d.Elem != nil && !a.containsTypeParamCached(d.Elem) && !a.storeScanSharesCached(d.Elem) {
 			return false
 		}
 	}
-	t := a.exprType(elem)
+	t := a.storeFlowExprType(elem)
 	if t == nil {
 		t = a.storeFlowStructLitType(elem)
 	}

@@ -60,11 +60,13 @@ type storeScanParamFacts struct {
 
 // storeScanParamMayBeWritten: (decl, index, write) reaches a writing node.
 func (a *Analyzer) storeScanParamMayBeWritten(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
 	return a.storeScanParamReaches(storeScanParamKey{decl, index, storeScanModeWrite})
 }
 
+// storeScanParamReaches: start reaches a writing node. A key may name a function as a call
+// resolves it; the graph and its caches hold the declaration storeScanDecl reads for it.
 func (a *Analyzer) storeScanParamReaches(start storeScanParamKey) bool {
+	start.decl = a.storeScanDecl(start.decl)
 	if cached, ok := a.lookupStoreScanParamWriteCache(start); ok {
 		return cached
 	}
@@ -122,6 +124,7 @@ func (a *Analyzer) storeScanParamReaches(start storeScanParamKey) bool {
 			break
 		}
 		for _, next := range facts.reach {
+			next.decl = a.storeScanDecl(next.decl)
 			if visited == nil && len(queue) < len(queueStorage) {
 				found := false
 				for _, entry := range queue {
@@ -175,7 +178,7 @@ func (a *Analyzer) storeScanParamLocalFacts(key storeScanParamKey) storeScanPara
 
 // storeScanMayShare: value's type may share indirect storage (unknown types may).
 func (a *Analyzer) storeScanMayShare(decl *ast.FuncDecl, value ast.Expr) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if value == nil {
 		return false
 	}
@@ -187,7 +190,7 @@ func (a *Analyzer) storeScanMayShare(decl *ast.FuncDecl, value ast.Expr) bool {
 	case *ast.IntLit, *ast.FloatLit, *ast.BoolLit, *ast.CharLit, *ast.StringLit:
 		return false
 	}
-	if t, ok := a.storeScanStaticType(decl, inner); ok && t != nil && !a.containsTypeParamCached(t) && !a.storeScanSharesCached(t) {
+	if t, ok := a.storeScanExprType(decl, inner); ok && t != nil && !a.containsTypeParamCached(t) && !a.storeScanSharesCached(t) {
 		return false
 	}
 	switch e := inner.(type) {
@@ -255,7 +258,7 @@ type storeScanAliasResult struct {
 // storeScanParamAliases: the names that ARE the parameter's storage (alias) and the locals that
 // CONTAIN parts of it (holds).
 func (a *Analyzer) storeScanParamAliases(decl *ast.FuncDecl, idx *storeScanDeclIndex, index, mode int) (map[string]bool, storeScanHolds) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	key := storeScanAliasKey{index: index, deep: mode == storeScanModeDeep}
 	if cached, ok := idx.paramAliases[key]; ok {
 		return cached.alias, cached.holds
@@ -283,14 +286,14 @@ func (a *Analyzer) storeScanParamAliases(decl *ast.FuncDecl, idx *storeScanDeclI
 //     writing the holder itself (`h.push(v)`, `h[0] <- v`) writes nothing of the storage; writing
 //     through a part (`h[0][0] <- v`, `h[0].push(v)`) does.
 func (a *Analyzer) storeScanAliasClosure(decl *ast.FuncDecl, idx *storeScanDeclIndex, alias map[string]bool) (map[string]bool, storeScanHolds) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	return a.storeScanAliasClosureFrom(decl, idx, alias, nil)
 }
 
 // storeScanAliasClosureFrom: storeScanAliasClosure starting from alias names and holder names
 // (holding parts under any projection).
 func (a *Analyzer) storeScanAliasClosureFrom(decl *ast.FuncDecl, idx *storeScanDeclIndex, alias, startHolds map[string]bool) (map[string]bool, storeScanHolds) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	var holds map[string]bool
 	// fields: per holder, the first projections that lead to a part (`entry = E{target: p}`
 	// holds a part under `.target` only; "*" = any projection).

@@ -53,7 +53,7 @@ func maxStoreMode(x, y storeMode) storeMode {
 // target-rooted receiver, and any call passing both a target-rooted and a tainted argument --
 // recursed into when the callee resolves, assumed a HEADER store otherwise.
 func (a *Analyzer) calleeStoreModeInto(decl *ast.FuncDecl, other, index int) storeMode {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	key := storeScanKey{decl, other, index}
 	if mode, ok := a.lookupStoreScanMode(key); ok {
 		return mode
@@ -78,8 +78,7 @@ func (a *Analyzer) calleeStoreModeInto(decl *ast.FuncDecl, other, index int) sto
 		targetHit = context.storeScanTargetHit
 		context.storeScanTargetHit = previousTargetHit || targetHit
 	}
-	// The top-level result of one DFS is the complete least fixpoint for its own key: every
-	// body on any cycle through it was scanned within this search.
+	// The top-level result of one search is the least fixpoint for its own key.
 	a.cacheStoreScan(key, mode)
 	if !previousTargetHit && !targetHit {
 		a.publishSpecializationStoreScanMode(key, mode)
@@ -99,20 +98,17 @@ func (a *Analyzer) cacheStoreScan(key storeScanKey, mode storeMode) {
 	a.storeScanCache[key] = mode
 }
 
-// calleeStoreModeIntoSeen memoizes an inner frame only when its search consulted no frame
-// above it (region_store_scan_frames.go): a provisional `none` for an open cycle member is not
-// final for the frames inside it.
+// calleeStoreModeIntoSeen answers within a running search; region_store_scan_frames.go solves
+// call cycles and decides which results are final.
 func (a *Analyzer) calleeStoreModeIntoSeen(decl *ast.FuncDecl, other, index int, seen map[storeScanKey]bool) storeMode {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	a.noteSpecializationStoreScanTarget(decl)
 	key := storeScanKey{decl, other, index}
 	if mode, ok := a.lookupStoreScanMode(key); ok {
 		return mode
 	}
 	if seen[key] {
-		// A recursive cycle adds no store the rest of the body does not already show.
-		a.storeScanOpenCycle(key)
-		return storeNone
+		return a.storeScanOpenCycle(key)
 	}
 	if mode, ok := a.storeScanReuseProvisional(key); ok {
 		return mode
@@ -130,14 +126,5 @@ func (a *Analyzer) calleeStoreModeIntoSeen(decl *ast.FuncDecl, other, index int,
 		a.cacheStoreScan(key, storeNone)
 		return storeNone
 	}
-	saved := a.storeScanCycleHit
-	a.storeScanCycleHit = false
-	mark := a.storeScanPushFrame(key)
-	mode := a.calleeStoreModeIntoBody(decl, other, index, seen)
-	final := a.storeScanPopFrame(key, mark, mode)
-	if final {
-		a.cacheStoreScan(key, mode)
-	}
-	a.storeScanCycleHit = saved || (a.storeScanCycleHit && !final)
-	return mode
+	return a.storeScanSolveFrame(key, func() storeMode { return a.calleeStoreModeIntoBody(decl, other, index, seen) })
 }

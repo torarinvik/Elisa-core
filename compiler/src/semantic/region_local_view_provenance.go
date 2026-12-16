@@ -2,7 +2,6 @@ package semantic
 
 import (
 	"elisacore/src/ast"
-	"elisacore/src/lexer"
 	"fmt"
 	"os"
 	"reflect"
@@ -172,7 +171,7 @@ func (a *Analyzer) localViewProvenance(arg ast.Expr) ([]string, bool) {
 			}
 		case ast.Expr:
 			// A read whose value is a view or a plain scalar cannot alias X's storage.
-			if t, ok := a.storeScanStaticType(fn, n); ok && (a.storeScanViewOnlyCached(t) || storeScanPlainScalarType(t)) {
+			if t, ok := a.storeScanExprType(fn, n); ok && (a.storeScanViewOnlyCached(t) || storeScanPlainScalarType(t)) {
 				explain(n)
 			}
 		case ast.Stmt:
@@ -220,34 +219,6 @@ func (a *Analyzer) localViewProvenance(arg ast.Expr) ([]string, bool) {
 // storeScanReadOnlyMethods: builtin methods that read a receiver without storing into it.
 var storeScanReadOnlyMethods = map[string]bool{
 	"count": true, "len": true, "contains": true, "index_of": true, "is_empty": true, "as_sview": true,
-}
-
-// storeScanStaticType: the analyzed type of expr, or one derived from declarations (param or
-// literal-initialized local field chains, indexes into them, `.count`).
-func (a *Analyzer) storeScanStaticType(fn *ast.FuncDecl, expr ast.Expr) (Type, bool) {
-	if t, known := a.lookupExprType(expr); known && t != nil {
-		return t, true
-	}
-	// Comparisons and Boolean connectives produce a Boolean, independently of
-	// the storage read by their operands. Read-only callee copies have no body
-	// expression types, but must still distinguish these values from borrows.
-	if binary, ok := storeScanUnwrap(expr).(*ast.BinaryExpr); ok && binary != nil {
-		switch binary.Op {
-		case lexer.TOKEN_EQEQ, lexer.TOKEN_BANGEQ, lexer.TOKEN_LT, lexer.TOKEN_GT, lexer.TOKEN_LTEQ, lexer.TOKEN_GTEQ, lexer.TOKEN_AND, lexer.TOKEN_OR:
-			if boolean := a.namedTypes["bool"]; boolean != nil {
-				return boolean, true
-			}
-		}
-	}
-	if f, isField := expr.(*ast.FieldExpr); isField && f != nil && (f.Field == "count" || f.Field == "len") {
-		if t, ok := a.storeScanDeclTypeOf(fn, storeScanUnwrap(f.Object)); ok {
-			switch stripRefForBounds(t).(type) {
-			case *DArrayType, *ArrayType, *SViewType:
-				return a.namedTypes["usize"], a.namedTypes["usize"] != nil
-			}
-		}
-	}
-	return a.storeScanDeclTypeOf(fn, expr)
 }
 
 // storeScanIdentsNamed: the identifier nodes naming name in node (field selectors are not names).
@@ -359,6 +330,7 @@ func (a *Analyzer) localViewValueDeps(value ast.Expr, self string) ([]string, bo
 //     no annotation, or an unknown named type, counts), or
 //   - passes k to a callee that may (unknown callees may).
 func (a *Analyzer) storeScanMayAllocateInto(decl *ast.FuncDecl, k int, seen map[storeScanKey]bool) bool {
+	decl = a.storeScanDecl(decl)
 	if decl == nil || k < 0 || k >= len(decl.Params) || len(decl.Body) == 0 {
 		return true
 	}
@@ -371,6 +343,7 @@ func (a *Analyzer) storeScanMayAllocateInto(decl *ast.FuncDecl, k int, seen map[
 		return false // the cycle's other members decide
 	}
 	seen[key] = true
+	defer a.enterDeclarationNamespace(decl)()
 	savedHit := a.storeScanAllocCycleHit
 	a.storeScanAllocCycleHit = false
 	result := funcHasArenaParam(decl)

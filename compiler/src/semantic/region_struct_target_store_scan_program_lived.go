@@ -5,7 +5,7 @@ import (
 )
 
 func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, other, index int, seen map[storeScanKey]bool, root *storeLivedProof) (result bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || other < 0 || index < 0 || other >= len(decl.Params) || index >= len(decl.Params) {
 		a.traceStorePayloadFailure(decl, other, index, "invalid-input", nil)
 		return false
@@ -63,7 +63,7 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 		if _, ok := inner.(*ast.StructLitExpr); ok {
 			// Omitted/default fields can carry region storage too. Accept this literal only
 			// when its complete declared type is program-lived.
-			t, known := a.lookupExprType(inner)
+			t, known := a.storeScanExprType(decl, inner)
 			if !known || t == nil {
 				t = a.storeScanDeclaredStructLiteralType(decl, inner.(*ast.StructLitExpr))
 				known = t != nil
@@ -211,7 +211,7 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 
 // calleeStoresProgramLivedViews is the narrower storeViews form used by its focused controls.
 func (a *Analyzer) calleeStoresProgramLivedViews(decl *ast.FuncDecl, other, index int, seen map[storeScanKey]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if a.calleeStoreModeInto(decl, other, index) != storeViews {
 		return false
 	}
@@ -219,12 +219,12 @@ func (a *Analyzer) calleeStoresProgramLivedViews(decl *ast.FuncDecl, other, inde
 }
 
 func (a *Analyzer) storeScanStoredElementExprProgramLived(decl *ast.FuncDecl, expr ast.Expr, views map[string]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	return a.storeScanStoredElementExprProgramLivedSeen(decl, expr, views, map[ast.Expr]bool{}, map[string]bool{})
 }
 
 func (a *Analyzer) storeScanStoredElementExprProgramLivedSeen(decl *ast.FuncDecl, expr ast.Expr, views map[string]bool, seenExpr map[ast.Expr]bool, seenNames map[string]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || expr == nil {
 		return false
 	}
@@ -270,7 +270,7 @@ func (a *Analyzer) storeScanStoredElementExprProgramLivedSeen(decl *ast.FuncDecl
 			}
 		}
 	}
-	t, known := a.lookupExprType(inner)
+	t, known := a.storeScanExprType(decl, inner)
 	if !known || t == nil {
 		if call, ok := inner.(*ast.CallExpr); ok && call != nil {
 			t = a.storeScanCallReturnType(call)
@@ -278,7 +278,7 @@ func (a *Analyzer) storeScanStoredElementExprProgramLivedSeen(decl *ast.FuncDecl
 		}
 	}
 	if !known || t == nil {
-		t, known = a.storeScanStaticType(decl, inner)
+		t, known = a.storeScanExprType(decl, inner)
 	}
 	if !known || t == nil {
 		t, known = a.storeScanParamProjectionType(decl, inner)
@@ -458,7 +458,7 @@ func (a *Analyzer) storeScanTypeMayEncodeAddressWalk(t Type, seen map[Type]bool)
 // parameter or explicitly typed local. Unlike storeScanParamFieldChainType, this handles
 // interleaved paths such as `p.actions[i].names[j]`; any unsupported step remains unknown.
 func (a *Analyzer) storeScanParamProjectionType(decl *ast.FuncDecl, expr ast.Expr) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || expr == nil {
 		return nil, false
 	}

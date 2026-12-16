@@ -12,11 +12,11 @@ import (
 // receiver and never retains xs's own header; elements whose type holds no region storage
 // (`darray[u32]`) carry nothing from xs at all.
 func (a *Analyzer) storeScanExtendArgMode(decl *ast.FuncDecl, arg ast.Expr, mode storeMode) storeMode {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if mode == storeNone {
 		return mode
 	}
-	t, known := a.lookupExprType(storeScanUnwrap(arg))
+	t, known := a.storeScanExprType(decl, storeScanUnwrap(arg))
 	if !known {
 		// The callee may not be typed yet: a field chain of a parameter or of an explicitly
 		// typed local still has its declared type.
@@ -96,7 +96,7 @@ type storeScanTaintResult struct {
 // loop) whose every declaration spells a view type annotated with a program region
 // (`text: sview @source = ...`). Such a value can only view program-lived bytes.
 func (a *Analyzer) storeScanLocalIsProgramView(decl *ast.FuncDecl, name string) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || len(a.programRegions) == 0 {
 		return false
 	}
@@ -121,7 +121,7 @@ func (a *Analyzer) storeScanLocalIsProgramView(decl *ast.FuncDecl, name string) 
 // declParamIsProgramLived: decl's parameter index has a resolved type whose every region-carrying
 // part is program-lived.
 func (a *Analyzer) declParamIsProgramLived(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if len(a.programRegions) == 0 {
 		return false
 	}

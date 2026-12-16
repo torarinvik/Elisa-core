@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -218,7 +219,7 @@ func storeFlowChainRoots(expr ast.Expr) ([]string, bool) {
 // everything that aliases one of those. Parameter mutability is only a capability; a settled
 // body summary determines whether the capability is exercised. Every other name is a pure source.
 func (a *Analyzer) storeFlowWritten(decl *ast.FuncDecl, scalars map[string]bool) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	written := map[string]bool{}
 	var ft *FuncType
 	if sym := a.funcDeclSymbols[decl]; sym != nil {
@@ -511,7 +512,7 @@ func storeFlowBaseName(name string) string {
 
 // storeFlowNodes2 runs unit over every statement of decl.
 func (a *Analyzer) storeFlowNodes2(decl *ast.FuncDecl, unit func(stmt reflect.Value, nested []reflect.Value) []reflect.Value) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	seen := acquireStoreFlowSeen()
 	defer releaseStoreFlowSeen(seen)
 	a.storeFlowEach(reflect.ValueOf(decl.Body), seen, unit)
@@ -534,26 +535,54 @@ func releaseStoreFlowSeen(seen map[uintptr]bool) {
 	}
 }
 
-// An opaque call with write authority may retain its arguments. Recover a
-// function parameter's permission row even before the body is type checked.
+// An opaque call with write authority may retain its arguments. A body without expression types
+// gives the callee's permissions through the declared type of a local callable, or through every
+// function the call's name can mean: an unseen permission must not read as an absent one.
 func (a *Analyzer) storeFlowUnknownGlobalCall(call *ast.CallExpr, c *storeFlowCtx, handled map[*ast.CallExpr][]string) {
-	signature, _ := a.exprType(call.Func).(*FuncType)
-	mayRetain := mayWriteGlobal(signature)
-	if signature == nil && a.storeFlowCurrentDecl != nil {
-		if name, ok := returnBorrowStripParens(call.Func).(*ast.Ident); ok && name != nil && a.storeFlowParams[name.Name] && a.storeFlowEnv[name.Name] == "" {
-			for _, parameter := range a.storeFlowCurrentDecl.Params {
-				if parameter.Name == name.Name {
-					if function, ok := parameter.Type.(*ast.FuncTypeExpr); ok {
-						mayRetain = permissionRefsContain(function.Permissions, "Global", "Write")
-					}
-					break
-				}
-			}
-		}
-	}
-	if mayRetain {
+	signature, _ := a.storeFlowExprType(call.Func).(*FuncType)
+	if mayWriteGlobal(signature) || signature == nil && a.storeFlowUntypedCalleeRetains(call) {
 		for _, argument := range returnBorrowCallArgs(call) {
 			c.retainGlobally(a.storeFlowArgNames(argument, handled))
 		}
 	}
+}
+
+func (a *Analyzer) storeFlowUntypedCalleeRetains(call *ast.CallExpr) bool {
+	name := ""
+	switch callee := returnBorrowStripParens(call.Func).(type) {
+	case *ast.Ident:
+		name = callee.Name
+		if a.storeFlowCurrentDecl != nil && a.storeFlowLocals[name] {
+			for _, binding := range a.storeFlowBinderIndexFor(a.storeFlowCurrentDecl).typedBindings(name) {
+				if function, ok := binding.t.(*ast.FuncTypeExpr); ok && permissionRefsContain(function.Permissions, "Global", "Write") {
+					return true
+				}
+			}
+			return false
+		}
+	case *ast.FieldExpr:
+		name = callee.Field
+	}
+	name = fillMayAdoptLastSegment(name)
+	for _, candidate := range a.ufcsFunctionsWithLastSegment(name) {
+		// A function without a body has no summary: whatever it receives may be kept.
+		if function, _ := candidate.Type.(*FuncType); candidate.Kind == SymbolExternFunc && mayWriteGlobal(function) {
+			return true
+		}
+	}
+	a.callEdgesOf(nil) // builds callDeclsByName
+	for _, candidate := range a.callDeclsByName[name] {
+		symbol := a.funcDeclSymbols[candidate]
+		if symbol == nil {
+			continue
+		}
+		if function, _ := symbol.Type.(*FuncType); !mayWriteGlobal(function) {
+			continue
+		}
+		summary := a.storeFlowSummaryFor(candidate)
+		if summary == nil || slices.Contains(summary.global, true) {
+			return true
+		}
+	}
+	return false
 }

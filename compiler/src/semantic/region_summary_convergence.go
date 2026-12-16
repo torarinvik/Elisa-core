@@ -31,6 +31,7 @@ func (a *Analyzer) funcIsCyclic(fn *ast.FuncDecl) bool {
 	if fn == nil {
 		return false
 	}
+	fn = a.storeScanDecl(fn)
 	if a.cyclicFuncSet == nil {
 		a.cyclicFuncSet = map[*ast.FuncDecl]bool{}
 	}
@@ -59,7 +60,7 @@ func (a *Analyzer) funcIsCyclic(fn *ast.FuncDecl) bool {
 
 // callEdgesOf returns the declarations fn's body may call, resolved by last name segment.
 func (a *Analyzer) callEdgesOf(decl *ast.FuncDecl) []*ast.FuncDecl {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if edges, ok := a.cachedGraphRow(decl, &a.callEdgeCache, false); ok {
 		if mapped, changed := a.parallelReadDeclSlice(edges); changed {
 			// The worker owns a cloned cache map. Replace only its entry so later
@@ -101,7 +102,7 @@ func (a *Analyzer) callEdgesOf(decl *ast.FuncDecl) []*ast.FuncDecl {
 				name = callee.Field
 			}
 			for _, callee := range a.callDeclsByName[fillMayAdoptLastSegment(name)] {
-				callee = a.readDecl(callee)
+				callee = a.storeScanDecl(callee)
 				if !seen[callee] {
 					seen[callee] = true
 					edges = append(edges, callee)
