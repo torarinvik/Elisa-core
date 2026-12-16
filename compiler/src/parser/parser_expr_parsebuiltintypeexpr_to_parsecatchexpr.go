@@ -120,7 +120,7 @@ func (p *Parser) parseExpr() ast.Expr {
 		return expr
 	}
 
-	if !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "for" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_IDENT && (p.tokenAt(p.pos+1).Text == "first" || p.tokenAt(p.pos+1).Text == "each") {
+	if !p.prevTokenIsDedent() && p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "for" && p.projectionQueryAhead() {
 		return p.parseProjectionQueryExpr(expr)
 	}
 	if p.allowWhereExpr && p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "where" {
@@ -165,7 +165,7 @@ func (p *Parser) parseExpr() ast.Expr {
 		p.stmtGuardArmed = savedGuardArmed
 		return &ast.TernaryExpr{Position: pos, Value: expr, Cond: cond, Alt: alt}
 	}
-	if p.peek() == lexer.TOKEN_ELSE {
+	if p.peek() == lexer.TOKEN_ELSE && !p.inConditionalGuard {
 		pos := p.cur().Pos
 		p.advance()
 		recovery := p.parseRecoveryClause(pos)
@@ -348,6 +348,17 @@ func (p *Parser) parseQuantifierInSource() (source ast.Expr, lo ast.Expr, hi ast
 		return fe.Object, zero, count, true
 	}
 	return first, nil, nil, false
+}
+
+// In a comprehension, first and each can themselves be binder names.
+func (p *Parser) projectionQueryAhead() bool {
+	if !p.hasToken(p.pos + 2) {
+		return false
+	}
+	mode := p.tokenAt(p.pos + 1)
+	next := p.tokenAt(p.pos + 2).Kind
+	return mode.Kind == lexer.TOKEN_IDENT && (mode.Text == "first" || mode.Text == "each") &&
+		next != lexer.TOKEN_IN && next != lexer.TOKEN_COMMA
 }
 
 func (p *Parser) parseProjectionQueryExpr(projection ast.Expr) ast.Expr {

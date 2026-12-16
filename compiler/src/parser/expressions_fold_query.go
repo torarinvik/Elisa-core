@@ -16,7 +16,12 @@ import (
 // are in scope for it.
 func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, body ast.Expr) ast.Expr {
 	p.expectIdentText("for")
-	name := p.expect(lexer.TOKEN_IDENT).Text
+	pattern := p.parseIterLoopPattern()
+	single, simple := pattern.(*ast.MoveBindNamePattern)
+	name := ""
+	if simple {
+		name = single.Name
+	}
 	p.expect(lexer.TOKEN_IN)
 	source := p.withWhereExprDisabled(func() ast.Expr { return p.withTernaryDisabled(p.parseExpr) })
 	var rangeEnd ast.Expr
@@ -62,6 +67,10 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	}
 	p.expect(lexer.TOKEN_RPAREN)
 
+	if !simple && (rangeEnd != nil || byMode == "par") {
+		p.errorAt(pos, "range and parallel folds require a single binder")
+		return body
+	}
 	if byMode == "par" {
 		return p.buildParallelFoldReduce(pos, bindings, body, name, accName, source, rangeEnd, filter, accInit)
 	}
@@ -70,7 +79,11 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 	// fixed-width pinned reduction whose bracketing is fixed in the source — bit-reproducible across
 	// every target and optimization level. Ineligible shapes fall through to the reassociating scalar
 	// loop below (still vectorizes per-target, but its exact bits depend on the vectorizer's choices).
-	pinned, eligible := parserdesugar.BuildPinnedFoldReduce(pos, bindings, body, name, accName, accType, source, rangeEnd, filter, accInit)
+	var pinned ast.Expr
+	eligible := false
+	if simple {
+		pinned, eligible = parserdesugar.BuildPinnedFoldReduce(pos, bindings, body, name, accName, accType, source, rangeEnd, filter, accInit)
+	}
 
 	// The accumulator update reassociates by default: comprehension folds are defined to reduce in a
 	// vectorizable tree order, not strict left-to-right (docs/79 Part IV). For integer accumulators
@@ -94,7 +107,7 @@ func (p *Parser) parseFoldComprehensionTail(pos lexer.Pos, bindings []ast.Stmt, 
 		loopOp, loopEnd := ast.HalfOpenRangeLoop(rangeOp, rangeEnd, rangePos)
 		loopStmt = &ast.ForStmt{Position: pos, Name: name, Start: source, End: loopEnd, Step: rangeStep, Op: loopOp, Body: loopBody, AutovecExpected: autovec, AutovecReason: "fold reduction"}
 	} else {
-		loopStmt = &ast.IterForStmt{Position: pos, Pattern: &ast.MoveBindNamePattern{Position: pos, Name: name}, Mode: ast.IterBindValue, Source: source, Body: loopBody}
+		loopStmt = &ast.IterForStmt{Position: pos, Pattern: pattern, Mode: ast.IterBindValue, Source: source, Body: loopBody}
 	}
 	scalar := &ast.ExprBlock{
 		Position: pos,

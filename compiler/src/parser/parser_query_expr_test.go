@@ -405,3 +405,25 @@ func TestParseExpressionWhereViewWithVariantPatternPredicate(t *testing.T) {
 		t.Fatalf("expected formatted expression where pattern predicate, got:\n%s", formatted)
 	}
 }
+
+func TestComprehensionBindersAndQueryConditions(t *testing.T) {
+	for _, expression := range []string{
+		"[each for each in values]",
+		"[first for first in values]",
+		"(best if best >= 0 or not all j in 0..<values.count where values[j] == item else index.i64() for index, item in values.enumerate() with best: i64 = -1)",
+		"1 if any item in values where item > 0 else 2",
+	} {
+		if _, errs := parseSourceFile(t, "def select(values: darray[i64]):\n    return "+expression+"\n"); len(errs) != 0 {
+			t.Errorf("%s: %v", expression, errs)
+		}
+	}
+	for _, expression := range []string{
+		"(sum + j for i, j in 0..<8 with sum: i64 = 0)",
+		"1 if all j in 0..<8 where j > 2 else",
+		"[first for each in]",
+	} {
+		if _, errs := parseSourceFile(t, "def select():\n    return "+expression+"\n"); len(errs) == 0 {
+			t.Errorf("accepted malformed expression %s", expression)
+		}
+	}
+}

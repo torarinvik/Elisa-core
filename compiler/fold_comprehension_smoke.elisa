@@ -18,6 +18,11 @@ def fold_comprehension_smoke():
 		checksum: f64 = (acc + (k.f64() + 1.0) * a[k.usize()].f64() for k in 0..<5 with acc: f64 = 0.0)
 		assert checksum == 55.0
 
+		# A query in the fold condition leaves the alternative for the outer expression.
+		copies: darray[i64] = [each for each in a]
+		max_index: i64 = (index.i64() if all j in 0..<a.count where a[j] <= item else best for index, item in copies.enumerate() with best: i64 = -1)
+		assert max_index == 4
+
 		# filtered fold: sum of even elements only
 		evens: i64 = (acc + x for x in a if x % 2 == 0 with acc = 0)
 		assert evens == 6
