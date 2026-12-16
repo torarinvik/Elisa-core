@@ -121,6 +121,9 @@ func (s *functionState) emitIndexAddress(expr *ast.IndexExpr, userFacing bool, r
 	if ptr, elemType, handled, err := s.emitNodeTableIndexAddress(expr); handled {
 		return ptr, elemType, err
 	}
+	if ptr, fieldType, handled, err := s.emitTupleIndexAddress(expr); handled {
+		return ptr, fieldType, err
+	}
 	objType := s.exprType(expr.Object)
 	indexValue, _, err := s.emitExpr(expr.Index, s.g.namedType("usize"))
 	if err != nil {

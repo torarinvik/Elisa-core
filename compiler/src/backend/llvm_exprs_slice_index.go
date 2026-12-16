@@ -418,20 +418,64 @@ func (s *functionState) emitTupleIndexExpr(expr *ast.IndexExpr) (llvm.ValueRef, 
 	if !ok || tupleType == nil {
 		return nil, nil, false, nil
 	}
-	indexValue, ok := s.evalConstExpr(expr.Index)
-	if !ok || indexValue.Kind != semantic.ConstInt {
-		return nil, nil, true, fmt.Errorf("tuple index requires a compile-time integer")
-	}
-	if indexValue.Int < 0 || indexValue.Int >= int64(len(tupleType.Fields)) {
-		return nil, nil, true, fmt.Errorf("constant tuple index %d out of bounds for %s", indexValue.Int, tupleType.String())
+	position, err := s.tuplePosition(expr, tupleType)
+	if err != nil {
+		return nil, nil, true, err
 	}
 	tupleValue, _, err := s.emitExpr(expr.Object, nil)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	fieldType := tupleType.Fields[indexValue.Int].Type
-	value := llvm.BuildExtractValue(s.builder, tupleValue, llvm.Unsigned(indexValue.Int), cStringFree("tuple.idx"))
+	fieldType := tupleType.Fields[position].Type
+	value := llvm.BuildExtractValue(s.builder, tupleValue, llvm.Unsigned(position), cStringFree("tuple.idx"))
 	return value, fieldType, true, nil
+}
+
+// emitTupleIndexAddress addresses one position of a stored tuple, or of the tuple a
+// reference names. A position is a field with a type of its own, not an array element.
+func (s *functionState) emitTupleIndexAddress(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, bool, error) {
+	objectType := s.exprType(expr.Object)
+	reference, throughReference := objectType.(*semantic.RefType)
+	if throughReference {
+		objectType = reference.Elem
+	}
+	tupleType, ok := semantic.StripAggregateStateType(objectType).(*semantic.TupleType)
+	if !ok || tupleType == nil {
+		return nil, nil, false, nil
+	}
+	position, err := s.tuplePosition(expr, tupleType)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	var tuplePtr llvm.ValueRef
+	if throughReference {
+		if tuplePtr, _, err = s.emitExpr(expr.Object, nil); err == nil {
+			err = s.emitDebugPointerDerefGuard(tuplePtr)
+		}
+	} else {
+		tuplePtr, _, err = s.emitAddress(expr.Object)
+	}
+	if err != nil {
+		return nil, nil, true, err
+	}
+	tupleLLVMType, err := s.g.lowerType(tupleType)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	ptr := llvm.BuildStructGEP2(s.builder, tupleLLVMType, tuplePtr, llvm.Unsigned(position), cStringFree("tuple.idx.ptr"))
+	return ptr, tupleType.Fields[position].Type, true, nil
+}
+
+// tuplePosition is the constant position that expr reads or writes in a tuple.
+func (s *functionState) tuplePosition(expr *ast.IndexExpr, tupleType *semantic.TupleType) (int64, error) {
+	index, ok := s.evalConstExpr(expr.Index)
+	if !ok || index.Kind != semantic.ConstInt {
+		return 0, fmt.Errorf("tuple index requires a compile-time integer")
+	}
+	if index.Int < 0 || index.Int >= int64(len(tupleType.Fields)) {
+		return 0, fmt.Errorf("constant tuple index %d out of bounds for %s", index.Int, tupleType.String())
+	}
+	return index.Int, nil
 }
 
 func (s *functionState) emitIndexFallbackExpr(expr *ast.IndexExpr) (llvm.ValueRef, semantic.Type, error) {
