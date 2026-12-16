@@ -92,7 +92,7 @@ func (a *Analyzer) machineFromDoneJoin(expr *ast.MachineFromExpr) Type {
 			if joined == nil {
 				joined = t
 			} else {
-				joined = a.mergeBranchValueTypes(joined, t)
+				joined = MergeTypes(joined, t)
 			}
 		}
 	}

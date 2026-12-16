@@ -28,13 +28,12 @@ import (
 type matchArmTail struct {
 	changes affineStateChanges
 	scope   *Scope
-	affine  bool // the tail may move a linear or affine value
 }
 
 // recordMatchArmTail records, for the arm `body` analyzed in `scope` from the affine state
 // `entry` to the state `after`, what the arm changed before its tail. Only an arm that ends
-// in an expression and runs to its end has a tail. Only a tail that may carry a linear or affine
-// value can move one; one that may carry region references is kept for its scope.
+// in an expression and runs to its end has a tail, and only a tail that may carry a linear
+// or affine value can move one.
 func (a *Analyzer) recordMatchArmTail(body []ast.Stmt, scope *Scope, valueType Type, entry, after map[affineValueKey]affineValueState) {
 	if len(body) == 0 || blockDefinitelyExits(body) {
 		return
@@ -46,18 +45,13 @@ func (a *Analyzer) recordMatchArmTail(body []ast.Stmt, scope *Scope, valueType T
 	if unionType, ok := valueType.(*ErrorUnionType); ok && unionType != nil {
 		valueType = unionType.Value
 	}
-	affine := a.containsAffineHandleValues(valueType, map[string]bool{})
-	if !affine && (len(a.programRegions) == 0 || !a.typeCanContainRegionRefs(valueType, map[string]bool{})) {
+	if !a.containsAffineHandleValues(valueType, map[string]bool{}) {
 		return
 	}
 	if a.valueMatchArmTails == nil {
 		a.valueMatchArmTails = map[*ast.ExprStmt]matchArmTail{}
 	}
-	record := matchArmTail{scope: scope, affine: affine}
-	if affine {
-		record.changes = affineChangesSince(entry, after)
-	}
-	a.valueMatchArmTails[tail] = record
+	a.valueMatchArmTails[tail] = matchArmTail{changes: affineChangesSince(entry, after), scope: scope}
 }
 
 // consumeAffineMatchArmTails moves the tail of the arm of `n` that runs into the destination.
@@ -76,7 +70,7 @@ func (a *Analyzer) consumeAffineMatchArmTails(n *ast.MatchExpr, expected Type, r
 			continue
 		}
 		record, recorded := a.valueMatchArmTails[tail]
-		if !recorded || !record.affine || slices.Contains(tails, tail) {
+		if !recorded || slices.Contains(tails, tail) {
 			continue
 		}
 		tails = append(tails, tail)

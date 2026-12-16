@@ -134,7 +134,7 @@ func (a *Analyzer) analyzeEnumMatchExpr(expr *ast.MatchExpr, valueType Type, enu
 // needs no change: each arm body is emitted with the merged type as its expected type,
 // which triggers the same literal→view lowering as a typed declaration.
 func (a *Analyzer) mergeMatchExprArmTypes(resultType, armType Type, arms []ast.MatchArm, index int) Type {
-	merged := a.mergeBranchValueTypes(resultType, armType)
+	merged := MergeTypes(resultType, armType)
 	if !IsInvalidType(merged) {
 		return merged
 	}
