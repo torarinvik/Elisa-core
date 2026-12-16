@@ -107,3 +107,32 @@ def run(flag: i32) -> i64:
 		t.Fatalf("unexpected follow-on incompatibility error; got: %s", got)
 	}
 }
+
+func TestNestedCatchTailInConditional(t *testing.T) {
+	const source = `
+error Failure:
+    Missing
+
+extern read(key: i64) -> i64 error[Failure]
+
+def total(key: i64) -> i64:
+    catch read(key):
+        first:
+            if first < 0:
+                0
+            else:
+                catch read(first):
+                    second:
+                        first + second
+                    error failure:
+                        first
+        error failure:
+            0
+`
+	analyzeFunctionAnalysisTestSource(t, "nested_catch.elisa", source)
+	incomplete := strings.Replace(source, "first + second", "return second if second > 0", 1)
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "fallthrough.elisa", incomplete)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "must end with an expression") {
+		t.Fatal(result.Errors())
+	}
+}

@@ -63,6 +63,19 @@ func stmtDefinitelyExits(stmt ast.Stmt) bool {
 	case *ast.ReturnStmt, *ast.BreakStmt, *ast.ContinueStmt, *ast.PanicStmt, *ast.StaticErrorStmt:
 		return true
 	case *ast.ExprStmt:
+		if caught, ok := n.Expr.(*ast.CatchExpr); ok {
+			// Catch analysis requires exhaustive coverage. Tail normalization
+			// inserts returns into each arm, including nested catches.
+			if !blockDefinitelyExits(caught.Success.Body) {
+				return false
+			}
+			for _, arm := range caught.Arms {
+				if !blockDefinitelyExits(arm.Body) {
+					return false
+				}
+			}
+			return true
+		}
 		_, ok := n.Expr.(*ast.RaiseExpr)
 		return ok
 	case *ast.IfStmt:
