@@ -450,8 +450,8 @@ func (a *Analyzer) rejectsLinearHandleReference(elemType Type) bool {
 	return a.containsAffineHandleValues(elemType, map[string]bool{}) && !isBorrowableAffineOwnerType(elemType)
 }
 
-// Both field and local declarations can carry mutable on the binding
-// instead of the type. Never change the shared read-only type in place.
+// Only a writable view type grants element access through a field.
+// Never change the shared read-only type in place.
 func writableViewType(typ Type) Type {
 	if view, ok := typ.(*ViewType); ok && !view.Mutable {
 		writable := *view
