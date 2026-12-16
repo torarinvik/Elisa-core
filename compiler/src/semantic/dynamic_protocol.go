@@ -255,8 +255,8 @@ func SubstituteDynamicProtocol(n *StructType, resolve func(Type) Type) Type {
 	return &result
 }
 
-// Bind only positions with an established value ABI. Unresolved projections
-// nested in other types fail the dynamicValueType check.
+// Bind associated values and the element types of borrowed view parameters.
+// Other nested projections still need an established value ABI.
 func bindDynamicSignature(original *FuncType, bindings map[string]Type) *FuncType {
 	if len(bindings) == 0 || original == nil {
 		return original
@@ -271,6 +271,13 @@ func bindDynamicSignature(original *FuncType, bindings map[string]Type) *FuncTyp
 	f.Params = slices.Clone(original.Params)
 	for i, param := range f.Params {
 		f.Params[i] = resolve(param)
+		if view, ok := param.(*ViewType); ok {
+			if _, projected := view.Elem.(*AssociatedTypeProjection); projected {
+				resolved := *view
+				resolved.Elem = resolve(view.Elem)
+				f.Params[i] = &resolved
+			}
+		}
 	}
 	if union, ok := original.Return.(*ErrorUnionType); ok {
 		copy := *union

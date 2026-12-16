@@ -446,3 +446,20 @@ def call(capture: dyn Capture) -> void can[Global.Write]:
 		t.Fatalf("expected a borrow retention diagnostic, got:\n%s", diagnostics)
 	}
 }
+
+func TestDynamicProtocolBindsAssociatedViewElement(t *testing.T) {
+	const source = `
+protocol Reader:
+    type Item
+    def first(self: Self&, items: view[Item]) -> Item can Abort.Panic
+
+def read(reader: dyn Reader[u8], correct: view[u8], wrong: view[u16]) -> u8 can Abort.Panic:
+    reader.first(correct)
+    reader.first(wrong)
+`
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "dynamic_associated_view.elisa", source)
+	errors := result.Errors()
+	if len(errors) != 1 || !strings.Contains(errors[0], "expects view[u8], got view[u16]") {
+		t.Fatalf("expected only the mismatched view to be refused, got: %v", errors)
+	}
+}
