@@ -1099,6 +1099,7 @@ F ListComprehensionExpr 13 Set
 F ListComprehensionExpr 14 Source
 F ListComprehensionExpr 15 Value
 F ListComprehensionExpr 16 ProtocolLoop
+F ListComprehensionExpr 17 More
 
 T 160 ListLitExpr
 F ListLitExpr 1 Brace
