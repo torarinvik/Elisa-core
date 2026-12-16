@@ -181,6 +181,7 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 		return nil, err
 	}
 	g.alignPackedRecordAccesses()
+	g.alignFunctionsForClosureTags(targetTriple)
 	g.appendAppleX64SegmentReservations(targetTriple)
 	// Ordinary partition builds verify after finalization and exact bitcode-cache
 	// lookup. A hit can reuse only an object retained after that same finalized

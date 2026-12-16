@@ -108,6 +108,7 @@ func (s *IncrementalObjectSession) buildIRPartitionWithMode(result *semantic.Res
 			g.di.finalize()
 		}
 		g.alignPackedRecordAccesses()
+		g.alignFunctionsForClosureTags(options.TargetTriple)
 		if err := g.verify(); err != nil {
 			return nil, nil, fmt.Errorf("partition %d specialization module: %w", part, err)
 		}
