@@ -316,6 +316,16 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 		if _, ok := a.collectOrPatternBindingTypes(p, expected); !ok || len(p.Options) == 0 {
 			return
 		}
+		// Every alternative needs the checks and the recorded types of a pattern written alone.
+		// They bind the same names, which the arm's body takes from the first; the others are
+		// analyzed in scopes of their own, whose refinements hold only where they matched.
+		packedViews := a.currentPackedVariantViews
+		for _, option := range p.Options[1:] {
+			a.currentPackedVariantViews = packedViews
+			a.currentPackedVariantViews = a.clonePackedVariantViewBindings()
+			a.analyzeNestedMatchPattern(option, expected, valueExpr, NewScope(scope))
+		}
+		a.currentPackedVariantViews = packedViews
 		a.analyzeNestedMatchPattern(p.Options[0], expected, valueExpr, scope)
 	case *ast.MatchBindPattern:
 		if p.Binder != "" {
