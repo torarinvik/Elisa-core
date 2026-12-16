@@ -100,6 +100,9 @@ func (a *Analyzer) populateStructFields(decls []scopedDecl) {
 							continue
 						}
 						fieldType := a.resolveType(field.Type)
+						if field.Mutable && !field.IsTail {
+							fieldType = writableViewType(fieldType)
+						}
 						if field.IsTail {
 							fieldType = &RefType{Elem: fieldType, State: RefStateNonNull, Storage: RefStorageAny}
 						}
