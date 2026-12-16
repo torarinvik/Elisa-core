@@ -380,6 +380,8 @@ type StaticIfDecl struct {
 	Elifs    []StaticElifDecl
 	Else     []Decl
 }
+
+// StaticAssertDecl with a nil condition is an unconditional static error.
 type StaticAssertDecl struct {
 	Position lexer.Pos
 	Cond     Expr

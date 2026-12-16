@@ -3,6 +3,9 @@ package semantic
 import "elisacore/src/targetinfo"
 
 func (a *Analyzer) populateTargetConstValues(targetTriple string, targetDebug bool) {
+	bigEndian := targetinfo.IsBigEndian(targetTriple)
+	a.setTargetConstBool("ELISA_TARGET_BIG_ENDIAN", bigEndian)
+	a.setTargetConstBool("ELISA_TARGET_LITTLE_ENDIAN", !bigEndian)
 	osName := targetOSFromTriple(targetTriple)
 	archName := targetArchFromTriple(targetTriple)
 	compilerName := targetCompilerFromTriple(targetTriple)

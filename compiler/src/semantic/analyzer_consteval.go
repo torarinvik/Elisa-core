@@ -93,6 +93,11 @@ func (a *Analyzer) evalConstStringExpr(expr ast.Expr) (string, bool) {
 func (a *Analyzer) analyzeStaticAssert(pos lexer.Pos, cond ast.Expr, message ast.Expr) {
 	a.staticContextDepth++
 	defer func() { a.staticContextDepth-- }()
+	if cond == nil {
+		a.analyzeExpr(message)
+		a.reportStaticError(pos, message)
+		return
+	}
 	condType := a.analyzeCondExpr(cond)
 	if !IsBoolType(condType) && !IsInvalidType(condType) {
 		a.errorf(pos, "static assert condition must be bool, got %s", condType)
@@ -485,4 +490,20 @@ func (a *Analyzer) evalConstIndexExpr(expr *ast.IndexExpr) (ConstValue, bool) {
 		return a.evalConstExpr(expr.Fallback)
 	}
 	return ConstValue{}, false
+}
+
+func (a *Analyzer) reportStaticError(pos lexer.Pos, message ast.Expr) {
+	if msg, ok := a.evalConstStringExpr(message); ok {
+		a.errorf(pos, "static error: %s", msg)
+	} else {
+		a.errorf(pos, "static error triggered")
+	}
+}
+
+func (a *Analyzer) analyzeStaticError(n *ast.StaticErrorStmt) {
+	if a.currentFuncDecl != nil && a.currentFuncDecl.Static {
+		a.analyzeExpr(n.Message)
+		return
+	}
+	a.reportStaticError(n.Pos(), n.Message)
 }

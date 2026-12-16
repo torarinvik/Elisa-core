@@ -106,3 +106,20 @@ static else:
 		t.Fatalf("expected Windows target alias static if to select 1, got %#v ok=%v", value, ok)
 	}
 }
+
+func TestTargetByteOrderGuard(t *testing.T) {
+	const source = `static if ELISA_TARGET_BIG_ENDIAN:
+    static error("requires little endian")
+static else:
+    static assert ELISA_TARGET_LITTLE_ENDIAN
+`
+	for _, target := range []string{"aarch64-unknown-linux", "powerpc64le-linux", "mipsel-linux", "sparcel-linux", "x86_64-apple-darwin"} {
+		analyzeFunctionAnalysisTestSourceWithOptions(t, "guard.elisa", source, AnalyzeOptions{TargetTriple: target})
+	}
+	for _, target := range []string{"aarch64_be-linux", "powerpc64-linux", "mips-linux", "sparc-linux", "s390x-linux"} {
+		result := analyzePermissionGrantTestSourceAllowingErrorsWithOptions(t, "guard.elisa", source, AnalyzeOptions{TargetTriple: target})
+		if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "static error: requires little endian") {
+			t.Errorf("%s: %s", target, all)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 	"elisacore/src/semantic"
+	"fmt"
 )
 
 func (s *functionState) evalStaticMatchStmt(stmt *ast.MatchStmt, allowReturn bool) (semantic.ConstValue, bool, bool) {
@@ -341,6 +342,9 @@ func backendStaticForLoopContinue(op lexer.TokenKind, current int64, end int64, 
 }
 
 func (g *llvmGenerator) checkStaticAssertDecl(decl *ast.StaticAssertDecl) error {
+	if decl.Cond == nil {
+		return fmt.Errorf("static error should not reach LLVM lowering")
+	}
 	state := &functionState{g: g}
 	return state.emitStaticAssert(&ast.StaticAssertStmt{
 		Position: decl.Position,

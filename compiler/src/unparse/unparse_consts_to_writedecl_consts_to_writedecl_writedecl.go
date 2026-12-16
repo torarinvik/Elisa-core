@@ -430,7 +430,9 @@ func (f *formatter) writeDecl(level int, decl ast.Decl) {
 			}
 		}
 	case *ast.StaticAssertDecl:
-		if n.Message != nil {
+		if n.Cond == nil {
+			f.writePrefixedMultiline(level, "", "static error("+formatExpr(n.Message)+")")
+		} else if n.Message != nil {
 			f.writePrefixedMultiline(level, "", "static assert "+formatExpr(n.Cond)+", "+formatExpr(n.Message))
 		} else {
 			f.writePrefixedMultiline(level, "", "static assert "+formatExpr(n.Cond))

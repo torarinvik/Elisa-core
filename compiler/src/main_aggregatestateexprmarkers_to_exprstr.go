@@ -158,6 +158,10 @@ func printDecl(w io.Writer, d ast.Decl, level int) {
 			printDecl(w, then, level+1)
 		}
 	case *ast.StaticAssertDecl:
+		if n.Cond == nil {
+			fmt.Fprintf(w, "%sstatic error(%s)\n", prefix, exprStr(n.Message))
+			break
+		}
 		fmt.Fprintf(w, "%sstatic assert %s\n", prefix, exprStr(n.Cond))
 	case *ast.StaticAssertBlockDecl:
 		fmt.Fprintf(w, "%sstatic assert:\n", prefix)

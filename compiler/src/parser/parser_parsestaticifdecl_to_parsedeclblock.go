@@ -17,6 +17,13 @@ func (p *Parser) parseStaticDecl() ast.Decl {
 		p.expectNewline()
 		return &ast.StaticGenerateDecl{Position: pos, Body: p.parseStaticGenerateBlock()}
 	}
+	if p.match(lexer.TOKEN_ERROR) {
+		p.expect(lexer.TOKEN_LPAREN)
+		msg := p.parseExpr()
+		p.expect(lexer.TOKEN_RPAREN)
+		p.expectNewline()
+		return &ast.StaticAssertDecl{Position: pos, Message: msg}
+	}
 	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "assert" {
 		p.advance()
 		if p.match(lexer.TOKEN_COLON) {

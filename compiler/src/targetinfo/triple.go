@@ -105,3 +105,21 @@ func FeatureFromTriple(targetTriple string, feature string) bool {
 	triple := strings.ToLower(strings.TrimSpace(targetTriple))
 	return strings.Contains(triple, "+"+feature) || strings.Contains(triple, "-"+feature) || strings.Contains(triple, feature)
 }
+
+// IsBigEndian uses the architecture component before normalization so aarch64_be
+// and aarch64 remain distinct. Match Stage1's static target predicates.
+func IsBigEndian(triple string) bool {
+	arch, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(triple)), "-")
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	switch {
+	case strings.HasPrefix(arch, "mips"):
+		return !strings.Contains(arch, "el")
+	case strings.HasPrefix(arch, "powerpc"), strings.HasPrefix(arch, "ppc"):
+		return !strings.Contains(arch, "le")
+	case strings.HasPrefix(arch, "sparc"):
+		return !strings.HasPrefix(arch, "sparcel")
+	}
+	return arch == "aarch64_be" || arch == "arm64_be" || strings.HasPrefix(arch, "armeb") || arch == "s390x" || arch == "bpfeb"
+}
