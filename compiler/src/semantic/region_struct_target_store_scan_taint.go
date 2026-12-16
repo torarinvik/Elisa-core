@@ -99,7 +99,7 @@ func (a *Analyzer) storeScanCallWritePlan(decl *ast.FuncDecl, call *ast.CallExpr
 		a.storeScanCallWriteCache[call] = plan
 	}()
 	args := returnBorrowCallArgs(call)
-	if len(args) < 2 {
+	if len(args) < 2 || a.storeScanIsDictRead(decl, call) {
 		return plan
 	}
 	if field, isMethod := call.Func.(*ast.FieldExpr); isMethod && field != nil && len(args) == len(call.Args) {

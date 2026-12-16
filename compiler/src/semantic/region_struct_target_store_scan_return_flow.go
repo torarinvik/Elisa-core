@@ -377,6 +377,9 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 			case *ast.CallExpr:
 				// A method call on a local receiver may store its arguments into it. A receiver
 				// that names no value (an enum constructor `Expr.Field(..)`) is not a receiver.
+				if a.storeScanIsDictRead(decl, n) {
+					continue
+				}
 				if field, ok := n.Func.(*ast.FieldExpr); ok && field != nil {
 					if root := rootIdentExpr(field.Object); root != nil && !params[root.Name] && a.storeScanReceiverIsValue(root.Name, locals) {
 						// A builtin darray `extend(xs)` copies xs's elements: the receiver then

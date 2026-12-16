@@ -98,3 +98,41 @@ func TestStoreScanCycleKeepsFactsOfViewsApartFromFinishedBodies(t *testing.T) {
 		}
 	}
 }
+
+// search scans relay before it finds its own store, so relay rests on the assumption that entry,
+// the first frame, stores nothing. Scanned again, search meets its own store first and reads
+// nothing of entry, which then closes after one pass without having confirmed the assumption.
+// Keeping relay's answer for good accepted every later call of relay although names escape.
+func TestStoreScanCycleDropsAnswersThatRestOnARefutedAssumption(t *testing.T) {
+	const source = `struct Table:
+    lists: mutable darray[darray[sview]] = []
+
+def entry(table: mutable Table&, names: darray[sview], n: i64) -> void:
+    can Memory.Allocate, Abort.Panic:
+        search(table, names, n)
+
+def search(table: mutable Table&, names: darray[sview], n: i64) -> void:
+    can Memory.Allocate, Abort.Panic:
+        if n > 1:
+            search(table, names, n - 1)
+        if n > 0:
+            relay(table, names, n - 1)
+        table.lists.push(names)
+
+def relay(table: mutable Table&, names: darray[sview], n: i64) -> void:
+    can Memory.Allocate, Abort.Panic:
+        entry(table, names, n)
+`
+	members := []string{"entry", "search", "relay"}
+	for _, first := range members {
+		result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "store_scan_refuted_assumption.elisa", source, AnalyzeOptions{})
+		a := result.analyzer
+		a.currentScope = a.globalScope
+		a.storeScanCache = nil
+		for _, member := range append([]string{first}, members...) {
+			if got := a.calleeStoreModeInto(storeScanFindFunc(t, result, member), 1, 0); got != storeHeader {
+				t.Errorf("after %s first: %s stores names with mode %d, want %d", first, member, got, storeHeader)
+			}
+		}
+	}
+}

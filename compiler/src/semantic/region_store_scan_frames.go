@@ -135,6 +135,12 @@ func (a *Analyzer) storeScanSolveFrame(key storeScanKey, scan func() storeMode) 
 		a.storeScanBounds[key] = mode
 	}
 	frame := a.storeScanFrames[depth]
+	// The last pass may find more than the bound without reading it: a body it calls read the
+	// bound in a pass of its own that was then repeated. The results resting on this frame
+	// assumed the refuted bound, so they are dropped and found anew when asked for.
+	if mode != a.storeScanBounds[key] {
+		frame.resting = nil
+	}
 	above := frame.deps.below(depth)
 	a.storeScanFrames = a.storeScanFrames[:depth]
 	delete(a.storeScanFrameAt, key)

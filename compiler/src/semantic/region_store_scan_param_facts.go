@@ -92,6 +92,9 @@ func (a *Analyzer) computeStoreScanParamFacts(key storeScanParamKey) storeScanPa
 		if a.storeScanIsEnumConstructor(decl, call) {
 			continue // `Enum.Variant(..)` builds a fresh value; it writes none of its payloads
 		}
+		if a.storeScanIsDictRead(decl, call) {
+			continue
+		}
 		args := returnBorrowCallArgs(call)
 		if field, isMethod := call.Func.(*ast.FieldExpr); isMethod && field != nil && len(args) == len(call.Args) {
 			if (idx.mentions(field.Object, alias) || throughHolder(field.Object, 1)) && !storeScanReadOnlyMethods[field.Field] {

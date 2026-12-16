@@ -375,7 +375,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			}
 			mode = a.storeScanRaise(decl, 167, n, mode, valueMode(n.Value))
 		case *ast.CallExpr:
-			if n == nil {
+			if n == nil || a.storeScanIsDictRead(decl, n) {
 				return
 			}
 			args := returnBorrowCallArgs(n)

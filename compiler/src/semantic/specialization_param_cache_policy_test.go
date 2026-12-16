@@ -17,7 +17,7 @@ import (
 func TestSpecializationParamCacheSourcePolicy(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	directory := filepath.Dir(filename)
-	golden := map[string]string{"region_store_scan_param_writes.go|storeScanParamLocalFacts": "16fc7cd91e8c4b043f8ef27107eae112aa33bed67c60b396781139a2860bc8d3", "region_store_scan_param_facts.go|computeStoreScanParamFacts": "db8260d9f37a6d27c4a536912261bac58674e503d13dbac9d7e26a70230829c1", "region_store_scan_param_writes.go|storeScanParamReaches": "13b1eb108bb25d8317c5604afa5dcbe132fb46de1b07564147748fa91e90b952"}
+	golden := map[string]string{"region_store_scan_param_writes.go|storeScanParamLocalFacts": "16fc7cd91e8c4b043f8ef27107eae112aa33bed67c60b396781139a2860bc8d3", "region_store_scan_param_facts.go|computeStoreScanParamFacts": "1a874fd9c3c234d50462e55ae44b8e816bfee047f95659df3eb64f1cb27814df", "region_store_scan_param_writes.go|storeScanParamReaches": "13b1eb108bb25d8317c5604afa5dcbe132fb46de1b07564147748fa91e90b952"}
 	allowedCalls := map[string]bool{"storeScanParamLocalFacts": true, "storeScanParamReaches": true, "lookupStoreScanParamWriteCache": true, "setStoreScanParamWriteCache": true, "storeScanParamWriterExplanation": true}
 	entries, err := os.ReadDir(directory)
 	if err != nil {
