@@ -1,8 +1,11 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,4 +45,54 @@ func TestStandardLibraryIncludeExpandsInSource(t *testing.T) {
 	if strings.Contains(string(source), "include \"std:") {
 		t.Fatal("std: include was left unexpanded")
 	}
+}
+
+func TestStandardLibraryPageDigests(t *testing.T) {
+	var program strings.Builder
+	program.WriteString(`include "std:sha256.elisa"
+
+def matches(message: view[u8], expected: u8[32]) -> bool can[Abort.Panic]:
+    assert message.len.u64() <= 0x1fffffffffffffff
+    actual = Sha256::digest(message)
+    all index, byte in actual[0:32].enumerate() where byte == expected[index]
+
+def main() -> i64 can[Abort.Panic]:
+    input: u8[129] =
+        for index in 0..<129 |bytes: mutable u8[129] = []| -> bytes:
+            bytes[index] <- index.u8()
+`)
+	var input [129]byte
+	for i := range input {
+		input[i] = byte(i)
+	}
+	for _, length := range []int{0, 1, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129} {
+		digest := sha256.Sum256(input[:length])
+		expected := strings.ReplaceAll(fmt.Sprint(digest), " ", ", ")
+		fmt.Fprintf(&program, "    return %d if not matches(input[0:%d], %s)\n", length+1, length, expected)
+	}
+	program.WriteString("    0\n")
+	expectRunsAtO0AndO2(t, program.String())
+}
+
+func TestStandardLibraryExclusivePublication(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires POSIX file descriptors")
+	}
+	// Both optimization levels run against the same directory.
+	expectRunsAtO0AndO2(t, fmt.Sprintf(`include "std:posix_file.elisa"
+
+def main() -> i64 can[Blocking.IO, Memory.Allocate, Memory.Release, Abort.Panic, Unsafe.PointerCast]:
+    destination: cstr = %q
+    name: mutable darray[u8] = PosixFile::temporary_name(destination)
+    stream: mutable heap void& = get PosixFile::create_temporary(name[:]) else return 1
+    defer block:
+        _ = fclose(stream)
+        _ = unlink(&name[0])
+    return 2 if not PosixFile::lock_exclusive(stream)
+    return 3 if not PosixFile::synchronize(stream)
+    return 4 if not PosixFile::link_exclusive((&name[0]).cast[cstr], destination)
+    return 5 if PosixFile::link_exclusive((&name[0]).cast[cstr], destination)
+    return 6 if not PosixFile::synchronize_parent(destination)
+    unlink(destination.cast[u8&]).i64()
+`, filepath.Join(t.TempDir(), "published")))
 }
