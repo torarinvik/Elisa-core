@@ -265,6 +265,18 @@ func (a *Analyzer) structLocalRegionIsLive(region string) bool {
 	return !state.Destroyed
 }
 
+// taintGrownArgument notes that a callee taking ARG by the mutable reference PARAM may grow what
+// the local behind ARG holds in REGION, as a push written at the call would.
+func (a *Analyzer) taintGrownArgument(arg ast.Expr, param *RefType, region string) {
+	root := rootIdentExpr(stripAddrAndParens(arg))
+	if !param.Mutable || root == nil || a.currentScope == nil {
+		return
+	}
+	if sym, ok := a.currentScope.Lookup(root.Name); ok && sym != nil {
+		a.taintNamedStructInterior(sym, region)
+	}
+}
+
 // attachStructLocalArgRegion stamps the recorded struct-local region onto a region-less struct-ref
 // argument type so the call's region-param binding (collectRegionBinding via the RefType arm) can
 // thread it into the callee. Returns argType unchanged unless the parameter is a region-param
@@ -294,6 +306,7 @@ func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType T
 			}
 			{
 				if region != "" && a.structLocalRegionIsLive(region) {
+					a.taintGrownArgument(place, pr, region)
 					switch at := argType.(type) {
 					case *RefType:
 						if stamped, applied := stampContainerRegion(at.Elem, region); applied {
@@ -341,12 +354,7 @@ func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType T
 	if !a.structLocalRegionIsLive(region) {
 		return arg, argType
 	}
-	// The callee grows the local's fields there, as a push written here would.
-	if root := rootIdentExpr(stripAddrAndParens(arg)); pr.Mutable && root != nil && a.currentScope != nil {
-		if sym, ok := a.currentScope.Lookup(root.Name); ok && sym != nil {
-			a.taintStructInterior(sym, region)
-		}
-	}
+	a.taintGrownArgument(arg, pr, region)
 	// The argument is a struct VALUE (auto-ref'd at the call) or already a region-less struct ref.
 	// Produce a `Struct& @region` whose RefType carries the threadable region.
 	switch at := argType.(type) {

@@ -472,6 +472,7 @@ func (a *Analyzer) analyzeBuiltinDictRegionMutationCall(expr *ast.CallExpr) (Typ
 		return invalidType, true
 	}
 	a.checkContainerGrowthStoreEscape(fieldExpr.Object, "dict "+method)
+	a.recordGrownFieldInteriorTaint(fieldExpr.Object)
 	// Frictionless growth is allowed when the dict's region is available (`@r` typed region)
 	// OR there is an ambient `in <arena>:` / region scope to allocate from. The latter is the
 	// plain `dict = zeroed` inside a region scope — the direct parallel to darray push, which

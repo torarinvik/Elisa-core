@@ -301,6 +301,9 @@ func (a *Analyzer) recordStructInteriorRegionTaint(target, value ast.Expr, value
 	if _, isField := stripParenExpr(target).(*ast.FieldExpr); isField {
 		// Field store into an aggregate: taint the root with the value's region.
 		region := a.valueStoreRegion(value, valueType)
+		if region == "" && allocatesFreshContainer(value) {
+			a.taintNamedStructInterior(sym, a.activeContainerRegionName())
+		}
 		if region == "" {
 			return
 		}
@@ -496,6 +499,18 @@ func (a *Analyzer) recordGrownFieldInteriorTaint(receiverExpr ast.Expr) {
 	a.taintStructInterior(sym, a.activeContainerRegionName())
 }
 
+// allocatesFreshContainer reports a container written out in place with storage of its own. An
+// empty literal has none.
+func allocatesFreshContainer(value ast.Expr) bool {
+	switch literal := stripParenExpr(value).(type) {
+	case *ast.ListLitExpr:
+		return len(literal.Elems) > 0
+	case *ast.ListComprehensionExpr:
+		return true
+	}
+	return false
+}
+
 // taintStructInterior notes that storage reachable from the local SYM was grown in REGION.
 func (a *Analyzer) taintStructInterior(sym *Symbol, region string) {
 	if a.currentStructInteriorRegionTaint == nil {
@@ -503,6 +518,14 @@ func (a *Analyzer) taintStructInterior(sym *Symbol, region string) {
 	}
 	if _, tracked := a.regionLifetimeOrdinal(region); tracked {
 		a.currentStructInteriorRegionTaint[sym] = a.innerRegion(a.currentStructInteriorRegionTaint[sym], region)
+	}
+}
+
+// taintNamedStructInterior is taintStructInterior for a region written in the source. Storage in
+// the inferred region of a function that returns it belongs to the caller.
+func (a *Analyzer) taintNamedStructInterior(sym *Symbol, region string) {
+	if !a.isCompilerGeneratedAutoRegion(region) {
+		a.taintStructInterior(sym, region)
 	}
 }
 

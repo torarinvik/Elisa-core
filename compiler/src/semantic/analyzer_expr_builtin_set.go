@@ -156,6 +156,7 @@ func (a *Analyzer) analyzeBuiltinSetRegionMutationCall(expr *ast.CallExpr) (Type
 		return invalidType, true
 	}
 	a.checkContainerGrowthStoreEscape(fieldExpr.Object, "set "+method)
+	a.recordGrownFieldInteriorTaint(fieldExpr.Object)
 	if !a.regionAvailableForContainer(setType) && a.currentAllocExpr == nil {
 		return nil, false
 	}
