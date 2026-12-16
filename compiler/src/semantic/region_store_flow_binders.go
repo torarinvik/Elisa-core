@@ -247,7 +247,7 @@ func (u *nameUnion) unionAll(names []string) {
 // "never stores r into out" although `ea` does, letting a local reference escape.
 func (a *Analyzer) storeFlowSummaryFor(decl *ast.FuncDecl) *storeFlowSummary {
 	a.observeSpecializationInputRead(decl, "store-flow-summary-query-unresolved-provenance")
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if !storeFlowSummarizable(decl) {
 		return nil
 	}
@@ -416,7 +416,7 @@ func (a *Analyzer) invalidateStoreFlowSummariesFrom(changed []*ast.FuncDecl) {
 	dirty := map[*ast.FuncDecl]bool{}
 	work := make([]*ast.FuncDecl, 0, len(changed))
 	for _, fn := range changed {
-		fn = a.readDecl(fn)
+		fn = a.storeScanDecl(fn)
 		if !dirty[fn] {
 			dirty[fn] = true
 			work = append(work, fn)

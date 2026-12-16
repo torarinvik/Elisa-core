@@ -17,7 +17,7 @@ import (
 func TestSpecializationBoundCacheSourcePolicy(t *testing.T) {
 	_, filename, _, _ := runtime.Caller(0)
 	directory := filepath.Dir(filename)
-	golden := map[string]string{"region_struct_target_store_scan.go|storeScanBoundNames": "684bef7c777d713094485eb7198ef3168883c473e83ea6b9a8dee90e777bd7fc", "region_struct_target_store_scan.go|storeScanParamFieldChainType": "fa52511c07e7ccdded4b011b2d8e6e0593fb5f58aaaca5687d5a22f9bb547d00", "region_store_scan_pattern_binder.go|storeScanSubjectDeclType": "24dae7d6e50b15a8fc842fe2c3449b2729d791f402dd14db36c19ee9543819e6"}
+	golden := map[string]string{"region_struct_target_store_scan.go|storeScanBoundNames": "3086710ff316057f11c4414951a2758616df896eedcd45d62124261f21682ca6", "region_struct_target_store_scan.go|storeScanParamFieldChainType": "8995fba3346ae4364c884ceb361e2eea9cae4c5f45bca3bf085093a07c9f1117", "region_store_scan_pattern_binder.go|storeScanSubjectDeclType": "f23265afd8903e786643f507adbae40b7c1ceb7b21a864e7f2c6bc9abb77d471"}
 	allowedCalls := map[string]bool{"storeScanBoundNames": true, "storeScanParamFieldChainType": true, "storeScanSubjectDeclType": true}
 	entries, err := os.ReadDir(directory)
 	if err != nil {

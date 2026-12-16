@@ -93,6 +93,7 @@ type bodySchedule struct {
 	exported   []map[int]reflect.Value // per unit: map path index -> map of decl entries
 	funcs      [][]*ast.FuncDecl       // function declarations per unit
 	cyclic     map[*ast.FuncDecl]bool  // declarations that need recursive summary seeding
+	scanCycles map[*ast.FuncDecl]int   // storeScanCycleNumbers of the plan
 	took       []time.Duration
 	nodes      [][][]nodeFact // per unit, then per node-keyed map
 	stmts      [][]ast.Stmt
@@ -181,6 +182,7 @@ func planBodySchedule(bodies []scopedDecl, workers int) *bodySchedule {
 		deps: unitDeps, done: make([]chan struct{}, len(units)),
 		exported: make([]map[int]reflect.Value, len(units)), funcs: make([][]*ast.FuncDecl, len(units)), took: make([]time.Duration, len(units)), nodes: make([][][]nodeFact, len(units)), stmts: make([][]ast.Stmt, len(units))}
 	s.cyclic = g.cyclicFunctions()
+	s.scanCycles = storeScanCycleNumbers(g, bodies, components)
 	s.sccOf = sccOf
 	s.sccUnits = sccUnits
 	s.sccLeft = map[int]int{}

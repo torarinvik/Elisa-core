@@ -149,6 +149,9 @@ func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	case "storeScanBoundCache":
 		dst.storeScanBoundCache = maps.Clone(src.storeScanBoundCache)
 		return true
+	case "storeScanBounds":
+		dst.storeScanBounds = maps.Clone(src.storeScanBounds)
+		return true
 	case "storeScanCache":
 		dst.storeScanCache = maps.Clone(src.storeScanCache)
 		return true

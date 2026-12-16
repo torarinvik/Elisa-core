@@ -7,7 +7,7 @@ import (
 )
 
 func (a *Analyzer) computeStoreScanParamFacts(key storeScanParamKey) storeScanParamFacts {
-	decl, index, mode := a.readDecl(key.decl), key.index, key.mode
+	decl, index, mode := a.storeScanDecl(key.decl), key.index, key.mode
 	share := mode >= storeScanModeShareFrom
 	from := mode - storeScanModeShareFrom
 	if decl == nil || index < 0 || index >= len(decl.Params) || len(decl.Body) == 0 {
@@ -321,8 +321,8 @@ func storeScanNameIsRefParam(decl *ast.FuncDecl, name string, idx *storeScanDecl
 // value, converted to the container's element type) may share indirect storage. A `darray[u8]`
 // receiver stores bytes whatever expression produced them.
 func (a *Analyzer) storeScanContainerElemsMayShare(decl *ast.FuncDecl, receiver ast.Expr) bool {
-	decl = a.readDecl(decl)
-	t, ok := a.storeScanStaticType(decl, storeScanUnwrap(receiver))
+	decl = a.storeScanDecl(decl)
+	t, ok := a.storeScanExprType(decl, storeScanUnwrap(receiver))
 	if !ok || t == nil || a.containsTypeParamCached(t) {
 		// Declared annotations: every declaration of the name (parameter or local, no other
 		// binder) a builtin container of non-sharing elements.
@@ -365,7 +365,7 @@ func (a *Analyzer) storeScanContainerElemsMayShare(decl *ast.FuncDecl, receiver 
 // storeScanAssignMayStoreShared: the stored value may share indirect storage. An element store
 // (`xs[i] <- v`) stores v as the container's element type, which may share none.
 func (a *Analyzer) storeScanAssignMayStoreShared(decl *ast.FuncDecl, assign *ast.AssignStmt) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if index, isIndex := stripParenExpr(assign.Target).(*ast.IndexExpr); isIndex && index != nil && !a.storeScanContainerElemsMayShare(decl, index.Object) {
 		return false
 	}

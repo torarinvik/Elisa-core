@@ -176,7 +176,7 @@ func (a *Analyzer) storeFlowGlobalPlace(expr ast.Expr) *Symbol {
 // contain Elisa region storage. A write to such a field/index may mutate its owning
 // aggregate, but it cannot store a borrow there.
 func (a *Analyzer) storeFlowPointerFreePlace(expr ast.Expr) bool {
-	typ := a.exprType(expr)
+	typ := a.storeFlowExprType(expr)
 	if typ == nil {
 		typ = a.storeFlowPlaceType(expr)
 	}

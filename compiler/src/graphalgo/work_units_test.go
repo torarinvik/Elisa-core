@@ -13,3 +13,14 @@ func TestWorkUnitsWaitsForEveryDependencyChunk(t *testing.T) {
 		t.Fatalf("unexpected schedule: units=%v unitOf=%v componentOf=%v components=%v deps=%v weights=%v", units, unitOf, componentOf, components, unitDeps, unitWeights)
 	}
 }
+
+func TestWorkUnitsMakesEveryChunkWaitForTheComponentsOutsideCallees(t *testing.T) {
+	// Bodies 0 and 1 call each other; only body 1 calls body 2.
+	deps := [][]int{{1}, {0, 2}, nil}
+	_, unitOf, _, _, unitDeps, _ := WorkUnits(deps, []int{1, 1, 1}, [][]int{{0, 1}, {2}}, 1)
+	for _, body := range []int{0, 1} {
+		if got := unitDeps[unitOf[body]]; !reflect.DeepEqual(got, []int{unitOf[2]}) {
+			t.Errorf("the chunk of body %d waits for units %v, want the unit of body 2", body, got)
+		}
+	}
+}

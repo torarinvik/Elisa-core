@@ -165,8 +165,8 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 		w.resolvedTypeNames = make(map[ast.TypeExpr]string)
 		w.parallel = &parallelWorkerState{
 			worker: i, snapshots: snapshots, frozen: frozen, at: at, slots: slots, smtFlights: smtFlights,
-			funcTypeMu: &sched.mu,
-			shadows:    map[*ast.FuncDecl]*ast.FuncDecl{}, original: map[*ast.FuncDecl]*ast.FuncDecl{},
+			funcTypeMu: &sched.mu, storeScanCycles: storeScanCycles{cycleOf: sched.scanCycles},
+			shadows: map[*ast.FuncDecl]*ast.FuncDecl{}, original: map[*ast.FuncDecl]*ast.FuncDecl{},
 			predicateMemoBases: parallelPredicateMemoBases{
 				affineHandles: a.affineHandleMemo, borrowedOwnerRefs: a.borrowedOwnerRefMemo,
 				regionRefs: a.regionRefsMemo, mutableBorrowCapabilities: a.mutableBorrowCapabilityMemo,
@@ -221,12 +221,14 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 				}
 				waited += time.Since(tw)
 				tu := time.Now()
+				w.enterStoreScanCycle(sched.funcs[u], sched.cycleMembers(u))
 				for _, d := range sched.units[u] {
 					from := len(w.diagnostics)
 					w.analyzeScopedDecl(bodies[d])
 					spans[d] = span{worker: i, from: from, to: len(w.diagnostics)}
 					n++
 				}
+				w.leaveStoreScanCycle()
 				sched.took[u] = time.Since(tu)
 				ranHere[u] = true
 				if el := time.Since(tu); el > 300*time.Millisecond && os.Getenv("ELISA_PARALLEL_GRAPH_REPORT") != "" {

@@ -159,7 +159,7 @@ func storeFlowBinderNode(typeName string) bool {
 // declared type (a parameter or local of bool/integer/float type) and that no pattern, loop,
 // lambda or other binder rebinds. Such a name can carry no region reference, so it links nothing.
 func (a *Analyzer) storeFlowScalarNames(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	idx := a.storeFlowBinderIndexFor(decl)
 	idx.classify()
 	scalars := maps.Clone(idx.scalarNames)
@@ -345,7 +345,7 @@ func storeFlowBinderNames(decl *ast.FuncDecl) map[string]bool {
 // storeFlowBinderIndexFor returns decl's binder index, built once per analyzer: the summaries
 // query it with several predicates, and each query used to re-walk the whole body.
 func (a *Analyzer) storeFlowBinderIndexFor(decl *ast.FuncDecl) *storeFlowBinderIndex {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if a.storeFlowBinderIndexes == nil {
 		a.storeFlowBinderIndexes = map[*ast.FuncDecl]*storeFlowBinderIndex{}
 	}
