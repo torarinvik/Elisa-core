@@ -64,6 +64,7 @@ All notable changes to this repository should be documented in this file.
 
 ### Fixed
 
+- On WebAssembly, plain and `extern` functions can be called through function values. Every other one was taken for a closure and stopped with `function signature mismatch`. See `docs/08-ffi-and-c-bindings.md`.
 - On x86, an `extern` C function used as a function value no longer crashes when the C compiler placed it at an odd address. See `docs/08-ffi-and-c-bindings.md`.
 - An array that one call builds and the next is handed directly now lives where that second call puts it: in what it returns (`return same(made())`) or in its caller's container (`keep(kept, clone(sent))`). It was freed on return before. A value kept in two containers is refused, as it can be built in only one region. Regression: `src/forwarded_storage_runtime_test.go`.
 - A call through a function value now passes and returns aggregates of 1 KiB or more through memory, as a direct call does. The callee read unrelated memory before. Regression: `src/large_function_value_calls_runtime_test.go`.

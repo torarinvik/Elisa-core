@@ -151,18 +151,6 @@ func (s *functionState) allocateLambdaStorage(layout llvm.TypeRef, name string, 
 	return llvm.BuildAlloca(builder, layout, cStringFree(name)), nil
 }
 
-func (s *functionState) tagLambdaClosurePointer(ptr llvm.ValueRef, name string) (llvm.ValueRef, error) {
-	usizeType := s.g.namedType("usize")
-	llvmSizeType, err := s.g.lowerType(usizeType)
-	if err != nil {
-		return nil, err
-	}
-	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
-	ptrInt := llvm.BuildPtrToInt(s.builder, ptr, llvmSizeType, cStringFree(name+".int"))
-	taggedInt := llvm.BuildOr(s.builder, ptrInt, llvm.ConstInt(llvmSizeType, 1, 0), cStringFree(name+".tagged"))
-	return llvm.BuildIntToPtr(s.builder, taggedInt, ptrType, cStringFree(name+".value")), nil
-}
-
 func (s *functionState) emitLambdaHelper(expr *ast.LambdaExpr, funcType *semantic.FuncType, captures []lambdaCaptureBinding, envType llvm.TypeRef, helperName string) (llvm.ValueRef, error) {
 	if expr == nil || funcType == nil {
 		return nil, fmt.Errorf("missing lambda expression metadata")
@@ -371,8 +359,7 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 	if err != nil {
 		return nil, err
 	}
-	usizeType := s.g.namedType("usize")
-	llvmSizeType, err := s.g.lowerType(usizeType)
+	integer, err := s.pointerSizedInteger()
 	if err != nil {
 		return nil, err
 	}
@@ -381,14 +368,8 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 		return nil, err
 	}
 	ptrType := llvm.PointerTypeInContext(s.g.context, 0)
-	tagMask := llvm.ConstInt(llvmSizeType, 1, 0)
-	zero := llvm.ConstInt(llvmSizeType, 0, 0)
-	allOnes := llvm.ConstAllOnes(llvmSizeType)
-	clearMask := llvm.ConstSub(allOnes, tagMask)
-
-	calleeInt := llvm.BuildPtrToInt(s.builder, calleeValue, llvmSizeType, cStringFree(callName+".callee.int"))
-	calleeTag := llvm.BuildAnd(s.builder, calleeInt, tagMask, cStringFree(callName+".callee.tag"))
-	isClosure := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntNE), calleeTag, zero, cStringFree(callName+".callee.is_closure"))
+	calleeInt := llvm.BuildPtrToInt(s.builder, calleeValue, integer, cStringFree(callName+".callee.int"))
+	isClosure := s.functionValueIsClosure(calleeInt, integer, callName)
 
 	rawBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".raw"))
 	closureBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree(callName+".closure"))
@@ -418,8 +399,7 @@ func (s *functionState) emitFunctionValueCall(calleeValue llvm.ValueRef, funcTyp
 	}
 
 	llvm.PositionBuilderAtEnd(s.builder, closureBB)
-	closureInt := llvm.BuildAnd(s.builder, calleeInt, clearMask, cStringFree(callName+".closure.int"))
-	closurePtr := llvm.BuildIntToPtr(s.builder, closureInt, ptrType, cStringFree(callName+".closure.ptr"))
+	closurePtr := s.markedClosureAddress(calleeInt, integer, callName)
 	codePtrPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 0, cStringFree(callName+".closure.code.ptr"))
 	envPtrPtr := llvm.BuildStructGEP2(s.builder, closureType, closurePtr, 1, cStringFree(callName+".closure.env.ptr"))
 	codePtr := llvm.BuildLoad2(s.builder, ptrType, codePtrPtr, cStringFree(callName+".closure.code"))
