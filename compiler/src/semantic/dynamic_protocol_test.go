@@ -482,18 +482,34 @@ def both(items: view[dyn Counter], others: view[dyn Counter]) -> void:
     pass
 def also(items: mutable view[dyn Counter], extra: mutable Count&) -> void:
     extra.value <- 0
+effect Advance:
+    def step() -> void
+handler static Selected(items: view[dyn Counter]) for Advance:
+    def step() -> void:
+        items[0].increment()
+def advance() -> void can[Advance]:
+    Advance.step()
 def test() -> void can Abort.Panic:
     left: mutable Count = Count{value: 1}
     right: mutable Count = Count{value: 2}
     items: mutable array[dyn Counter, 2] = [dyn Counter(&left), dyn Counter(&right)]
     `
-	for _, call := range []string{"run(items[:])", "both(items[:], items[:])", "also(items[:], &left)", "also(items[:], &right)"} {
+	for _, call := range []string{
+		"run(items[:])",
+		"selected = items[:]\n    run(selected)",
+		"can Advance with Selected(items[:]):\n        advance()",
+	} {
+		t.Run(call, func(t *testing.T) {
+			analyzeFunctionAnalysisTestSource(t, "registry.elisa", source+call+"\n")
+		})
+	}
+	for _, call := range []string{
+		"both(items[:], items[:])", "also(items[:], &left)", "also(items[:], &right)",
+		"selected = items[:]\n    both(selected, items[:])",
+		"selected = items[:]\n    also(selected, &left)",
+	} {
 		t.Run(call, func(t *testing.T) {
 			program := source + call + "\n"
-			if call == "run(items[:])" {
-				analyzeFunctionAnalysisTestSource(t, "registry.elisa", program)
-				return
-			}
 			result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "registry.elisa", program)
 			if !strings.Contains(allDiagnostics(result), "mutable alias requires") {
 				t.Fatalf("expected alias rejection: %v", allDiagnostics(result))

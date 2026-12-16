@@ -350,6 +350,7 @@ func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []T
 		limit = len(paramTypes)
 	}
 	for i := 0; i < limit; i++ {
+		borrow := args[i]
 		mode, ok := refAliasAccessMode(paramTypes[i])
 		var roots []string
 		if ok {
@@ -365,7 +366,8 @@ func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []T
 				a.recordUnsafeAliasExpr(call)
 				return
 			}
-			roots = a.viewArgAliasRoots(args[i])
+			borrow = a.viewArgumentSource(args[i])
+			roots = a.viewArgAliasRoots(borrow)
 			mode = viewMode
 			if len(roots) == 0 {
 				continue
@@ -378,12 +380,12 @@ func (a *Analyzer) validateCallArgAliasAccess(call *ast.CallExpr, paramTypes []T
 		for _, root := range roots {
 			// Exact-root live state, discounting the arg's own outstanding binding so
 			// `&x` doesn't self-conflict with x's own borrow.
-			if existingLive := a.liveAliasAccessStateForArg(root, args[i]); !implicit && aliasAccessConflicts(existingLive, mode) {
+			if existingLive := a.liveAliasAccessStateForArg(root, borrow); !implicit && aliasAccessConflicts(existingLive, mode) {
 				conflict = true
 				break
 			}
 			// Overlapping (whole-object vs field) live borrows on a DIFFERENT root.
-			if !implicit && a.overlappingAliasConflict(root, mode, args[i]) {
+			if !implicit && a.overlappingAliasConflict(root, mode, borrow) {
 				conflict = true
 				break
 			}
