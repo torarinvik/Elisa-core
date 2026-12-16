@@ -59,16 +59,9 @@ func (a *Analyzer) analyzeEnumMatchStmt(stmt *ast.MatchStmt, valueType Type, enu
 			a.analyzeMatchArmGuard(arm.Guard, scope)
 			a.recordEnumMatchArmFacts(stmt.Value, arm, priorPatterns, scope)
 			a.bindPackedVariantViewAliasForBody(arm.Pattern, enumType, stmt.Value, arm.Body, scope)
-			if variantPattern, ok := arm.Pattern.(*ast.MatchVariantPattern); ok {
-				a.refineAffineEnumVariant(stmt.Value, enumType, variantPattern)
-			}
-			// A payload binder is an ownership alias of the matched enum's affine
-			// field. Resolve it only after installing the packed-variant view so the
-			// source projection (for example, `job.thread`) uses the refined payload
-			// type rather than the enum's common-field table.
-			a.recordAffineMatchPatternBindings(arm.Pattern, enumType, stmt.Value, scope)
+			a.takeApartMatchedOwner(arm.Pattern, enumType, stmt.Value, priorPatterns, scope)
 		})
-		a.consumeAffineScrutinee(stmt.Value, armSnapshot.Affine, "match over affine enum")
+		a.consumeAffineScrutinee(stmt.Value, arm.Body, armSnapshot.Affine, "match over affine enum")
 		if !blockDefinitelyExits(arm.Body) {
 			fallthroughPatterns = append(fallthroughPatterns, arm.Pattern)
 			if arm.Guard != nil {

@@ -118,8 +118,8 @@ func (a *Analyzer) protocolLiveLeafPaths(t Type, prefix string, seen map[string]
 		}
 		for _, variant := range tt.Variants {
 			for i, payloadType := range variant.Payload {
-				label := variant.PayloadLabel(i)
-				if label == "" || !a.protocolFieldContainsCarrier(payloadType, seen) {
+				label := variant.OwnedPayloadName(i)
+				if !a.protocolFieldContainsCarrier(payloadType, seen) {
 					continue
 				}
 				for childPath, liveType := range a.protocolLiveLeafPaths(payloadType, label, mapsCloneBool(seen)) {
@@ -210,7 +210,7 @@ func (a *Analyzer) reportUnconsumedProtocolValues() {
 // reportUnconsumedProtocolValuesOnExit is the check at an early function exit
 // (`return`, a propagating `try`): every live must-consume value leaks there.
 func (a *Analyzer) reportUnconsumedProtocolValuesOnExit() {
-	a.reportUnconsumedProtocolValuesWhere(func(*Symbol) bool { return true })
+	a.reportUnconsumedProtocolValuesWhere(func(affineValueKey) bool { return true })
 }
 
 // A nursery's parser-generated group is joined by the backend's scoped cleanup
@@ -241,7 +241,7 @@ func (a *Analyzer) nurseryGroupJoinedOnEarlyExit(sym *Symbol) bool {
 // the current affine state whose root satisfies leaving (every root when nil).
 // Each root is reported once per analysis: an early exit and the function end
 // can both see the same leak.
-func (a *Analyzer) reportUnconsumedProtocolValuesWhere(leaving func(*Symbol) bool) {
+func (a *Analyzer) reportUnconsumedProtocolValuesWhere(leaving func(affineValueKey) bool) {
 	if a.currentAffineValues == nil {
 		return
 	}
@@ -270,7 +270,7 @@ func (a *Analyzer) reportUnconsumedProtocolValuesWhere(leaving func(*Symbol) boo
 		// code on the exit path, so only the function-end check (leaving nil)
 		// applies to them. A `lock m as g:` guard is likewise released by the
 		// lock block on every exit from it.
-		if leaving != nil && (key.Root.Kind == SymbolRegion || !leaving(key.Root)) {
+		if leaving != nil && (key.Root.Kind == SymbolRegion || !leaving(key)) {
 			continue
 		}
 		if _, lockGuard := key.Root.Node.(*ast.LockStmt); leaving != nil && lockGuard {
