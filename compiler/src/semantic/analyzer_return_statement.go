@@ -48,9 +48,15 @@ func (a *Analyzer) analyzeReturnStatement(n *ast.ReturnStmt, knownValueType Type
 	a.checkReturnBorrowEscapesLocal(n.Value, valueType)
 	a.checkGlobalStorageReturnEscape(n.Value)
 	// docs/128: `-> T @source` is a store into the program-lived region.
+	reportedBefore := len(a.diagnostics)
 	a.checkProgramRegionSlotStore(n.Value, a.currentReturn, valueType)
+	// The store check names the region the value should live in; the checks below would only
+	// repeat that the value leaves a local region.
+	refusedStore := len(a.diagnostics) != reportedBefore
 	if !a.checkTupleReturnRegionEscapes(n.Value, valueType, a.currentReturn) {
-		a.checkReturnRegionContainerEscape(n.Value, valueType)
+		if !refusedStore {
+			a.checkReturnRegionContainerEscape(n.Value, valueType)
+		}
 		a.checkRegionAggregateReturnEscape(n.Value, valueType)
 		a.checkRegionParamReturnEscape(n.Value, valueType)
 	}
@@ -83,7 +89,7 @@ func (a *Analyzer) analyzeReturnStatement(n *ast.ReturnStmt, knownValueType Type
 			// scratch:`) is never region-polymorphic and always errors.
 			regionPoly := a.currentFuncType != nil && a.currentFuncType.RegionPolymorphic
 			prepassPoly := regionPoly
-			if a.isCompilerGeneratedAutoRegion(region.Name) && a.currentFuncType != nil {
+			if !refusedStore && a.isCompilerGeneratedAutoRegion(region.Name) && a.currentFuncType != nil {
 				// Belt-and-suspenders: the pre-pass already set this from a syntactic scan, but
 				// keep the flow-based confirmation so the classification never under-reports.
 				a.currentFuncType.RegionPolymorphic = true
@@ -138,7 +144,7 @@ func (a *Analyzer) analyzeReturnStatement(n *ast.ReturnStmt, knownValueType Type
 			// function is not using inferred __auto_* region polymorphism. `new[r]`
 			// returns are safe here because the caller supplies the arena; named
 			// block-local regions still fail closed above.
-			if (!regionPoly && !a.lookupRegionParam(region.Name)) || escapesLocalRegionBlock {
+			if !refusedStore && (!regionPoly && !a.lookupRegionParam(region.Name) || escapesLocalRegionBlock) {
 				if _, isRef := valueType.(*RefType); isRef {
 					a.errorf(n.Pos(), localRegionEscapeMessage("reference", region.Name))
 				} else {

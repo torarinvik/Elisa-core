@@ -269,11 +269,20 @@ func (a *Analyzer) checkNestedRegionStoreEscape(targetExpr, valueExpr ast.Expr, 
 // scope is known before its binding becomes visible to name lookup. Assignment
 // sites pass nil and resolve their existing target binding normally.
 func (a *Analyzer) checkNestedRegionStoreEscapeAtScope(targetExpr, valueExpr ast.Expr, targetType, valueType Type, declarationScope *Scope) {
+	a.checkNestedRegionStore(targetExpr, valueExpr, targetType, valueType, declarationScope, true)
+}
+
+// checkNestedRegionStore judges the views of unannotated parameters only when paramViews is set:
+// a choice typed in the program region accepts such a view from a branch.
+func (a *Analyzer) checkNestedRegionStore(targetExpr, valueExpr ast.Expr, targetType, valueType Type, declarationScope *Scope, paramViews bool) {
 	if a == nil || targetExpr == nil {
 		return
 	}
 	valueRegion := containerOrEntryRegion(valueType)
 	targetRegion := containerOrEntryRegion(targetType)
+	if a.isProgramRegion(targetRegion) && a.checkProgramRegionBranchStore(targetExpr, valueExpr, targetType, declarationScope, paramViews && valueRegion == "") {
+		return
+	}
 	if valueRegion == "" {
 		// Only skip the flow query when the type walk proves the value contains no
 		// references. Unknown wrappers, function values, pointers encoded as
@@ -286,7 +295,9 @@ func (a *Analyzer) checkNestedRegionStoreEscapeAtScope(targetExpr, valueExpr ast
 		// every concrete backing dependency at the store boundary; otherwise a call can
 		// erase the source region and place the view into a longer-lived binding.
 		if state, ok := a.regionRefStateForExpr(valueExpr); ok {
-			a.checkUnannotatedParamViewStore(targetExpr, targetRegion, state)
+			if paramViews {
+				a.checkUnannotatedParamViewStore(targetExpr, targetRegion, state)
+			}
 			regions := liveRegionDependencyNames(state)
 			sort.Strings(regions)
 			for _, valueRegion := range regions {

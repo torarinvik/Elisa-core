@@ -292,7 +292,7 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 		if mergedFunctionValues, ok := a.intersectFunctionValueFlows(leftSnapshot.FunctionValues, rightSnapshot.FunctionValues); ok {
 			a.currentFunctionValues = mergedFunctionValues
 		}
-		merged := MergeTypes(left, right)
+		merged := a.mergeBranchValueTypes(left, right)
 		if IsInvalidType(merged) {
 			// Literal-aware fallback, mirroring mergeMatchExprArmTypes: a bare
 			// string-LITERAL branch adapts to a string-view branch even without a

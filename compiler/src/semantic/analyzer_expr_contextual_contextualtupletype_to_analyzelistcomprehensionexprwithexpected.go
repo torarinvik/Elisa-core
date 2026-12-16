@@ -546,7 +546,7 @@ func (a *Analyzer) analyzeContextualTernaryExpr(expr *ast.TernaryExpr, expected 
 		a.recordAnalyzedExprType(expr, expected)
 		return expected
 	}
-	merged := MergeTypes(left, right)
+	merged := a.mergeBranchValueTypes(left, right)
 	if IsInvalidType(merged) {
 		a.errorf(expr.Pos(), "ternary branches are incompatible: %s and %s", left, right)
 	}

@@ -266,7 +266,7 @@ func (a *Analyzer) analyzeCatchExpr(expr *ast.CatchExpr) Type {
 			resultType = invalidType
 			return
 		}
-		merged := MergeTypes(resultType, armType)
+		merged := a.mergeBranchValueTypes(resultType, armType)
 		if IsInvalidType(merged) {
 			a.errorf(pos, "catch expression arms are incompatible: %s and %s", resultType, armType)
 			resultType = invalidType
