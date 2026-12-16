@@ -82,6 +82,9 @@ func (p *Parser) parseCatchArmBody(pos lexer.Pos) []ast.Stmt {
 	if p.match(lexer.TOKEN_NEWLINE) {
 		return p.parseBlock()
 	}
+	if p.peek() == lexer.TOKEN_PASS {
+		return []ast.Stmt{p.parsePass()}
+	}
 	value := p.parseExpr()
 	return []ast.Stmt{&ast.ExprStmt{Position: pos, Expr: value}}
 }

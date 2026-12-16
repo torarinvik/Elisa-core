@@ -312,3 +312,14 @@ func TestParseOwnerDeclarationSugar(t *testing.T) {
 		t.Fatalf("expected formatter to preserve builder owner sugar, got %q", formatted)
 	}
 }
+
+func TestCatchInlinePass(t *testing.T) {
+	_, errs := parseSourceFile(t, `def run() -> void:
+    catch operation():
+        value: pass
+        error fault: raise fault
+`)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+}
