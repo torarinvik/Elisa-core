@@ -292,7 +292,7 @@ static Value *nibblePopulationInput(Value *V, const DataLayout &DL, unsigned &Sh
   auto *GEP = Load ? dyn_cast<GEPOperator>(Load->getPointerOperand()) : nullptr;
   if (!GEP || !Load->isSimple() || !Load->getType()->isIntegerTy(32) ||
       (GEP->getNumIndices() != 1 && GEP->getNumIndices() != 2) ||
-      DL.getTypeAllocSize(GEP->getResultElementType()) != 4 ||
+      DL.getTypeAllocSize(GEP->getResultElementType()) != TypeSize::getFixed(4) ||
       DL.getTypeAllocSize(Load->getType()) != 4 ||
       DL.getIndexSizeInBits(GEP->getPointerAddressSpace()) < 7)
     return nullptr;

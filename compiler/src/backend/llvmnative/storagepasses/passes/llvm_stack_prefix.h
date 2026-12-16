@@ -32,7 +32,7 @@ static Value *stackIndex(Value *P,AllocaInst *A){
  auto *I64=Type::getInt64Ty(A->getContext());
  if(P==A)return ConstantInt::get(I64,0);
  auto *G=dyn_cast<GetElementPtrInst>(P);if(!G||G->getPointerOperand()!=A)return nullptr;
- if(G->getNumIndices()==1&&A->getModule()->getDataLayout().getTypeAllocSize(G->getSourceElementType())==8){Value *I=G->idx_begin()->get();return I->getType()==I64?I:nullptr;}
+ if(G->getNumIndices()==1&&A->getModule()->getDataLayout().getTypeAllocSize(G->getSourceElementType())==TypeSize::getFixed(8)){Value *I=G->idx_begin()->get();return I->getType()==I64?I:nullptr;}
  if(G->getNumIndices()==2&&G->getSourceElementType()==A->getAllocatedType()){
   auto I=G->idx_begin();auto *Z=dyn_cast<ConstantInt>(I->get());++I;
   if(Z&&Z->isZero()&&I->get()->getType()==I64)return I->get();

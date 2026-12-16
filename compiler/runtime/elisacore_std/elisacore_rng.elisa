@@ -172,19 +172,30 @@ def mt_genrand_uint32(rng: mutable MT19937&) -> u32:
         # Generate the next N words in one pass (the "twist").
         if rng.mti == MT_N + 1:
             mt_init_genrand(rng, 5489)
-        for kk in 0..<(MT_N - MT_M):
-            y0: u32 = (rng.mt[kk] & MT_UPPER_MASK) | (rng.mt[kk + 1] & MT_LOWER_MASK)
-            rng.mt[kk] <- rng.mt[kk + MT_M] ^ (y0 >> 1) ^ (MT_MATRIX_A if (y0 & 1) != 0 else 0.u32())
-        for kk2 in (MT_N - MT_M)..<(MT_N - 1):
-            y1: u32 = (rng.mt[kk2] & MT_UPPER_MASK) | (rng.mt[kk2 + 1] & MT_LOWER_MASK)
-            rng.mt[kk2] <- rng.mt[kk2 + MT_M - MT_N] ^ (y1 >> 1) ^ (MT_MATRIX_A if (y1 & 1) != 0 else 0.u32())
-        y2: u32 = (rng.mt[MT_N - 1] & MT_UPPER_MASK) | (rng.mt[0.usize()] & MT_LOWER_MASK)
-        rng.mt[MT_N - 1] <- rng.mt[MT_M - 1] ^ (y2 >> 1) ^ (MT_MATRIX_A if (y2 & 1) != 0 else 0.u32())
+        _ = mt_twist(rng.mt[:])
         rng.mti <- 0
 
-    y: mutable u32 = rng.mt[rng.mti]
+    y: u32 = rng.mt[rng.mti]
     rng.mti <- rng.mti + 1
 
+    return mt_temper(y)
+
+# Advance exactly one block of a borrowed MT19937 state in place.
+def mt_twist(words: mutable view[u32]) -> bool:
+    return false if words.len != MT_N
+    for kk in 0..<(MT_N - MT_M):
+        y0: u32 = (words[kk] & MT_UPPER_MASK) | (words[kk + 1] & MT_LOWER_MASK)
+        words[kk] <- words[kk + MT_M] ^ (y0 >> 1) ^ (MT_MATRIX_A if (y0 & 1) != 0 else 0.u32())
+    for kk2 in (MT_N - MT_M)..<(MT_N - 1):
+        y1: u32 = (words[kk2] & MT_UPPER_MASK) | (words[kk2 + 1] & MT_LOWER_MASK)
+        words[kk2] <- words[kk2 + MT_M - MT_N] ^ (y1 >> 1) ^ (MT_MATRIX_A if (y1 & 1) != 0 else 0.u32())
+    y2: u32 = (words[MT_N - 1] & MT_UPPER_MASK) | (words[0.usize()] & MT_LOWER_MASK)
+    words[MT_N - 1] <- words[MT_M - 1] ^ (y2 >> 1) ^ (MT_MATRIX_A if (y2 & 1) != 0 else 0.u32())
+    true
+
+@inline(always)
+def mt_temper(word: u32) -> u32:
+    y: mutable u32 = word
     # Tempering.
     y <- y ^ (y >> 11)
     y <- y ^ ((y << 7) & 0x9D2C5680)

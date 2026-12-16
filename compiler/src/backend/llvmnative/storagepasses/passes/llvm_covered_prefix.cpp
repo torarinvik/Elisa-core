@@ -70,7 +70,7 @@ static unsigned removeCoveredPrefixZeros(Module &M,FunctionAnalysisManager &FAM)
  for(User *U:A->users()){
   if(U==Init||U==Cover||isa<LifetimeIntrinsic>(U))continue;
   auto *G=dyn_cast<GetElementPtrInst>(U);
-  if(!G||G->getPointerOperand()!=A||G->getNumIndices()!=1||M.getDataLayout().getTypeAllocSize(G->getSourceElementType())!=8){Safe=false;break;}
+  if(!G||G->getPointerOperand()!=A||G->getNumIndices()!=1||M.getDataLayout().getTypeAllocSize(G->getSourceElementType())!=TypeSize::getFixed(8)){Safe=false;break;}
   Value *Index=G->idx_begin()->get();
   if(Index->getType()!=Count->getType()){Safe=false;break;}
   for(User *GU:G->users()){

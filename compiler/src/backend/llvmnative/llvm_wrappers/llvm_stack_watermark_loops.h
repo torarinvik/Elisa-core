@@ -50,10 +50,11 @@ static const SCEV *coveredStart(ScalarEvolution &Evolution, AllocaInst &Buffer,
       if (!Start) Start = Address->getStart();
       auto *Shift = dyn_cast<SCEVConstant>(Evolution.getMinusSCEV(Address->getStart(), Start));
       if (!Shift) continue;
-      int64_t Size = Store->getDataLayout().getTypeStoreSize(Store->getValueOperand()->getType());
-      Pieces.push_back({Shift->getAPInt().getSExtValue(), Size});
+      TypeSize Size = Store->getDataLayout().getTypeStoreSize(Store->getValueOperand()->getType());
+      if (Size.isScalable()) continue;
+      Pieces.push_back({Shift->getAPInt().getSExtValue(), int64_t(Size.getFixedValue())});
     }
-  if (!Start) return nullptr;
+  if (Pieces.empty()) return nullptr;
   llvm::sort(Pieces);
   // Pieces may begin below the first store seen: shift to the lowest.
   int64_t Low = Pieces.front().first, Reached = Low;
@@ -107,7 +108,9 @@ static Value *element(AllocaInst &Buffer, uint64_t ElementSize, Value *Pointer) 
   APInt Offset(Layout.getIndexTypeSizeInBits(Address->getType()), 0);
   if (Address->accumulateConstantOffset(Layout, Offset))
     return Offset.urem(ElementSize) == 0 ? ConstantInt::get(Index, Offset.udiv(ElementSize)) : nullptr;
-  uint64_t Stride = Layout.getTypeAllocSize(Address->getSourceElementType());
+  TypeSize Allocated = Layout.getTypeAllocSize(Address->getSourceElementType());
+  if (Allocated.isScalable()) return nullptr;
+  uint64_t Stride = Allocated.getFixedValue();
   if (Address->getNumIndices() == 1 && Stride == ElementSize) return Address->getOperand(1);
   // A byte offset `X << k` or `X * size` of element X, without wrapping.
   Value *Element = nullptr;

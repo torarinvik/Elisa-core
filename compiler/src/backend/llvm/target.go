@@ -52,7 +52,7 @@ static char *elisacoreRunOptimizationPipeline(
 	LLVMPassBuilderOptionsSetLoopVectorization(Options, 1);
 	LLVMPassBuilderOptionsSetSLPVectorization(Options, 1);
 	LLVMPassBuilderOptionsSetLoopUnrolling(Options, 1);
-	LLVMPassBuilderOptionsSetAAPipeline(Options, AAPipeline);
+	elisacoreSetAliasAnalyses(Options, Module, TargetMachine, AAPipeline);
 	if (InlinerThreshold > 0) LLVMPassBuilderOptionsSetInlinerThreshold(Options, InlinerThreshold);
 	const char *prefix = "function(mem2reg,div-rem-pairs),";
 	LLVMErrorRef Err = NULL;

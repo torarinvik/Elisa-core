@@ -96,6 +96,10 @@ namespace wrap_llvm_special_epilogue {
 namespace wrap_llvm_split_half_add {
 #include "llvm_wrappers/llvm_split_half_add.cpp"
 }  // namespace wrap_llvm_split_half_add
+namespace wrap_llvm_alias_analyses {
+#include "llvm_wrappers/llvm_alias_analyses.cpp"
+}  // namespace wrap_llvm_alias_analyses
+
 namespace wrap_llvm_masked_split_multiply {
 #include "llvm_wrappers/llvm_masked_split_multiply.cpp"
 }  // namespace wrap_llvm_masked_split_multiply
