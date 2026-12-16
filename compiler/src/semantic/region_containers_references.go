@@ -274,6 +274,11 @@ func (a *Analyzer) checkNestedRegionStoreEscapeAtScope(targetExpr, valueExpr ast
 	}
 	valueRegion := containerOrEntryRegion(valueType)
 	targetRegion := containerOrEntryRegion(targetType)
+	if valueRegion == "" && a.isProgramRegion(targetRegion) {
+		// A local aggregate that holds a call's result names no region in its type, but what it
+		// owns still lives where that call allocated.
+		valueRegion = a.ownedExtractionRegion(valueExpr)
+	}
 	if valueRegion == "" {
 		// Only skip the flow query when the type walk proves the value contains no
 		// references. Unknown wrappers, function values, pointers encoded as

@@ -99,16 +99,10 @@ func (a *Analyzer) resolveImplicitCallArgs(expr *ast.CallExpr, ft *FuncType, bin
 				}
 			}
 		}
-		// Destination-driven allocation: `place <- f(..)` with place in a caller-owned region
-		// param R allocates f's result directly in R (see destinationCall).
-		if name == regionPolymorphicImplicitParamName && a.destinationCall == expr && a.destinationRegion != "" {
-			destExpr := &ast.Ident{Position: expr.Position, Name: a.destinationRegion}
-			a.exprTypes[destExpr] = expectedType
-			resolved = append(resolved, destExpr)
-			if a.destinationAllocated == nil {
-				a.destinationAllocated = map[*ast.CallExpr]string{}
-			}
-			a.destinationAllocated[expr] = a.destinationRegion
+		// Destination-driven allocation: a call that yields the value of a place in a region the
+		// function does not own allocates its result directly there (see destinationCalls).
+		if name == regionPolymorphicImplicitParamName && a.allocatesInDestination(expr, ft) {
+			resolved = append(resolved, a.bindDestinationRegion(expr, expectedType))
 			continue
 		}
 		argExpr, ok := working[name]

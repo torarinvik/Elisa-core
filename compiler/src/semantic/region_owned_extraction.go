@@ -116,6 +116,7 @@ func (a *Analyzer) ownedStorageRootRegion(expr ast.Expr, seen map[ast.Expr]bool)
 		}
 		return a.innerRegion(own, a.ownedStorageRootRegion(n.Object, seen))
 	case *ast.CallExpr:
+		own = a.innerRegion(own, a.callerThreadedResultRegion(n))
 		if ident, isIdent := stripParenExpr(n.Func).(*ast.Ident); isIdent && ident != nil && len(n.Args) > 0 && isDictElementAccessHelper(ident.Name) {
 			// `d.get(k)` / `d.get_or_insert(k, v)` on a runtime-backed dict is rewritten to a call of the
 			// arena helper with the dict as its first argument. The result still points into the dict's

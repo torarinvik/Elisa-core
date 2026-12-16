@@ -246,10 +246,11 @@ type Analyzer struct {
 	storeScanFrameAt         map[storeScanKey]int
 	storeScanFrameSeq        uint64
 	storeScanProvisionalMemo map[storeScanKey]storeScanProvisional
-	// destinationCall / destinationRegion: while analyzing the value of `place <- f(..)` whose place
-	// lives in a caller-owned region param R, the region-polymorphic call f receives R (not the
-	// ambient region) as its hidden allocation region. destinationAllocated records the calls that
-	// did, so the escape check knows their result lives in R.
+	// destinationCalls / destinationRegion: while analyzing a value whose destination lives in a
+	// region R the function does not own (a caller's region param, a program region), the
+	// region-polymorphic calls that yield the value receive R (not the ambient region) as their
+	// hidden allocation region. destinationAllocated records the calls that did, so the escape
+	// check knows their result lives in R.
 	storeScanViewCache       map[*ast.FuncDecl]map[string]bool
 	mutableLocalsCache       map[*ast.FuncDecl]map[string]bool
 	storeScanScalarCache     map[*ast.FuncDecl]map[string]bool
@@ -277,7 +278,7 @@ type Analyzer struct {
 	storeScanParamFactsCache   map[storeScanParamKey]storeScanParamFacts
 	storeScanParamFactsOverlay *analyzerStoreScanParamFactsOverlay
 	storeScanCallWriteCache    map[*ast.CallExpr][]storeScanCallWrite
-	destinationCall            *ast.CallExpr
+	destinationCalls           []*ast.CallExpr
 	destinationRegion          string
 	destinationAllocated       map[*ast.CallExpr]string
 	// regionParamCalleeParamIndex maps each function name to explicit parameter positions whose

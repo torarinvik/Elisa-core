@@ -417,7 +417,7 @@ func (a *Analyzer) exprIsRegionPolyResultCarryingRegionData(valueExpr ast.Expr, 
 		}
 	}
 	call, ok := unwrapped.(*ast.CallExpr)
-	if !ok || call == nil {
+	if !ok || call == nil || a.isProgramRegion(a.destinationAllocated[call]) {
 		return false
 	}
 	ft := a.regionPolyCalleeFuncType(call)
