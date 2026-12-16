@@ -290,24 +290,23 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 	// resolution context each was built for; drop the cache rather than mix contexts.
 	a.visibleCandidates = visibleCandidateCache{}
 	a.diagnostics = a.diagnostics[:baseDiagnostics]
-	// merged[w][k]: how many diagnostics precede worker w's k-th in the merged list, for
-	// rebasing a retained analysis's windows (appendDiagnostic can drop a duplicate).
+	// merged[i][k]: how many diagnostics precede the k-th of span i in the merged list, for
+	// rebasing a retained analysis's windows (appendDiagnostic can drop a duplicate). Each
+	// span has its own row: one worker's neighbouring spans share a boundary index, but
+	// need not be neighbours in the merged list.
 	var merged [][]int
 	if a.retained != nil {
-		merged = make([][]int, workers)
-		for i := range merged {
-			merged[i] = make([]int, len(workerDiags[i])+1)
-		}
+		merged = make([][]int, len(spans))
 	}
-	for _, s := range spans {
-		for k, d := range workerDiags[s.worker][s.from:s.to] {
+	for i, s := range spans {
+		for _, d := range workerDiags[s.worker][s.from:s.to] {
 			if merged != nil {
-				merged[s.worker][s.from+k] = len(a.diagnostics)
+				merged[i] = append(merged[i], len(a.diagnostics))
 			}
 			a.appendDiagnostic(d)
 		}
 		if merged != nil {
-			merged[s.worker][s.to] = len(a.diagnostics)
+			merged[i] = append(merged[i], len(a.diagnostics))
 		}
 	}
 	if r := a.retained; r != nil {
@@ -322,7 +321,8 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 				// Only a window inside its own declaration's span was kept in the merge.
 				if loc, ok := at[fn]; ok {
 					if s := spans[loc[0]]; s.worker == i && s.from <= win[0] && win[1] <= s.to {
-						r.windows[fn] = [2]int{merged[i][win[0]], merged[i][win[1]]}
+						rows := merged[loc[0]]
+						r.windows[fn] = [2]int{rows[win[0]-s.from], rows[win[1]-s.from]}
 					}
 				}
 			}

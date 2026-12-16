@@ -138,14 +138,18 @@ func TestRetainedConstEnumIgnoresUnrelatedNamesAndComments(t *testing.T) {
 func TestRetainedConstEnumNewMemberRepairsShorthand(t *testing.T) {
 	before := retainedConstEnumBefore + "\ndef take(c: Choice) -> Choice:\n    return c\n\ndef local() -> i64:\n    c: Choice = .Third\n    return 0\n\ndef through_call() -> i64:\n    take(.Third)\n    return 0\n"
 	after := strings.Replace(before, "    Second\n", "    Second\n    Third\n", 1)
-	_, state := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), AnalyzeOptions{})
-	got, err := state.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := AnalyzeWithOptions(retainedParse(t, after), AnalyzeOptions{})
-	if retainedDiagnostics(got) != retainedDiagnostics(want) {
-		t.Fatalf("shorthand replay:\n%s\nwant:\n%s", retainedDiagnostics(got), retainedDiagnostics(want))
+	// Parallel workers share out the bodies differently from run to run; repeat the edit so
+	// that the two failing bodies also land on one worker, merged in the opposite order.
+	for range 100 {
+		_, state := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), AnalyzeOptions{})
+		got, err := state.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := AnalyzeWithOptions(retainedParse(t, after), AnalyzeOptions{})
+		if retainedDiagnostics(got) != retainedDiagnostics(want) {
+			t.Fatalf("shorthand replay:\n%s\nwant:\n%s", retainedDiagnostics(got), retainedDiagnostics(want))
+		}
 	}
 }
 
