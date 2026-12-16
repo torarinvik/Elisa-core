@@ -175,3 +175,34 @@ func requiresFailuresFor(errs []string, fn string) int {
 	}
 	return n
 }
+
+// The selected arm can use its guard, even when the arguments are fields of
+// records. The opposite arm and subsequent statements cannot assume it.
+func TestSMTTernaryArmGuards(t *testing.T) {
+	const declarations = `struct Version:
+    generation: u64
+
+def newer(candidate: Version, previous: Version) -> Version:
+    requires candidate.generation > previous.generation
+    return candidate
+
+def choose(a: Version, b: Version) -> Version:
+`
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"contextual", "    return newer(a, b) if a.generation > b.generation else b", 0},
+		{"inferred", "    chosen = a if a.generation >= b.generation else newer(b, a)\n    return chosen", 0},
+		{"tie", "    return newer(a, b) if a.generation > b.generation else newer(b, a)", 1},
+		{"reversed", "    return newer(b, a) if a.generation > b.generation else a", 1},
+		{"after", "    chosen = a if a.generation > b.generation else b\n    return newer(a, b)", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", declarations+tc.body+"\n")
+			if got := requiresFailuresFor(result.Errors(), "newer"); got != tc.failures || len(result.Errors()) != tc.failures {
+				t.Fatalf("want %d failed preconditions, got %v", tc.failures, result.Errors())
+			}
+		})
+	}
+}

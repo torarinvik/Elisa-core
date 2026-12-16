@@ -485,9 +485,7 @@ func (a *Analyzer) analyzeValueExprInAffineScope(expr ast.Expr, expected Type, s
 func (a *Analyzer) analyzeValueExprInConditionAffineScope(expr ast.Expr, expected Type, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, func() {
-		a.trackAffineBinders(scope)
-		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
-		a.settleAbsentOwners(cond, truthy)
+		a.prepareTernaryArm(scope, cond, truthy)
 	})
 }
 func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected Type, scope *Scope, prepare func()) (Type, affineFlowSnapshot) {
