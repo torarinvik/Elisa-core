@@ -281,7 +281,11 @@ func (c *permissionEffectCollector) collectStmt(stmt ast.Stmt) {
 			c.collectWithGrantedRefs(c.analyzer.resolvePermissionRefs(n.Permissions, false), func() {
 				c.collectStmts(n.Body)
 			})
-			c.addRefs([]ast.PermissionRef{{Position: n.Position, Name: n.As}})
+			target := n.As
+			if _, name, ok := c.analyzer.lookupVisiblePermission(target); ok {
+				target = name
+			}
+			c.addRefs([]ast.PermissionRef{{Position: n.Position, Name: target}})
 			break
 		}
 		if n.SuppressPermissionInference {

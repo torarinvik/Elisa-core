@@ -106,13 +106,19 @@ func (a *Analyzer) analyzeCanStmt(stmt *ast.CanStmt) {
 // the block's contribution to the function's inferred can[…].
 func (a *Analyzer) analyzeCanCastStmt(stmt *ast.CanStmt, refs []ast.PermissionRef) {
 	target := stmt.As
-	_, _, isPerm := a.lookupVisiblePermission(target)
+	_, qualified, isPerm := a.lookupVisiblePermission(target)
+	if isPerm {
+		target = qualified
+	}
 	_, isAlias := a.lookupVisibleCapabilityAlias(target)
 	if !isPerm && !isAlias {
 		a.errorf(stmt.Position, "%s", UnknownPermissionMessage(target))
 	} else {
 		covered := a.castTargetCoverage(target)
 		for _, x := range refs {
+			if _, name, ok := a.lookupVisiblePermission(x.Name); ok {
+				x.Name = name
+			}
 			if !permissionRefGranted(x, covered) {
 				a.errorf(stmt.Position, "`as %s` is unsound: %q does not subsume %q; declare `permission %s: includes %s` (or add it to the `alias %s` set) or use `trusted`", target, target, permissionRefKey(x), target, x.Name, target)
 			}
