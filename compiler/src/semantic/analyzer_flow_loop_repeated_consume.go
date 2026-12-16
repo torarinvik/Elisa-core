@@ -239,9 +239,9 @@ func (a *Analyzer) reportLoopBodyLeaksOnJump() {
 		return
 	}
 	outer := a.loopAffineFrames[n-1].outer
-	a.reportUnconsumedProtocolValuesWhere(func(root *Symbol) bool {
-		sym, ok := outer.Lookup(root.Name)
-		return !ok || sym != root
+	a.reportUnconsumedProtocolValuesWhere(func(owed affineValueKey) bool {
+		sym, ok := outer.Lookup(owed.Root.Name)
+		return !ok || sym != owed.Root
 	})
 }
 

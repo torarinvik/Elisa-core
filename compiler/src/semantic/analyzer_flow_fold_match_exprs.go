@@ -53,12 +53,16 @@ func (a *Analyzer) analyzeEnumMatchExpr(expr *ast.MatchExpr, valueType Type, enu
 			a.errorf(arm.Position, "match arm %q is unreachable because an earlier arm already matches it", matchPatternSummary(arm.Pattern))
 		}
 		scope := NewScope(a.currentScope)
-		if a.analyzeTopLevelMatchPattern(arm.Pattern, enumType, expr.Value, scope, i, len(expr.Arms), matchArmCoverageSink(arm.Guard, covered)) && arm.Guard == nil {
-			hasWildcard = true
-		}
-		a.analyzeMatchArmGuard(arm.Guard, scope)
-		a.bindPackedVariantViewAliasForBody(arm.Pattern, enumType, expr.Value, arm.Body, scope)
-		armType, armSnapshot := a.analyzeMatchExprArmBodyWithAffineSnapshot(arm.Body, scope)
+		armType, armSnapshot := a.analyzeMatchExprArmWithAffineSnapshot(arm.Body, scope, func() {
+			a.markAffineScrutinee(expr.Value, valueType)
+			if a.analyzeTopLevelMatchPattern(arm.Pattern, enumType, expr.Value, scope, i, len(expr.Arms), matchArmCoverageSink(arm.Guard, covered)) && arm.Guard == nil {
+				hasWildcard = true
+			}
+			a.analyzeMatchArmGuard(arm.Guard, scope)
+			a.bindPackedVariantViewAliasForBody(arm.Pattern, enumType, expr.Value, arm.Body, scope)
+			a.takeApartMatchedOwner(arm.Pattern, enumType, expr.Value, priorPatterns, scope)
+		})
+		a.consumeAffineScrutinee(expr.Value, arm.Body, armSnapshot.Affine, "match over affine enum")
 		if !blockDefinitelyExits(arm.Body) {
 			if !hasFallthrough {
 				mergedAffine = armSnapshot.Affine
@@ -107,7 +111,6 @@ func (a *Analyzer) analyzeEnumMatchExpr(expr *ast.MatchExpr, valueType Type, enu
 	a.currentBorrowedOwnerRefs = mergedBorrowedOwnerRefs
 	a.currentFunctionValues = mergedFunctionValues
 	a.currentSpecializedValueTypes = mergedSpecializedValueTypes
-	a.recordAffineDestructureConsumption(expr.Value, valueType, "match over affine enum")
 	a.reportNonExhaustiveMatch(expr.Pos(), enumType, covered, hasWildcard)
 	if resultType == nil {
 		return neverType

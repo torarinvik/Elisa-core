@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"strconv"
 )
 
 func (t *EnumType) Variant(name string) (*EnumVariant, bool) {
@@ -87,6 +88,15 @@ func (v *EnumVariant) PayloadLabel(index int) string {
 		return ""
 	}
 	return v.PayloadNames[index]
+}
+
+// OwnedPayloadName names the payload at INDEX among the places an enum value owns: its label,
+// or its position, written as a tuple's is, for a payload without one.
+func (v *EnumVariant) OwnedPayloadName(index int) string {
+	if label := v.PayloadLabel(index); label != "" {
+		return label
+	}
+	return "_" + strconv.Itoa(index)
 }
 
 func (v *EnumVariant) PayloadRelation(index int) ast.EnumPayloadRelation {

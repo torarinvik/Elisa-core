@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 
 	"elisacore/src/ast"
@@ -36,8 +38,9 @@ func (a *Analyzer) markAffineScrutinee(value ast.Expr, valueType Type) {
 }
 
 // consumeAffineScrutinee ends that arm in AFTER, the arm's final flow state: the matched
-// value is consumed unless the arm gave the variable a new one.
-func (a *Analyzer) consumeAffineScrutinee(value ast.Expr, after map[affineValueKey]affineValueState, reason string) {
+// value is consumed unless the arm gave the variable a new one. An arm that runs to its end
+// must have used every payload it can hold.
+func (a *Analyzer) consumeAffineScrutinee(value ast.Expr, body []ast.Stmt, after map[affineValueKey]affineValueState, reason string) {
 	key, ok := a.lookupAffineValueKey(value)
 	if !ok {
 		return
@@ -50,21 +53,60 @@ func (a *Analyzer) consumeAffineScrutinee(value ast.Expr, after map[affineValueK
 	after[key] = state
 	entry := a.currentAffineValues
 	a.currentAffineValues = after
+	if !blockDefinitelyExits(body) {
+		a.reportUnconsumedProtocolValuesWhere(func(owed affineValueKey) bool {
+			return owed.Root == key.Root && affinePathContains(key.Path, owed.Path)
+		})
+	}
 	a.recordAffineConsumption(key, reason)
 	a.currentAffineValues = entry
 }
 
-// refineAffineEnumVariant drops the affine leaf obligations for sibling variants in
+// variantsTakenBy lists the variants an arm can run for: the one its pattern names, or every
+// one that EARLIER, the unguarded patterns before it, leaves to a wildcard.
+func variantsTakenBy(pattern ast.MatchPattern, enumType *EnumType, earlier []ast.MatchPattern) []*EnumVariant {
+	switch p := pattern.(type) {
+	case *ast.MatchVariantPattern:
+		if variant, ok := enumType.Variant(p.Variant); ok && p.EnumName == enumType.Name {
+			return []*EnumVariant{variant}
+		}
+	case *ast.MatchWildcardPattern:
+		remaining := make([]*EnumVariant, 0, len(enumType.Variants))
+		for _, variant := range enumType.Variants {
+			if !slices.ContainsFunc(earlier, func(taken ast.MatchPattern) bool { return patternTakesVariant(taken, variant) }) {
+				remaining = append(remaining, variant)
+			}
+		}
+		return remaining
+	}
+	return nil
+}
+
+// patternTakesVariant reports whether PATTERN matches every value of VARIANT: it names the
+// variant and tests none of its payloads.
+func patternTakesVariant(pattern ast.MatchPattern, variant *EnumVariant) bool {
+	switch p := pattern.(type) {
+	case *ast.MatchOrPattern:
+		return slices.ContainsFunc(p.Options, func(option ast.MatchPattern) bool { return patternTakesVariant(option, variant) })
+	case *ast.MatchVariantPattern:
+		return p.Variant == variant.Name && !slices.ContainsFunc(p.Args, func(argument ast.MatchPatternArg) bool {
+			switch argument.Pattern.(type) {
+			case nil, *ast.MatchWildcardPattern, *ast.MatchBindPattern:
+				return false
+			}
+			return true
+		})
+	}
+	return false
+}
+
+// refineAffineEnumVariants drops the affine leaf obligations of every variant but VARIANTS in
 // the current arm's cloned flow state. An enum owns only the payload of its active
 // tag; registering every variant's fields at the enum root is necessary before a
 // match, but treating all of them as simultaneously live inside one refined arm
 // falsely reports leaks for payloads that cannot exist on that path.
-func (a *Analyzer) refineAffineEnumVariant(valueExpr ast.Expr, enumType *EnumType, pattern *ast.MatchVariantPattern) {
-	if a == nil || valueExpr == nil || enumType == nil || pattern == nil || pattern.EnumName != enumType.Name {
-		return
-	}
-	variant, ok := enumType.Variant(pattern.Variant)
-	if !ok || variant == nil {
+func (a *Analyzer) refineAffineEnumVariants(valueExpr ast.Expr, enumType *EnumType, variants []*EnumVariant) {
+	if len(variants) == 0 {
 		return
 	}
 	scrutineeKey, ok := a.lookupAffineValueKey(valueExpr)
@@ -72,7 +114,10 @@ func (a *Analyzer) refineAffineEnumVariant(valueExpr ast.Expr, enumType *EnumTyp
 		return
 	}
 	allPaths := a.protocolLiveLeafPaths(enumType, "", map[string]bool{})
-	activePaths := a.affineEnumVariantLivePaths(enumType, variant)
+	activePaths := map[string]Type{}
+	for _, variant := range variants {
+		maps.Copy(activePaths, a.affineEnumVariantLivePaths(enumType, variant))
+	}
 	for path := range allPaths {
 		if _, active := activePaths[path]; active {
 			continue
@@ -102,8 +147,8 @@ func (a *Analyzer) affineEnumVariantLivePaths(enumType *EnumType, variant *EnumV
 		}
 	}
 	for i, payloadType := range variant.Payload {
-		label := variant.PayloadLabel(i)
-		if label == "" || !a.containsTrackedProtocolCarrierValues(payloadType, map[string]bool{}) {
+		label := variant.OwnedPayloadName(i)
+		if !a.containsTrackedProtocolCarrierValues(payloadType, map[string]bool{}) {
 			continue
 		}
 		for childPath, liveType := range a.protocolLiveLeafPaths(payloadType, label, map[string]bool{}) {
@@ -182,13 +227,7 @@ func (a *Analyzer) recordAffineMatchPatternBindingsInScope(pattern ast.MatchPatt
 			if arg == nil || i >= len(variant.Payload) {
 				continue
 			}
-			label := variant.PayloadLabel(i)
-			if label == "" {
-				// Unlabelled payloads are not represented by a field projection in
-				// the affine path table; leave them to the existing conservative
-				// aggregate check rather than inventing a path.
-				continue
-			}
+			label := variant.OwnedPayloadName(i)
 			fieldExpr := affineMatchFieldExpr(valueExpr, label, arg.Position)
 			a.recordAffineMatchPatternBindingsInScope(arg.Pattern, variant.Payload[i], fieldExpr, scope)
 		}
@@ -201,7 +240,7 @@ func (a *Analyzer) recordAffineMatchPatternBindingsInScope(pattern ast.MatchPatt
 func (a *Analyzer) enumPayloadCarriesProtocol(enumType *EnumType, label string) bool {
 	for _, variant := range enumType.Variants {
 		for i, payloadType := range variant.Payload {
-			if variant.PayloadLabel(i) == label && a.containsTrackedProtocolCarrierValues(payloadType, map[string]bool{}) {
+			if variant.OwnedPayloadName(i) == label && a.containsTrackedProtocolCarrierValues(payloadType, map[string]bool{}) {
 				return true
 			}
 		}

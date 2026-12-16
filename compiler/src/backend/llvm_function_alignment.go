@@ -10,7 +10,7 @@ import (
 )
 
 // closureTagAlignment leaves the low bit of every function address clear. A
-// function value with that bit set is a closure (tagLambdaClosurePointer).
+// function value with that bit set is a closure (llvm_closure_mark.go).
 const closureTagAlignment = 2
 
 // alignFunctionsForClosureTags keeps every function this module defines at an

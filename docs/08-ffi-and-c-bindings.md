@@ -327,6 +327,11 @@ the function value, and a C compiler may place an x86 function at an odd address
 where that bit is already set. The forwarder starts at an even address. On ARM
 all functions do, so there the value is the C function's own address.
 
+On WebAssembly a function has no address. Its value is its index in the module's
+function table: 1, 2, 3 and so on, so the lowest bit says nothing. There a closure
+is marked by the *highest* bit, which no index reaches, and the closure's address
+is stored shifted right by one. The value of a C function is its own index, as in C.
+
 - Two values of one C function compare equal, also when separately compiled
   objects of one program or library made them.
 - C code must not compare a function pointer it got from Elisa with the address
