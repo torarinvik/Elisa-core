@@ -133,7 +133,11 @@ func (tr *smtTranslator) arrayLenSymForAnyElem(expr ast.Expr, env map[string]str
 		// borrowed elements are writable. Do not expose its backing array.
 		if _, view := t.(*ViewType); view && tr.a.currentScope != nil && tr.calleeBodyDepth == 0 {
 			sym, found := tr.a.currentScope.Lookup(n.Name)
-			if found && sym != nil && sym.Kind == SymbolParam && sym.Node == tr.a.currentFuncDecl {
+			// Flow facts are pinned to bindings and invalidated on writes. A local view
+			// header can share the same length-only model as a parameter,
+			// without assuming a slice equals the requested (unclamped) span.
+			if found && sym != nil && ((sym.Kind == SymbolParam && sym.Node == tr.a.currentFuncDecl) ||
+				sym.Kind == SymbolLocal) {
 				if _, byValue := sym.Type.(*ViewType); byValue {
 					return smtVar(n.Name) + smtArrayLenSuffix, true
 				}
