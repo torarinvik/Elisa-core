@@ -524,6 +524,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			return
 		}
 		exprType := a.analyzeExpr(n.Expr)
+		a.recordTryViewPostconditions(n.Expr)
 		// An error union must be handled (`try`/`match`/`catch`) or propagated
 		// (`return`/`raise`); it cannot be silently dropped as a bare statement, or its
 		// error — and any owned payload it carries — is swallowed. `try`/`raise` already
