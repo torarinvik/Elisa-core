@@ -70,6 +70,7 @@ func (a *Analyzer) analyzeBinaryExpr(expr *ast.BinaryExpr) Type {
 		}
 		return invalidType
 	}
+	a.checkLiteralOperands(expr, left, right)
 	switch expr.Op {
 	case lexer.TOKEN_AND, lexer.TOKEN_OR:
 		left = valueContextOperandType(left)
