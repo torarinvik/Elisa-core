@@ -164,6 +164,11 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 			a.derivedLoopLocals[n] = sym
 		}
 	}
+	// Look up arguments after binding the local so a shadowed parameter
+	// cannot lend its guarantee to the newly declared success value.
+	if !n.Ghost {
+		a.recordTryPostconditions(n.Value)
+	}
 	a.bindOneShotClosure(sym, n.Value)
 	// A freshly-constructed struct local whose container fields are backed by the ambient
 	// region gets that region recorded, so a call site can thread it into a callee's

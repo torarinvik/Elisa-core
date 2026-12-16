@@ -125,3 +125,38 @@ def apply(xs: view[i64], ys: view[i64]) -> usize can[Abort.Panic]:
 		}
 	}
 }
+
+func TestSMTTryBoundResultPostconditions(t *testing.T) {
+	const prefix = `
+error Invalid:
+    Size
+
+def checked(size: i64) -> i64 error[Invalid]:
+    ensure size > 0
+    raise Invalid.Size if size <= 0
+    -1
+
+def use(size: i64) -> i64:
+    requires size > 0
+    size
+
+def run(count: i64, other: i64) -> i64 error[Invalid]:
+`
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"propagated", "    value: i64 = try checked(count)\n    use(count) + value", true},
+		{"recovered", "    value: i64 = try checked(count) else 0\n    use(count) + value", false},
+		{"other", "    value: i64 = try checked(other)\n    use(count) + value", false},
+		{"payload", "    value: i64 = try checked(count)\n    use(value)", false},
+		{"shadow", "    if other > 0:\n        count: i64 = try checked(count)\n        return use(count)\n    0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.body+"\n").Errors()
+			if tc.valid && len(errs) != 0 || !tc.valid && (len(errs) != 1 || !strings.Contains(errs[0], `precondition of "use"`)) {
+				t.Fatal(errs)
+			}
+		})
+	}
+}
