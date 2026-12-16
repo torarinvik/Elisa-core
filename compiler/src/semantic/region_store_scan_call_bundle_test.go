@@ -74,3 +74,26 @@ def via_wrap(w: Wrap&, table: mutable Table&) -> void:
 		t.Fatalf("expected exactly line 17 rejected, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
+
+func TestStoreScanReadOnlyBundleDoesNotRetainStorage(t *testing.T) {
+	analyzeTreeTestSource(t, "readonly_bundled_storage.elisa", `struct Cached:
+    data: darray[sview]
+
+struct Request:
+    input: darray[sview]
+    output: darray[sview]
+
+struct Table:
+    names: mutable darray[sview] = []
+
+def examine(request: Request) -> i64:
+    request.input.count.i64() + request.output.count.i64()
+
+def adapt(cache: Cached&, table: mutable Table&) -> i64:
+    examine(Request{input: cache.data, output: table.names})
+
+def apply(table: mutable Table&, text: sview) -> i64:
+    cache: Cached = Cached{data: [text]}
+    adapt(&cache, table)
+`)
+}

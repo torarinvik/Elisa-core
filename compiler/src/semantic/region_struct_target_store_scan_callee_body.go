@@ -491,7 +491,15 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						// One argument derived from both sides (`f(table.types[id])`) is not a
 						// store between them, unless it BUNDLES both into a fresh aggregate the
 						// callee could then split and store.
-						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(args[ti], targetsOrHolders) && !a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
+						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(args[ti], targetsOrHolders) &&
+							!a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
+							// A fresh record passed to a read-only parameter cannot
+							// publish a component through that parameter. Other
+							// parameters are still checked by their directed summaries.
+							if _, freshRecord := stripParenExpr(args[ti]).(*ast.StructLitExpr); freshRecord &&
+								!a.storeScanParamMayBeWritten(callee, ti) {
+								continue
+							}
 							mode = a.storeScanRaise(decl, 225, n, mode, s.mode)
 							if mode == storeHeader {
 								return
