@@ -46,3 +46,50 @@ def out_of_range(lo: usize, hi: usize) -> usize:
 		t.Fatalf("expected the unclamped length to fail: %v", result.Errors())
 	}
 }
+
+const typedViewLengths = `
+def accumulate(source: view[f32], destination: mutable view[f32]) -> void:
+    requires source.len == destination.len
+    for i in 0..<destination.len:
+        destination[i] <- source[i]
+`
+
+func TestSMTViewParameterLengths(t *testing.T) {
+	result := analyzeContractStrict(t, "view_parameters.elisa", typedViewLengths+`
+def apply(total: mutable view[f32], added: view[f32]) -> void:
+    return if total.len != added.len or added.len == 0
+    accumulate(added, total)
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("guarded view lengths: %v", errors)
+	}
+}
+
+func TestSMTViewParameterLengthsRejectWrongArgument(t *testing.T) {
+	result := analyzeContractStrict(t, "view_wrong_argument.elisa", typedViewLengths+`
+def apply(destination: mutable view[f32], source: view[f32], other: view[f32]) -> void:
+    return if destination.len != source.len
+    accumulate(other, destination)
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("the guard checks a different argument: %v", result.Errors())
+	}
+}
+
+// A length proof must not introduce an integer model of floating elements.
+// In particular, the first element can be NaN.
+func TestSMTViewParameterLengthDoesNotProveContents(t *testing.T) {
+	result := analyzeContractStrict(t, "view_contents.elisa", `
+def checked(xs: view[f32]) -> usize:
+    requires xs.len > 0
+    requires xs[0] == xs[0]
+    xs.len
+
+def read(xs: view[f32]) -> usize:
+    return 0 if xs.len == 0
+    checked(xs)
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("only the length is known: %v", result.Errors())
+	}
+}

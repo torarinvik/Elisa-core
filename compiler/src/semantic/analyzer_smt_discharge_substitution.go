@@ -299,6 +299,9 @@ func (a *Analyzer) bindSMTEnvArg(tr *smtTranslator, env map[string]string, name 
 			tr.bindSMTLengthOnlyTerm(env, name, length)
 			return true
 		}
+		if _, byValue := a.exprType(argExpr).(*ViewType); byValue {
+			return tr.bindSMTLengthOnlyArg(env, name, argExpr, argEnv) || !requireBinding
+		}
 	}
 	if a.smtEquationStructType(a.exprType(argExpr)) {
 		return a.bindSMTStructEnvArg(tr, env, name, argExpr, argEnv, requireBinding)
