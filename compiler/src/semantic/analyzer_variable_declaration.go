@@ -38,11 +38,7 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 		// darray`). A read-only view keeps `v: view[T]`. AssignableTo still forbids backing a
 		// mutable view with a read-only (immutable-source) slice.
 		if n.Mutable && !n.BindingExplicit {
-			if view, ok := declType.(*ViewType); ok && !view.Mutable {
-				cloned := *view
-				cloned.Mutable = true
-				declType = &cloned
-			}
+			declType = writableViewType(declType)
 		}
 	}
 	if n.Value != nil {

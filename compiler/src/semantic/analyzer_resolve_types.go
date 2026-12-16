@@ -253,12 +253,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 		}
 		// `mutable view[T]` is a writable borrow (like `&mut [T]`); mark the view mutable so
 		// indexed writes and mutable-ref iteration through it are permitted.
-		if view, ok := elemType.(*ViewType); ok {
-			cloned := *view
-			cloned.Mutable = true
-			return &cloned
-		}
-		return elemType
+		return writableViewType(elemType)
 	case *ast.OwnedType:
 		// `owned T` resolves to T; the affine must-consume obligation is recorded
 		// on the binding/parameter (registerOwnedStoreOwner), not on the value's
@@ -453,4 +448,15 @@ func (a *Analyzer) rejectsLinearHandleReference(elemType Type) bool {
 		return false
 	}
 	return a.containsAffineHandleValues(elemType, map[string]bool{}) && !isBorrowableAffineOwnerType(elemType)
+}
+
+// Both field and local declarations can carry mutable on the binding
+// instead of the type. Never change the shared read-only type in place.
+func writableViewType(typ Type) Type {
+	if view, ok := typ.(*ViewType); ok && !view.Mutable {
+		writable := *view
+		writable.Mutable = true
+		return &writable
+	}
+	return typ
 }

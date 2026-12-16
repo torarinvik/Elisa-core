@@ -142,3 +142,27 @@ def run() -> void:
 		t.Fatalf("expected rejection of both read-only arguments, got %s", all)
 	}
 }
+
+func TestRecordViewWriteThrough(t *testing.T) {
+	const source = `struct Buffer:
+    values: mutable view[i32]
+
+def put(buffer: Buffer) -> void:
+    buffer.values[0] <- 7
+
+def run() -> void:
+    data: mutable i32[2] = []
+    put(Buffer{values: data[:]})
+`
+	analyzeFunctionAnalysisTestSourceWithOptions(t, "record_write.elisa", source, AnalyzeOptions{})
+	readonly := strings.Replace(source, "mutable i32[2]", "i32[2]", 1)
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "record_readonly.elisa", readonly, AnalyzeOptions{})
+	if all := allDiagnostics(result); !strings.Contains(all, "mutable view[i32]") {
+		t.Fatalf("expected rejection of a read-only backing slice, got %s", all)
+	}
+	narrow := strings.Replace(source, "mutable view", "view", 1)
+	result = analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "record_narrow.elisa", narrow, AnalyzeOptions{})
+	if all := allDiagnostics(result); !strings.Contains(all, "read-only view index result") {
+		t.Fatalf("expected rejection of a write through a read-only field, got %s", all)
+	}
+}
