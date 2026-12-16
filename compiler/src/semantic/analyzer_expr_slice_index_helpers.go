@@ -35,6 +35,12 @@ func (a *Analyzer) tupleFieldAtIndex(objType Type, indexExpr ast.Expr) (TupleFie
 	return tuple.Fields[value.Int], true
 }
 
+// tuplePosition gives the tuple field that expr names by position. Like a field named by its
+// label, it cannot be written, lent to a writer or grown: the fields of a tuple are immutable.
+func (a *Analyzer) tuplePosition(expr *ast.IndexExpr) (TupleField, bool) {
+	return a.tupleFieldAtIndex(a.exprType(expr.Object), expr.Index)
+}
+
 func safeIndexFallbackOperandType(t Type) bool {
 	switch tt := StripAggregateStateType(t).(type) {
 	case *ArrayType, *DArrayType, *ViewType, *PackedEnumStoreType:

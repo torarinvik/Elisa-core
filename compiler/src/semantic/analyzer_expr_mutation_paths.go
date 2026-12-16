@@ -293,6 +293,9 @@ func (a *Analyzer) refExprAllowsMutation(expr ast.Expr, ref *RefType) bool {
 		if n.Fallback != nil {
 			return false
 		}
+		if _, ok := a.tuplePosition(n); ok {
+			return false
+		}
 		return a.mutationPathWritable(n.Object)
 	default:
 		return false
@@ -354,6 +357,9 @@ func (a *Analyzer) asRefTargetType(expr ast.Expr, asKind string) Type {
 		if a.readOnlyViewIndexSource(n.Object) {
 			a.errorf(n.Pos(), "cannot take a reference to readonly view index result")
 			return invalidType
+		}
+		if field, ok := a.tuplePosition(n); ok {
+			a.errorf(n.Pos(), "field %q is immutable", field.Name)
 		}
 		a.requireWritableMutationPath(n)
 		return a.refTypeWithAsKind(targetType, asKind)

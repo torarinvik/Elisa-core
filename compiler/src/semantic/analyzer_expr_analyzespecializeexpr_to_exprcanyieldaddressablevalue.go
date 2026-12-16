@@ -177,6 +177,9 @@ func (a *Analyzer) exprCanYieldWritableRef(expr ast.Expr) bool {
 		if a.readOnlyViewIndexSource(n.Object) {
 			return false
 		}
+		if _, ok := a.tuplePosition(n); ok {
+			return false
+		}
 		return a.mutationPathWritable(n.Object)
 	default:
 		return false

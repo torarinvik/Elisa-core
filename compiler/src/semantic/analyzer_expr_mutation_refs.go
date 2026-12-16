@@ -293,6 +293,9 @@ func (a *Analyzer) assignmentTargetType(expr ast.Expr) Type {
 			a.errorf(n.Pos(), "cannot assign to readonly view index result")
 			return invalidType
 		}
+		if field, ok := a.tuplePosition(n); ok {
+			a.errorf(n.Pos(), "field %q is immutable", field.Name)
+		}
 		a.requireWritableMutationPath(n.Object)
 		return targetType
 	default:
