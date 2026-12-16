@@ -477,8 +477,7 @@ func (a *Analyzer) storeScanCallResultDropsTarget(arg ast.Expr, targets map[stri
 		if !storeScanMentions(inner, targets) || (!a.declParamCarriesStorage(callee, i) && !a.declParamMayEncodeAddress(callee, i)) {
 			continue
 		}
-		// A provisional (open-cycle) answer proves nothing dropped: settled counts it as header.
-		if a.storeScanSettled(func() storeMode { return a.calleeReturnModeOf(callee, i, seen) }) > storeViews && !a.calleeReturnsNothingWritableFrom(callee, i, seen) {
+		if a.calleeReturnModeOf(callee, i, seen) > storeViews && !a.calleeReturnsNothingWritableFrom(callee, i, seen) {
 			return false
 		}
 	}

@@ -46,7 +46,7 @@ func (r *storeLivedProof) enter(a *Analyzer, key storeScanKey) storeLivedFrame {
 	r.depth++
 	r.assumed = storeLivedNoAssumption
 	a.storeScanCycleHit = false
-	if a.currentFuncDecl == nil || key.decl == a.readDecl(a.currentFuncDecl) {
+	if a.currentFuncDecl == nil || key.decl == a.storeScanDecl(a.currentFuncDecl) {
 		// The body under analysis is still gaining expression types.
 		r.assumed = -1
 	}

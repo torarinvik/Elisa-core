@@ -190,10 +190,15 @@ func (a *Analyzer) lookupLocalSymbol(name string) (*Symbol, bool) {
 // module, with decl's usings. A scan can read a callee's body before the analyzer has resolved
 // it (a declaration not analyzed yet, or a parallel worker's pristine copy of another worker's
 // declaration). A call to a sibling of the callee's module then still has its bare spelling,
-// which names nothing from the caller's module. It returns the function that restores the
-// caller's namespace.
+// which names nothing from the caller's module. The caller's locals are left out of scope as
+// well: one named like a function the callee calls is not what that call means, and what is
+// read here is memoized for every caller. It returns the function that restores the caller's
+// resolution state.
 func (a *Analyzer) enterDeclarationNamespace(decl *ast.FuncDecl) (restore func()) {
-	savedNamespace, savedUsings := a.currentNamespace, a.currentUsings
+	savedNamespace, savedUsings, savedScope := a.currentNamespace, a.currentUsings, a.currentScope
+	if a.globalScope != nil {
+		a.currentScope = a.globalScope
+	}
 	if symbol := a.funcDeclSymbols[decl]; symbol != nil {
 		if index := lastDotIndex(symbol.Name); index >= 0 {
 			a.currentNamespace = symbol.Name[:index]
@@ -202,7 +207,9 @@ func (a *Analyzer) enterDeclarationNamespace(decl *ast.FuncDecl) (restore func()
 		}
 	}
 	a.currentUsings = append([]string(nil), a.declarationUsings(decl)...)
-	return func() { a.currentNamespace, a.currentUsings = savedNamespace, savedUsings }
+	return func() {
+		a.currentNamespace, a.currentUsings, a.currentScope = savedNamespace, savedUsings, savedScope
+	}
 }
 
 // enclosingNamespaceMember resolves a BARE name to the enclosing module's own member.

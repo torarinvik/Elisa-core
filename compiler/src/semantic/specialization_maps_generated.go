@@ -254,6 +254,7 @@ var specializationOpaqueMapFields = [...]string{
 	"storeScanAddressSeen",
 	"storeScanAllocCache",
 	"storeScanBoundCache",
+	"storeScanBounds",
 	"storeScanCache",
 	"storeScanCallWriteCache",
 	"storeScanFilledCache",

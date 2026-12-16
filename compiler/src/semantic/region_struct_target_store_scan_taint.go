@@ -12,7 +12,7 @@ import (
 // storeScanTaintCallWrites taints each body local passed to call with the call's other
 // arguments when the callee may write that local's parameter.
 func (a *Analyzer) storeScanTaintCallWrites(decl *ast.FuncDecl, call *ast.CallExpr, params, locals map[string]bool, taint func(string, ast.Expr) bool, idx *storeScanDeclIndex, targets, holders map[string]bool, addHolder func(string) bool, header, content, views, scalars map[string]bool, addContent func(string) bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	changed := false
 	for _, w := range a.storeScanCallWritePlan(decl, call, params, locals) {
 		// Neither holder discovery nor taint can add a parameter, scalar, or
@@ -87,7 +87,7 @@ type storeScanCallWrite struct {
 // storeScanCallWritePlan: the (local, value) writes a call may perform. It depends only on the
 // declaration and the call (params/locals are the declaration's), so it is computed once.
 func (a *Analyzer) storeScanCallWritePlan(decl *ast.FuncDecl, call *ast.CallExpr, params, locals map[string]bool) []storeScanCallWrite {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if plan, ok := a.storeScanCallWriteCache[call]; ok {
 		return plan
 	}
@@ -139,7 +139,7 @@ func (a *Analyzer) storeScanCallWritePlan(decl *ast.FuncDecl, call *ast.CallExpr
 // declParamIsViewOrScalar: decl's parameter index has a view-only or plain scalar type, which
 // no callee can store into.
 func (a *Analyzer) declParamIsViewOrScalar(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return false
@@ -169,7 +169,7 @@ func (a *Analyzer) declParamIsViewOrScalar(decl *ast.FuncDecl, index int) bool {
 // binders. Pattern binders of a match / `is` test project fields or payloads (content); only
 // other binders (a rebind of a call result, a destructure) may be the whole.
 func (a *Analyzer) storeScanTaintBinders(decl *ast.FuncDecl, idx *storeScanDeclIndex, n ast.Stmt, header, content map[string]bool, add func(map[string]bool, string) bool, changed *bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if n == nil {
 		return
 	}
@@ -206,7 +206,7 @@ func (a *Analyzer) storeScanTaintBinders(decl *ast.FuncDecl, idx *storeScanDeclI
 // out of it, or the value itself? Judged on its return statements (and an expression-bodied
 // tail), with calls in a returned expression recursed into. Unknown means the value itself.
 func (a *Analyzer) calleeReturnModeOf(decl *ast.FuncDecl, other int, seen map[storeScanKey]bool) storeMode {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || other < 0 || other >= len(decl.Params) || len(decl.Body) == 0 {
 		return storeHeader
 	}
@@ -237,17 +237,20 @@ func (a *Analyzer) calleeReturnModeOf(decl *ast.FuncDecl, other int, seen map[st
 		return mode
 	}
 	if seen[key] {
-		a.storeScanOpenCycle(key)
-		return storeNone
+		return a.storeScanOpenCycle(key)
 	}
 	if mode, ok := a.storeScanReuseProvisional(key); ok {
 		return mode
 	}
+	return a.storeScanSolveFrame(key, func() storeMode { return a.calleeReturnModeOfBody(decl, other, seen) })
+}
+
+func (a *Analyzer) calleeReturnModeOfBody(decl *ast.FuncDecl, other int, seen map[storeScanKey]bool) storeMode {
+	key := storeScanKey{decl, other, -1}
 	seen[key] = true
 	defer delete(seen, key) // the DFS stack (see calleeStoreModeIntoBody)
-	saved := a.storeScanCycleHit
-	a.storeScanCycleHit = false
-	mark := a.storeScanPushFrame(key)
+	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
+	defer a.enterDeclarationNamespace(decl)()
 	scanIdx := a.storeScanIndex(decl)
 	_, header, content, _, views := a.storeScanTaint(decl, other, "", seen)
 	filled := a.lazyFilledLocals(decl, other, content, views, seen)
@@ -271,7 +274,7 @@ func (a *Analyzer) calleeReturnModeOf(decl *ast.FuncDecl, other int, seen map[st
 			return maxStoreMode(first, returnedMode(choice.Alt))
 		}
 		if len(a.programRegions) != 0 {
-			t, known := a.lookupExprType(value)
+			t, known := a.storeScanExprType(decl, value)
 			if !known {
 				t, known = a.storeScanDeclTypeOf(decl, value)
 			}
@@ -319,11 +322,6 @@ func (a *Analyzer) calleeReturnModeOf(decl *ast.FuncDecl, other int, seen map[st
 		}
 		mode = maxStoreMode(mode, returnedMode(ret.Value))
 	}
-	final := a.storeScanPopFrame(key, mark, mode)
-	if final {
-		a.cacheStoreScan(key, mode)
-	}
-	a.storeScanCycleHit = saved || (a.storeScanCycleHit && !final)
 	return mode
 }
 
@@ -366,7 +364,7 @@ func storeScanUnwrap(expr ast.Expr) ast.Expr {
 
 // declReturnsVoid reports whether a declared function's resolved return type is void.
 func (a *Analyzer) declReturnsVoid(decl *ast.FuncDecl) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return false
@@ -382,7 +380,7 @@ func (a *Analyzer) declReturnsVoid(decl *ast.FuncDecl) bool {
 // declParamIsWritableRef reports whether a declared parameter is a mutable reference (including
 // `lmut`), the only way a callee can write into caller-visible storage. Unknown means it is.
 func (a *Analyzer) declParamIsWritableRef(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return true

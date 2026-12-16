@@ -440,7 +440,7 @@ func (a *Analyzer) storeFlowPlaceType(expr ast.Expr) Type {
 		// target itself may not have an exprTypes entry even though its base does.
 		// Recover the element type from that resolved base to distinguish scalar or
 		// pointer-free indexed writes from stores that can retain a borrow.
-		base := a.exprType(e.Object)
+		base := a.storeFlowExprType(e.Object)
 		if base == nil {
 			base = a.storeFlowPlaceType(e.Object)
 		}

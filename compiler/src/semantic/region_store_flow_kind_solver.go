@@ -10,7 +10,7 @@ import (
 // Each class also records the parameters whose copied ELEMENT values it may hold. It is
 // flow-insensitive and iterated to a local fixpoint over every node.
 func (a *Analyzer) computeStoreFlowKinds(decl *ast.FuncDecl, s *storeFlowSummary) ([]storeFlowEdgeKind, [][]storeFlowEdgeKind) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	n := len(decl.Params)
 	top := func() ([]storeFlowEdgeKind, [][]storeFlowEdgeKind) {
 		ret := make([]storeFlowEdgeKind, n)
@@ -39,16 +39,7 @@ func (a *Analyzer) computeStoreFlowKinds(decl *ast.FuncDecl, s *storeFlowSummary
 	a.storeFlowCurrentDecl = decl
 	defer func() { a.storeFlowCurrentDecl = savedFlowDecl }()
 	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
-	savedNamespace, savedUsings := a.currentNamespace, a.currentUsings
-	if sym := a.funcDeclSymbols[decl]; sym != nil {
-		if index := lastDotIndex(sym.Name); index >= 0 {
-			a.currentNamespace = sym.Name[:index]
-		} else {
-			a.currentNamespace = ""
-		}
-	}
-	a.currentUsings = append([]string(nil), a.declarationUsings(decl)...)
-	defer func() { a.currentNamespace, a.currentUsings = savedNamespace, savedUsings }()
+	defer a.enterDeclarationNamespace(decl)()
 
 	scalars := a.storeScanScalarLocals(decl)
 	const retName = "\x00ret"
@@ -191,7 +182,7 @@ func (a *Analyzer) computeStoreFlowKinds(decl *ast.FuncDecl, s *storeFlowSummary
 	// elemKind: the kind of an element / field value read out of a container: Elements when its
 	// static type can share no storage (views, scalars), else Header.
 	elemKind := func(expr ast.Expr, container ast.Expr) storeFlowEdgeKind {
-		t, ok := a.storeScanStaticType(decl, storeScanUnwrap(expr))
+		t, ok := a.storeScanExprType(decl, storeScanUnwrap(expr))
 		if id, isIdent := storeScanUnwrap(expr).(*ast.Ident); (!ok || t == nil) && isIdent && id != nil {
 			// A binder in a body not type-checked yet: its declared pattern or loop type.
 			if t, ok = a.storeScanPatternBinderType(decl, id.Name); !ok || t == nil {
@@ -253,7 +244,7 @@ func (a *Analyzer) computeStoreFlowKinds(decl *ast.FuncDecl, s *storeFlowSummary
 		if inner == nil {
 			return out
 		}
-		if t, ok := a.storeScanStaticType(decl, inner); ok && t != nil && !a.containsTypeParamCached(t) && a.storeScanHoldsNoRegionStorage(t) && !a.typeMayHoldFrameBorrow(t, map[Type]bool{}) {
+		if t, ok := a.storeScanExprType(decl, inner); ok && t != nil && !a.containsTypeParamCached(t) && a.storeScanHoldsNoRegionStorage(t) && !a.typeMayHoldFrameBorrow(t, map[Type]bool{}) {
 			return out
 		}
 		switch e := inner.(type) {

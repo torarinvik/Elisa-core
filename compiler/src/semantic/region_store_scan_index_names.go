@@ -195,7 +195,7 @@ func storeScanHeaderTokensKeyed(stmt ast.Stmt, sc *storeFlowKindScopes) []string
 // storeScanEachNode visits decl's body nodes in walkStoreScanNodes order from the cached flat
 // list (one reflective walk per function instead of one per query).
 func (a *Analyzer) storeScanEachNode(decl *ast.FuncDecl, visit func(node any)) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	for _, node := range a.storeScanIndex(decl).flat {
 		visit(node)
 	}

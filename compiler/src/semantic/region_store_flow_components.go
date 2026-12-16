@@ -14,7 +14,7 @@ import (
 // (iterative Tarjan over callEdgesOf). Every component found on the way is cached, so each
 // function's component is computed once.
 func (a *Analyzer) storeFlowComponent(decl *ast.FuncDecl) []*ast.FuncDecl {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if comp, ok := a.cachedGraphRow(decl, &a.storeFlowSCC, true); ok {
 		if mapped, changed := a.parallelReadDeclSlice(comp); changed {
 			// Warm SCCs contain canonical declarations. Translate them into this
@@ -158,7 +158,7 @@ func storeFlowSummaryJoin(x, y *storeFlowSummary) *storeFlowSummary {
 }
 
 func (a *Analyzer) computeStoreFlow(decl *ast.FuncDecl) *storeFlowSummary {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	savedFlowDecl := a.storeFlowCurrentDecl
 	a.storeFlowCurrentDecl = decl
 	defer func() { a.storeFlowCurrentDecl = savedFlowDecl }()
@@ -170,16 +170,7 @@ func (a *Analyzer) computeStoreFlow(decl *ast.FuncDecl) *storeFlowSummary {
 	defer func() {
 		a.storeFlowStructLookup, a.storeFlowStructLookupComplete = savedStructLookup, savedStructLookupComplete
 	}()
-	savedNamespace, savedUsings := a.currentNamespace, a.currentUsings
-	if sym := a.funcDeclSymbols[decl]; sym != nil {
-		if index := lastDotIndex(sym.Name); index >= 0 {
-			a.currentNamespace = sym.Name[:index]
-		} else {
-			a.currentNamespace = ""
-		}
-	}
-	a.currentUsings = append([]string(nil), a.declarationUsings(decl)...)
-	defer func() { a.currentNamespace, a.currentUsings = savedNamespace, savedUsings }()
+	defer a.enterDeclarationNamespace(decl)()
 	savedParams := a.storeFlowParams
 	a.storeFlowParams = map[string]bool{}
 	for _, param := range decl.Params {

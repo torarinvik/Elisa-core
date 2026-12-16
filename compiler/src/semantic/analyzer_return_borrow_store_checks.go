@@ -258,7 +258,7 @@ func (a *Analyzer) returnBorrowCallStorePredicates(call *ast.CallExpr, index int
 		if !settled {
 			if target := resolve(); target != nil {
 				flow = a.storeFlowSummaryFor(target)
-				_, settled = a.storeFlowSummaries[a.readDecl(target)]
+				_, settled = a.storeFlowSummaries[a.storeScanDecl(target)]
 			}
 		}
 		return flow == nil || flow.reaches(other, index)

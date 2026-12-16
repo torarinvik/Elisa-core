@@ -74,31 +74,7 @@ func (a *Analyzer) rewriteExtensionMethodCall(expr *ast.CallExpr) extensionMetho
 		return status
 	}
 	if proofCarryingViewReceiverHelper(fieldExpr.Field) {
-		prependedArgs := make([]ast.Expr, 0, len(expr.Args)+1)
-		prependedArgs = append(prependedArgs, fieldExpr.Object)
-		prependedArgs = append(prependedArgs, expr.Args...)
-		expr.Args = prependedArgs
-		if len(expr.ArgNames) != 0 {
-			prependedNames := make([]string, 0, len(expr.ArgNames)+1)
-			prependedNames = append(prependedNames, "")
-			prependedNames = append(prependedNames, expr.ArgNames...)
-			expr.ArgNames = prependedNames
-		}
-		if len(expr.ArgShorthand) != 0 {
-			prependedShorthand := make([]bool, 0, len(expr.ArgShorthand)+1)
-			prependedShorthand = append(prependedShorthand, false)
-			prependedShorthand = append(prependedShorthand, expr.ArgShorthand...)
-			expr.ArgShorthand = prependedShorthand
-		}
-		if len(expr.ArgItemOrder) != 0 {
-			prependedItems := make([]ast.CallArgItem, 0, len(expr.ArgItemOrder)+1)
-			prependedItems = append(prependedItems, ast.CallArgItem{Position: fieldExpr.Object.Pos(), ArgIndex: 0})
-			for _, item := range expr.ArgItemOrder {
-				item.ArgIndex++
-				prependedItems = append(prependedItems, item)
-			}
-			expr.ArgItemOrder = prependedItems
-		}
+		prependCallReceiver(expr, fieldExpr.Object)
 		expr.Func = withCallTypeArgs(&ast.Ident{Position: fieldExpr.Position, Name: fieldExpr.Field})
 		return extensionMethodCallRewriteApplied
 	}
@@ -140,61 +116,33 @@ func (a *Analyzer) rewriteExtensionMethodCall(expr *ast.CallExpr) extensionMetho
 		if ufcsType != nil && len(ufcsType.Params) != 0 {
 			receiverArg = a.prepareUFCSReceiverArg(fieldExpr.Object, receiverType, ufcsType.Params[0])
 		}
-		prependedArgs := make([]ast.Expr, 0, len(expr.Args)+1)
-		prependedArgs = append(prependedArgs, receiverArg)
-		prependedArgs = append(prependedArgs, expr.Args...)
-		expr.Args = prependedArgs
-		if len(expr.ArgNames) != 0 {
-			prependedNames := make([]string, 0, len(expr.ArgNames)+1)
-			prependedNames = append(prependedNames, "")
-			prependedNames = append(prependedNames, expr.ArgNames...)
-			expr.ArgNames = prependedNames
-		}
-		if len(expr.ArgShorthand) != 0 {
-			prependedShorthand := make([]bool, 0, len(expr.ArgShorthand)+1)
-			prependedShorthand = append(prependedShorthand, false)
-			prependedShorthand = append(prependedShorthand, expr.ArgShorthand...)
-			expr.ArgShorthand = prependedShorthand
-		}
-		if len(expr.ArgItemOrder) != 0 {
-			prependedItems := make([]ast.CallArgItem, 0, len(expr.ArgItemOrder)+1)
-			prependedItems = append(prependedItems, ast.CallArgItem{Position: receiverArg.Pos(), ArgIndex: 0})
-			for _, item := range expr.ArgItemOrder {
-				item.ArgIndex++
-				prependedItems = append(prependedItems, item)
-			}
-			expr.ArgItemOrder = prependedItems
-		}
+		prependCallReceiver(expr, receiverArg)
 		expr.Func = withCallTypeArgs(&ast.Ident{Position: fieldExpr.Position, Name: ufcsSym.Name})
 		return extensionMethodCallRewriteApplied
 	}
-	prependedArgs := make([]ast.Expr, 0, len(expr.Args)+1)
-	prependedArgs = append(prependedArgs, fieldExpr.Object)
-	prependedArgs = append(prependedArgs, expr.Args...)
-	expr.Args = prependedArgs
-	if len(expr.ArgNames) != 0 {
-		prependedNames := make([]string, 0, len(expr.ArgNames)+1)
-		prependedNames = append(prependedNames, "")
-		prependedNames = append(prependedNames, expr.ArgNames...)
-		expr.ArgNames = prependedNames
-	}
-	if len(expr.ArgShorthand) != 0 {
-		prependedShorthand := make([]bool, 0, len(expr.ArgShorthand)+1)
-		prependedShorthand = append(prependedShorthand, false)
-		prependedShorthand = append(prependedShorthand, expr.ArgShorthand...)
-		expr.ArgShorthand = prependedShorthand
-	}
-	if len(expr.ArgItemOrder) != 0 {
-		prependedItems := make([]ast.CallArgItem, 0, len(expr.ArgItemOrder)+1)
-		prependedItems = append(prependedItems, ast.CallArgItem{Position: fieldExpr.Object.Pos(), ArgIndex: 0})
-		for _, item := range expr.ArgItemOrder {
-			item.ArgIndex++
-			prependedItems = append(prependedItems, item)
-		}
-		expr.ArgItemOrder = prependedItems
-	}
+	prependCallReceiver(expr, fieldExpr.Object)
 	expr.Func = withCallTypeArgs(&ast.Ident{Position: fieldExpr.Position, Name: method.Symbol.Name})
 	return extensionMethodCallRewriteApplied
+}
+
+// prependCallReceiver makes receiver the first, unlabelled argument of call.
+func prependCallReceiver(call *ast.CallExpr, receiver ast.Expr) {
+	call.Args = append([]ast.Expr{receiver}, call.Args...)
+	if len(call.ArgNames) != 0 {
+		call.ArgNames = append([]string{""}, call.ArgNames...)
+	}
+	if len(call.ArgShorthand) != 0 {
+		call.ArgShorthand = append([]bool{false}, call.ArgShorthand...)
+	}
+	if len(call.ArgItemOrder) != 0 {
+		items := make([]ast.CallArgItem, 0, len(call.ArgItemOrder)+1)
+		items = append(items, ast.CallArgItem{Position: receiver.Pos(), ArgIndex: 0})
+		for _, item := range call.ArgItemOrder {
+			item.ArgIndex++
+			items = append(items, item)
+		}
+		call.ArgItemOrder = items
+	}
 }
 
 func (a *Analyzer) rewriteTypestateConstructorCall(expr *ast.CallExpr, fieldExpr *ast.FieldExpr) bool {

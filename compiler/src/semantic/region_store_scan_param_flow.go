@@ -10,7 +10,7 @@ import (
 // comprehension carries it only through a part that does (`remove_name(name, xs)` with
 // `name: sview` aliasing nothing new; `[item for item in xs]` copies sview elements).
 func (a *Analyzer) storeScanFlowsFrom(decl *ast.FuncDecl, idx *storeScanDeclIndex, value ast.Expr, alias map[string]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	flows := func(v ast.Expr) bool { return a.storeScanFlowsFrom(decl, idx, v, alias) }
 	{
 		if value == nil || !idx.mentions(value, alias) || !a.storeScanMayShare(decl, value) {
@@ -26,6 +26,7 @@ func (a *Analyzer) storeScanFlowsFrom(decl *ast.FuncDecl, idx *storeScanDeclInde
 			if callee, ok := a.resolveReadOnlyScanCallee(e); ok && callee != nil && storeFlowCallFitsParams(callee, e) {
 				// A resolved callee's result carries only the parameters its (completed) store-flow
 				// summary connects to the result.
+				callee = a.storeScanDecl(callee)
 				if sum := a.storeFlowKindsFor(callee); sum != nil && a.storeFlowInProgress[callee] == nil {
 					args := returnBorrowCallArgs(e)
 					if len(sum.retConn) == len(callee.Params) {
@@ -123,7 +124,7 @@ func (a *Analyzer) storeScanIsEnumConstructor(decl *ast.FuncDecl, call *ast.Call
 	if field, ok := call.Func.(*ast.FieldExpr); !ok || field == nil || field.Object == nil {
 		return false
 	}
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	saved := a.storeFlowCurrentDecl
 	a.storeFlowCurrentDecl = decl
 	defer func() { a.storeFlowCurrentDecl = saved }()
@@ -138,7 +139,7 @@ func (a *Analyzer) storeScanIsEnumConstructor(decl *ast.FuncDecl, call *ast.Call
 
 // declNamespace: the namespace decl is declared in ("" at top level or when unknown).
 func (a *Analyzer) declNamespace(decl *ast.FuncDecl) string {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return a.currentNamespace

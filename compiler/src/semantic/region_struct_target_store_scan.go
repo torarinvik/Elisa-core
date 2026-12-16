@@ -9,14 +9,14 @@ import (
 )
 
 // storeScanReceiverIsBuiltinDArray reports whether a method receiver is a builtin darray (refs
-// peeled). The analyzed type answers when known; a callee scanned before its body was analyzed
+// peeled). The type storeScanExprType gives answers when known; otherwise it
 // falls back to declared syntax: a bare name every one of whose declarations in decl (params and
 // locals) is spelled `darray[..]` / `dstr`. Anything else answers false (the caller then keeps its
 // conservative mode).
 func (a *Analyzer) storeScanReceiverIsBuiltinDArray(decl *ast.FuncDecl, recv ast.Expr) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	inner := storeScanUnwrap(recv)
-	if t, known := a.lookupExprType(inner); known && t != nil {
+	if t, known := a.storeScanExprType(decl, inner); known && t != nil {
 		_, ok := stripRefForBounds(t).(*DArrayType)
 		return ok
 	}
@@ -53,7 +53,7 @@ func (a *Analyzer) storeScanReceiverIsBuiltinDArray(decl *ast.FuncDecl, recv ast
 // construct rebinds or shadows, from the callee's resolved signature and the struct field
 // types -- usable before the callee's body has been analyzed.
 func (a *Analyzer) storeScanParamFieldChainType(decl *ast.FuncDecl, expr ast.Expr) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	fields := []string{}
 	cur := expr
 	for {
@@ -114,7 +114,7 @@ func storeScanWalkFields(t Type, fields []string) (Type, bool) {
 
 // storeScanBoundNames: every name a body construct of decl binds, memoized per function.
 func (a *Analyzer) storeScanBoundNames(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if cached, ok := a.storeScanBoundCache[decl]; ok {
 		return cached
 	}
@@ -144,7 +144,7 @@ func (a *Analyzer) storeScanBoundNames(decl *ast.FuncDecl) map[string]bool {
 // literal of one non-generic struct `T{..}` (bound by no other construct), when T names exactly
 // one struct type in the program.
 func (a *Analyzer) storeScanLocalLiteralType(decl *ast.FuncDecl, name string) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	for _, p := range decl.Params {
 		if p.Name == name {
 			return nil, false
@@ -180,7 +180,7 @@ func (a *Analyzer) storeScanLocalLiteralType(decl *ast.FuncDecl, name string) (T
 // storeScanLocalDarrayStructElement reads only explicit local declarations. All
 // bindings must agree, and ambiguous struct names remain unknown.
 func (a *Analyzer) storeScanLocalDarrayStructElement(decl *ast.FuncDecl, name string) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || len(decl.TypeParams) != 0 || len(decl.GenericParams) != 0 {
 		return nil, false
 	}
@@ -285,7 +285,7 @@ func (a *Analyzer) storeScanLiteralFieldsProgramLived(decl *ast.FuncDecl, lit *a
 // storeScanDeclaredStructLiteralType reads an exact non-generic declaration in
 // the inspected function's namespace, without resolving or warming body types.
 func (a *Analyzer) storeScanDeclaredStructLiteralType(decl *ast.FuncDecl, lit *ast.StructLitExpr) Type {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || lit == nil || len(lit.TypeArgs) != 0 || len(decl.TypeParams) != 0 || len(decl.GenericParams) != 0 {
 		return nil
 	}
@@ -408,7 +408,7 @@ func storeScanTypeExprIsDArray(t ast.TypeExpr) bool {
 // declaration is spelled `sview`/`cstr` and that no other construct binds. Its caller checks
 // that the source holds no bytes before asking for these locals.
 func (a *Analyzer) storeScanViewLocals(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	views, poisoned := map[string]bool{}, map[string]bool{}
 	for _, p := range decl.Params {
 		poisoned[p.Name] = true
@@ -419,9 +419,9 @@ func (a *Analyzer) storeScanViewLocals(decl *ast.FuncDecl) map[string]bool {
 			if n == nil {
 				continue
 			}
-			// Declared `sview`/`cstr`, or initialized from a value whose analyzed type is built only
+			// Declared `sview`/`cstr`, or initialized from a value whose type is built only
 			// from scalars and plain views (no container, view[T], reference or pointer).
-			if t, known := a.lookupExprType(n.Value); storeScanTypeExprIsView(n.Type) || (n.Value != nil && known && t != nil && typeComponentsViewOnly(t)) {
+			if t, known := a.storeScanExprType(decl, n.Value); storeScanTypeExprIsView(n.Type) || (n.Value != nil && known && t != nil && typeComponentsViewOnly(t)) {
 				views[n.Name] = true
 			} else {
 				poisoned[n.Name] = true
@@ -447,7 +447,7 @@ func (a *Analyzer) storeScanViewLocals(decl *ast.FuncDecl) map[string]bool {
 // `return`. From a byte-free source such a local can only ever hold views (its own storage is
 // fresh), so it is a view value for the store scan.
 func (a *Analyzer) storeScanViewFilledLocals(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	idx := a.storeScanIndex(decl)
 	fresh, poisoned := map[string]bool{}, map[string]bool{}
 	for _, p := range decl.Params {
@@ -482,7 +482,7 @@ func (a *Analyzer) storeScanViewFilledLocals(decl *ast.FuncDecl) map[string]bool
 			}
 			valid := true
 			for _, arg := range n.Args {
-				t, known := a.lookupExprType(storeScanUnwrap(arg))
+				t, known := a.storeScanExprType(decl, storeScanUnwrap(arg))
 				if !known || t == nil {
 					t, known = a.storeScanDeclTypeOf(decl, storeScanUnwrap(arg))
 				}

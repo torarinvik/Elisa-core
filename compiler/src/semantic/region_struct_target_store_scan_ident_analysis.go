@@ -58,7 +58,7 @@ func storeScanIdentCounts(node any) map[string]int {
 // storeScanViewLocalsCached memoizes the per-function view-local set (it depends on the source
 // parameter only through the non-byte-darray gate).
 func (a *Analyzer) storeScanViewLocalsCached(decl *ast.FuncDecl, other int) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if !a.storeScanSourceHasNoBytes(decl, other) {
 		return nil
 	}
@@ -73,17 +73,17 @@ func (a *Analyzer) storeScanViewLocalsCached(decl *ast.FuncDecl, other int) map[
 	return views
 }
 
-// storeScanValueIsView reports whether a value is a plain `sview`/`cstr` (by analyzed type, or as a
+// storeScanValueIsView reports whether a value is a plain `sview`/`cstr` (by its type, or as a
 // view local from storeScanViewLocals). References and `view[T]` slices are not.
 func (a *Analyzer) storeScanValueIsView(decl *ast.FuncDecl, value ast.Expr, views map[string]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	inner := storeScanUnwrap(value)
 	if id, ok := inner.(*ast.Ident); ok && id != nil && views[id.Name] {
 		return true
 	}
-	t, known := a.lookupExprType(inner)
+	t, known := a.storeScanExprType(decl, inner)
 	if !known || t == nil {
-		// Before the body is analyzed: `p.f[i]` / `p.f` typed from the signature.
+		// Untyped above: `p.f[i]` / `p.f` typed from the signature.
 		t, known = a.storeScanDeclTypeOf(decl, inner)
 	}
 	if known && t != nil {
@@ -106,7 +106,7 @@ func storeScanTypeIsViewOnly(t Type) bool {
 // storeScanDeclReturnsViewOnly: decl's resolved return type is view-only (and nothing else is
 // returned through lmut thread slots), so whatever it returns is at most a view.
 func (a *Analyzer) storeScanDeclReturnsViewOnly(decl *ast.FuncDecl) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || len(decl.LmutThreadSlots) > 0 {
 		return false
 	}
@@ -124,7 +124,7 @@ func (a *Analyzer) storeScanDeclReturnsViewOnly(decl *ast.FuncDecl) bool {
 // storeScanDeclTypeOf types a param field chain `p.f.g`, or an index into one `p.f[i]`, from
 // decl's resolved signature (storeScanParamFieldChainType).
 func (a *Analyzer) storeScanDeclTypeOf(decl *ast.FuncDecl, expr ast.Expr) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || expr == nil {
 		return nil, false
 	}
@@ -169,7 +169,7 @@ func (a *Analyzer) storeScanDeclTypeOf(decl *ast.FuncDecl, expr ast.Expr) (Type,
 // as a copy of its element type. Only when that loop is the name's ONLY binding in decl (no parameter, no
 // declaration, no other pattern or loop binds it), so every use of the name is that copy.
 func (a *Analyzer) storeScanLoopBinderElemType(decl *ast.FuncDecl, id *ast.Ident) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || id == nil {
 		return nil, false
 	}
@@ -222,7 +222,7 @@ func (a *Analyzer) storeScanLoopBinderElemType(decl *ast.FuncDecl, id *ast.Ident
 // storeScanLocalProgramViewDarrayElement reads an explicit local element contract.
 // The buffer itself remains locally owned; only the copied view is program-lived.
 func (a *Analyzer) storeScanLocalProgramViewDarrayElement(decl *ast.FuncDecl, name string) (Type, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || len(decl.TypeParams) != 0 || len(decl.GenericParams) != 0 {
 		return nil, false
 	}
@@ -264,7 +264,7 @@ func (a *Analyzer) storeScanLocalProgramViewDarrayElement(decl *ast.FuncDecl, na
 // never bound by a pattern or loop) whose every declaration spells `darray[E]` for the same
 // numeric or bool E.
 func (a *Analyzer) storeScanLocalScalarDArrayElem(decl *ast.FuncDecl, name string) (string, bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	for _, p := range decl.Params {
 		if p.Name == name {
 			return "", false
@@ -379,7 +379,7 @@ func storeScanTypeExprIsNonByteDArray(t ast.TypeExpr) bool {
 // otherwise the callee's resolved parameter type decides. Type parameters, packed enums and
 // anything unrecognized are treated as possibly holding bytes.
 func (a *Analyzer) storeScanSourceHasNoBytes(decl *ast.FuncDecl, other int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || other < 0 || other >= len(decl.Params) {
 		return false
 	}
@@ -475,7 +475,7 @@ func typeHoldsNoBytes(t Type, seen map[Type]bool) bool {
 // container local whose elements share no storage holds only its own buffer unless its header
 // is rebound -- which a by-value parameter cannot do to the caller's local.
 func (a *Analyzer) storeScanHolderMayAlias(decl *ast.FuncDecl, w storeScanCallWrite) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if w.callee == nil || a.storeScanContainerElemsMayShare(decl, &ast.Ident{Name: w.local}) {
 		return true
 	}

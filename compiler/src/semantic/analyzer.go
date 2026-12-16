@@ -234,16 +234,15 @@ type Analyzer struct {
 	// storeTargetRegion is the container region of the place a checked store writes into,
 	// set only for the duration of checkStoredRegionContainerEscapeInto.
 	storeTargetRegion string
-	// storeScanCache memoizes calleeStoreModeInto per (callee, source param, target param);
-	// storeScanCycleHit marks a search that consulted an in-progress frame (not cacheable).
+	// storeScanCache memoizes calleeStoreModeInto; storeScanCycleHit: the search read an open frame.
 	storeScanCache    map[storeScanKey]storeMode
 	storeScanCycleHit bool
 	// storeLivedCache memoizes final calleeStoresProgramLivedElements proofs while
 	// currentFuncDecl is unchanged; see region_store_lived_cache.go.
-	storeLivedCache   map[storeScanKey]bool
-	storeFlowKindsOff bool // tests: read every store-flow edge kind as Header
-	// The store-scan DFS stack and provisional results (region_store_scan_frames.go).
-	storeScanFrames          []storeScanFrame
+	storeLivedCache          map[storeScanKey]bool
+	storeFlowKindsOff        bool                       // tests: read every store-flow edge kind as Header
+	storeScanFrames          []storeScanFrame           // the DFS stack (region_store_scan_frames.go)
+	storeScanBounds          map[storeScanKey]storeMode // lower bounds met in the running search
 	storeScanFrameAt         map[storeScanKey]int
 	storeScanFrameSeq        uint64
 	storeScanProvisionalMemo map[storeScanKey]storeScanProvisional
@@ -326,16 +325,16 @@ type Analyzer struct {
 	// currentDropLocals is the declaration-ordered list of drop-typed locals in the
 	// function being analyzed. Reset per function; walked backwards at each exit edge
 	// so drops run in reverse declaration order (docs/126 §2).
-	currentDropLocals          []dropLocalBinding
-	lexicalReads               *lexicalReadInvocation
-	lexicalBinders             *lexicalBinderOwnership
-	typeParamScopes            []map[string]Type
-	typeParamInterfaceScopes   []map[string]*StaticInterface
-	interfaceAssocTypeScopes   []map[string]Type
-	constParamScopes           []map[string]Type
-	constEvalScopes            []map[string]ConstValue
+	currentDropLocals        []dropLocalBinding
+	lexicalReads             *lexicalReadInvocation
+	lexicalBinders           *lexicalBinderOwnership
+	typeParamScopes          []map[string]Type
+	typeParamInterfaceScopes []map[string]*StaticInterface
+	interfaceAssocTypeScopes []map[string]Type
+	constParamScopes         []map[string]Type
+	constEvalScopes          []map[string]ConstValue
 	// generateTimeFunctions is set only while static generate blocks expand.
-	generateTimeFunctions *generateTimeFunctionIndex
+	generateTimeFunctions      *generateTimeFunctionIndex
 	constEvalDepth             int
 	constInitDepth             int
 	staticContextDepth         int
@@ -407,9 +406,9 @@ type Analyzer struct {
 	zeroedPlaceholderExpected Type
 	// zeroedDeclarationName names the local whose `= zeroed` initializer is being analyzed,
 	// for the declaration-site diagnostics.
-	zeroedDeclarationName string
-	suppressGlobalReadCheck   int
-	currentPoolScopes         []poolScopeState
+	zeroedDeclarationName   string
+	suppressGlobalReadCheck int
+	currentPoolScopes       []poolScopeState
 	analyzerControlFlowState
 	suppressDiagnostics bool
 

@@ -320,6 +320,11 @@ type storeScanDeclIndex struct {
 	bodyIdentCounts map[string]int
 	kindScopes      *storeFlowKindScopes
 	paramAliases    map[storeScanAliasKey]storeScanAliasResult
+	// armBinders: each use of a match-arm binder, with the arm that binds it (storeScanArmBinderUse).
+	armBinders      map[*ast.Ident]storeScanArmBinding
+	armBindersReady bool
+	// declaredTypes memoizes storeScanExprType's top-level declared answers, which do not change.
+	declaredTypes map[ast.Expr]storeScanDeclaredType
 }
 
 // View-local scans inspect statements and calls, but never other expression
@@ -430,7 +435,7 @@ func (idx *storeScanDeclIndex) nodesForName(name string) []int {
 }
 
 func (a *Analyzer) storeScanIndex(decl *ast.FuncDecl) *storeScanDeclIndex {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if idx, ok := a.storeScanIndexCache[decl]; ok {
 		return idx
 	}

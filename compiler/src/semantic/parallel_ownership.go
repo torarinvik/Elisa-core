@@ -44,8 +44,9 @@ type parallelWorkerState struct {
 	funcTypeMu *sync.Mutex
 	original   map[*ast.FuncDecl]*ast.FuncDecl
 	// imported marks foreign declarations whose finished facts this worker holds.
-	imported      map[*ast.FuncDecl]bool
-	importedUnits map[int]bool
+	imported        map[*ast.FuncDecl]bool
+	importedUnits   map[int]bool
+	storeScanCycles storeScanCycles
 	// smtFlights shares solver verdicts between workers: the first worker to ask a
 	// query solves it and the others wait for its verdict.
 	smtFlights *sync.Map
@@ -257,7 +258,7 @@ func (a *Analyzer) parallelReadDeclSlice(decls []*ast.FuncDecl) ([]*ast.FuncDecl
 	}
 	var mapped []*ast.FuncDecl
 	for i, decl := range decls {
-		resolved := a.readDecl(decl)
+		resolved := a.storeScanDecl(decl)
 		if resolved == decl {
 			continue
 		}

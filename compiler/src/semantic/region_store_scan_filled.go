@@ -18,7 +18,7 @@ import (
 // may carry more. content is the store scan's taint set for the source.
 
 func (a *Analyzer) storeScanFilledLocals(decl *ast.FuncDecl, content, views map[string]bool, seen map[storeScanKey]bool) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if views == nil {
 		return nil // the source holds bytes: a view of it may point into its storage
 	}
@@ -60,7 +60,7 @@ func (a *Analyzer) storeScanFilledLocals(decl *ast.FuncDecl, content, views map[
 // storeScanLocalIsFilled checks every way a value can reach local name, assuming the locals in
 // filled are filled.
 func (a *Analyzer) storeScanLocalIsFilled(decl *ast.FuncDecl, name string, content, views, filled map[string]bool, seen map[storeScanKey]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	atMost := func(v ast.Expr) bool { return a.storeScanAtMostViews(decl, v, content, views, filled, seen) }
 	ok := true
 	idx := a.storeScanIndex(decl)
@@ -187,7 +187,7 @@ func (a *Analyzer) storeScanLocalIsFilled(decl *ast.FuncDecl, name string, conte
 					continue // already rejected, nothing writable, or at most views reach X anyway
 				}
 				for _, xi := range writableX {
-					stored := a.storeScanSettled(func() storeMode { return a.calleeStoreModeIntoSeen(callee, j, xi, seen) })
+					stored := a.calleeStoreModeIntoSeen(callee, j, xi, seen)
 					if stored == storeNone || stored == storeViews {
 						continue
 					}
@@ -201,7 +201,7 @@ func (a *Analyzer) storeScanLocalIsFilled(decl *ast.FuncDecl, name string, conte
 		case ast.Stmt:
 			// A loop / match binder over X may alias its parts.
 			if a.storeScanIndex(decl).headerMentions(n, map[string]bool{name: true}) && len(a.storeScanIndex(decl).boundNames(n)) > 0 {
-				if _, isVar := node.(*ast.VarDeclStmt); !isVar && !a.storeScanBindsNoStorage(n) {
+				if _, isVar := node.(*ast.VarDeclStmt); !isVar && !a.storeScanBindsNoStorage(decl, n) {
 					ok = false
 					a.storeScanFillWhy = "L187"
 				}
@@ -213,7 +213,7 @@ func (a *Analyzer) storeScanLocalIsFilled(decl *ast.FuncDecl, name string, conte
 
 // storeScanAtMostViews: does value carry, from the source (content), at most views?
 func (a *Analyzer) storeScanAtMostViews(decl *ast.FuncDecl, value ast.Expr, content, views, filled map[string]bool, seen map[storeScanKey]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if value == nil || !a.storeScanIndex(decl).mentions(value, content) {
 		return true
 	}
@@ -221,7 +221,7 @@ func (a *Analyzer) storeScanAtMostViews(decl *ast.FuncDecl, value ast.Expr, cont
 	if a.storeScanValueIsView(decl, inner, views) || storeScanEmptyLiteral(inner) {
 		return true
 	}
-	if t, ok := a.storeScanStaticType(decl, inner); ok && storeScanPlainScalarType(t) {
+	if t, ok := a.storeScanExprType(decl, inner); ok && storeScanPlainScalarType(t) {
 		return true
 	}
 	if root := rootIdentExpr(inner); root != nil && filled[root.Name] && storeScanRootedAt(inner, root.Name) {
@@ -281,7 +281,7 @@ func (a *Analyzer) storeScanAtMostViews(decl *ast.FuncDecl, value ast.Expr, cont
 			if a.storeScanAtMostViews(decl, arg, content, views, filled, seen) {
 				continue
 			}
-			if a.storeScanSettled(func() storeMode { return a.calleeReturnModeOf(callee, i, seen) }) > storeViews {
+			if a.calleeReturnModeOf(callee, i, seen) > storeViews {
 				return false
 			}
 		}
@@ -321,10 +321,12 @@ type lazyFilledLocalSet struct {
 }
 
 func (a *Analyzer) lazyFilledLocals(decl *ast.FuncDecl, other int, content, views map[string]bool, seen map[storeScanKey]bool) *lazyFilledLocalSet {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
+	// content may itself have been derived from a bound of an open cycle by the running scan.
+	provisional := a.storeScanCycleHit
 	return &lazyFilledLocalSet{compute: func() map[string]bool {
-		// content and views depend only on (decl, other); a result computed while a summary
-		// cycle was open is provisional and not cached.
+		// Once settled, content and views depend only on (decl, other); a result computed from
+		// a bound of an open cycle is provisional and not cached.
 		key := storeScanKey{decl, other, -4}
 		if cached, ok := a.storeScanFilledCache[key]; ok {
 			return cached
@@ -332,7 +334,7 @@ func (a *Analyzer) lazyFilledLocals(decl *ast.FuncDecl, other int, content, view
 		saved := a.storeScanCycleHit
 		a.storeScanCycleHit = false
 		set := a.storeScanFilledLocals(decl, content, views, seen)
-		if !a.storeScanCycleHit {
+		if !provisional && !a.storeScanCycleHit {
 			if a.storeScanFilledCache == nil {
 				a.storeScanFilledCache = map[storeScanKey]map[string]bool{}
 			}
@@ -363,12 +365,12 @@ func storeScanRootedAtFilled(value ast.Expr, lazy *lazyFilledLocalSet) bool {
 
 // storeScanBindsNoStorage: a destructuring bind whose value's type shares no storage (`slot,
 // found = probe(x.slots, ..)` binds two scalars): its binders alias nothing of the header.
-func (a *Analyzer) storeScanBindsNoStorage(stmt ast.Stmt) bool {
+func (a *Analyzer) storeScanBindsNoStorage(decl *ast.FuncDecl, stmt ast.Stmt) bool {
 	tb, ok := stmt.(*ast.TupleBindStmt)
 	if !ok || tb == nil || tb.ArgManifest || tb.Value == nil {
 		return false
 	}
-	t := a.exprType(tb.Value)
+	t := a.storeScanExprTypeOrNil(decl, tb.Value)
 	if t == nil {
 		if call, isCall := storeScanUnwrap(tb.Value).(*ast.CallExpr); isCall && call != nil {
 			t = a.storeScanCallReturnType(call)

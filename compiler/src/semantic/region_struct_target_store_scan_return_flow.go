@@ -12,7 +12,7 @@ import (
 // thread slots) and carries from parameter i only read-only parts -- views and scalars, judged by
 // storeScanBundleHasWritableTargetRO over the names derived from that parameter.
 func (a *Analyzer) calleeReturnsNothingWritableFrom(decl *ast.FuncDecl, i int, seen map[storeScanKey]bool) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if decl == nil || i < 0 || i >= len(decl.Params) || len(decl.Body) == 0 || len(decl.LmutThreadSlots) > 0 {
 		return false
 	}
@@ -20,6 +20,10 @@ func (a *Analyzer) calleeReturnsNothingWritableFrom(decl *ast.FuncDecl, i int, s
 	if cached, ok := a.storeScanWritableCache[key]; ok {
 		return cached
 	}
+	defer a.enterDeclarationNamespace(decl)()
+	saved := a.storeScanCycleHit
+	a.storeScanCycleHit = false
+	defer func() { a.storeScanCycleHit = saved || a.storeScanCycleHit }()
 	_, _, content, _, _ := a.storeScanTaint(decl, i, "", seen)
 	readOnly := a.storeScanReadOnlyLocals(decl)
 	ok, sawReturn := true, false
@@ -28,11 +32,14 @@ func (a *Analyzer) calleeReturnsNothingWritableFrom(decl *ast.FuncDecl, i int, s
 			continue
 		}
 		sawReturn = true
-		if ret.Value != nil && a.storeScanBundleHasWritableTargetRO(ret.Value, content, readOnly) {
+		if ret.Value != nil && a.storeScanBundleHasWritableTargetRO(decl, ret.Value, content, readOnly) {
 			ok = false
 		}
 	}
 	result := ok && (sawReturn || a.declReturnsVoid(decl))
+	if a.storeScanCycleHit {
+		return result // read a bound of an open cycle: valid for the running pass only
+	}
 	if a.storeScanWritableCache == nil {
 		a.storeScanWritableCache = map[storeScanKey]bool{}
 	}
@@ -43,7 +50,7 @@ func (a *Analyzer) calleeReturnsNothingWritableFrom(decl *ast.FuncDecl, i int, s
 // storeScanReadOnlyLocals: body locals every declaration of which is annotated as a view
 // (`sview`/`cstr`) or a plain scalar, bound by no other construct. Memoized per function.
 func (a *Analyzer) storeScanReadOnlyLocals(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if cached, ok := a.storeScanReadOnlyCache[decl]; ok {
 		return cached
 	}
@@ -79,13 +86,13 @@ func (a *Analyzer) storeScanReadOnlyLocals(decl *ast.FuncDecl) map[string]bool {
 // indirect storage (a container, reference or aggregate holding one). A target-derived string or
 // view (`sview`, `cstr`) is read-only, so bundling it next to a source component moves nothing
 // into the target. An untyped mention is assumed writable.
-func (a *Analyzer) storeScanBundleHasWritableTarget(arg ast.Expr, targets map[string]bool) bool {
-	return a.storeScanBundleHasWritableTargetRO(arg, targets, nil)
+func (a *Analyzer) storeScanBundleHasWritableTarget(decl *ast.FuncDecl, arg ast.Expr, targets map[string]bool) bool {
+	return a.storeScanBundleHasWritableTargetRO(decl, arg, targets, nil)
 }
 
 // storeScanBundleHasWritableTargetRO: storeScanBundleHasWritableTarget, where a name in readOnly
 // (a local only ever declared as a view or plain scalar) is a read-only mention.
-func (a *Analyzer) storeScanBundleHasWritableTargetRO(arg ast.Expr, targets, readOnly map[string]bool) bool {
+func (a *Analyzer) storeScanBundleHasWritableTargetRO(decl *ast.FuncDecl, arg ast.Expr, targets, readOnly map[string]bool) bool {
 	// A typed sub-expression that cannot share storage (`h.name: sview`, `h.count`) is read-only
 	// whatever it mentions, so the walk does not descend into it.
 	found := false
@@ -102,7 +109,7 @@ func (a *Analyzer) storeScanBundleHasWritableTargetRO(arg ast.Expr, targets, rea
 			}
 			seen[v.Pointer()] = true
 			if expr, isExpr := v.Interface().(ast.Expr); isExpr && expr != nil {
-				if t, typed := a.lookupExprType(expr); typed && t != nil && !a.storeScanSharesCached(t) {
+				if t, typed := a.storeScanExprType(decl, expr); typed && t != nil && !a.storeScanSharesCached(t) {
 					return
 				}
 				if id, isIdent := expr.(*ast.Ident); isIdent {
@@ -145,7 +152,7 @@ func (a *Analyzer) storeScanBundleHasWritableTargetRO(arg ast.Expr, targets, rea
 // declParamCarriesStorage reports whether a declared function's parameter type can carry region
 // storage (a container, view, reference or aggregate holding one). Unknown means it can.
 func (a *Analyzer) declParamCarriesStorage(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return true
@@ -162,7 +169,7 @@ func (a *Analyzer) declParamCarriesStorage(decl *ast.FuncDecl, index int) bool {
 }
 
 func (a *Analyzer) declParamMayEncodeAddress(decl *ast.FuncDecl, index int) bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	sym := a.funcDeclSymbols[decl]
 	if sym == nil {
 		return true
@@ -203,10 +210,11 @@ func (a *Analyzer) storeScanTypeIsPlainValue(t Type) bool {
 // target place (targetName; "" for none). Locals become tainted by binding (decl/assign of the
 // local itself) and by receiving a tainted store (`local.f <- v`, `local.xs.push(v)`).
 func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName string, seen map[storeScanKey]bool) (params, header, content, targets, views map[string]bool) {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	// Memoized per (decl, source, target): every summary query of the same pair recomputed the
 	// fixpoint. Results are read-only to callers; types learned later only make taint smaller,
-	// so a result computed earlier is conservative (as the scalar / view caches already are).
+	// so a result computed earlier is conservative (as the scalar / view caches already are). A
+	// result that read a bound of an open cycle holds for the running pass only and is not kept.
 	key := storeScanTaintKey{decl, other, targetName}
 	r, ok := a.storeScanTaintCache[key]
 	if !ok && a.parallel != nil && a.parallel.specialization != nil {
@@ -216,7 +224,14 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 		a.storeScanLastHolders = r.holders
 		return r.params, r.header, r.content, r.targets, r.views
 	}
+	saved := a.storeScanCycleHit
+	a.storeScanCycleHit = false
 	defer func() {
+		provisional := a.storeScanCycleHit
+		a.storeScanCycleHit = saved || provisional
+		if provisional {
+			return
+		}
 		if a.storeScanTaintCache == nil {
 			a.storeScanTaintCache = map[storeScanTaintKey]storeScanTaintResult{}
 		}
@@ -280,7 +295,7 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 					if argMode == storeNone || (!a.declParamCarriesStorage(callee, i) && !a.declParamMayEncodeAddress(callee, i)) {
 						continue
 					}
-					returned := a.storeScanSettled(func() storeMode { return a.calleeReturnModeOf(callee, i, seen) })
+					returned := a.calleeReturnModeOf(callee, i, seen)
 					// A view read from an owned byte buffer can retain its backing
 					// even when the returned value is only an element. Preserve the
 					// source's storage unless it is known to hold no byte buffers.
@@ -435,11 +450,11 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 }
 
 // storeScanScalarLocals: body locals that only ever hold a plain numeric or bool value -- every
-// declaration of the name is initialized with such a value (analyzed type) and no other construct
+// declaration of the name is initialized with such a value (by its type) and no other construct
 // binds it. Such a local can never carry a reference into a source, whatever it is computed from
 // (`index: int = bound_last_index(bound, name)`). uintptr is excluded: it may encode an address.
 func (a *Analyzer) storeScanScalarLocals(decl *ast.FuncDecl) map[string]bool {
-	decl = a.readDecl(decl)
+	decl = a.storeScanDecl(decl)
 	if cached, ok := a.storeScanScalarCache[decl]; ok {
 		return cached
 	}
@@ -457,7 +472,7 @@ func (a *Analyzer) storeScanScalarLocals(decl *ast.FuncDecl) map[string]bool {
 		}
 		eligible := true
 		for _, v := range declarations {
-			if v == nil || !(storeScanTypeExprIsPlainScalar(v.Type) || a.storeScanTypeExprIsOpaque(v.Type) || (v.Type == nil && v.Value != nil && storeScanPlainScalarType(a.exprType(v.Value)))) {
+			if v == nil || !(storeScanTypeExprIsPlainScalar(v.Type) || a.storeScanTypeExprIsOpaque(v.Type) || (v.Type == nil && v.Value != nil && storeScanPlainScalarType(a.storeScanExprTypeOrNil(decl, v.Value)))) {
 				eligible = false
 				break
 			}

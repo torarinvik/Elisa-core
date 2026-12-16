@@ -1,3 +1,13 @@
+# A row handle packs the row's region index above bit 32 and its word offset below. That needs
+# a 64-bit word, so narrower targets name the row by its address, which never moves. Rows are
+# word-aligned, so both forms keep bit 0 clear for inline word handles.
+@inline(always)
+def packed_store_handles_are_addresses() -> bool:
+    return size_of(uintptr) < 8
+@inline(always)
+def packed_store_row_handle(region_index: usize, offset_words: uintptr, row_address: uintptr) -> uintptr:
+    return row_address if packed_store_handles_are_addresses()
+    return (region_index.uintptr() << 32.uintptr()) | ((offset_words + 1.uintptr()) << 1.uintptr())
 def packed_store_handle_table(state: mutable PackedStoreState&) -> mutable darray[uintptr]&:
     return &state.handles
 def packed_store_append_handle(a: mutable Arena&, state: mutable PackedStoreState&, handle: uintptr, word_count: usize):
@@ -22,7 +32,7 @@ def ctx_packed_store_encode(a: mutable Arena&, ptr: void&, state_bits: mutable v
                 if raw >= alloc_data_begin and raw < alloc_data_end:
                     alloc_offset_bytes: uintptr = raw - alloc_data_begin
                     alloc_offset_words: uintptr = alloc_offset_bytes / size_of(uintptr).uintptr()
-                    return (state.alloc_region_index.uintptr() << 32.uintptr()) | ((alloc_offset_words + 1.uintptr()) << 1.uintptr())
+                    return packed_store_row_handle(state.alloc_region_index, alloc_offset_words, raw)
 
             if state.decode_region != null:
                 decode_data_base: heap u8& = packed_store_region_data(state.decode_region)
@@ -32,7 +42,7 @@ def ctx_packed_store_encode(a: mutable Arena&, ptr: void&, state_bits: mutable v
                 if raw >= decode_data_begin and raw < decode_data_end:
                     decode_offset_bytes: uintptr = raw - decode_data_begin
                     decode_offset_words: uintptr = decode_offset_bytes / size_of(uintptr).uintptr()
-                    return (state.decode_region_index.uintptr() << 32.uintptr()) | ((decode_offset_words + 1.uintptr()) << 1.uintptr())
+                    return packed_store_row_handle(state.decode_region_index, decode_offset_words, raw)
 
             owner_cursor: mutable heap Region&? = state.head_region
             trusted Unsafe.AssumeProgress:
@@ -44,7 +54,7 @@ def ctx_packed_store_encode(a: mutable Arena&, ptr: void&, state_bits: mutable v
                     if raw >= owner_data_begin and raw < owner_data_end:
                         owner_offset_bytes: uintptr = raw - owner_data_begin
                         owner_offset_words: uintptr = owner_offset_bytes / size_of(uintptr).uintptr()
-                        return (owner_cursor.global_index.uintptr() << 32.uintptr()) | ((owner_offset_words + 1.uintptr()) << 1.uintptr())
+                        return packed_store_row_handle(owner_cursor.global_index, owner_offset_words, raw)
 
                     owner_cursor <- owner_cursor.owner_next
 
@@ -56,7 +66,7 @@ def ctx_packed_store_encode(a: mutable Arena&, ptr: void&, state_bits: mutable v
             if raw >= end_data_begin and raw < end_data_end:
                 end_offset_bytes: uintptr = raw - end_data_begin
                 end_offset_words: uintptr = end_offset_bytes / size_of(uintptr).uintptr()
-                return (a.end_index.uintptr() << 32.uintptr()) | ((end_offset_words + 1.uintptr()) << 1.uintptr())
+                return packed_store_row_handle(a.end_index, end_offset_words, raw)
 
         r: mutable heap Region&? = a.begin
 
@@ -69,7 +79,7 @@ def ctx_packed_store_encode(a: mutable Arena&, ptr: void&, state_bits: mutable v
                 if raw >= data_begin and raw < data_end:
                     offset_bytes: uintptr = raw - data_begin
                     offset_words: uintptr = offset_bytes / size_of(uintptr).uintptr()
-                    return (r.global_index.uintptr() << 32.uintptr()) | ((offset_words + 1.uintptr()) << 1.uintptr())
+                    return packed_store_row_handle(r.global_index, offset_words, raw)
 
                 r <- r.next
 
@@ -78,6 +88,7 @@ def ctx_packed_store_decode(a: mutable Arena&, handle: uintptr, state_bits: muta
     can Abort.Panic, Unsafe{Alias,PointerArithmetic,PointerCast}:
         assert handle != 0.uintptr()
         panic("packed store decode cannot materialize inline word handles") if handle & 1.uintptr() != 0.uintptr()
+        return handle.cast[heap u8&].cast[mutable void&] if packed_store_handles_are_addresses()
 
         region_index: usize = (handle >> 32.uintptr()).usize()
         offset_words_plus_one: usize = ((handle & 0xffffffff.u64().uintptr()) >> 1.uintptr()).usize()

@@ -324,7 +324,7 @@ def ctx_packed_store_alloc_fixed_result(a: mutable Arena&, state_bits: mutable v
             a.end_index <- state.alloc_region_index
 
         offset_words: uintptr = offset_bytes / size_of(uintptr).uintptr()
-        handle: uintptr = (state.alloc_region_index.uintptr() << 32.uintptr()) | ((offset_words + 1.uintptr()) << 1.uintptr())
+        handle: uintptr = packed_store_row_handle(state.alloc_region_index, offset_words, ptr.cast[u8&].uintptr())
         global_index: u32 = state.handles.count.u32()
         needed_rows: usize = state.handles.count + 1
         (packed_store_ensure_metadata_capacity(a, state, needed_rows) can Global{Read,Write}, Atomics{Exchange,Load,Store})
@@ -366,7 +366,7 @@ def ctx_packed_store_alloc_result(a: mutable Arena&, size_bytes: usize, state_bi
             a.end_index <- state.alloc_region_index
 
         offset_words: uintptr = offset_bytes / size_of(uintptr).uintptr()
-        handle: uintptr = (state.alloc_region_index.uintptr() << 32.uintptr()) | ((offset_words + 1.uintptr()) << 1.uintptr())
+        handle: uintptr = packed_store_row_handle(state.alloc_region_index, offset_words, ptr.cast[u8&].uintptr())
         global_index: u32 = state.handles.count.u32()
         needed_rows: usize = state.handles.count + 1
         (packed_store_ensure_metadata_capacity(a, state, needed_rows) can Global{Read,Write}, Atomics{Exchange,Load,Store})
