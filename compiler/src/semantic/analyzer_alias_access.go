@@ -381,19 +381,32 @@ func viewAliasAccessMode(t Type) (aliasAccessMode, bool) {
 	return aliasAccessRead, false
 }
 
+// Resolve local views once so the roots and the binding that owns their
+// borrow agree. Handler captures are locals too. A reassignment can form
+// a cycle in currentValueBindings, so stop on a repeated symbol.
+func (a *Analyzer) viewArgumentSource(arg ast.Expr) ast.Expr {
+	visited := make(map[*Symbol]bool)
+	for a.currentScope != nil {
+		sym := a.aliasBindingSymbolForExpr(arg)
+		if sym == nil || sym.Kind != SymbolLocal || visited[sym] {
+			break
+		}
+		value := a.currentValueBindings[sym]
+		if value == nil {
+			break
+		}
+		visited[sym] = true
+		arg = value
+	}
+	return arg
+}
+
 // viewArgAliasRoots names the container storage a view argument's bytes ARE: `xs.as_sview()`,
 // `xs.as_cstr()`, `xs.view()`, `xs[a:b]`, or a local bound to one of those. A view merely read out
 // of a container (an sview element or field, a helper's result) points at bytes the container
 // does not own, so a callee growing the container cannot dangle it; it has no root here. This is
 // the same syntactic set stage1's check_call_argument_exclusivity treats as `&xs[..]`.
 func (a *Analyzer) viewArgAliasRoots(arg ast.Expr) []string {
-	return a.viewArgAliasRootsDepth(arg, 0)
-}
-
-func (a *Analyzer) viewArgAliasRootsDepth(arg ast.Expr, depth int) []string {
-	if arg == nil || depth > 8 {
-		return nil
-	}
 	switch n := stripOptimizationParens(arg).(type) {
 	case *ast.SliceExpr:
 		if !a.viewSourceOwnsBuffer(n.Object) {
@@ -415,17 +428,6 @@ func (a *Analyzer) viewArgAliasRootsDepth(arg ast.Expr, depth int) []string {
 			if root := a.aliasRootForExpr(field.Object); root != "" {
 				return []string{root}
 			}
-		}
-	case *ast.Ident:
-		if a.currentScope == nil {
-			return nil
-		}
-		sym, ok := a.currentScope.Lookup(n.Name)
-		if !ok || sym == nil || sym.Kind != SymbolLocal {
-			return nil
-		}
-		if value, bound := a.currentValueBindings[sym]; bound && value != nil {
-			return a.viewArgAliasRootsDepth(value, depth+1)
 		}
 	}
 	return nil
