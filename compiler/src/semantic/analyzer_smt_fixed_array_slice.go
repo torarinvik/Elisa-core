@@ -99,7 +99,7 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 		return
 	}
 	comp, ok := decl.Value.(*ast.ListComprehensionExpr)
-	if !ok || comp.More || comp.Filter != nil || comp.RangeEnd != nil || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
+	if !ok || comp.More || comp.RangeEnd != nil || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
 		return
 	}
 	// Exclude control transfers from per-item bindings or value blocks.
@@ -120,5 +120,22 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
 	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
 	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: "len"}
-	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
+	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length}
+	if comp.Filter == nil {
+		a.recordSMTAssertFact(full)
+		return
+	}
+	// A fixed Boolean parameter selects either every element or none.
+	// A loop binder with the same spelling denotes a different value.
+	flag, ok := stripOptimizationParens(comp.Filter).(*ast.Ident)
+	if !ok || flag.Name == comp.Name || flag.Name == comp.SecondName || flag.Name == decl.Name {
+		return
+	}
+	param, found := a.currentScope.Lookup(flag.Name)
+	if !found || param.Kind != SymbolParam || param.Node != a.currentFuncDecl || symbolRootMutable(param) || !IsBoolType(param.Type) {
+		return
+	}
+	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: &ast.IntLit{Position: decl.Pos(), Value: "0"}}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(flag, false), Right: full})
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: flag, Right: empty})
 }

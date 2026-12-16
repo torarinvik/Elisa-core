@@ -179,3 +179,25 @@ def check(source: view[i64]) -> usize can[Memory.Allocate, Abort.Panic]:
 		})
 	}
 }
+
+func TestSMTViewComprehensionBooleanFilter(t *testing.T) {
+	const prefix = fixedArraySliceRequires + `
+def check(source: view[bool], enabled: bool) -> usize can[Memory.Allocate, Abort.Panic]:
+    data: mutable darray[i64] = `
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"both", "[0 for _ in source if enabled]\n    if enabled:\n        exact(data[0:data.count], source.len)\n    else:\n        exact(data[0:data.count], 0.usize())", 0},
+		{"unchecked", "[0 for _ in source if enabled]\n    exact(data[0:data.count], source.len)", 1},
+		{"changed", "[0 for _ in source if enabled]\n    data.push(1)\n    return 0 if not enabled\n    exact(data[0:data.count], source.len)", 1},
+		{"element", "[0 for item in source if item]\n    return 0 if not enabled\n    exact(data[0:data.count], source.len)", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.body+"\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d missing proofs: %v", tc.failures, errs)
+			}
+		})
+	}
+}
