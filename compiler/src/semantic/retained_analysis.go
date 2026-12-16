@@ -572,7 +572,7 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 			return fail("proof report source relocation: %s", why)
 		}
 	}
-	a.publishLiveProofReport()
+	a.publishLiveProofReport(nil)
 	if a.proofLifecycle.Unknown != "" {
 		r.a = nil
 		return fail("proof report authority: %s", a.proofLifecycle.Unknown)

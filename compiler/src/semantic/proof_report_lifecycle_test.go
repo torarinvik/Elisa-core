@@ -287,7 +287,7 @@ protocol Clamp is Bound:
 			decls = append(decls, scopedDecl{Decl: decl})
 		}
 		a.runPostPhase(1, decls, options, nil)
-		a.publishLiveProofReport()
+		a.publishLiveProofReport(nil)
 		if !reflect.DeepEqual(a.proofReport, original) {
 			t.Fatalf("post phase accumulated/changed reports: %#v", a.proofReport)
 		}
@@ -356,6 +356,36 @@ def first() -> i64 is Positive:
 def second() -> i64 is Positive:
     return 4
 `
+	checkProofBuildBoundaries(t, source)
+}
+
+func TestLiveProofReportSpecializedEffectHelper(t *testing.T) {
+	const source = `law Positive(self: i64) = self > 0
+
+effect Ask:
+    def read() -> i64
+
+handler static Constant(value: i64) for Ask:
+    def read() -> i64:
+        resume(value)
+
+def sample() -> i64 can[Ask]:
+    n: i64 is Positive = 3
+    return n + Ask.read()
+
+def main() -> i64:
+    can Ask with Constant(31):
+        return sample()
+`
+	cold := AnalyzeWithOptions(retainedParse(t, source), AnalyzeOptions{})
+	if len(cold.ProofReport) == 0 || len(cold.Diagnostics) != 0 {
+		t.Fatalf("expected a checked helper with proof facts: %v", cold.Diagnostics)
+	}
+	checkProofBuildBoundaries(t, source)
+}
+
+func checkProofBuildBoundaries(t *testing.T, source string) {
+	t.Helper()
 	build, err := BeginAnalysisBuild(retainedParse(t, source), retainedParse(t, source), []byte(source), AnalyzeOptions{})
 	if err != nil {
 		t.Fatal(err)

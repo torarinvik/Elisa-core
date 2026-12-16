@@ -46,7 +46,7 @@ func (r *RetainedAnalysis) MarshalStateWithCapacity(capacity int) ([]byte, error
 	if r.plainDefaults != nil && (r.plainDefaults.Updating || r.plainDefaults.Poisoned) {
 		return nil, fmt.Errorf("default contribution transaction is active or poisoned")
 	}
-	if why := r.a.proofReportCheckpointError(); why != "" {
+	if why := r.a.proofReportCheckpointFor(r.result.LoweredFile); why != "" {
 		return nil, fmt.Errorf("proof report authority: %s", why)
 	}
 	if r.a.noStorageOverlay != nil {
@@ -87,7 +87,7 @@ func (r *RetainedAnalysis) MarshalStateWithCapacity(capacity int) ([]byte, error
 	if !r.ensureFuncNameUsageIndex(r.decls) {
 		return nil, fmt.Errorf("function value-name usage index could not be bound to retained declarations")
 	}
-	if why := r.a.proofReportCheckpointError(); why != "" {
+	if why := r.a.proofReportCheckpointFor(r.result.LoweredFile); why != "" {
 		return nil, fmt.Errorf("proof report checkpoint: %s", why)
 	}
 	r.pre = r.pre.comparisonState()
@@ -133,7 +133,7 @@ func RestoreAnalysisState(data []byte) (*RetainedAnalysis, error) {
 	if r.a.exprTypeOverlay != nil {
 		return nil, fmt.Errorf("persisted construction expression-type overlay is unsupported")
 	}
-	if why := r.a.proofReportCheckpointError(); why != "" {
+	if why := r.a.proofReportCheckpointFor(r.result.LoweredFile); why != "" {
 		return nil, fmt.Errorf("proof report authority: %s", why)
 	}
 	r.pre = r.pre.comparisonState()

@@ -315,7 +315,7 @@ func (b *AnalysisBuild) marshalState(capacity int, externalSource bool) ([]byte,
 	if r.rbUpdating || r.depth != 0 || len(r.rbStack) != 0 || a.parallel != nil || len(a.storageViewLoopUseFrames) != 0 || len(a.returnBorrowAliasFrames) != 0 || len(a.returnBorrowAliasJournal) != 0 || len(a.returnBorrowDeferFrames) != 0 || a.smtSolver != nil {
 		return nil, fmt.Errorf("analysis build is not idle")
 	}
-	if why := a.proofReportCheckpointError(); why != "" {
+	if why := a.proofReportCheckpointFor(b.loweredFile); why != "" {
 		return nil, fmt.Errorf("proof report checkpoint: %s", why)
 	}
 	if a.smtUnavailable {
@@ -417,7 +417,7 @@ func restoreAnalysisBuild(data, source []byte, externalSource bool) (*AnalysisBu
 	if b.retained.a.smtUnavailable || b.retained.a.smtSnapshotTainted {
 		return nil, fmt.Errorf("solver state was transient; retry analysis in the next process")
 	}
-	if why := b.retained.a.proofReportCheckpointError(); why != "" {
+	if why := b.retained.a.proofReportCheckpointFor(b.loweredFile); why != "" {
 		return nil, fmt.Errorf("proof report checkpoint: %s", why)
 	}
 	if b.externalSourceDigest != ([sha256.Size]byte{}) {

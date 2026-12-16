@@ -240,13 +240,8 @@ func (a *Analyzer) clearProofPhase(phase int) {
 
 // Deterministic production order replaces incidental worker completion order.
 // Facts within each contribution are never sorted, collapsed or deduplicated.
-func (a *Analyzer) publishLiveProofReport() {
-	rank := map[ast.Node]int{}
-	if a.file != nil {
-		for i, decl := range retainedWalkDecls(a.file) {
-			rank[decl] = i + 1
-		}
-	}
+func (a *Analyzer) publishLiveProofReport(lowered *ast.File) {
+	rank := a.proofDeclarationRanks(lowered)
 	keys := make([]proofContributionKey, 0, len(a.proofLifecycle.Segments))
 	for key, segment := range a.proofLifecycle.Segments {
 		if len(segment.Facts) != 0 && (rank[key.Owner] == 0 || key.Site != nil && rank[key.Site] == 0) {

@@ -427,7 +427,7 @@ func (a *Analyzer) finishProgramResult(file, loweredFile *ast.File, activeDecls 
 		err := a.rejectExprTypeOverlayOperation("canonical program publication")
 		return &Result{File: file, LoweredFile: loweredFile, Diagnostics: []Diagnostic{{Severity: DiagnosticSeverityError, Message: err.Error()}}}
 	}
-	a.publishLiveProofReport()
+	a.publishLiveProofReport(loweredFile)
 	if a.retained != nil {
 		a.retained.capture(a, activeDecls, func(decls []scopedDecl, appended map[*ast.FuncDecl]*FuncType) {
 			a.runPostPhases(decls, options, solver, appended)

@@ -1,8 +1,10 @@
 package semantic
 
 import (
-	"elisacore/src/ast"
+	"fmt"
 	"reflect"
+
+	"elisacore/src/ast"
 )
 
 func (a *Analyzer) mergeWorkerProofContributions(worker *Analyzer, p *parallelWorkerState) {
@@ -91,7 +93,28 @@ func (r *RetainedAnalysis) admitProofReportUpdate(splices []*ast.FuncDecl, remov
 	return ""
 }
 
-func (a *Analyzer) proofReportAuthorityError() string {
+// Effect specialization replaces a source template with distinct lowered bodies.
+// Rank the actual nodes, never their shared source position. Unchanged declarations
+// occur in both trees and keep their original rank.
+func (a *Analyzer) proofDeclarationRanks(lowered *ast.File) map[ast.Node]int {
+	rank := map[ast.Node]int{}
+	add := func(file *ast.File) {
+		if file != nil {
+			for _, decl := range retainedWalkDecls(file) {
+				if rank[decl] == 0 {
+					rank[decl] = len(rank) + 1
+				}
+			}
+		}
+	}
+	add(a.file)
+	if lowered != a.file {
+		add(lowered)
+	}
+	return rank
+}
+
+func (a *Analyzer) proofReportAuthorityError(lowered *ast.File) string {
 	if a.proofLifecycle.Unknown != "" {
 		return a.proofLifecycle.Unknown
 	}
@@ -101,15 +124,17 @@ func (a *Analyzer) proofReportAuthorityError() string {
 		}
 		return ""
 	}
-	owners := map[ast.Node]bool{}
-	if a.file != nil {
-		for _, decl := range retainedWalkDecls(a.file) {
-			owners[decl] = true
-		}
-	}
+	owners := a.proofDeclarationRanks(lowered)
 	for key, segment := range a.proofLifecycle.Segments {
-		if len(segment.Facts) != 0 && (!owners[key.Owner] || key.Site != nil && !owners[key.Site]) {
-			return "proof report contribution is outside the current declaration graph"
+		if len(segment.Facts) != 0 && (owners[key.Owner] == 0 || key.Site != nil && owners[key.Site] == 0) {
+			missing := key.Owner
+			if owners[missing] != 0 {
+				missing = key.Site
+			}
+			if missing == nil {
+				return "proof report contribution has no declaration"
+			}
+			return fmt.Sprintf("proof report contribution for %T at %s (phase %d) is outside the current declaration graph", missing, missing.Pos().String(), key.Phase)
 		}
 		if key.Owner == nil || key.Phase < proofPhaseValueSymbols || key.Phase > proofPhasePostDefault || segment.Key != key {
 			return "proof report has an invalid source contribution identity"
@@ -151,10 +176,14 @@ func (a *Analyzer) addProofInterfaceOrigins(iface *StaticInterface) {
 }
 
 func (a *Analyzer) proofReportCheckpointError() string {
+	return a.proofReportCheckpointFor(nil)
+}
+
+func (a *Analyzer) proofReportCheckpointFor(lowered *ast.File) string {
 	if a.proofLifecycle.Current != nil || a.proofLifecycle.ProbeDepth != 0 || a.proofLifecycle.Synthetic != nil || a.proofLifecycle.SyntheticOwner != nil || a.currentProofCategory != "" {
 		return "an active proof-report transaction is not serializable"
 	}
-	return a.proofReportAuthorityError()
+	return a.proofReportAuthorityError(lowered)
 }
 
 // A declaration product may use an empty-report domain only when emptiness is
