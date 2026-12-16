@@ -144,32 +144,16 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 				}
 			}
 		}
-		if n.Safe {
-			obj, err := i.evalExpr(frame, n.Object)
-			if err != nil {
-				return VoidValue(), err
-			}
-			obj = derefValue(obj)
-			if obj.IsNull() {
-				return NullValue(), nil
-			}
-			value, err := interpreterFieldValue(obj, n.Field)
-			if err != nil {
-				return VoidValue(), err
-			}
-			return value.Clone(), nil
-		}
 		obj, err := i.evalExpr(frame, n.Object)
 		if err != nil {
 			return VoidValue(), err
 		}
-		obj = derefValue(obj)
-		if obj.kind != valueStruct || obj.structVal == nil {
-			return VoidValue(), fmt.Errorf("field access requires a struct, got %s", obj.String())
+		if n.Safe && derefValue(obj).IsNull() {
+			return NullValue(), nil
 		}
-		value, ok := obj.structVal.Fields[n.Field]
-		if !ok {
-			return VoidValue(), fmt.Errorf("struct %s has no field %q", obj.structVal.Name, n.Field)
+		value, err := interpreterFieldValue(obj, n.Field)
+		if err != nil {
+			return VoidValue(), err
 		}
 		return value.Clone(), nil
 	case *ast.IndexExpr:
@@ -208,19 +192,15 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 		if err != nil {
 			return VoidValue(), err
 		}
-		start, err := i.evalExpr(frame, n.Start)
+		length, err := valueSequenceLength(obj)
 		if err != nil {
 			return VoidValue(), err
 		}
-		end, err := i.evalExpr(frame, n.End)
+		startIndex, err := i.evalSliceBound(frame, n.Start, 0)
 		if err != nil {
 			return VoidValue(), err
 		}
-		startIndex, err := requireInt(start)
-		if err != nil {
-			return VoidValue(), err
-		}
-		endIndex, err := requireInt(end)
+		endIndex, err := i.evalSliceBound(frame, n.End, length)
 		if err != nil {
 			return VoidValue(), err
 		}
@@ -279,23 +259,15 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 			if err != nil {
 				return VoidValue(), err
 			}
-			startV, err := i.evalExpr(frame, slice.Start)
-			if err != nil {
-				return VoidValue(), err
-			}
-			endV, err := i.evalExpr(frame, slice.End)
-			if err != nil {
-				return VoidValue(), err
-			}
-			start, err := requireInt(startV)
-			if err != nil {
-				return VoidValue(), err
-			}
-			end, err := requireInt(endV)
-			if err != nil {
-				return VoidValue(), err
-			}
 			length, err := valueSequenceLength(obj)
+			if err != nil {
+				return VoidValue(), err
+			}
+			start, err := i.evalSliceBound(frame, slice.Start, 0)
+			if err != nil {
+				return VoidValue(), err
+			}
+			end, err := i.evalSliceBound(frame, slice.End, length)
 			if err != nil {
 				return VoidValue(), err
 			}
@@ -397,4 +369,15 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 	default:
 		return VoidValue(), fmt.Errorf("unsupported interpreter expression %T", expr)
 	}
+}
+
+func (i *Interpreter) evalSliceBound(frame *frame, bound ast.Expr, fallback int64) (int64, error) {
+	if bound == nil {
+		return fallback, nil
+	}
+	value, err := i.evalExpr(frame, bound)
+	if err != nil {
+		return 0, err
+	}
+	return requireInt(value)
 }

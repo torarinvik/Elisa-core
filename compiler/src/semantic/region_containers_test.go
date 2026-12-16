@@ -476,3 +476,25 @@ func TestDArrayRegionUnificationAndSubstitution(t *testing.T) {
 		t.Fatalf("region %q is not a declared param; must not bind, got %q", "r", notParam["r"])
 	}
 }
+
+func TestOmittedSliceBounds(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{`def window(source: u8&) -> sview:
+    trusted Unsafe.PointerCast:
+        return source[:]
+`, "requires an explicit end"},
+		{`def size() -> usize:
+    values: i64[2] = [1, 2]
+    return values[3:].len
+`, "constant slice start 3 out of bounds"},
+		{`def size() -> usize:
+    values: i64[2] = [1, 2]
+    return values[:3].len
+`, "constant slice end 3 out of bounds"},
+	} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "slice.elisa", tc.source)
+		if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, tc.want) {
+			t.Errorf("want %q, got %s", tc.want, all)
+		}
+	}
+}

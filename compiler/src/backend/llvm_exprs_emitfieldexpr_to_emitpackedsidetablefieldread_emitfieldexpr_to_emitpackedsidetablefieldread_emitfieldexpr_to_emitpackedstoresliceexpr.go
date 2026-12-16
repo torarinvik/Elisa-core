@@ -481,13 +481,15 @@ func (s *functionState) emitPackedStoreSliceExpr(expr *ast.SliceExpr) (llvm.Valu
 	if !ok {
 		return nil, nil, false, nil
 	}
-	startValue, _, err := s.emitExpr(expr.Start, s.g.namedType("usize"))
+	startValue, endValue, err := s.emitSliceBounds(expr, s.g.namedType("usize"))
 	if err != nil {
 		return nil, nil, true, err
 	}
-	endValue, _, err := s.emitExpr(expr.End, s.g.namedType("usize"))
-	if err != nil {
-		return nil, nil, true, err
+	if endValue == nil {
+		endValue, err = ops.storeCount("packed.store.len")
+		if err != nil {
+			return nil, nil, true, err
+		}
 	}
 	resultType := s.exprType(expr)
 	value, actualType, err := ops.storeSlice(startValue, endValue, resultType, "packed.store.view")

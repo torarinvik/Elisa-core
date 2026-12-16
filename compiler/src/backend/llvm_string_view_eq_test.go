@@ -63,3 +63,23 @@ func TestGenerateLLVMIRLowersTrustedRawU8RefSliceDirectly(t *testing.T) {
 		t.Fatalf("expected raw u8& slicing to build StringView directly, got runtime helper call:\n%s", output)
 	}
 }
+
+func TestGenerateLLVMIROmittedSliceBounds(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "slice.elisa", `def size(values: view[i64]) -> usize:
+    return values[:][1:][:2].len
+
+def fixed() -> usize:
+    values: i64[2] = [1, 2]
+    return values[:].len
+
+def suffix(text: sview) -> sview:
+    return text[1:]
+`)
+	output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "@ctx_string_view_slice(") || !strings.Contains(output, "i64 -1)") {
+		t.Fatalf("missing string suffix lowering: %s", output)
+	}
+}

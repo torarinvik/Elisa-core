@@ -169,6 +169,8 @@ type IndexExpr struct {
 	// optional dictionary lookup. When non-nil, codegen emits this call instead of ordinary indexing.
 	AsBuiltinDictGet *CallExpr
 }
+
+// SliceExpr uses nil bounds for the beginning and end of the source.
 type SliceExpr struct {
 	Position lexer.Pos
 	Object   Expr

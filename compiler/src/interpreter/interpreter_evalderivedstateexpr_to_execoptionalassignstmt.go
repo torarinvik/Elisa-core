@@ -403,6 +403,10 @@ func (i *Interpreter) lambdaReturnsVoid(expr *ast.LambdaExpr) bool {
 }
 func interpreterFieldValue(obj Value, field string) (Value, error) {
 	obj = derefValue(obj)
+	if field == "len" && (obj.kind == valueList || obj.kind == valueString) {
+		length, err := valueSequenceLength(obj)
+		return IntValue(length), err
+	}
 	if obj.kind != valueStruct || obj.structVal == nil {
 		return VoidValue(), fmt.Errorf("field access requires a struct, got %s", obj.String())
 	}

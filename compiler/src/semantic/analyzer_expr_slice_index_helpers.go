@@ -145,18 +145,19 @@ func (a *Analyzer) analyzeSliceExpr(expr *ast.SliceExpr) Type {
 	if indexExpected == nil {
 		indexExpected = builtinUsizeType()
 	}
-	startType := a.analyzeValueExpr(expr.Start, indexExpected)
-	endType := a.analyzeValueExpr(expr.End, indexExpected)
-	if !IsNumericType(startType) {
-		a.errorf(expr.Start.Pos(), "slice start must be numeric, got %s", startType)
-	} else if !IsIntegralStorageType(startType) {
-		a.errorf(expr.Start.Pos(), "slice start must be integral, got %s", startType)
+	checkBound := func(bound ast.Expr, name string) {
+		if bound == nil {
+			return
+		}
+		t := a.analyzeValueExpr(bound, indexExpected)
+		if !IsNumericType(t) {
+			a.errorf(bound.Pos(), "slice %s must be numeric, got %s", name, t)
+		} else if !IsIntegralStorageType(t) {
+			a.errorf(bound.Pos(), "slice %s must be integral, got %s", name, t)
+		}
 	}
-	if !IsNumericType(endType) {
-		a.errorf(expr.End.Pos(), "slice end must be numeric, got %s", endType)
-	} else if !IsIntegralStorageType(endType) {
-		a.errorf(expr.End.Pos(), "slice end must be integral, got %s", endType)
-	}
+	checkBound(expr.Start, "start")
+	checkBound(expr.End, "end")
 	if array, ok := objType.(*ArrayType); ok {
 		a.checkConstantArraySliceBounds(array, expr.Start, expr.End)
 		return &ViewType{Elem: array.Elem, Mutable: a.sliceSourceWritable(expr.Object), Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), SurfaceName: "view"}
@@ -225,6 +226,10 @@ func (a *Analyzer) analyzeSliceExpr(expr *ast.SliceExpr) Type {
 			return &SViewType{Begin: a.exprSummary(expr.Start), End: a.exprSummary(expr.End), Region: region}
 		}
 		if builtin, ok := ref.Elem.(*BuiltinType); ok && builtin.Name == "u8" {
+			if expr.End == nil {
+				a.errorf(expr.Pos(), "slicing an unbounded raw u8& requires an explicit end")
+				return invalidType
+			}
 			if a.currentUnsafePointerCastGrantDepth == 0 {
 				a.errorf(expr.Pos(), "slicing an unbounded raw `u8&` into `sview` requires an explicit `trusted Unsafe.PointerCast` or `can Unsafe.PointerCast` boundary; use a bounded `view[u8]` or `cstr` in safe code")
 				return invalidType

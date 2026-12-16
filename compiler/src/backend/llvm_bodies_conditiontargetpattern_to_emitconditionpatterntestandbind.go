@@ -190,17 +190,16 @@ func (s *functionState) emitOptionalBindTest(expr *ast.OptionalBindExpr) (llvm.V
 	// are within the source; the bound value is the bounded view.
 	if slice, ok := unwrapToSliceForBind(expr.Value); ok {
 		usizeType := s.g.namedType("usize")
-		startValue, _, err := s.emitExpr(slice.Start, usizeType)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		endValue, _, err := s.emitExpr(slice.End, usizeType)
+		startValue, endValue, err := s.emitSliceBounds(slice, usizeType)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		lenValue, err := s.emitSliceSourceLength(slice)
 		if err != nil {
 			return nil, nil, nil, err
+		}
+		if endValue == nil {
+			endValue = lenValue
 		}
 		startLEEnd := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), startValue, endValue, cStringFree("cond.slice.start_le_end"))
 		endLELen := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), endValue, lenValue, cStringFree("cond.slice.end_le_len"))

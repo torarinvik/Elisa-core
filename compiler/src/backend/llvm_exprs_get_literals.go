@@ -88,17 +88,16 @@ func (s *functionState) emitGetDictIndexExpr(idx *ast.IndexExpr, recovery *ast.R
 // non-negativity of start is free.
 func (s *functionState) emitGetCheckedSliceExpr(slice *ast.SliceExpr, recovery *ast.RecoveryClause, resultType semantic.Type) (llvm.ValueRef, semantic.Type, error) {
 	usizeType := s.g.namedType("usize")
-	startValue, _, err := s.emitExpr(slice.Start, usizeType)
-	if err != nil {
-		return nil, nil, err
-	}
-	endValue, _, err := s.emitExpr(slice.End, usizeType)
+	startValue, endValue, err := s.emitSliceBounds(slice, usizeType)
 	if err != nil {
 		return nil, nil, err
 	}
 	lenValue, err := s.emitSliceSourceLength(slice)
 	if err != nil {
 		return nil, nil, err
+	}
+	if endValue == nil {
+		endValue = lenValue
 	}
 	startLEEnd := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), startValue, endValue, cStringFree("get.slice.start_le_end"))
 	endLELen := llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULE), endValue, lenValue, cStringFree("get.slice.end_le_len"))

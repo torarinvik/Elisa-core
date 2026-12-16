@@ -9,6 +9,30 @@ import (
 	"fmt"
 )
 
+// Keep an omitted end unresolved until the source value is available.
+// Re-emitting the source as a synthetic .len expression could repeat effects.
+func (s *functionState) emitSliceBounds(expr *ast.SliceExpr, indexType semantic.Type) (llvm.ValueRef, llvm.ValueRef, error) {
+	var start llvm.ValueRef
+	if expr.Start == nil {
+		ty, err := s.g.lowerType(indexType)
+		if err != nil {
+			return nil, nil, err
+		}
+		start = llvm.ConstInt(ty, 0, 0)
+	} else {
+		value, _, err := s.emitExpr(expr.Start, indexType)
+		if err != nil {
+			return nil, nil, err
+		}
+		start = value
+	}
+	if expr.End == nil {
+		return start, nil, nil
+	}
+	end, _, err := s.emitExpr(expr.End, indexType)
+	return start, end, err
+}
+
 func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, semantic.Type, error) {
 	if value, resultType, handled, err := s.emitPackedStoreSliceExpr(expr); handled {
 		return value, resultType, err
@@ -38,17 +62,17 @@ func (s *functionState) emitSliceExpr(expr *ast.SliceExpr) (llvm.ValueRef, seman
 	if err != nil {
 		return nil, nil, err
 	}
-	startValue, _, err := s.emitExpr(expr.Start, info.indexType)
-	if err != nil {
-		return nil, nil, err
-	}
-	endValue, _, err := s.emitExpr(expr.End, info.indexType)
+	startValue, endValue, err := s.emitSliceBounds(expr, info.indexType)
 	if err != nil {
 		return nil, nil, err
 	}
 	if info.helperName == "arena_da_view_slice" {
 		call, err := s.emitDenseViewSliceValue(objectValue, info.resultType, startValue, endValue, "slicetmp")
 		return call, info.resultType, err
+	}
+	if endValue == nil {
+		// The string runtime interprets a negative end as the full length.
+		endValue = llvm.ConstInt(llvm.TypeOf(startValue), llvm.UnsignedLongLong(^uint64(0)), 0)
 	}
 	helperType := &semantic.FuncType{
 		Name:   info.helperName,
@@ -95,13 +119,12 @@ func (s *functionState) emitRawU8RefSliceExpr(expr *ast.SliceExpr) (llvm.ValueRe
 	if err != nil {
 		return nil, nil, true, err
 	}
-	startValue, _, err := s.emitExpr(expr.Start, usizeType)
+	startValue, endValue, err := s.emitSliceBounds(expr, usizeType)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	endValue, _, err := s.emitExpr(expr.End, usizeType)
-	if err != nil {
-		return nil, nil, true, err
+	if endValue == nil {
+		return nil, nil, true, fmt.Errorf("unbounded u8& slice requires an end")
 	}
 	u8LLVMType, err := s.g.lowerType(refType.Elem)
 	if err != nil {
@@ -135,11 +158,7 @@ func (s *functionState) emitDArraySliceExpr(expr *ast.SliceExpr) (llvm.ValueRef,
 		return nil, nil, true, fmt.Errorf("dynamic array slice must produce a view, got %s", s.exprType(expr).String())
 	}
 	usizeType := s.g.namedType("usize")
-	startValue, _, err := s.emitExpr(expr.Start, usizeType)
-	if err != nil {
-		return nil, nil, true, err
-	}
-	endValue, _, err := s.emitExpr(expr.End, usizeType)
+	startValue, endValue, err := s.emitSliceBounds(expr, usizeType)
 	if err != nil {
 		return nil, nil, true, err
 	}
@@ -195,15 +214,14 @@ func (s *functionState) emitFixedArraySliceExpr(expr *ast.SliceExpr) (llvm.Value
 	if err != nil {
 		return nil, nil, true, err
 	}
-	startValue, _, err := s.emitExpr(expr.Start, usizeSemanticType)
-	if err != nil {
-		return nil, nil, true, err
-	}
-	endValue, _, err := s.emitExpr(expr.End, usizeSemanticType)
+	startValue, endValue, err := s.emitSliceBounds(expr, usizeSemanticType)
 	if err != nil {
 		return nil, nil, true, err
 	}
 	arrayLen := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(arrayType.ConstSize), 0)
+	if endValue == nil {
+		endValue = arrayLen
+	}
 	startClamped := s.emitUnsignedMin(startValue, arrayLen, usizeLLVMType, "arrayslice.start.clamped")
 	endClamped := s.emitUnsignedMin(endValue, arrayLen, usizeLLVMType, "arrayslice.end.clamped")
 	boundedStart := s.emitUnsignedMin(startClamped, endClamped, usizeLLVMType, "arrayslice.start.bounded")

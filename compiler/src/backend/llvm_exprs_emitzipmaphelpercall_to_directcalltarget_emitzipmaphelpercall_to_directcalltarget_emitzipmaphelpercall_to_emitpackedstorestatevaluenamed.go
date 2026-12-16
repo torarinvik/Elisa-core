@@ -213,6 +213,9 @@ func (s *functionState) emitDenseViewSliceValue(viewValue llvm.ValueRef, viewTyp
 	}
 	dataValue := llvm.BuildExtractValue(s.builder, viewValue, 0, cStringFree(name+".data"))
 	lenValue := llvm.BuildExtractValue(s.builder, viewValue, 1, cStringFree(name+".len"))
+	if endValue == nil {
+		endValue = lenValue
+	}
 	var elemType semantic.Type = s.g.namedType("u8")
 	if vt, ok := viewType.(*semantic.ViewType); ok {
 		elemType = vt.Elem

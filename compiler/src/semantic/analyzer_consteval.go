@@ -54,6 +54,12 @@ func (a *Analyzer) checkConstantArraySliceBounds(arr *ArrayType, startExpr ast.E
 	}
 	start, startOK := a.evalConstExpr(startExpr)
 	end, endOK := a.evalConstExpr(endExpr)
+	if startExpr == nil {
+		start, startOK = ConstValue{Kind: ConstInt}, true
+	}
+	if endExpr == nil {
+		end, endOK = ConstValue{Kind: ConstInt, Int: arr.ConstSize}, true
+	}
 	if !startOK || !endOK || start.Kind != ConstInt || end.Kind != ConstInt {
 		return
 	}
@@ -63,7 +69,7 @@ func (a *Analyzer) checkConstantArraySliceBounds(arr *ArrayType, startExpr ast.E
 	if end.Int < 0 || end.Int > arr.ConstSize {
 		a.errorf(endExpr.Pos(), "constant slice end %d out of bounds for %s", end.Int, arr)
 	}
-	if start.Int > end.Int {
+	if startExpr != nil && start.Int > end.Int {
 		a.errorf(startExpr.Pos(), "constant slice start %d is after end %d for %s", start.Int, end.Int, arr)
 	}
 }
