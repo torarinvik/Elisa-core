@@ -373,7 +373,7 @@ func viewAliasAccessMode(t Type) (aliasAccessMode, bool) {
 	case *SViewType, *CStrType:
 		return aliasAccessRead, true
 	case *ViewType:
-		if tt != nil && tt.Mutable {
+		if tt != nil && (tt.Mutable || exclusiveElement(tt.Elem)) {
 			return aliasAccessWrite, true
 		}
 		return aliasAccessRead, true
@@ -398,6 +398,9 @@ func (a *Analyzer) viewArgAliasRootsDepth(arg ast.Expr, depth int) []string {
 	case *ast.SliceExpr:
 		if !a.viewSourceOwnsBuffer(n.Object) {
 			return nil
+		}
+		if holdsDynamicReceiver(a.exprType(n.Object)) {
+			return a.aliasRootsForExpr(n.Object)
 		}
 		if root := a.aliasRootForExpr(n.Object); root != "" {
 			return []string{root}
@@ -524,4 +527,44 @@ func aliasAccessStateEmpty(state aliasAccessState) bool {
 
 func (a *Analyzer) recordLocalRefAliasAccess(stmt ast.Stmt, value ast.Expr, bindingType Type) {
 	a.recordLocalRefAliasBinding(stmt, nil, value, bindingType)
+}
+
+func (a *Analyzer) liveAliasAccessStateForArg(root string, arg ast.Expr) aliasAccessState {
+	if a.currentAliasAccesses == nil {
+		return aliasAccessState{}
+	}
+	state := a.currentAliasAccesses[root]
+	// `&r` passes the reference slot r itself: the callee reaches r's target only through r,
+	// so r's own borrow is discounted the same as for a bare `r`.
+	owner := arg
+	// A direct registry slice reborrows its receivers through the registry.
+	// Discount only this binding, leaving aliases from other arguments live.
+	if part, ok := stripOptimizationParens(arg).(*ast.SliceExpr); ok && holdsDynamicReceiver(a.exprType(part.Object)) {
+		owner = part.Object
+	}
+	if addressOf, ok := stripOptimizationParens(arg).(*ast.AddrOfExpr); ok && addressOf != nil {
+		owner = addressOf.Operand
+	} else if moved, ok := stripOptimizationParens(arg).(*ast.MoveExpr); ok && moved != nil {
+		// Transferring an exclusive package transfers its existing access.
+		// Only that binding is discounted. Other live aliases still conflict.
+		if receiver := dynamicReceiver(a.exprType(moved.Operand)); receiver != nil && receiver.Owned {
+			owner = moved.Operand
+		}
+	}
+	if sym := a.aliasBindingSymbolForExpr(owner); sym != nil {
+		if binding, ok := a.currentAliasBindings[sym]; ok {
+			for _, bound := range binding.Roots {
+				if bound == root {
+					state = aliasAccessStateWithout(state, binding.Mode)
+					break
+				}
+			}
+		}
+	}
+	return state
+}
+
+func exclusiveElement(elem Type) bool {
+	receiver := dynamicReceiver(elem)
+	return receiver != nil && receiver.Exclusive
 }

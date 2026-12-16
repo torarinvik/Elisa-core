@@ -466,3 +466,38 @@ def read(reader: dyn Reader[u8], correct: view[u8], wrong: view[u16]) -> u8 can 
 		t.Fatalf("expected only the mismatched view to be refused, got: %v", errors)
 	}
 }
+
+func TestDynamicProtocolExclusiveRegistrySlice(t *testing.T) {
+	const source = `
+protocol Counter:
+    def increment(self: mutable Self&) -> void
+struct Count:
+    value: mutable i32
+impl Counter for Count:
+    def increment(self: mutable Self&) -> void:
+        self.value <- self.value + 1
+def run(items: mutable view[dyn Counter]) -> void can Abort.Panic:
+    items[0].increment()
+def both(items: view[dyn Counter], others: view[dyn Counter]) -> void:
+    pass
+def also(items: mutable view[dyn Counter], extra: mutable Count&) -> void:
+    extra.value <- 0
+def test() -> void can Abort.Panic:
+    left: mutable Count = Count{value: 1}
+    right: mutable Count = Count{value: 2}
+    items: mutable array[dyn Counter, 2] = [dyn Counter(&left), dyn Counter(&right)]
+    `
+	for _, call := range []string{"run(items[:])", "both(items[:], items[:])", "also(items[:], &left)", "also(items[:], &right)"} {
+		t.Run(call, func(t *testing.T) {
+			program := source + call + "\n"
+			if call == "run(items[:])" {
+				analyzeFunctionAnalysisTestSource(t, "registry.elisa", program)
+				return
+			}
+			result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "registry.elisa", program)
+			if !strings.Contains(allDiagnostics(result), "mutable alias requires") {
+				t.Fatalf("expected alias rejection: %v", allDiagnostics(result))
+			}
+		})
+	}
+}
