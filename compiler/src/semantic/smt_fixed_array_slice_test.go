@@ -123,3 +123,34 @@ def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> v
 		t.Fatalf("identical bounds can clamp to different lengths: %v", result.Errors())
 	}
 }
+
+func TestSMTViewSliceSignedBounds(t *testing.T) {
+	result := analyzeContractStrict(t, "signed_bounds.elisa", typedViewLengths+fixedArraySliceRequires+`
+def apply(total: mutable view[f32], added: view[f32], lo: i64, hi: i64) -> void:
+    return if total.len != added.len
+    accumulate(added[lo:hi], total[lo:hi])
+
+def negative_end(data: view[i64], lo: usize, hi: i64) -> usize:
+    requires data.len == 5 and lo == 2 and hi == -1
+    exact(data[lo:hi], 3.usize())
+
+def negative_start(lo: i64, hi: i64) -> usize:
+    requires lo == -1 and hi == 3
+    data: i64[8] = zeroed
+    exact(data[lo:hi], 0.usize())
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected unsigned clamping after conversion: %v", errors)
+	}
+}
+
+func TestSMTViewSliceSignedOrderDoesNotImplyEmpty(t *testing.T) {
+	result := analyzeContractStrict(t, "signed_order.elisa", fixedArraySliceRequires+`
+def reversed(data: view[i64], lo: i64, hi: i64) -> usize:
+    requires data.len == 5 and lo == 2 and hi == -1
+    exact(data[lo:hi], 0.usize())
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("signed ordering must not prove unsigned emptiness: %v", result.Errors())
+	}
+}

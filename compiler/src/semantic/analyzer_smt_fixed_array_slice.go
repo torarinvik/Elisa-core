@@ -3,8 +3,7 @@ package semantic
 import "elisacore/src/ast"
 
 // typedSliceLengthTerm mirrors the unsigned clamp used to lower slices
-// of fixed arrays and typed views. Model only bounds already typed as usize, so a conversion
-// at the slice boundary cannot silently change the translated value.
+// of fixed arrays and typed views. Lowering compares both bounds as usize.
 func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
 	if tr.a == nil {
 		return "", false
@@ -52,17 +51,24 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 	if _, ok := stripRefForBounds(tr.a.exprType(slice)).(*ViewType); !ok {
 		return "", false
 	}
-	for _, bound := range []ast.Expr{slice.Start, slice.End} {
-		builtin, ok := stripRefForBounds(tr.a.exprType(bound)).(*BuiltinType)
-		if !ok || builtin.Name != "usize" {
+	boundTerm := func(bound ast.Expr) (string, bool) {
+		signed, bits, known := smtIntWidthSign(tr.a.exprType(bound))
+		if !known || bits != 64 {
 			return "", false
 		}
+		value, ok := tr.termEnv(bound, env)
+		if ok && signed {
+			// A negative index has a large unsigned bit pattern before
+			// clamping. In particular, an end of -1 includes the last item.
+			return smtModTerm(value, smtPow2(bits)), true
+		}
+		return value, ok
 	}
-	start, ok := tr.termEnv(slice.Start, env)
+	start, ok := boundTerm(slice.Start)
 	if !ok {
 		return "", false
 	}
-	end, ok := tr.termEnv(slice.End, env)
+	end, ok := boundTerm(slice.End)
 	if !ok {
 		return "", false
 	}
