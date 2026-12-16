@@ -154,3 +154,28 @@ def reversed(data: view[i64], lo: i64, hi: i64) -> usize:
 		t.Fatalf("signed ordering must not prove unsigned emptiness: %v", result.Errors())
 	}
 }
+
+func TestSMTViewComprehensionLength(t *testing.T) {
+	const prefix = fixedArraySliceRequires + `
+def check(source: view[i64]) -> usize can[Memory.Allocate, Abort.Panic]:
+    data: mutable darray[i64] = `
+	for _, tc := range []struct {
+		name, init string
+		failures   int
+	}{
+		{"direct", "[0 for _ in source]", 0},
+		{"copy", "[v for v in source]", 0},
+		{"branch_growth", "[0 for _ in source]\n    if source.len > 0:\n        data.push(1)", 1},
+		{"filtered", "[v for v in source if v > 0]", 1},
+		{"grown", "[0 for _ in source]\n    data.push(1)", 1},
+		{"replaced", "[0 for _ in source]\n    data <- []", 1},
+		{"loop_growth", "[0 for _ in source]\n    for _ in source |data|:\n        _ = exact(data[0:data.count], source.len)\n        data.push(1)", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.init+"\n    exact(data[0:data.count], source.len)\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d missing proofs: %v", tc.failures, errs)
+			}
+		})
+	}
+}

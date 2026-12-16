@@ -1,14 +1,18 @@
 package semantic
 
-import "elisacore/src/ast"
+import (
+	"elisacore/src/ast"
+	"elisacore/src/lexer"
+)
 
 // typedSliceLengthTerm mirrors the unsigned clamp used to lower slices
-// of fixed arrays and typed views. Lowering compares both bounds as usize.
+// of arrays and typed views. Lowering compares both bounds as usize.
 func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
 	if tr.a == nil {
 		return "", false
 	}
 	expr = stripOptimizationParens(expr)
+	original := expr
 	if id, ok := expr.(*ast.Ident); ok {
 		if tr.envBindsRoot(id, env) || tr.calleeBodyDepth != 0 {
 			return "", false
@@ -30,14 +34,20 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 			return "", false
 		}
 		length = smtInt(source.ConstSize)
-	case *ViewType:
-		// Only use an existing by-value header. Two slices with identical
-		// bounds can still differ when their source lengths differ.
+	case *DArrayType, *ViewType:
 		base, named := stripOptimizationParens(slice.Object).(*ast.Ident)
 		if !named {
 			return "", false
 		}
-		if _, byValue := tr.a.exprType(base).(*ViewType); !byValue {
+		switch tr.a.exprType(base).(type) {
+		case *DArrayType:
+			// A captured view need not have the current length of its source.
+			if original != slice || tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) {
+				return "", false
+			}
+		case *ViewType:
+			// The view carries a by-value header.
+		default:
 			return "", false
 		}
 		length, ok = tr.arrayLenSymForAnyElem(base, env)
@@ -77,4 +87,38 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 	}
 	lo, hi := clamp(start), clamp(end)
 	return "(ite (< " + hi + " " + lo + ") 0 (- " + hi + " " + lo + "))", true
+}
+
+// An unfiltered map over a built-in view appends once per element. Record
+// this at the declaration so normal flow invalidation drops it on mutation.
+func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol) {
+	if !a.smtEnabled || decl.Value == nil || decl.Name == "_" {
+		return
+	}
+	if _, array := sym.Type.(*DArrayType); !array {
+		return
+	}
+	comp, ok := decl.Value.(*ast.ListComprehensionExpr)
+	if !ok || comp.More || comp.Filter != nil || comp.RangeEnd != nil || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
+		return
+	}
+	// Exclude control transfers from per-item bindings or value blocks.
+	if len(comp.Bindings) != 0 || !ghostInitIsErasureSafe(comp.Value) {
+		return
+	}
+	source, ok := comp.Source.(*ast.Ident)
+	if !ok || source.Name == decl.Name {
+		return
+	}
+	if _, view := a.exprType(source).(*ViewType); !view {
+		return
+	}
+	input, found := a.currentScope.Lookup(source.Name)
+	if !found || input.Kind != SymbolParam || input.Node != a.currentFuncDecl || symbolRootMutable(input) {
+		return
+	}
+	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
+	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
+	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: "len"}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
 }
