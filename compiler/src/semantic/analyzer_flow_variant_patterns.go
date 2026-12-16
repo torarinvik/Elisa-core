@@ -356,6 +356,7 @@ func (a *Analyzer) enterVariantPayloadPattern(value ast.Expr, pattern *ast.Match
 func (a *Analyzer) recordPatternStorageViewBinding(sym *Symbol, value ast.Expr) {
 	if value == nil {
 		value = a.patternStorageFallback
+		sym.TakenFrom = value
 	}
 	if value == nil {
 		return

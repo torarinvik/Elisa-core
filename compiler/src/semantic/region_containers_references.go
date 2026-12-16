@@ -274,6 +274,14 @@ func (a *Analyzer) checkNestedRegionStoreEscapeAtScope(targetExpr, valueExpr ast
 	}
 	valueRegion := containerOrEntryRegion(valueType)
 	targetRegion := containerOrEntryRegion(targetType)
+	if conditional, ok := unwrapParenForRegionPoly(valueExpr).(*ast.TernaryExpr); ok && a.isProgramRegion(targetRegion) {
+		// A conditional takes its type from the destination, so that type says nothing about
+		// where the storage lives: each value it can yield answers for itself.
+		for _, yielded := range yieldedValues(conditional, true) {
+			a.checkNestedRegionStoreEscapeAtScope(targetExpr, yielded, targetType, a.exprType(yielded), declarationScope)
+		}
+		return
+	}
 	if valueRegion == "" && a.isProgramRegion(targetRegion) {
 		// A local aggregate that holds a call's result names no region in its type, but what it
 		// owns still lives where that call allocated.

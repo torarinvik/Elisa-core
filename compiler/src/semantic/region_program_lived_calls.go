@@ -29,7 +29,7 @@ func resultYieldingCalls(value ast.Expr, calls []*ast.CallExpr) []*ast.CallExpr 
 	case *ast.SliceExpr:
 		return resultYieldingCalls(e.Object, calls)
 	default:
-		for _, forwarded := range regionPolyForwardedValues(e) {
+		for _, forwarded := range yieldedValues(e, false) {
 			if forwarded != nil {
 				calls = resultYieldingCalls(forwarded, calls)
 			}
