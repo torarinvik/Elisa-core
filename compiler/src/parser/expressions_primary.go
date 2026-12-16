@@ -365,6 +365,11 @@ func (p *Parser) parsePrimary() ast.Expr {
 	case lexer.TOKEN_LPAREN:
 		pos := p.cur().Pos
 		p.advance()
+		// A comprehension's filter or statement guard can only begin outside
+		// these parentheses. Inside, allow conditionals in every tuple element.
+		outerTernary := p.allowTernary
+		p.allowTernary = true
+		defer func() { p.allowTernary = outerTernary }()
 		inner := p.withConditionalGuard(false, func() ast.Expr { return p.withInMembershipEnabled(p.parseExpr) })
 		if _, ok := inner.(*ast.Ident); ok && p.peek() == lexer.TOKEN_COLON && p.namedTupleValueAhead() {
 			return p.parseNamedTupleExprFromFirst(pos)
