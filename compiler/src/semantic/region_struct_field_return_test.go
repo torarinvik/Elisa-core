@@ -8,6 +8,9 @@ import (
 const structFieldReturnPrelude = `struct Rows:
     items: mutable darray[i64]
 
+struct Outer:
+    rows: mutable Rows
+
 def grow(value: i64, rows: mutable Rows&) -> void can[Memory.Allocate, Abort.Panic]:
     rows.items.push(value)
 
@@ -16,9 +19,9 @@ def made() -> Rows:
 
 `
 
-// An array read out of a struct lives where the struct was built, so it may not leave the named
-// region of a block any more than the whole struct may.
-func TestStructFieldReturnedOutOfNamedRegion(t *testing.T) {
+// What a helper grows in a struct lives in the struct's region. Neither the struct nor a growable
+// part of it may leave the named region of a block then.
+func TestGrownStructReturnedOutOfNamedRegion(t *testing.T) {
 	const refused = `value backed by scope-owned region "inner" escapes via return`
 	cases := []struct {
 		name, result, body string
@@ -27,11 +30,15 @@ func TestStructFieldReturnedOutOfNamedRegion(t *testing.T) {
 		{"literal", "darray[i64]", "        rows: mutable Rows = Rows{items: []}\n        grow(1, rows)\n        return rows.items\n", true},
 		{"call", "darray[i64]", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return rows.items\n", true},
 		{"tuple", "(items: darray[i64], count: i64)", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return (rows.items, 1)\n", true},
+		{"whole", "Rows", "        rows: mutable Rows = Rows{items: []}\n        grow(1, rows)\n        return rows\n", true},
+		{"nested_array", "darray[i64]", "        outer: mutable Outer = Outer{rows: Rows{items: []}}\n        grow(1, outer.rows)\n        return outer.rows.items\n", true},
+		{"nested_struct", "Rows", "        outer: mutable Outer = Outer{rows: Rows{items: []}}\n        grow(1, outer.rows)\n        return outer.rows\n", true},
+		{"forwarded", "darray[i64]", "        rows: Rows = Rows{items: given}\n        return rows.items\n", false},
 		{"count", "i64", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return rows.items.count.i64()\n", false},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			source := structFieldReturnPrelude + "def run() -> " + tt.result + " can[Memory.Allocate, Memory.Release, Abort.Panic]:\n    region inner:\n" + tt.body
+			source := structFieldReturnPrelude + "def run(given: darray[i64]) -> " + tt.result + " can[Memory.Allocate, Memory.Release, Abort.Panic]:\n    region inner:\n" + tt.body
 			found := strings.Join(analyzeTreeTestSourceWithSemanticErrors(t, tt.name+".elisa", source).Errors(), "\n")
 			if tt.refused != strings.Contains(found, refused) || (!tt.refused && found != "") {
 				t.Fatalf("refused should be %v, got: %s", tt.refused, found)

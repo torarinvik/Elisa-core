@@ -458,12 +458,11 @@ func (a *Analyzer) returnedAggregateTaintRegion(expr ast.Expr) string {
 		}
 		return r
 	case *ast.FieldExpr:
-		if region := a.structInteriorTaintRegion(n); region != "" {
-			return region
-		}
-		// A container read out of a struct local has its backing where the local was built.
-		if isRegionlessContainer(a.exprType(n)) {
-			return a.structLocalArgRegion(n)
+		// A growable part read out of a local lives where the local's storage was grown.
+		if part := a.exprType(n); isRegionlessContainer(part) || ownsRegionlessContainer(part) {
+			if root := rootIdentExpr(n); root != nil {
+				return a.structInteriorTaintRegion(root)
+			}
 		}
 		return ""
 	default:
@@ -494,14 +493,17 @@ func (a *Analyzer) recordGrownFieldInteriorTaint(receiverExpr ast.Expr) {
 	if !ok || sym == nil {
 		return
 	}
-	region := a.activeContainerRegionName()
-	if region == "" {
+	a.taintStructInterior(sym, a.activeContainerRegionName())
+}
+
+// taintStructInterior notes that storage reachable from the local SYM was grown in REGION.
+func (a *Analyzer) taintStructInterior(sym *Symbol, region string) {
+	if a.currentStructInteriorRegionTaint == nil {
 		return
 	}
-	if _, tracked := a.regionLifetimeOrdinal(region); !tracked {
-		return
+	if _, tracked := a.regionLifetimeOrdinal(region); tracked {
+		a.currentStructInteriorRegionTaint[sym] = a.innerRegion(a.currentStructInteriorRegionTaint[sym], region)
 	}
-	a.currentStructInteriorRegionTaint[sym] = a.innerRegion(a.currentStructInteriorRegionTaint[sym], region)
 }
 
 // checkStructCopyInteriorRegionEscape rejects copying a region-less aggregate that

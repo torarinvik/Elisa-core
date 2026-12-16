@@ -36,6 +36,12 @@ func structHasRegionlessContainerField(st *StructType) bool {
 	return structHasRegionlessContainerFieldSeen(st, map[*StructType]bool{})
 }
 
+// ownsRegionlessContainer reports a struct type with a region-less container field.
+func ownsRegionlessContainer(t Type) bool {
+	st, ok := peelToStructType(t)
+	return ok && structHasRegionlessContainerField(st)
+}
+
 // structHasRegionlessContainerFieldSeen also descends through plain nested structs. A local
 // outer aggregate owns the backing storage of an inline nested aggregate, so a projected path
 // such as `workspace.scratch.values` must be able to thread the outer local's region just like
@@ -334,6 +340,12 @@ func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType T
 	// "cannot infer region parameter" rejection. This only REMOVES threadings, never adds — sound.
 	if !a.structLocalRegionIsLive(region) {
 		return arg, argType
+	}
+	// The callee grows the local's fields there, as a push written here would.
+	if root := rootIdentExpr(stripAddrAndParens(arg)); pr.Mutable && root != nil && a.currentScope != nil {
+		if sym, ok := a.currentScope.Lookup(root.Name); ok && sym != nil {
+			a.taintStructInterior(sym, region)
+		}
 	}
 	// The argument is a struct VALUE (auto-ref'd at the call) or already a region-less struct ref.
 	// Produce a `Struct& @region` whose RefType carries the threadable region.
