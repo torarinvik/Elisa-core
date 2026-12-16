@@ -1,0 +1,59 @@
+# C functions used as values: passed, stored in a struct and compared. They take arguments in
+# registers and on the stack, return a struct in memory, and one C function has two
+# declarations with different types. The exit code names the first check that fails.
+struct Ramp:
+    first: i64
+    second: i64
+    third: i64
+    fourth: i64
+    fifth: i64
+    sixth: i64
+    seventh: i64
+    eighth: i64
+    ninth: i64
+
+extern c_add_one(value: i32) -> i32
+extern c_add_many(value: i32) -> i32
+extern c_triple(value: i32) -> i32
+extern c_add_floats(left: f64, right: f64) -> f64
+extern c_weigh(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) -> i64
+extern c_ramp(start: i64) -> Ramp
+extern c_odd_addresses() -> i32
+
+@link_name(c_triple)
+extern c_triple_wide(value: i64) -> i64
+
+struct Table:
+    action: fn(i32) -> i32
+
+def apply(action: fn(i32) -> i32, value: i32) -> i32:
+    action(value)
+
+def apply_wide(action: fn(i64) -> i64, value: i64) -> i64:
+    action(value)
+
+def apply_floats(action: fn(f64, f64) -> f64, left: f64, right: f64) -> f64:
+    action(left, right)
+
+def apply_eight(action: fn(i64, i64, i64, i64, i64, i64, i64, i64) -> i64) -> i64:
+    action(1, 2, 3, 4, 5, 6, 7, 8)
+
+def apply_ramp(action: fn(i64) -> Ramp, start: i64) -> Ramp:
+    action(start)
+
+def same(left: fn(i32) -> i32, right: fn(i32) -> i32) -> bool:
+    left == right
+
+def main() -> i32:
+    return 2 if c_odd_addresses() == 0
+    return 3 if apply(c_add_one, 1) != 2 or c_add_one(1) != 2
+    return 4 if apply(c_add_many, 1) != 100001
+    table = Table{action: c_triple}
+    return 5 if apply(table.action, 2) != 6
+    return 6 if apply_wide(c_triple_wide, 2) != 6
+    return 7 if apply_floats(c_add_floats, 1.5, 2.0) != 3.5
+    return 8 if apply_eight(c_weigh) != 204
+    ramp = apply_ramp(c_ramp, 10)
+    return 9 if ramp.first != 10 or ramp.ninth != 18
+    return 10 if not same(table.action, c_triple) or same(table.action, c_add_one)
+    0

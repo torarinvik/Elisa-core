@@ -315,6 +315,28 @@ handle for the supported callback shape. Captured closures still need broader
 typed trampoline/context generation before this is a full high-level threading
 surface.
 
+## C Functions As Values
+
+An `extern` function can be used like any other function value: passed as an
+argument, stored in a struct, or handed to C as a callback. A direct call always
+calls the C function itself.
+
+On x86 targets the value is the address of a small forwarder, a function that
+only jumps to the C function. Elisa marks a closure by setting the lowest bit of
+the function value, and a C compiler may place an x86 function at an odd address,
+where that bit is already set. The forwarder starts at an even address. On ARM
+all functions do, so there the value is the C function's own address.
+
+- Two values of one C function compare equal, also when separately compiled
+  objects of one program or library made them.
+- C code must not compare a function pointer it got from Elisa with the address
+  of its own function: on x86 they differ.
+- Every signature works: the jump leaves all arguments, variadic ones included,
+  where the caller put them.
+- A function pointer that C gives to Elisa is used as it is. If it can point to a
+  C function at an odd x86 address, receive it as a raw pointer and call it with
+  `call_as`, which does not look at the bit.
+
 ## Progress And Blocking
 
 Raw extern calls can block even when the type signature does not show it. Mark

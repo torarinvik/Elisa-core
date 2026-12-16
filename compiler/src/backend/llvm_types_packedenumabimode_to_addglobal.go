@@ -190,6 +190,7 @@ func (g *llvmGenerator) noteType(t semantic.Type) error {
 }
 func (g *llvmGenerator) ensureFunctionDeclared(name string, fn *semantic.FuncType) (llvm.ValueRef, error) {
 	if value, ok := g.functions[name]; ok {
+		g.noteNativeExtern(value, fn)
 		if err := g.ensureDeclaredFunctionType(name, value, fn); err != nil {
 			return nil, err
 		}
@@ -203,6 +204,7 @@ func (g *llvmGenerator) ensureFunctionDeclared(name string, fn *semantic.FuncTyp
 		return nil, err
 	}
 	g.functions[name] = value
+	g.noteNativeExtern(value, fn)
 	if err := g.importPartitionFunction(name, fn, value); err != nil {
 		return nil, err
 	}

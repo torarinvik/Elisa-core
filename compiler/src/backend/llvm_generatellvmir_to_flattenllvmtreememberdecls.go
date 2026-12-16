@@ -181,6 +181,7 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 		return nil, err
 	}
 	g.alignPackedRecordAccesses()
+	g.forwardExternFunctionValues(targetTriple)
 	g.alignFunctionsForClosureTags(targetTriple)
 	g.appendAppleX64SegmentReservations(targetTriple)
 	// Ordinary partition builds verify after finalization and exact bitcode-cache
@@ -269,6 +270,8 @@ type llvmGenerator struct {
 	specializedFuncTypes      map[string]*semantic.FuncType
 	genericSymbolKeys         map[string]string
 	functions                 map[string]llvm.ValueRef
+	// nativeExterns holds the declared functions that may be C functions.
+	nativeExterns map[llvm.ValueRef]bool
 	// suspendedFunctions holds every function the resumable lowering replaces, and
 	// whether it is one that operations suspend.
 	suspendedFunctions map[llvm.ValueRef]bool
