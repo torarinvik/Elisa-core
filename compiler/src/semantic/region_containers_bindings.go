@@ -175,6 +175,13 @@ func (a *Analyzer) structInteriorTaintRegion(expr ast.Expr) string {
 	if a == nil || a.currentScope == nil || a.currentStructInteriorRegionTaint == nil {
 		return ""
 	}
+	if slice, ok := stripParenExpr(expr).(*ast.SliceExpr); ok {
+		// A slice of a local's growable part points into the storage of that part.
+		if field, ok := stripParenExpr(slice.Object).(*ast.FieldExpr); ok {
+			return a.returnedAggregateTaintRegion(field)
+		}
+		return ""
+	}
 	ident, ok := stripParenExpr(expr).(*ast.Ident)
 	if !ok || ident == nil {
 		return ""

@@ -47,6 +47,9 @@ func TestGrownStructReturnedOutOfNamedRegion(t *testing.T) {
 		{"field_lent", "darray[i64]", "        rows: mutable Rows = Rows{items: []}\n        add(rows.items)\n        return rows.items\n", true},
 		{"number_set", "darray[i64]", "        rows: mutable Rows = Rows{items: []}\n        reset(1, rows)\n        return rows.items\n", false},
 		{"forwarded", "darray[i64]", "        rows: Rows = Rows{items: given}\n        return rows.items\n", false},
+		{"slice", "view[i64]", "        rows: mutable Rows = Rows{items: [1, 2]}\n        return rows.items[0:1]\n", true},
+		{"slice_local", "view[i64]", "        rows: mutable Rows = Rows{items: [1, 2]}\n        part: view[i64] = rows.items[0:1]\n        return part\n", true},
+		{"slice_forwarded", "view[i64]", "        rows: Rows = Rows{items: given}\n        return rows.items[0:1]\n", false},
 		{"count", "i64", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return rows.items.count.i64()\n", false},
 		{"dictionary", "dict[i64, i64]", "        names: mutable Names = Names{index: {}}\n        names.index <- names.index.put(1, 2)\n        return names.index\n", true},
 	}
