@@ -453,6 +453,9 @@ protocol Reader:
     type Item
     def first(self: Self&, items: view[Item]) -> Item can Abort.Panic
 
+def generic_read[T](reader: dyn Reader[T], items: view[T]) -> T can Abort.Panic:
+    reader.first(items) can Abort.Panic
+
 def read(reader: dyn Reader[u8], correct: view[u8], wrong: view[u16]) -> u8 can Abort.Panic:
     reader.first(correct)
     reader.first(wrong)

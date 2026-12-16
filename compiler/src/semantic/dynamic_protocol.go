@@ -329,7 +329,8 @@ func dynamicMethodSupported(m *StaticInterfaceMethod, hidden bool) bool {
 		case *ViewType:
 			// A parameter borrows the caller's memory. The result and
 			// associated state still use the borrow-free value rules below.
-			if view.Region != "" || !dynamicValueType(view.Elem, seen) {
+			_, symbolic := view.Elem.(*TypeParamType)
+			if view.Region != "" || (!symbolic && !dynamicValueType(view.Elem, seen)) {
 				return false
 			}
 		default:
