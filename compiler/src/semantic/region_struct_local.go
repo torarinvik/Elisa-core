@@ -49,24 +49,25 @@ func structHasRegionlessContainerFieldSeen(st *StructType, seen map[*StructType]
 	}
 	seen[st] = true
 	for _, f := range st.Fields {
-		switch ft := f.Type.(type) {
-		case *DArrayType:
-			if ft != nil && ft.Region == "" {
-				return true
-			}
-		case *DictType:
-			if ft != nil && ft.Region == "" {
-				return true
-			}
-		case *SetType:
-			if ft != nil && ft.Region == "" {
-				return true
-			}
-		case *StructType:
-			if structHasRegionlessContainerFieldSeen(ft, seen) {
-				return true
-			}
+		if isRegionlessContainer(f.Type) {
+			return true
 		}
+		if ft, ok := f.Type.(*StructType); ok && structHasRegionlessContainerFieldSeen(ft, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// isRegionlessContainer reports a growable container whose type names no region.
+func isRegionlessContainer(t Type) bool {
+	switch container := t.(type) {
+	case *DArrayType:
+		return container != nil && container.Region == ""
+	case *DictType:
+		return container != nil && container.Region == ""
+	case *SetType:
+		return container != nil && container.Region == ""
 	}
 	return false
 }

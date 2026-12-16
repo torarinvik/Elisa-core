@@ -1,0 +1,41 @@
+package semantic
+
+import (
+	"strings"
+	"testing"
+)
+
+const structFieldReturnPrelude = `struct Rows:
+    items: mutable darray[i64]
+
+def grow(value: i64, rows: mutable Rows&) -> void can[Memory.Allocate, Abort.Panic]:
+    rows.items.push(value)
+
+def made() -> Rows:
+    Rows{items: []}
+
+`
+
+// An array read out of a struct lives where the struct was built, so it may not leave the named
+// region of a block any more than the whole struct may.
+func TestStructFieldReturnedOutOfNamedRegion(t *testing.T) {
+	const refused = `value backed by scope-owned region "inner" escapes via return`
+	cases := []struct {
+		name, result, body string
+		refused            bool
+	}{
+		{"literal", "darray[i64]", "        rows: mutable Rows = Rows{items: []}\n        grow(1, rows)\n        return rows.items\n", true},
+		{"call", "darray[i64]", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return rows.items\n", true},
+		{"tuple", "(items: darray[i64], count: i64)", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return (rows.items, 1)\n", true},
+		{"count", "i64", "        rows: mutable Rows = made()\n        grow(1, rows)\n        return rows.items.count.i64()\n", false},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			source := structFieldReturnPrelude + "def run() -> " + tt.result + " can[Memory.Allocate, Memory.Release, Abort.Panic]:\n    region inner:\n" + tt.body
+			found := strings.Join(analyzeTreeTestSourceWithSemanticErrors(t, tt.name+".elisa", source).Errors(), "\n")
+			if tt.refused != strings.Contains(found, refused) || (!tt.refused && found != "") {
+				t.Fatalf("refused should be %v, got: %s", tt.refused, found)
+			}
+		})
+	}
+}

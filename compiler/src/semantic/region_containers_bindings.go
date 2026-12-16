@@ -457,6 +457,15 @@ func (a *Analyzer) returnedAggregateTaintRegion(expr ast.Expr) string {
 			r = a.innerRegion(r, a.returnedAggregateTaintRegion(sp))
 		}
 		return r
+	case *ast.FieldExpr:
+		if region := a.structInteriorTaintRegion(n); region != "" {
+			return region
+		}
+		// A container read out of a struct local has its backing where the local was built.
+		if isRegionlessContainer(a.exprType(n)) {
+			return a.structLocalArgRegion(n)
+		}
+		return ""
 	default:
 		return a.structInteriorTaintRegion(stripParenExpr(expr))
 	}
