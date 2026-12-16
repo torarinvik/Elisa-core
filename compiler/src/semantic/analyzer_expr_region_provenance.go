@@ -234,6 +234,17 @@ unwrapped:
 			return regionRefState{}, false
 		}
 		return mergeRegionRefStatesWithExplicitFields(unionStates, fieldStates)
+	case *ast.ListComprehensionExpr:
+		// The result owns its buffer, but its elements can still borrow
+		// storage. Read the facts recorded with the loop binders in scope.
+		state, known := a.comprehensionElementStates[n]
+		if !known || !hasRegionProvenance(state) {
+			return regionRefState{}, false
+		}
+		merged := cloneRegionRefState(state)
+		merged.Fields = map[string]regionRefState{regionAnyIndexFieldKey(): state}
+		merged.PackedStoreSummaryKnown = false
+		return withPackedStoreProvenanceSummary(merged), true
 	case *ast.ListLitExpr:
 		var elemStates []regionRefState
 		var fieldStates map[string]regionRefState

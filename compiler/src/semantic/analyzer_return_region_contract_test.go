@@ -225,3 +225,22 @@ def wrong_return_region[@r, @s](text: sview) -> sview @s:
 		t.Fatalf("expected only the caller-region view to be accepted, got: %v", result.Errors())
 	}
 }
+
+func TestReturnComprehensionRejectsLocalViews(t *testing.T) {
+	for _, clauses := range []string{"for row in 0..<2", "for row in 0..<2 for column in 0..<row"} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "local_elements.elisa", `def escaped() -> darray[view[u8]] can[Memory.Allocate, Abort.Panic]:
+    region temporary:
+        storage: mutable darray[u8] = [42]
+        return [storage[:] `+clauses+`]
+`)
+		if diagnostics := strings.Join(result.Errors(), "\n"); !strings.Contains(diagnostics, `region dependency facts include local region "temporary"`) {
+			t.Errorf("expected local backing store rejection for %s, got %s", clauses, diagnostics)
+		}
+	}
+}
+
+func TestReturnComprehensionForwardsCallerViews(t *testing.T) {
+	analyzeTreeTestSource(t, "caller_elements.elisa", `def relay(storage: view[u8]) -> darray[view[u8]] can[Memory.Allocate, Abort.Panic]:
+    return [storage[:] for row in 0..<2 for column in 0..<row]
+`)
+}

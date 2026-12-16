@@ -378,7 +378,7 @@ var syntaxFastTypes = map[reflect.Type][]string{
 	reflect.TypeOf(LexerLiteralDecl{}):          {"Position:lexer.Pos", "Fallback:string", "Longest:bool", "Entries:[]ast.LexerLiteralEntry"},
 	reflect.TypeOf(LexerLiteralEntry{}):         {"Position:lexer.Pos", "Text:string", "Kind:string"},
 	reflect.TypeOf(LexerModeDecl{}):             {"Position:lexer.Pos", "Name:string"},
-	reflect.TypeOf(ListComprehensionExpr{}):     {"ProtocolLoop:[]ast.Stmt", "Position:lexer.Pos", "Value:ast.Expr", "Name:string", "SecondName:string", "Source:ast.Expr", "RangeEnd:ast.Expr", "RangeStep:ast.Expr", "RangeOp:lexer.TokenKind", "Filter:ast.Expr", "Owner:ast.Expr", "Key:ast.Expr", "Set:bool", "Bindings:[]ast.Stmt", "Parallel:bool", "LoweredParallel:ast.Expr"},
+	reflect.TypeOf(ListComprehensionExpr{}):     {"More:bool", "ProtocolLoop:[]ast.Stmt", "Position:lexer.Pos", "Value:ast.Expr", "Name:string", "SecondName:string", "Source:ast.Expr", "RangeEnd:ast.Expr", "RangeStep:ast.Expr", "RangeOp:lexer.TokenKind", "Filter:ast.Expr", "Owner:ast.Expr", "Key:ast.Expr", "Set:bool", "Bindings:[]ast.Stmt", "Parallel:bool", "LoweredParallel:ast.Expr"},
 	reflect.TypeOf(ListLitExpr{}):               {"Position:lexer.Pos", "Elems:[]ast.Expr", "Spreads:[]bool", "Brace:bool", "Owner:ast.Expr", "Keys:[]ast.Expr"},
 	reflect.TypeOf(LmutRebindClaim{}):           {"Position:lexer.Pos", "Name:string"},
 	reflect.TypeOf(LmutThreadSlot{}):            {"TupleIndex:int", "ParamIndex:int", "ParamName:string"},

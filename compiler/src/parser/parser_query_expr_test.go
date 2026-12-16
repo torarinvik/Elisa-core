@@ -427,3 +427,25 @@ func TestComprehensionBindersAndQueryConditions(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedListComprehensionRoundTrip(t *testing.T) {
+	source := "def flatten(items: darray[i64]) -> darray[i64]:\n    return [x + y for x in items if x > 0 for y in 0..<x if y != x]\n"
+	for pass := 0; pass < 2; pass++ {
+		file, errs := parseSourceFile(t, source)
+		if len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		fn := file.Decls[0].(*ast.FuncDecl)
+		outer := firstBodyStmtThroughAutoRegion(t, fn).(*ast.ReturnStmt).Value.(*ast.ListComprehensionExpr)
+		inner, ok := outer.Value.(*ast.ListComprehensionExpr)
+		if !outer.More || !ok || inner.More || outer.Filter == nil || inner.Filter == nil || inner.RangeEnd == nil || inner.Name != "y" {
+			t.Fatalf("lost a comprehension clause in %s", source)
+		}
+		source = "def flatten(items: darray[i64]) -> darray[i64]:\n    return " + unparse.FormatExpr(outer) + "\n"
+	}
+	for _, bad := range []string{"[x for x in xs for y in]", "[x for x in xs for y in ys by par]"} {
+		if _, errs := parseSourceFile(t, "def wrong():\n    return "+bad+"\n"); len(errs) == 0 {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

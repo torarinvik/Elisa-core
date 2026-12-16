@@ -343,6 +343,19 @@ func (p *Parser) parseTupleExprFromFirst(pos lexer.Pos, first ast.Expr) ast.Expr
 	return &ast.TupleExpr{Position: pos, Elems: elems}
 }
 func (p *Parser) parseListComprehensionFromFirst(pos lexer.Pos, value ast.Expr) ast.Expr {
+	first := p.parseListClause(pos)
+	last := first
+	for p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "for" {
+		next := p.parseListClause(p.cur().Pos)
+		last.More, last.Value = true, next
+		last = next
+	}
+	last.Value = value
+	p.finishListComprehension(first)
+	return first
+}
+
+func (p *Parser) parseListClause(pos lexer.Pos) *ast.ListComprehensionExpr {
 	p.expectIdentText("for")
 	name := p.expect(lexer.TOKEN_IDENT).Text
 	secondName := p.parseComprehensionSecondBinder()
@@ -362,6 +375,11 @@ func (p *Parser) parseListComprehensionFromFirst(pos lexer.Pos, value ast.Expr) 
 	if p.match(lexer.TOKEN_IF) {
 		filter = p.parseExpr()
 	}
+	return &ast.ListComprehensionExpr{Position: pos, Name: name, SecondName: secondName, Source: source, RangeEnd: rangeEnd, RangeStep: rangeStep, RangeOp: rangeOp, Filter: filter}
+}
+
+func (p *Parser) finishListComprehension(first *ast.ListComprehensionExpr) {
+	pos := first.Position
 	// Optional `by par` marker on a list-map comprehension (docs/79 Part IV): lowers to a parallel
 	// map over the source's disjoint bands (the analyzer does the desugar, once the element type is
 	// known). `by simd` was removed — comprehensions vectorize by default (docs/79 Part IV).
@@ -387,7 +405,10 @@ func (p *Parser) parseListComprehensionFromFirst(pos lexer.Pos, value ast.Expr) 
 		owner = p.withInMembershipDisabled(p.parseExpr)
 		p.errorf("comprehension allocation owner `[...] in <owner>` is no longer supported; annotate the binding type instead (e.g. `xs: darray[T] @<owner> = [...]`)")
 	}
-	return &ast.ListComprehensionExpr{Position: pos, Value: value, Name: name, SecondName: secondName, Source: source, RangeEnd: rangeEnd, RangeStep: rangeStep, RangeOp: rangeOp, Filter: filter, Owner: owner, Parallel: parallel}
+	if first.More && parallel {
+		p.errorAt(pos, "parallel maps require a single for clause")
+	}
+	first.Owner, first.Parallel = owner, parallel
 }
 
 // parseComprehensionSecondBinder consumes an optional `, IDENT` after a comprehension

@@ -20,6 +20,17 @@ def list_comprehension_indexed_store_smoke():
 	can Memory.Allocate, Abort.Panic:
 		src: mutable darray[i64] = [k for k in 0..<8]   # [0..7]
 
+		# More than one clause writes a flat result in outer-to-inner order.
+		flattened: darray[i64] = [10 * x + y for x in src if x < 4 for y in 0..<x if y != 1]
+		assert flattened.count == 4.usize()
+		assert flattened[0] == 10 and flattened[1] == 20 and flattened[2] == 30 and flattened[3] == 32
+		triple: darray[i64] = [100 * i + 10 * j + k for i in 0..<2 for j in 0..<2 for k in 0..<2]
+		assert triple.count == 8.usize() and triple[5] == 101
+		empty_rows: darray[i64] = [x + y for x in src for y in src if y < 0]
+		assert empty_rows.count == 0.usize()
+		rows: darray[darray[i64]] = [[x + y for y in src] for x in src]
+		assert rows.count == src.count and rows[1][2] == 3
+
 		# fast path: plain map, order + values preserved
 		doubled: darray[i64] = [x * 2 for x in src]
 		assert doubled.count == 8.usize()

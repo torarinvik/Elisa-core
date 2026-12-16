@@ -25,7 +25,7 @@ func (s *functionState) fusedPushExtendComprehensionBlock(dstExpr, arg ast.Expr,
 		break
 	}
 	comp, ok := inner.(*ast.ListComprehensionExpr)
-	if !ok || comp == nil || comp.Key != nil || comp.Set || comp.Parallel {
+	if !ok || comp == nil || comp.More || comp.Key != nil || comp.Set || comp.Parallel {
 		return nil, false
 	}
 	if comp.RangeEnd == nil {
@@ -242,6 +242,9 @@ func comprehensionRangeStmts(endDecl ast.Stmt, rest ...ast.Stmt) []ast.Stmt {
 func comprehensionLoopStmt(expr *ast.ListComprehensionExpr, sink ast.Expr) ast.Stmt {
 	loopBody := append([]ast.Stmt{}, expr.Bindings...)
 	sinkStmt := ast.Stmt(&ast.ExprStmt{Position: expr.Position, Expr: sink})
+	if expr.More {
+		sinkStmt = comprehensionLoopStmt(expr.Value.(*ast.ListComprehensionExpr), sink)
+	}
 	if expr.Filter != nil {
 		loopBody = append(loopBody, &ast.IfStmt{Position: expr.Position, Cond: expr.Filter, Then: []ast.Stmt{sinkStmt}})
 	} else {

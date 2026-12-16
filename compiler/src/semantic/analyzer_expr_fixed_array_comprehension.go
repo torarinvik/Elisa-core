@@ -29,7 +29,7 @@ func fixedArrayComprehensionTarget(expected Type) (*ArrayType, bool) {
 // a single binder over a `start..<end` range, with no step, filter, head bindings, owner,
 // key, set braces or `by par`.
 func fixedArrayComprehensionShape(expr *ast.ListComprehensionExpr) bool {
-	return expr.RangeEnd != nil && expr.RangeStep == nil && expr.RangeOp == lexer.TOKEN_RANGE_LT &&
+	return !expr.More && expr.RangeEnd != nil && expr.RangeStep == nil && expr.RangeOp == lexer.TOKEN_RANGE_LT &&
 		expr.Filter == nil && len(expr.Bindings) == 0 && expr.Owner == nil && expr.Key == nil &&
 		!expr.Set && !expr.Parallel && expr.SecondName == ""
 }

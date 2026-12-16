@@ -25,7 +25,7 @@ func (s *functionState) fusedDictExtendComprehensionBlock(dstExpr, arg ast.Expr,
 		break
 	}
 	comp, ok := inner.(*ast.ListComprehensionExpr)
-	if !ok || comp == nil || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd != nil || comp.Parallel {
+	if !ok || comp == nil || comp.More || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd != nil || comp.Parallel {
 		return nil, false
 	}
 	srcIdent, ok := comp.Source.(*ast.Ident)
@@ -137,7 +137,7 @@ func (s *functionState) fusedFilteredExtendComprehensionBlock(dstExpr, arg ast.E
 	comp, ok := inner.(*ast.ListComprehensionExpr)
 	// This path is specifically the FILTERED, single-binder list comprehension (Filter != nil).
 	// Filter-free goes to fusedExtendComprehensionBlock; range/dict/set/two-binder fall back.
-	if !ok || comp == nil || comp.Key != nil || comp.Set || comp.Filter == nil || comp.RangeEnd != nil || comp.SecondName != "" {
+	if !ok || comp == nil || comp.More || comp.Key != nil || comp.Set || comp.Filter == nil || comp.RangeEnd != nil || comp.SecondName != "" {
 		return nil, false
 	}
 	srcIdent, ok := comp.Source.(*ast.Ident)
@@ -248,7 +248,7 @@ func (s *functionState) fusedRangeExtendComprehensionBlock(dstExpr, arg ast.Expr
 	comp, ok := inner.(*ast.ListComprehensionExpr)
 	// Filter-free, default-step, exclusive range list comprehension only. Filtered goes nowhere
 	// (falls back to materialized), non-range goes to the darray-source fused paths above.
-	if !ok || comp == nil || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd == nil {
+	if !ok || comp == nil || comp.More || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd == nil {
 		return nil, false
 	}
 	if comp.RangeStep != nil || comp.RangeOp != lexer.TOKEN_RANGE_LT {

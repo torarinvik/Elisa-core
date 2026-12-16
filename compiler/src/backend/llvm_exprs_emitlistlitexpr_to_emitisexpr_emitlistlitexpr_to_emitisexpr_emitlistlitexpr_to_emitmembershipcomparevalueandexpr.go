@@ -318,6 +318,10 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 		return s.emitExprBlock(block, resultType)
 	}
 
+	last := expr
+	for last.More {
+		last = last.Value.(*ast.ListComprehensionExpr)
+	}
 	pushCall := &ast.CallExpr{
 		Position: expr.Position,
 		Func: &ast.FieldExpr{
@@ -325,7 +329,7 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 			Object:   resultIdent,
 			Field:    "push",
 		},
-		Args: []ast.Expr{expr.Value},
+		Args: []ast.Expr{last.Value},
 	}
 	block := comprehensionDesugarBlock(expr, resultName, resultInit, resultIdent, pushCall)
 	return s.emitExprBlock(block, resultType)

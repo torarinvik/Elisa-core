@@ -169,17 +169,29 @@ func formatExpr(expr ast.Expr) string {
 	case *ast.MembershipRangeExpr:
 		return formatExpr(n.Start) + " " + rangeOpName(n.Op) + " " + formatExpr(n.End)
 	case *ast.ListComprehensionExpr:
-		line := "[" + formatExpr(n.Value) + " for " + n.Name + " in " + formatExpr(n.Source)
-		if n.RangeEnd != nil {
-			line += " " + rangeOpName(n.RangeOp) + " " + formatExpr(n.RangeEnd)
-			if n.RangeStep != nil {
-				line += " .. " + formatExpr(n.RangeStep)
+		clause := n
+		clauses := ""
+		for {
+			clauses += " for " + clause.Name
+			if clause.SecondName != "" {
+				clauses += ", " + clause.SecondName
 			}
+			clauses += " in " + formatExpr(clause.Source)
+			if clause.RangeEnd != nil {
+				clauses += " " + rangeOpName(clause.RangeOp) + " " + formatExpr(clause.RangeEnd)
+				if clause.RangeStep != nil {
+					clauses += " .. " + formatExpr(clause.RangeStep)
+				}
+			}
+			if clause.Filter != nil {
+				clauses += " if " + formatExpr(clause.Filter)
+			}
+			if !clause.More {
+				break
+			}
+			clause = clause.Value.(*ast.ListComprehensionExpr)
 		}
-		if n.Filter != nil {
-			line += " if " + formatExpr(n.Filter)
-		}
-		line += "]"
+		line := "[" + formatExpr(clause.Value) + clauses + "]"
 		if n.Owner != nil {
 			line += " in " + formatExpr(n.Owner)
 		}

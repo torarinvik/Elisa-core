@@ -9,7 +9,7 @@ import (
 )
 
 func (s *functionState) indexedStoreComprehensionBlock(expr *ast.ListComprehensionExpr, resultName string, resultInit ast.Expr, resultIdent *ast.Ident) (*ast.ExprBlock, bool) {
-	if expr.Filter != nil || expr.SecondName != "" {
+	if expr.More || expr.Filter != nil || expr.SecondName != "" {
 		return nil, false
 	}
 	if expr.RangeEnd != nil {
@@ -158,7 +158,7 @@ func (s *functionState) fusedExtendComprehensionBlock(dstExpr, arg ast.Expr, dst
 	// Filter-free, single-binder, non-range list comprehension — the exact shape the fresh-init
 	// fast path (indexedStoreComprehensionBlock) vectorizes. Filtered / range / two-binder
 	// sources fall back.
-	if !ok || comp == nil || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd != nil || comp.SecondName != "" {
+	if !ok || comp == nil || comp.More || comp.Key != nil || comp.Set || comp.Filter != nil || comp.RangeEnd != nil || comp.SecondName != "" {
 		return nil, false
 	}
 	srcIdent, ok := comp.Source.(*ast.Ident)

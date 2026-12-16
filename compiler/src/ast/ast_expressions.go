@@ -195,6 +195,9 @@ type MembershipRangeExpr struct {
 	Op       lexer.TokenKind
 }
 type ListComprehensionExpr struct {
+	// More marks a following for clause in Value. An ordinary nested list
+	// expression has More false and produces one list per outer iteration.
+	More         bool
 	ProtocolLoop []Stmt // Cursor prefix shared with statement iteration.
 	Position     lexer.Pos
 	Value        Expr

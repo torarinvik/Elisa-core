@@ -400,6 +400,20 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 	}
 	savedScope := a.currentScope
 	a.currentScope = loopScope
+	if expr.More {
+		// Check the inner clause in this iteration's scope. Its elements
+		// go directly to the same destination, including their region facts.
+		inner := expr.Value.(*ast.ListComprehensionExpr)
+		result := a.analyzeListComprehensionExprWithExpected(inner, expected)
+		a.currentScope = savedScope
+		if state, known := a.comprehensionElementStates[inner]; known {
+			a.comprehensionElementStates[expr] = state
+		} else {
+			delete(a.comprehensionElementStates, expr)
+		}
+		a.exprTypes[expr] = result
+		return result
+	}
 	valueType := a.analyzeValueExpr(expr.Value, expectedElem)
 	a.checkCollectedIdentity(expr, valueType)
 	a.recordComprehensionElementState(expr)
