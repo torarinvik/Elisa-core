@@ -160,3 +160,47 @@ def f(w: i32) -> i32:
 		t.Fatalf("mutable global must NOT be suggested for `const` conversion, got:\n%v", result.Errors())
 	}
 }
+
+func TestValueGenericPrecondition(t *testing.T) {
+	const source = `
+def piece[Lanes: usize, Size: usize](width: usize) -> usize:
+    requires Lanes <= width
+    requires Size == 4 * Lanes
+    return width
+
+def run(width: usize) -> usize:
+    if width >= 16:
+        return piece[16, 64](width)
+    return 0
+`
+	result := analyzeTreeTestSource(t, "piece.elisa", source)
+	if hasRuntimeCheck(result) {
+		t.Fatalf("explicit lane count did not discharge guarded call: %s", allDiagnostics(result))
+	}
+	for _, args := range []string{"16, 63](width)", "16, 64](15)"} {
+		bad := strings.Replace(source, "16, 64](width)", args, 1)
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "piece.elisa", bad)
+		if !strings.Contains(allDiagnostics(result), "is violated") {
+			t.Errorf("invalid specialization %s was not refuted: %s", args, allDiagnostics(result))
+		}
+	}
+}
+
+func TestValueGenericPreconditionSingleArgument(t *testing.T) {
+	const source = `
+const WIDTH: usize = 8
+
+def take[Count: usize](width: usize) -> usize:
+    requires Count <= width
+    return width
+
+def run(width: usize) -> usize:
+    if width >= WIDTH:
+        return take[WIDTH](width)
+    return 0
+`
+	result := analyzeTreeTestSource(t, "single.elisa", source)
+	if hasRuntimeCheck(result) {
+		t.Fatalf("named specialization did not discharge guarded call: %s", allDiagnostics(result))
+	}
+}

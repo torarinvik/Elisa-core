@@ -5,6 +5,7 @@ import (
 	"elisacore/src/lexer"
 	"elisacore/src/unparse"
 	"reflect"
+	"strconv"
 )
 
 // RequiresReportEntry aggregates static-discharge outcomes for one (function, requires-clause) pair
@@ -170,6 +171,45 @@ func lentReferent(param ast.ParamDecl, arg ast.Expr) ast.Expr {
 	return arg
 }
 
+// Explicit integer arguments bind names in requires clauses just like ordinary
+// arguments. Recover their declaration order before specialization erases the
+// generic parameter list. Leave symbolic arguments to the caller's proof context.
+func (a *Analyzer) bindRequiresValueArgs(call *ast.CallExpr, subst map[string]ast.Expr) {
+	if call == nil {
+		return
+	}
+	target := call.Func
+	if index, ok := target.(*ast.IndexExpr); ok {
+		target = index.AsSpecialize
+	}
+	ident, spec, ok := callSpecializedIdent(target)
+	if !ok {
+		return
+	}
+	sym, _, found := a.lookupVisibleGlobal(ident.Name)
+	if !found || sym == nil {
+		return
+	}
+	fn, ok := sym.Type.(*FuncType)
+	if !ok || fn == nil {
+		return
+	}
+	for i, param := range fn.GenericParams {
+		if param.Kind != ast.GenericParamValue || i >= len(spec.TypeArgs) || subst[param.Name] != nil {
+			continue
+		}
+		arg := spec.TypeArgs[i]
+		if named, ok := arg.(*ast.NamedType); ok {
+			if _, symbolic := a.lookupConstParam(named.Name); symbolic {
+				continue
+			}
+		}
+		if v, ok := a.genericValueArgConst(arg); ok && v.Kind == ConstInt {
+			subst[param.Name] = &ast.IntLit{Position: arg.Pos(), Value: strconv.FormatInt(v.Int, 10)}
+		}
+	}
+}
+
 // checkCalleeRequires discharges/checks a callee's precondition clauses against the caller's
 // arguments — shared by ordinary and extern (FFI boundary) calls.
 func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requires []ast.Expr, params []ast.ParamDecl, args []ast.Expr, callee *ast.FuncDecl) {
@@ -187,6 +227,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		}
 		subst[param.Name] = lentReferent(param, args[i])
 	}
+	a.bindRequiresValueArgs(call, subst)
 	a.qualifyCalleeClauseConsts(call, requires, subst)
 	// Calls inside a guarded specification only need their contract on paths where the
 	// expression is evaluated. Preserve that logical path for the SMT fallback (for example,
