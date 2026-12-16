@@ -203,7 +203,9 @@ func (p *Parser) parseLoopHeader() *loopHeader {
 			p.errorAt(nameTok.Pos, "loop header both declares and captures %q (docs/119 §6.3)", nameTok.Text)
 		}
 		declared[nameTok.Text] = true
-		hdr.decls = append(hdr.decls, &ast.VarDeclStmt{Position: nameTok.Pos, Name: nameTok.Text, Mutable: true, Type: declType, Value: init})
+		// An accumulator can always be rebound. Its explicit type controls
+		// whether a view or reference can also write through to its source.
+		hdr.decls = append(hdr.decls, &ast.VarDeclStmt{Position: nameTok.Pos, Name: nameTok.Text, Mutable: true, BindingExplicit: declType != nil, Type: declType, Value: init})
 		if !p.match(lexer.TOKEN_COMMA) {
 			break
 		}
