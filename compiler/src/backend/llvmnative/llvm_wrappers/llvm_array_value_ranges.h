@@ -99,7 +99,8 @@ static bool collect(Value *Pointer, Type *Element, uint64_t ElementSize,
   if (Depth > 4) return false;
   bool Composite = isa<StructType>(Element);
   auto Inside = [&](Instruction &Access, Type *Accessed) {
-    if (!Composite || Residue + Layout.getTypeStoreSize(Accessed).getFixedValue() > ElementSize)
+    TypeSize Size = Layout.getTypeStoreSize(Accessed);
+    if (!Composite || Size.isScalable() || Residue + Size.getFixedValue() > ElementSize)
       return false;
     if (Residue) Out.Residues[&Access] = Residue;
     return true;

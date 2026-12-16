@@ -183,7 +183,6 @@ private:
                                    analyses.getResult<LoopAnalysis>(F));
     if (!Evolution.isSCEVable(Length.getType())) return false;
     const SCEV *Elements = Evolution.getSCEV(&Length), *Base = Evolution.getSCEV(&Data);
-    const DataLayout &Layout = F.getDataLayout();
     auto Inside = [&](Value *Pointer, const SCEV *Bytes, Instruction *At) {
       const SCEV *Raw = Evolution.getMinusSCEV(Evolution.getSCEV(Pointer), Base);
       const SCEV *Offset = divide(Evolution, Raw);
@@ -207,16 +206,16 @@ private:
       Value *Pointer = Pointers.pop_back_val();
       if (!Seen.insert(Pointer).second) continue;
       for (User *Use : Pointer->users()) {
-        auto Fixed = [&](Type *Accessed) {
-          return Evolution.getConstant(Elements->getType(), Layout.getTypeStoreSize(Accessed).getFixedValue());
+        auto Bytes = [&](Type *Accessed) {
+          return Evolution.getStoreSizeOfExpr(Elements->getType(), Accessed);
         };
         if (auto *Address = dyn_cast<GetElementPtrInst>(Use); Address && Address->getPointerOperand() == Pointer) {
           Pointers.push_back(Address);
         } else if (auto *Load = dyn_cast<LoadInst>(Use)) {
-          if (Load->isVolatile() || !Inside(Pointer, Fixed(Load->getType()), Load)) return false;
+          if (Load->isVolatile() || !Inside(Pointer, Bytes(Load->getType()), Load)) return false;
         } else if (auto *Store = dyn_cast<StoreInst>(Use)) {
           if (Store->isVolatile() || Store->getValueOperand() == Pointer ||
-              !Inside(Pointer, Fixed(Store->getValueOperand()->getType()), Store))
+              !Inside(Pointer, Bytes(Store->getValueOperand()->getType()), Store))
             return false;
         } else if (isa<PtrToAddrInst>(Use) || isa<PtrToIntInst>(Use)) {
           if (!addressOnly(*cast<Instruction>(Use))) return false;

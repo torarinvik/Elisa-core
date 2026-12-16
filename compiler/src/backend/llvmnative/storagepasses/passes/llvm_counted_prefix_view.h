@@ -65,7 +65,7 @@ static bool viewUsesGuarded(Function &Clone, unsigned Position,
       auto *Address = dyn_cast<GetElementPtrInst>(DataUse);
       if (!Address || Address->getPointerOperand() != Field ||
           Address->getNumIndices() != 1 ||
-          Layout.getTypeAllocSize(Address->getSourceElementType()) != ElementBytes)
+          Layout.getTypeAllocSize(Address->getSourceElementType()) != TypeSize::getFixed(ElementBytes))
         return false;
       for (User *AccessUse : Address->users()) {
         auto *Access = dyn_cast<Instruction>(AccessUse);
@@ -74,7 +74,7 @@ static bool viewUsesGuarded(Function &Clone, unsigned Position,
         Type *Accessed = Read ? Read->getType()
                        : Write ? Write->getValueOperand()->getType() : nullptr;
         if (!Accessed || getLoadStorePointerOperand(Access) != Address ||
-            Layout.getTypeStoreSize(Accessed) > ElementBytes ||
+            !TypeSize::isKnownLE(Layout.getTypeStoreSize(Accessed), TypeSize::getFixed(ElementBytes)) ||
             !accessGuarded(*Access, Address->idx_begin()->get(), View, Tree))
           return false;
       }

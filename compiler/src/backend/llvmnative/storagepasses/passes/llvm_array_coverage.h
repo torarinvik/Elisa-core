@@ -40,7 +40,7 @@ static bool induction(Value *V, LoopInfo &LI, Induction &out, bool requireZeroSt
 static Value *indexOf(Value *Ptr, AllocaInst *A, const DataLayout &DL) {
   auto *G = dyn_cast<GetElementPtrInst>(Ptr);
   if (!G || G->getPointerOperand() != A || G->getNumIndices() != 1 ||
-      DL.getTypeAllocSize(G->getSourceElementType()) != 8)
+      DL.getTypeAllocSize(G->getSourceElementType()) != TypeSize::getFixed(8))
     return nullptr;
   Value *I = G->idx_begin()->get();
   return I->getType()->isIntegerTy(64) ? I : nullptr;

@@ -441,7 +441,9 @@ static SmallVector<StoreInst *, 16> wholeElementStores(Array &Target, ScalarEvol
   for (StoreInst *Store : Target.Uses.Stores) {
     if (!Tree.dominates(Target.Uses.Fills[0], Store) || Fields.size() >= 256) continue;
     uint64_t Residue = Target.Uses.Residues.lookup(Store);
-    uint64_t Bytes = Layout.getTypeStoreSize(Store->getValueOperand()->getType()).getFixedValue();
+    TypeSize Stored = Layout.getTypeStoreSize(Store->getValueOperand()->getType());
+    if (Stored.isScalable()) continue;
+    uint64_t Bytes = Stored.getFixedValue();
     const SCEV *Start = Evolution.getMinusSCEV(
         Evolution.getSCEV(Store->getPointerOperand()),
         Evolution.getConstant(Type::getInt64Ty(Store->getContext()), Residue));
@@ -477,8 +479,9 @@ static std::optional<Array> regrouped(Array &Target, unsigned Group, ScalarEvolu
   auto Place = [&](Instruction &Access, Type *Accessed) {
     const SCEV *Offset = Evolution.getMinusSCEV(Evolution.getSCEV(getLoadStorePointerOperand(&Access)),
                                                 Evolution.getSCEV(Target.Buffer));
-    uint64_t Bytes = Layout.getTypeStoreSize(Accessed).getFixedValue();
-    if (isa<SCEVCouldNotCompute>(Offset)) return false;
+    TypeSize Size = Layout.getTypeStoreSize(Accessed);
+    if (isa<SCEVCouldNotCompute>(Offset) || Size.isScalable()) return false;
+    uint64_t Bytes = Size.getFixedValue();
     for (uint64_t Residue = 0; Residue + Bytes <= Records.ElementSize; Residue += Target.ElementSize)
       if (divide(Evolution, Evolution.getMinusSCEV(Offset, Evolution.getConstant(Offset->getType(), Residue)),
                  Records.ElementSize)) {

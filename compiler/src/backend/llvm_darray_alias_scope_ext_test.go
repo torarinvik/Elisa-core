@@ -104,7 +104,7 @@ func TestOptimizationAAPipelineIncludesScevAAInBothPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read llvm/parallel_emit.c: %v", err)
 	}
-	if !strings.Contains(string(src), `LLVMPassBuilderOptionsSetAAPipeline(options, "`+optimizationAAPipeline+`")`) {
+	if !strings.Contains(string(src), `elisacoreSetAliasAnalyses(options, m, tm, "`+optimizationAAPipeline+`")`) {
 		t.Fatalf("llvm/parallel_emit.c part_optimize must use the same AA pipeline %q", optimizationAAPipeline)
 	}
 }

@@ -156,7 +156,9 @@ static std::optional<Validation> validation(Loop &L, ScalarEvolution &Evolution,
   if (!Loop || !Tree.dominates(Load.getParent(), L.getLoopLatch())) return std::nullopt;
   auto *Address = dyn_cast<SCEVAddRecExpr>(Evolution.getSCEV(Load.getPointerOperand()));
   auto *Step = Address ? dyn_cast<SCEVConstant>(Address->getStepRecurrence(Evolution)) : nullptr;
-  uint64_t Size = Load.getDataLayout().getTypeStoreSize(Load.getType()).getFixedValue();
+  TypeSize Stored = Load.getDataLayout().getTypeStoreSize(Load.getType());
+  if (Stored.isScalable()) return std::nullopt;
+  uint64_t Size = Stored.getFixedValue();
   if (!Step || Address->getLoop() != &L || !Address->isAffine() ||
       Step->getAPInt() != Size ||
       !outsideStack(Evolution, Address->getStart()))

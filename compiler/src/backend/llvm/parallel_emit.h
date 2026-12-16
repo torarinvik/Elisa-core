@@ -40,6 +40,7 @@ unsigned elisacoreFastCheckedMul(LLVMModuleRef, LLVMTargetMachineRef);
 unsigned elisacoreSpecializeShortTrips(LLVMModuleRef, LLVMTargetMachineRef);
 unsigned elisacoreExpandSmallZeroFills(LLVMModuleRef module);
 unsigned elisacoreFoldMaskedSplitMultiplies(LLVMModuleRef);
+void elisacoreSetAliasAnalyses(LLVMPassBuilderOptionsRef, LLVMModuleRef, LLVMTargetMachineRef, const char *);
 unsigned elisacoreElideArrayRoundTrips(LLVMModuleRef module);
 unsigned elisacoreAggregateCopiesToMemcpy(LLVMModuleRef module);
 unsigned elisacoreUnrollGuardedReductions(LLVMModuleRef module);
