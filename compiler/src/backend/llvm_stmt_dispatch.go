@@ -474,6 +474,9 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		_, _, err := s.emitExpr(n.Expr, nil)
 		return err
 	case *ast.DiscardStmt:
+		if block, ok := n.Value.(*ast.ExprBlock); ok && block.Value == nil {
+			return s.emitBlock(block.Stmts, true)
+		}
 		_, _, err := s.emitExpr(n.Value, nil)
 		return err
 	case *ast.StaticIfStmt:

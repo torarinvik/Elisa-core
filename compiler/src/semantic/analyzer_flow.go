@@ -592,14 +592,6 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 	case *ast.StaticBlockStmt:
 		a.analyzeStaticOnlyStmts(n.Body)
 	case *ast.DiscardStmt:
-		valueType := a.analyzeExpr(n.Value)
-		// `_ = f()` discards the value; for an error union that swallows the error (and
-		// any owned payload). The correct discard is `_ = try f() else …` (handle first,
-		// then drop the ok value).
-		if isUnhandledErrorUnionType(valueType) {
-			a.errorf(n.Pos(), "error union result must be handled with `try`, `match`, or `catch`; discarding it with `_ =` swallows the error")
-		}
-		a.checkPrivateLinearDiscard(valueType, n.Pos())
-		a.consumeAffineValueExpr(n.Value, valueType, "discard")
+		a.analyzeDiscard(n)
 	}
 }

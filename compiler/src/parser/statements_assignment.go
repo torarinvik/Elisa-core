@@ -15,7 +15,7 @@ func (p *Parser) parseExprOrAssignStmt() ast.Stmt {
 	if p.peek() == lexer.TOKEN_IDENT && p.cur().Text == "_" && p.hasToken(p.pos+1) && p.tokenAt(p.pos+1).Kind == lexer.TOKEN_ASSIGN {
 		p.advance() // _
 		p.advance() // =
-		if blockValue, ok := p.parseValueBlockRHS(pos); ok {
+		if blockValue, ok := p.parseBlockRHS(pos, true); ok {
 			p.expectNewlineAfterValueExpr(blockValue)
 			return &ast.DiscardStmt{Position: pos, Value: blockValue}
 		}

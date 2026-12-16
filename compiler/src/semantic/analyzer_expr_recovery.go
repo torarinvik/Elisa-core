@@ -71,6 +71,26 @@ func (a *Analyzer) analyzeExprBlockWithExpected(expr *ast.ExprBlock, expected Ty
 	if diverging && (len(expr.Stmts) == 0 || !stmtDefinitelyExits(expr.Stmts[len(expr.Stmts)-1])) {
 		return invalidType
 	}
+	return a.analyzeScopedBlock(expr, expected, diverging)
+}
+
+func (a *Analyzer) analyzeDiscard(n *ast.DiscardStmt) {
+	if block, ok := n.Value.(*ast.ExprBlock); ok && block.Value == nil {
+		a.analyzeScopedBlock(block, nil, false)
+		return
+	}
+	valueType := a.analyzeExpr(n.Value)
+	// `_ = f()` discards the value; for an error union that swallows the error (and
+	// any owned payload). The correct discard is `_ = try f() else …` (handle first,
+	// then drop the ok value).
+	if isUnhandledErrorUnionType(valueType) {
+		a.errorf(n.Pos(), "error union result must be handled with `try`, `match`, or `catch`; discarding it with `_ =` swallows the error")
+	}
+	a.checkPrivateLinearDiscard(valueType, n.Pos())
+	a.consumeAffineValueExpr(n.Value, valueType, "discard")
+}
+
+func (a *Analyzer) analyzeScopedBlock(expr *ast.ExprBlock, expected Type, diverging bool) Type {
 	savedScope := a.currentScope
 	a.currentScope = NewScope(savedScope)
 	if a.valueBlockScopes == nil {
@@ -90,6 +110,8 @@ func (a *Analyzer) analyzeExprBlockWithExpected(expr *ast.ExprBlock, expected Ty
 	}
 	if diverging {
 		result = neverType
+	} else if expr.Value == nil {
+		result = a.namedTypes["void"]
 	} else if expected != nil {
 		result = a.analyzeValueExpr(expr.Value, expected)
 	} else {

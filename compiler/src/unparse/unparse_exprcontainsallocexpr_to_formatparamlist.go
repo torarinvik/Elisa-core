@@ -424,6 +424,17 @@ func (f *formatter) writeStmt(level int, stmt ast.Stmt) {
 			f.writeStmt(level+1, stmt)
 		}
 	case *ast.DiscardStmt:
+		if block, ok := n.Value.(*ast.ExprBlock); ok && block.Value == nil {
+			header := "_ ="
+			if len(block.Captures) > 0 {
+				header += " |" + strings.Join(block.Captures, ", ") + "|"
+			}
+			f.writeLine(level, header)
+			for _, stmt := range block.Stmts {
+				f.writeStmt(level+1, stmt)
+			}
+			return
+		}
 		f.writePrefixedMultiline(level, "", "_ = "+formatExpr(n.Value))
 	case *ast.RegionStmt:
 		if len(n.Body) != 0 || n.OwnerName != "" {

@@ -2,7 +2,10 @@
 
 package semantic
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // `_ =` followed by an indented block is a wildcard block assignment: the block's locals end
 // with it and its last value, a value or a void call, is thrown away. It is accepted in a
@@ -25,4 +28,29 @@ def run(flag: bool) -> i64:
             note(foo)
     7
 `)
+}
+
+func TestWildcardBlockWithTrailingLoop(t *testing.T) {
+	analyzeTreeTestSource(t, "loop.elisa", `def run() -> i64:
+    total: mutable i64 = 0
+    _ = |total|
+        count: i64 = 3
+        for index in 0..<count:
+            total <- total + index
+    total
+`)
+}
+
+func TestWildcardBlockRequiresCaptureForStatementTail(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "uncaptured.elisa", `def run() -> i64:
+    total: mutable i64 = 0
+    _ =
+        count: i64 = 3
+        for index in 0..<count:
+            total <- total + index
+    total
+`)
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "may not mutate the outer binding") {
+		t.Fatalf("missing capture diagnostic: %s", all)
+	}
 }

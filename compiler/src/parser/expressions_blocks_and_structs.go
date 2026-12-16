@@ -41,14 +41,7 @@ func (p *Parser) parseBraceMembershipCandidateExpr() ast.Expr {
 }
 func (p *Parser) parseExprBlockValue(pos lexer.Pos, flattenSingle bool) ast.Expr {
 	p.expect(lexer.TOKEN_COLON)
-	return p.parseExprBlockBody(pos, flattenSingle)
-}
-
-// parseBareExprBlockValue parses the docs/119 §2 bare block-expression form: the
-// RHS of `x =` / `x: T =` is NEWLINE+INDENT stmts with a tail expression (no
-// `do:` introducer). Caller has verified the NEWLINE+INDENT lookahead.
-func (p *Parser) parseBareExprBlockValue(pos lexer.Pos) ast.Expr {
-	return p.parseExprBlockBody(pos, false)
+	return p.parseExprBlockBody(pos, flattenSingle, false)
 }
 
 // bareExprBlockAhead reports whether the RHS position starts a bare block
@@ -90,6 +83,10 @@ func (p *Parser) valueCaptureHeaderAhead() bool {
 // analogue of the loop capture header. Returns (nil, false) when neither form
 // is ahead so the caller falls through to its normal value-expression parse.
 func (p *Parser) parseValueBlockRHS(pos lexer.Pos) (ast.Expr, bool) {
+	return p.parseBlockRHS(pos, false)
+}
+
+func (p *Parser) parseBlockRHS(pos lexer.Pos, discard bool) (ast.Expr, bool) {
 	if p.valueCaptureHeaderAhead() {
 		p.expect(lexer.TOKEN_PIPE)
 		var captures []string
@@ -100,7 +97,7 @@ func (p *Parser) parseValueBlockRHS(pos lexer.Pos) (ast.Expr, bool) {
 			}
 		}
 		p.expect(lexer.TOKEN_PIPE)
-		value := p.parseBareExprBlockValue(pos)
+		value := p.parseExprBlockBody(pos, false, discard)
 		if block, ok := value.(*ast.ExprBlock); ok {
 			block.Captures = captures
 		} else {
@@ -109,12 +106,12 @@ func (p *Parser) parseValueBlockRHS(pos lexer.Pos) (ast.Expr, bool) {
 		return value, true
 	}
 	if p.bareExprBlockAhead() {
-		return p.parseBareExprBlockValue(pos), true
+		return p.parseExprBlockBody(pos, false, discard), true
 	}
 	return nil, false
 }
 
-func (p *Parser) parseExprBlockBody(pos lexer.Pos, flattenSingle bool) ast.Expr {
+func (p *Parser) parseExprBlockBody(pos lexer.Pos, flattenSingle, discard bool) ast.Expr {
 	p.expectNewline()
 	p.exprBlockDepth++
 	body := p.parseBlock()
@@ -122,6 +119,13 @@ func (p *Parser) parseExprBlockBody(pos lexer.Pos, flattenSingle bool) ast.Expr 
 	if len(body) == 0 {
 		p.errorf("expression block requires a final expression statement in the block")
 		return &ast.NullLit{Position: pos}
+	}
+	// A wildcard block may finish with a statement such as a loop. Keep
+	// expression tails as values so error unions and linear discards are checked.
+	if discard {
+		if _, ok := body[len(body)-1].(*ast.ExprStmt); !ok {
+			return &ast.ExprBlock{Position: pos, Stmts: body}
+		}
 	}
 	// docs/119 §4: a trailing `if`/`match` statement is the block's value.
 	value, ok := p.tailStmtToExpr(body[len(body)-1])

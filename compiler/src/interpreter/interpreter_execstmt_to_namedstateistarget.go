@@ -157,6 +157,9 @@ func (i *Interpreter) execStmtCore(frame *frame, stmt ast.Stmt) (controlSignal, 
 	case *ast.ProofBlockStmt:
 		return controlSignal{}, nil
 	case *ast.DiscardStmt:
+		if block, ok := n.Value.(*ast.ExprBlock); ok && block.Value == nil {
+			return i.execBlock(childFrame(frame), block.Stmts)
+		}
 		_, err := i.evalExpr(frame, n.Value)
 		if err != nil {
 			return controlSignal{}, annotateRuntimeError(n.Pos(), err)
