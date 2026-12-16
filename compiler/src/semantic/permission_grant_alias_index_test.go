@@ -562,3 +562,33 @@ def advance(ptr: u8&, offset: usize) -> u8&:
 		t.Fatalf("expected pointer arithmetic to infer caller permission, got %q", got)
 	}
 }
+
+func TestBorrowedViewPartitions(t *testing.T) {
+	for _, tc := range []struct {
+		args  string
+		alias bool
+	}{
+		{"values[0:pivot], values[pivot:values.len]", false},
+		{"values[0:2], values[2:values.len]", false},
+		{"values[0:3], values[2:values.len]", true},
+		{"values, values[0:pivot]", true},
+		{"values[0:pivot], values[0:values.len]", true},
+		{"values[0:pivot], values", true},
+		{"values[0:pivot], values[other:values.len]", true},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "view_partition.elisa", `
+def fill(left: mutable view[i32], right: mutable view[i32]) -> void:
+    _ = left
+    _ = right
+
+def divide(values: mutable view[i32], pivot: usize, other: usize) -> void:
+    fill(`+tc.args+`)
+`, AnalyzeOptions{EnforceUnsafePermissions: true})
+			all := allDiagnostics(result)
+			if strings.Contains(all, "mutable alias requires") != tc.alias || (!tc.alias && all != "") {
+				t.Fatalf("expected alias=%v, got %q", tc.alias, all)
+			}
+		})
+	}
+}

@@ -129,6 +129,16 @@ func (tr *smtTranslator) arrayLenSymForAnyElem(expr ast.Expr, env map[string]str
 				t = sym.Type
 			}
 		}
+		// A by-value view parameter carries its own length even when the
+		// borrowed elements are writable. Do not expose its backing array.
+		if _, view := t.(*ViewType); view && tr.a.currentScope != nil && tr.calleeBodyDepth == 0 {
+			sym, found := tr.a.currentScope.Lookup(n.Name)
+			if found && sym != nil && sym.Kind == SymbolParam && sym.Node == tr.a.currentFuncDecl {
+				if _, byValue := sym.Type.(*ViewType); byValue {
+					return smtVar(n.Name) + smtArrayLenSuffix, true
+				}
+			}
+		}
 		if isAnyArrayLike(t) {
 			return smtVar(n.Name) + smtArrayLenSuffix, true
 		}
