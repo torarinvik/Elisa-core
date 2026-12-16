@@ -241,6 +241,16 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			if regiony(e.Value) || regiony(e.Alt) {
 				return true
 			}
+		case *ast.CatchExpr:
+			// Both success and recovery arms can yield owned storage.
+			if tail := matchArmTailExpr(e.Success.Body); tail != nil && regiony(tail) {
+				return true
+			}
+			for _, arm := range e.Arms {
+				if tail := matchArmTailExpr(arm.Body); tail != nil && regiony(tail) {
+					return true
+				}
+			}
 		case *ast.MatchExpr:
 			// docs/119 §4: a match-expression — an arm whose tail value is
 			// region-allocated makes the whole match region-allocated (arm bodies'
@@ -269,6 +279,17 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 	var collectValueStmts func(value ast.Expr)
 	collectValueStmts = func(value ast.Expr) {
 		switch e := unwrapParenForRegionPoly(value).(type) {
+		case *ast.CatchExpr:
+			// The success binder owns the payload of the fallible call. Propagate
+			// that origin through local copies just as for an optional binder.
+			collectValueStmts(e.Value)
+			if name := e.Success.Name; name != "" && name != "_" && regiony(e.Value) {
+				regionLocals[name] = true
+			}
+			collect(e.Success.Body)
+			for _, arm := range e.Arms {
+				collect(arm.Body)
+			}
 		case *ast.MatchExpr:
 			for _, arm := range e.Arms {
 				collect(arm.Body)
@@ -335,6 +356,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					if root := rootIdentExpr(s.Target); root != nil {
 						regionLocals[root.Name] = true
 					}
+				}
+			case *ast.ExprStmt:
+				if caught, ok := s.Expr.(*ast.CatchExpr); ok {
+					collectValueStmts(caught)
 				}
 			case *ast.ReturnStmt:
 				// A returned block expression declares locals of its own: a loop expression
@@ -408,17 +433,31 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			found = true
 		}
 	}
+	walkCatch := func(caught *ast.CatchExpr) {
+		walk(caught.Success.Body)
+		for _, arm := range caught.Arms {
+			walk(arm.Body)
+		}
+	}
 	walk = func(stmts []ast.Stmt) {
 		for _, stmt := range stmts {
 			if found {
 				return
 			}
 			switch s := stmt.(type) {
+			case *ast.ExprStmt:
+				// Implicit tail returns are inserted inside each catch arm.
+				if caught, ok := s.Expr.(*ast.CatchExpr); ok {
+					walkCatch(caught)
+				}
 			case *ast.ReturnStmt:
 				check(s.Value)
 				// docs/119 §4: a returned match-expression carries statement arm
 				// bodies — walk them so an arm's interior `return <alloc>` classifies.
-				if me, ok := unwrapParenForRegionPoly(s.Value).(*ast.MatchExpr); ok && me != nil {
+				switch me := unwrapParenForRegionPoly(s.Value).(type) {
+				case *ast.CatchExpr:
+					walkCatch(me)
+				case *ast.MatchExpr:
 					for _, arm := range me.Arms {
 						walk(arm.Body)
 					}
