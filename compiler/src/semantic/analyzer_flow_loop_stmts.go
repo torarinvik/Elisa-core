@@ -292,6 +292,7 @@ func (a *Analyzer) analyzeForStmt(stmt *ast.ForStmt) {
 	}
 	startType := a.analyzeExpr(stmt.Start)
 	endType := a.analyzeExpr(stmt.End)
+	a.checkRangeLiterals(stmt.Start, startType, stmt.End, endType)
 	loopType := CommonNumericType(startType, endType)
 	if !IsIntegralType(loopType) {
 		a.errorf(stmt.Pos(), "for loop range requires integral bounds, got %s and %s", startType, endType)

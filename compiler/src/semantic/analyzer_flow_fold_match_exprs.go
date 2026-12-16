@@ -261,6 +261,7 @@ func (a *Analyzer) analyzeContextualMatchExpr(expr *ast.MatchExpr, expected Type
 	// exprTypes recording is bypassed — every return below must record the expr type
 	// itself, or the backend's match-expr phi is left untyped.
 	result := a.analyzeMatchExpr(expr)
+	a.checkBranchLiterals(expr, expected)
 	if isStaticStringLiteralRefType(result) && matchArmTailsAllStringLiteralTrees(expr.Arms) {
 		if contextualExpected, ok := contextualStringLiteralType(expected); ok {
 			for _, arm := range expr.Arms {

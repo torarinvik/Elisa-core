@@ -308,6 +308,9 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			if !IsNumericType(targetType) || !IsNumericType(valueType) {
 				a.errorf(n.Pos(), "augmented assignment requires numeric operands")
 			}
+			if op, ok := augAssignBaseOp(n.Op); ok {
+				a.checkLiteralOperand(op, n.Value, targetType)
+			}
 		}
 		// A compound field store (`recv.field += v`) stores `recv.field + v`, so it re-proves the
 		// field's where-predicate exactly as the plain store above does.
