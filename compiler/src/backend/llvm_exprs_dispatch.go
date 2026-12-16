@@ -450,7 +450,9 @@ func (s *functionState) emitIdent(expr *ast.Ident) (llvm.ValueRef, semantic.Type
 			// through a unique module suffix. Use that canonical name here too;
 			// looking the source spelling up again loses the `using` resolution
 			// and lets a semantically valid constant fail during LLVM lowering.
-			if value, _, ok := s.visibleConstValue(resolvedName); ok {
+			// The root spelling keeps a constant of the enclosing module with the
+			// same last segment from replacing it.
+			if value, _, ok := s.visibleConstValue(semantic.RootSpelling(resolvedName)); ok {
 				llvmValue, llvmType, err := s.emitConstValueWithType(value, sym.Type)
 				return llvmValue, llvmType, err
 			}

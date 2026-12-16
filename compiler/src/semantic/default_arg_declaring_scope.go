@@ -13,19 +13,87 @@ import (
 // beside `using Target as Shared` must mean `Target::Mode.High` even when the
 // caller sits outside the alias's module, and a bare `STEP` must mean the
 // declaring module's own constant whatever the caller calls `STEP`.
-// qualifyDefaultArgPaths rewrites the first segment of every name in such a copy
+// qualifyDefaultArgPaths rewrites the first segment of every name in the default
 // to the full name it has where the function is declared, so the caller reads
-// the same declaration.
+// the same declaration. Where the caller hides that name too, as a local `STEP`
+// hides the top-level one, copyDefaultArg uses its root spelling.
+
+// copyDefaultArg returns the copy of parameter index's default that a call in the
+// current scope passes to ft, or nil when the default cannot be copied.
+func (a *Analyzer) copyDefaultArg(ft *FuncType, index int) ast.Expr {
+	return a.copyDefault(funcTypeExplicitParamDefaultExpr(ft, index), privateOwnerNamespace(ft.Name), nil, ft.ExplicitParamNames)
+}
+
+// copyDefault returns a copy of a default declared in namespace with the wildcard
+// imports usings, in which every name but params means in the current scope what
+// it means there. It returns nil when the default cannot be copied.
+func (a *Analyzer) copyDefault(expr ast.Expr, namespace string, usings []string, params []string) ast.Expr {
+	copied := cloneDefaultArgExpr(expr)
+	if copied == nil {
+		return nil
+	}
+	rewriteDefaultArgPathRoots(copied, params, func(root string) (string, bool) {
+		canonical, found := a.declaringFullName(namespace, usings, root)
+		if found && a.callerHidesFullName(canonical) {
+			return RootSpelling(canonical), true
+		}
+		return canonical, found
+	})
+	return copied
+}
+
+// callerHidesFullName reports whether fullName, written in the function being
+// analyzed, would name something else there: a local, a generic parameter, or a
+// declaration of an enclosing module. A default copied into another default is
+// analyzed in that one's module but compiled in the function, so both count.
+func (a *Analyzer) callerHidesFullName(fullName string) bool {
+	root, _, _ := strings.Cut(fullName, ".")
+	if _, found := a.lookupLocalSymbol(root); found {
+		return true
+	}
+	if _, found := a.lookupConstParam(root); found {
+		return true
+	}
+	if _, found := a.lookupTypeParam(root); found {
+		return true
+	}
+	namespaces := []string{a.resolutionNamespace()}
+	if a.currentFuncType != nil {
+		namespaces = append(namespaces, privateOwnerNamespace(a.currentFuncType.Name))
+	}
+	for _, namespace := range namespaces {
+		if nearest, found := a.declaringScopePathRoot(namespace, root); found && nearest != root {
+			return true
+		}
+	}
+	return false
+}
 
 // qualifyDefaultArgPaths rewrites expr, a default declared in namespace with
-// the wildcard imports usings. It runs on the declaration once it has been
-// checked there, and again on each copy a call makes. Names in params are the
-// function's own parameters and stay as written, as do the names the default
-// binds itself, such as a lambda's parameters.
+// the wildcard imports usings, once it has been checked there.
 func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, usings []string, params []string) {
 	if a == nil || expr == nil {
 		return
 	}
+	rewriteDefaultArgPathRoots(expr, params, func(root string) (string, bool) {
+		return a.declaringFullName(namespace, usings, root)
+	})
+}
+
+// declaringFullName resolves the first segment of a name from namespace, its
+// enclosing modules first and its imports last.
+func (a *Analyzer) declaringFullName(namespace string, usings []string, root string) (string, bool) {
+	if canonical, found := a.declaringScopePathRoot(namespace, root); found {
+		return canonical, true
+	}
+	return a.importedPathRoot(namespace, usings, root)
+}
+
+// rewriteDefaultArgPathRoots replaces the first segment of every name in expr by
+// what resolve returns for it. Names in params are the function's own parameters
+// and stay as written, as do the names the default binds itself, such as a
+// lambda's parameters.
+func rewriteDefaultArgPathRoots(expr ast.Expr, params []string, resolve func(root string) (string, bool)) {
 	shadowed := make(map[string]bool, len(params))
 	for _, name := range params {
 		shadowed[name] = true
@@ -33,14 +101,10 @@ func (a *Analyzer) qualifyDefaultArgPaths(expr ast.Expr, namespace string, using
 	collectDefaultArgBindings(reflect.ValueOf(expr), shadowed)
 	visitDefaultArgPathRoots(reflect.ValueOf(expr), func(path *ast.Ident) {
 		root, rest, _ := strings.Cut(path.Name, ".")
-		if shadowed[root] {
+		if root == "" || shadowed[root] {
 			return
 		}
-		canonical, found := a.declaringScopePathRoot(namespace, root)
-		if !found {
-			canonical, found = a.importedPathRoot(namespace, usings, root)
-		}
-		if found && canonical != root {
+		if canonical, found := resolve(root); found && canonical != root {
 			path.Name = joinQualifiedName(canonical, rest)
 		}
 	})

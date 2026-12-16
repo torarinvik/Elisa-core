@@ -115,6 +115,9 @@ func interpreterVisibleNames(frame *frame, name string) []string {
 	if name == "" {
 		return nil
 	}
+	if fullName, isRoot := semantic.CutRootSpelling(name); isRoot {
+		return []string{fullName}
+	}
 	if strings.Contains(name, ".") {
 		return []string{name}
 	}
@@ -138,7 +141,8 @@ func interpreterQualifiedFieldName(expr *ast.FieldExpr) (string, bool) {
 			for left, right := 0, len(parts)-1; left < right; left, right = left+1, right-1 {
 				parts[left], parts[right] = parts[right], parts[left]
 			}
-			return strings.Join(parts, "."), true
+			name, _ := semantic.CutRootSpelling(strings.Join(parts, "."))
+			return name, true
 		case *ast.FieldExpr:
 			if n.Safe {
 				return "", false

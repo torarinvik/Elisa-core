@@ -359,7 +359,7 @@ func (a *Analyzer) resolveInitHookArgs(expr *ast.StructLitExpr, ft *FuncType) ([
 			if i >= len(ft.ExplicitParamHasDefault) || !ft.ExplicitParamHasDefault[i] || i >= len(ft.ExplicitParamDefaultExprs) {
 				return nil, nil, 0, false
 			}
-			ordered[i] = cloneDefaultArgExpr(ft.ExplicitParamDefaultExprs[i])
+			ordered[i] = a.copyDefaultArg(ft, i)
 			if ordered[i] == nil {
 				return nil, nil, 0, false
 			}
@@ -409,7 +409,7 @@ func (a *Analyzer) resolveInitHookArgs(expr *ast.StructLitExpr, ft *FuncType) ([
 		if i >= len(ft.ExplicitParamHasDefault) || !ft.ExplicitParamHasDefault[i] || i >= len(ft.ExplicitParamDefaultExprs) {
 			return nil, nil, 0, false
 		}
-		ordered[i] = cloneDefaultArgExpr(ft.ExplicitParamDefaultExprs[i])
+		ordered[i] = a.copyDefaultArg(ft, i)
 		if ordered[i] == nil {
 			return nil, nil, 0, false
 		}

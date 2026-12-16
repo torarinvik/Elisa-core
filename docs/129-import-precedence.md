@@ -23,7 +23,8 @@ each is written: two wildcard imports that both supply `Mode`, or two selective 
 
 The order is the same wherever the name is used: as a value, as a type, and in a default
 argument. A default argument is read in the module where its function is declared, not where
-the function is called.
+the function is called. A caller's locals, parameters and modules of the same name do not
+change what it reads. The same holds for the default of a struct field.
 
 ```elisa
 module Colors:

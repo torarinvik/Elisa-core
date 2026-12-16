@@ -359,6 +359,7 @@ func (a *Analyzer) privateModuleOnPath(qualified string) string {
 // globalNameIsVisible reports whether a name reached at `qualified` may be referenced
 // from the current namespace: its own `private:` mark AND every module on its path.
 func (a *Analyzer) globalNameIsVisible(sym *Symbol, qualified string) bool {
+	qualified, _ = CutRootSpelling(qualified)
 	if sym != nil && sym.Private && !a.canAccessPrivateName(qualified) {
 		return false
 	}

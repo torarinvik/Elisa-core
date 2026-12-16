@@ -115,7 +115,8 @@ func mockCallName(funcExpr ast.Expr) (string, bool) {
 		if f == nil {
 			return "", false
 		}
-		return f.Name, true
+		name, _ := semantic.CutRootSpelling(f.Name)
+		return name, true
 	case *ast.FieldExpr:
 		return interpreterQualifiedFieldName(f)
 	}

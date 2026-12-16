@@ -15,10 +15,11 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 	case *ast.Ident:
 		// Prefer the analyzer's recorded resolution so namespaced / using / imported
 		// names resolve (the interpreter has no namespace/using context of its own).
+		// The recorded name is a declaration's full name, so no local stands for it.
 		name := n.Name
 		if i.result != nil && i.result.ResolvedValueNames != nil {
 			if canonical, ok := i.result.ResolvedValueNames[n]; ok {
-				name = canonical
+				name = semantic.RootSpelling(canonical)
 			}
 		}
 		value, err := i.lookupValue(frame, name)

@@ -79,7 +79,7 @@ func (s *functionState) resolveCallTarget(expr *ast.CallExpr) (llvmValueRef, *se
 		// recorded canonical (namespace/using/import-qualified) name so a
 		// namespaced/imported call target — including a generic function that must be
 		// monomorphized — is found instead of the bare name.
-		lookupName := ident.Name
+		lookupName, _ := semantic.CutRootSpelling(ident.Name)
 		if s.g != nil && s.g.result != nil && s.g.semanticReadView().HasOwnResolvedValueNamesMap() {
 			if canon, ok := s.g.semanticReadView().LookupResolvedValueNames(ident); ok {
 				lookupName = canon

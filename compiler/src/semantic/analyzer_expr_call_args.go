@@ -181,13 +181,12 @@ func (a *Analyzer) fillMissingDefaultCallArgs(expr *ast.CallExpr, ft *FuncType, 
 			continue
 		}
 		if funcTypeExplicitParamHasDefault(ft, i) {
-			defaultExpr := cloneDefaultArgExpr(funcTypeExplicitParamDefaultExpr(ft, i))
+			defaultExpr := a.copyDefaultArg(ft, i)
 			if defaultExpr == nil {
 				a.errorf(expr.Pos(), "internal error: unable to clone default argument for parameter %d on %q", i+1, ft.Name)
 				ok = false
 				continue
 			}
-			a.qualifyDefaultArgPaths(defaultExpr, privateOwnerNamespace(ft.Name), nil, ft.ExplicitParamNames)
 			ordered[i] = defaultExpr
 			if i < len(filled) {
 				filled[i] = true

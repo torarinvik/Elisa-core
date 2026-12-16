@@ -443,6 +443,7 @@ func (g *llvmGenerator) constValue(name string) (semantic.ConstValue, bool) {
 	if g.result == nil {
 		return semantic.ConstValue{}, false
 	}
-	value, ok := g.result.ConstValues[name]
+	fullName, _ := semantic.CutRootSpelling(name)
+	value, ok := g.result.ConstValues[fullName]
 	return value, ok
 }

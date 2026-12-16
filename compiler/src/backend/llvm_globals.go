@@ -27,6 +27,9 @@ func llvmVisibleGlobalNames(namespace string, name string) []string {
 	if name == "" {
 		return nil
 	}
+	if fullName, isRoot := semantic.CutRootSpelling(name); isRoot {
+		return []string{fullName}
+	}
 	if strings.Contains(name, ".") || strings.Contains(name, "::") {
 		return []string{strings.ReplaceAll(name, "::", ".")}
 	}

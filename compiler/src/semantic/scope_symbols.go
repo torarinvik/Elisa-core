@@ -180,6 +180,12 @@ func (s *Scope) Define(sym *Symbol) (*Symbol, bool) {
 }
 
 func (s *Scope) Lookup(name string) (*Symbol, bool) {
+	if fullName, isRoot := CutRootSpelling(name); isRoot && s != nil {
+		for s.Parent != nil {
+			s = s.Parent
+		}
+		name = fullName
+	}
 	for cur := s; cur != nil; cur = cur.Parent {
 		if sym, ok := cur.Symbols[name]; ok {
 			return sym, true

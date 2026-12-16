@@ -293,7 +293,12 @@ func (a *Analyzer) analyzeStructFieldDefaultExpr(base *StructType, field ast.Fie
 	if field.DefaultValue == nil {
 		return nil, false
 	}
-	defaultExpr := cloneDefaultArgExpr(field.DefaultValue)
+	var namespace string
+	var usings []string
+	if base != nil {
+		namespace, usings = base.Namespace, base.Usings
+	}
+	defaultExpr := a.copyDefault(field.DefaultValue, namespace, usings, nil)
 	if defaultExpr == nil {
 		a.errorf(field.Position, "default value for struct field %q uses unsupported syntax in v1", field.Name)
 		return nil, false

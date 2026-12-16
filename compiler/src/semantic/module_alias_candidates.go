@@ -14,6 +14,9 @@ import "strings"
 // (`Module.Root.rest`) before moving outward. A name without a dot is returned
 // unchanged, since aliases only rename the first segment of a path.
 func QualifiedNameCandidates(namespace, qualified string, aliasTarget func(key string) (string, bool)) []string {
+	if fullName, isRoot := CutRootSpelling(qualified); isRoot {
+		return []string{fullName}
+	}
 	root, rest, hasRest := strings.Cut(qualified, ".")
 	candidates := make([]string, 0, strings.Count(namespace, ".")+3)
 	for scope := namespace; ; scope = privateOwnerNamespace(scope) {

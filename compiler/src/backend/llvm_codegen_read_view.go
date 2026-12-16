@@ -35,7 +35,8 @@ func (g *llvmGenerator) codegenReadView() irCodegenReadView {
 }
 
 func (g *llvmGenerator) lookupNamedType(name string) (semantic.Type, bool) {
-	return g.codegenReadView().LookupNamedType(name)
+	fullName, _ := semantic.CutRootSpelling(name)
+	return g.codegenReadView().LookupNamedType(fullName)
 }
 
 func (g *llvmGenerator) namedType(name string) semantic.Type {
