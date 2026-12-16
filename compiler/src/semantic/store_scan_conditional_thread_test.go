@@ -28,10 +28,10 @@ def record_first[@table](table: mutable Table& @table, names: darray[sview @tabl
 def count_names[@table](table: mutable Table& @table, names: darray[sview @table]&) -> void:
     table.depth <- table.depth + names.count.i64()
 
-def keep_names[@table](table: mutable Table& @table, names: darray[sview @table] &@table) -> void:
+def keep_names[@table](table: mutable Table& @table, names: mutable darray[sview @table] &@table) -> void:
     table.kept <- names[0:1]
 
-def walk[@table](table: mutable Table& @table, names: darray[sview @table]&, seen: mutable darray[i64]&, leaf: bool) -> void:
+def walk[@table](table: mutable Table& @table, names: mutable darray[sview @table]&, seen: mutable darray[i64]&, leaf: bool) -> void:
     can Memory.Allocate, Abort.Panic:
         table <- resolve(table, "main") if seen.count > 8
 ` + walk + `
