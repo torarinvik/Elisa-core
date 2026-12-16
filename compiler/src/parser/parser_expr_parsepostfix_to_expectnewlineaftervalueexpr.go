@@ -244,7 +244,7 @@ func (p *Parser) parsePostfix() ast.Expr {
 			// for the expression-level recovery handling, so that e.g.
 			// `get arr[i] else return null` folds the recovery into the `get`. In the
 			// condition of a conditional expression the `else` is the conditional's.
-			if p.peek() == lexer.TOKEN_ELSE && !p.inConditionalGuard && !p.elseIntroducesRecoveryClause() {
+			if p.peek() == lexer.TOKEN_ELSE && !p.elseEndsConditionalGuard() && !p.elseIntroducesRecoveryClause() {
 				p.advance()
 				expr.(*ast.IndexExpr).Fallback = p.parseOr()
 				expr.(*ast.IndexExpr).LegacyElseFallback = true

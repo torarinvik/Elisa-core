@@ -23,10 +23,10 @@ type Parser struct {
 	allowInMembership  bool
 	allowTernary       bool
 	allowWhereExpr     bool
-	// inConditionalGuard is set while the condition of `VALUE if COND else ALT` is parsed:
-	// there a trailing `else` belongs to the conditional, never to a subscript inside COND
-	// (`x if xs[i] else y`). A parenthesized group clears it, as Stage1's parser does.
-	inConditionalGuard bool
+	// conditionalGuardStart is the index of the first token of the COND being parsed in
+	// `VALUE if COND else ALT`, or 0 outside one (an `if` always precedes COND). See
+	// elseEndsConditionalGuard.
+	conditionalGuardStart int
 	// allowQuantifiers enables `forall`/`exists` prefix and `implies` infix in expression position.
 	// Set only while parsing law/spec bodies (docs/90 brick 90-4), so ordinary code may keep using
 	// `forall`/`exists`/`implies` as identifiers.
@@ -195,14 +195,37 @@ func (p *Parser) withInMembershipEnabled(parse func() ast.Expr) ast.Expr {
 	return parse()
 }
 
-// withConditionalGuard parses with inConditionalGuard set to GUARDED, and restores it after.
-func (p *Parser) withConditionalGuard(guarded bool, parse func() ast.Expr) ast.Expr {
-	saved := p.inConditionalGuard
-	p.inConditionalGuard = guarded
+// withConditionalGuard parses the condition of a conditional that starts at the current token.
+func (p *Parser) withConditionalGuard(parse func() ast.Expr) ast.Expr {
+	saved := p.conditionalGuardStart
+	p.conditionalGuardStart = p.pos
 	defer func() {
-		p.inConditionalGuard = saved
+		p.conditionalGuardStart = saved
 	}()
 	return parse()
+}
+
+// elseEndsConditionalGuard reports whether an `else` at the current token belongs to the
+// conditional whose condition is being parsed, rather than to an operand inside it
+// (`x if xs[i] else y`). Brackets and indented blocks opened within the condition keep their
+// own `else`, as in `x if f(try g() else 0) else y`.
+func (p *Parser) elseEndsConditionalGuard() bool {
+	if p.conditionalGuardStart == 0 {
+		return false
+	}
+	closed := 0
+	for i := p.pos - 1; i >= p.conditionalGuardStart; i-- {
+		switch p.tokenAt(i).Kind {
+		case lexer.TOKEN_RPAREN, lexer.TOKEN_RBRACKET, lexer.TOKEN_RBRACE, lexer.TOKEN_DEDENT:
+			closed++
+		case lexer.TOKEN_LPAREN, lexer.TOKEN_LBRACKET, lexer.TOKEN_LBRACE, lexer.TOKEN_INDENT:
+			if closed == 0 {
+				return false
+			}
+			closed--
+		}
+	}
+	return true
 }
 func (p *Parser) withTernaryDisabled(parse func() ast.Expr) ast.Expr {
 	saved := p.allowTernary

@@ -370,7 +370,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 		outerTernary := p.allowTernary
 		p.allowTernary = true
 		defer func() { p.allowTernary = outerTernary }()
-		inner := p.withConditionalGuard(false, func() ast.Expr { return p.withInMembershipEnabled(p.parseExpr) })
+		inner := p.withInMembershipEnabled(p.parseExpr)
 		if _, ok := inner.(*ast.Ident); ok && p.peek() == lexer.TOKEN_COLON && p.namedTupleValueAhead() {
 			return p.parseNamedTupleExprFromFirst(pos)
 		}
