@@ -422,36 +422,6 @@ func (a *Analyzer) overlappingAliasConflict(root string, mode aliasAccessMode, a
 	return false
 }
 
-func (a *Analyzer) liveAliasAccessStateForArg(root string, arg ast.Expr) aliasAccessState {
-	if a.currentAliasAccesses == nil {
-		return aliasAccessState{}
-	}
-	state := a.currentAliasAccesses[root]
-	// `&r` passes the reference slot r itself: the callee reaches r's target only through r,
-	// so r's own borrow is discounted the same as for a bare `r`.
-	owner := arg
-	if addressOf, ok := stripOptimizationParens(arg).(*ast.AddrOfExpr); ok && addressOf != nil {
-		owner = addressOf.Operand
-	} else if moved, ok := stripOptimizationParens(arg).(*ast.MoveExpr); ok && moved != nil {
-		// Transferring an exclusive package transfers its existing access.
-		// Only that binding is discounted. Other live aliases still conflict.
-		if receiver := dynamicReceiver(a.exprType(moved.Operand)); receiver != nil && receiver.Owned {
-			owner = moved.Operand
-		}
-	}
-	if sym := a.aliasBindingSymbolForExpr(owner); sym != nil {
-		if binding, ok := a.currentAliasBindings[sym]; ok {
-			for _, bound := range binding.Roots {
-				if bound == root {
-					state = aliasAccessStateWithout(state, binding.Mode)
-					break
-				}
-			}
-		}
-	}
-	return state
-}
-
 // aliasRootsForExpr returns every alias root an expression may name when passed as a call argument:
 // the roots a ref-typed ident is bound to (one, or several for a multi-param-alias return), the
 // roots of an inline reference-returning call, or otherwise the single structural root.

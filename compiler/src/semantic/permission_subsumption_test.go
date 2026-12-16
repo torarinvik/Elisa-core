@@ -260,3 +260,60 @@ permission B:
 		t.Fatalf("expected include-cycle diagnostic, got:\n%s", all)
 	}
 }
+
+func TestModuleEffectCastInProtocol(t *testing.T) {
+	const source = `module Predictor:
+    public:
+        effect Move:
+            def apply(value: i32) -> i32
+        permission Filtering:
+            includes Move
+        def step(value: i32) -> i32 can[Move]:
+            Move.apply(value)
+        def fixed(value: i32) -> i32:
+            can Move as Filtering:
+                can Move with Fixed():
+                    return step(value)
+    private:
+        handler static Fixed() for Move:
+            def apply(value: i32) -> i32:
+                value + 1
+protocol Estimator:
+    def estimate(self: mutable Self&, value: i32) -> i32 can[Predictor::Filtering]
+struct Filter:
+    state: mutable i32
+impl Estimator for Filter:
+    def estimate(self: mutable Self&, value: i32) -> i32:
+        self.state <- Predictor::fixed(value)
+        self.state
+def main() -> i32:
+    filter: mutable Filter = Filter{state: 1}
+    model = dyn Estimator(&filter)
+    model.estimate(2) - 3
+`
+	analyzeFunctionAnalysisTestSource(t, "scoped.elisa", source)
+}
+
+func TestModulePermissionCastRejectsSibling(t *testing.T) {
+	const source = `
+module A:
+    public:
+        permission Read:
+            Value
+        permission Access:
+            includes Read
+module B:
+    public:
+        permission Read:
+            Value
+        permission Access:
+            includes Read
+        def invalid() -> void:
+            can A::Read as Access:
+                pass
+`
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "sibling.elisa", source)
+	if !strings.Contains(allDiagnostics(result), "does not subsume") {
+		t.Fatal(allDiagnostics(result))
+	}
+}
