@@ -247,6 +247,7 @@ func (a *Analyzer) analyzeListComprehensionExprWithExpected(expr *ast.ListCompre
 		}
 		loopSym := &Symbol{Name: expr.Name, Kind: SymbolLocal, Type: itemType, Node: expr, Mutable: false}
 		a.defineLocalInScope(loopScope, loopSym, expr.Pos())
+		a.recordComprehensionRangeFacts(expr, loopScope, itemType)
 	} else {
 		sourceType := a.analyzeIterableSource(expr.Source)
 		info, ok := a.expressionLoopInfo(expr.Source, sourceType, expr.Name, &expr.ProtocolLoop)

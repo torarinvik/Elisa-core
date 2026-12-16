@@ -126,3 +126,30 @@ def downstream(x: i64) -> i64:
 		t.Fatalf("an unproven invariant must not discharge a later ensure; got: %v", result.Errors())
 	}
 }
+
+func TestSMTComprehensionRangeBounds(t *testing.T) {
+	const prefix = `
+def bounded(i: i64, n: i64) -> i64:
+    requires i >= 0 and i < n
+    i
+
+def build(n: i64) -> usize can[Memory.Allocate, Abort.Panic]:
+`
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"dynamic", "    xs: darray[i64] = [bounded(i, n) for i in 0..<n]", 0},
+		{"fixed", "    xs: i64[4] = [bounded(i, 4) for i in 0..<4]", 0},
+		{"inclusive", "    xs: darray[i64] = [bounded(i, n) for i in 0..=n]", 1},
+		{"past_end", "    xs: darray[i64] = [bounded(i, n) for i in 0..<(n + 1)]", 1},
+		{"outer_name", "    xs: darray[i64] = [bounded(n, n) for n in 0..<n]", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.body+"\n    0\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d unproved calls: %v", tc.failures, errs)
+			}
+		})
+	}
+}
