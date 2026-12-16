@@ -495,3 +495,26 @@ def f() -> u32:
 		t.Fatalf("constant 64 satisfies InRange[0,128] — no runtime check expected, got %d", len(result.RefinementChecks))
 	}
 }
+
+func TestRefinementTypeModuleLawVisibility(t *testing.T) {
+	const module = `
+module Dimensions:
+    private:
+        law Positive(self: usize) = self > 0
+        type Width = usize is Positive
+
+    public:
+        def width(x: Width) -> usize:
+            x
+`
+	analyzeTreeTestSource(t, "module_law.elisa", module)
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "other_law.elisa", module+`
+module Other:
+    public:
+        def width(x: usize is Positive) -> usize:
+            x
+`, AnalyzeOptions{})
+	if !contains(allDiagnostics(result), "is not a law") {
+		t.Fatalf("private law escaped its module: %s", allDiagnostics(result))
+	}
+}

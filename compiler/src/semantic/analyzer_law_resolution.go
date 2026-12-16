@@ -59,21 +59,19 @@ func (a *Analyzer) lookupLaw(name string) (*ast.FuncDecl, *FuncType, bool) {
 }
 
 func (a *Analyzer) lookupLawForReport(name string) (*ast.FuncDecl, *FuncType, bool) {
-	scopes := []*Scope{a.currentScope, a.globalScope}
-	for _, scope := range scopes {
-		if scope == nil {
-			continue
-		}
-		sym, ok := scope.Lookup(name)
-		if !ok {
-			continue
-		}
-		for sym != nil {
-			if decl, isDecl := sym.Node.(*ast.FuncDecl); isDecl && decl != nil && decl.IsLaw {
+	// Global laws use the same module and visibility rules as value declarations.
+	// A local non-law does not hide a predicate in a refinement annotation.
+	local, _ := a.lookupLocalSymbol(name)
+	var global *Symbol
+	if a.globalScope != nil {
+		global, _, _ = a.lookupVisibleGlobal(name)
+	}
+	for _, candidate := range []*Symbol{local, global} {
+		for sym := candidate; sym != nil; sym = sym.AliasOf {
+			if decl, ok := sym.Node.(*ast.FuncDecl); ok && decl != nil && decl.IsLaw {
 				ft, _ := sym.Type.(*FuncType)
 				return decl, ft, true
 			}
-			sym = sym.AliasOf
 		}
 	}
 	// Built-in modular-arithmetic predicates (Aligned/Divides/Fits/MaskedZero) have no user `law`
