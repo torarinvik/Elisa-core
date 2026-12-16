@@ -274,7 +274,7 @@ func (a *Analyzer) evalConstReflectionCall(expr *ast.CallExpr) (ConstValue, bool
 		return ConstReflectionRecordHasField(object, fieldName.String)
 	}
 	name, _ := QualifiedNameExpr(expr.Func)
-	if name != "variants" && name != "fields" {
+	if !a.isReflectionBuiltin(name) {
 		return ConstValue{}, false
 	}
 	return ConstReflectionCallValue(name, expr.Args, func(typeName string) (Type, bool) {

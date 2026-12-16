@@ -89,6 +89,18 @@ func ConstReflectionCallValue(name string, args []ast.Expr, lookupType func(stri
 	}
 }
 
+// Reflection is a fallback after ordinary lexical and module resolution.
+func (a *Analyzer) isReflectionBuiltin(name string) bool {
+	if name != "variants" && name != "fields" {
+		return false
+	}
+	if _, local := a.lookupLocalSymbol(name); local {
+		return false
+	}
+	_, _, visible := a.lookupVisibleGlobal(name)
+	return !visible
+}
+
 func (a *Analyzer) analyzeConstReflectionCall(expr *ast.CallExpr) (Type, bool) {
 	if expr == nil {
 		return nil, false
@@ -107,7 +119,7 @@ func (a *Analyzer) analyzeConstReflectionCall(expr *ast.CallExpr) (Type, bool) {
 		return a.namedTypes["bool"], true
 	}
 	name, _ := QualifiedNameExpr(expr.Func)
-	if name != "variants" && name != "fields" {
+	if !a.isReflectionBuiltin(name) {
 		return nil, false
 	}
 	value, ok := ConstReflectionCallValue(name, expr.Args, func(typeName string) (Type, bool) {
