@@ -1,0 +1,56 @@
+# Function values on WebAssembly, where a plain function's value is its index in the
+# function table: 1, 2, 3 and so on. Three functions of each kind cover odd and even
+# indices. The exit code names the first check that fails.
+extern c_add_one(value: i32) -> i32
+extern c_add_many(value: i32) -> i32
+extern c_triple(value: i32) -> i32
+extern c_choose(which: i32) -> void&
+extern c_table_index(action: fn(i32) -> i32) -> i32
+
+struct Handler:
+    action: fn(i32) -> i32
+
+def twice(value: i32) -> i32:
+    value * 2
+
+def negated(value: i32) -> i32:
+    0 - value
+
+def squared(value: i32) -> i32:
+    value * value
+
+def apply(action: fn(i32) -> i32, value: i32) -> i32:
+    action(value)
+
+def adding(offset: i32) -> fn(i32) -> i32:
+    fn(value: i32) => value + offset
+
+# A function pointer that C hands to Elisa.
+def chosen(which: i32) -> fn(i32) -> i32:
+    c_choose(which).cast[fn(i32) -> i32] can Unsafe.PointerCast
+
+# Whether the three functions have both odd and even table indices.
+def covers_both(first: fn(i32) -> i32, second: fn(i32) -> i32, third: fn(i32) -> i32) -> bool:
+    odd: i32 = c_table_index(first) % 2 + c_table_index(second) % 2 + c_table_index(third) % 2
+    odd == 1 or odd == 2
+
+def main() -> i32:
+    return 2 if not covers_both(twice, negated, squared)
+    return 3 if not covers_both(c_add_one, c_add_many, c_triple)
+    return 4 if apply(twice, 5) != 10
+    return 5 if apply(negated, 5) != -5
+    return 6 if apply(squared, 5) != 25
+    return 7 if apply(c_add_one, 5) != 6
+    return 8 if apply(c_add_many, 5) != 100005
+    return 9 if apply(c_triple, 5) != 15
+    can Unsafe.PointerCast:
+        return 10 if apply(chosen(0), 5) != 6 or apply(chosen(1), 5) != 100005
+    offset: i32 = 3
+    scale: i32 = 4
+    return 11 if apply(fn(value: i32) => value + offset, 5) != 8
+    return 12 if apply(fn(value: i32) => value * scale + offset, 5) != 23
+    return 13 if apply(fn(value: i32) => value + 7, 5) != 12
+    kept = adding(20)
+    handler = Handler{action: adding(30)}
+    return 14 if apply(kept, 5) != 25 or apply(handler.action, 5) != 35
+    0
