@@ -13,22 +13,28 @@ func (a *Analyzer) stampBindingRegion(bindingType Type, value ast.Expr, valueTyp
 	// owner on a local container binding so a later store through the local does
 	// not lose the hidden `__region_auto` dependency.
 	if value != nil && containerOrEntryRegion(bindingType) == "" && a.exprIsRegionPolyResultCarryingRegionData(value, valueType) {
-		region := ""
-		if call, ok := unwrapParenForRegionPoly(value).(*ast.CallExpr); ok && call != nil && a.destinationAllocated != nil {
-			region = a.destinationAllocated[call]
-		}
-		if region == "" {
-			if regionArg, found := a.regionPolymorphicCallerRegionArg(); found {
-				if ident, ok := stripParenExpr(regionArg).(*ast.Ident); ok && ident != nil {
-					region = ident.Name
-				}
-			}
-		}
+		region := a.regionPolyResultRegion(value)
 		if stamped, applied := stampContainerRegion(bindingType, region); applied {
 			bindingType = stamped
 		}
 	}
 	return bindingType
+}
+
+// regionPolyResultRegion names the region a region-polymorphic call allocated its result in: the
+// destination it was given, or else the region threaded to it. "" when neither has a name.
+func (a *Analyzer) regionPolyResultRegion(value ast.Expr) string {
+	if call, ok := unwrapParenForRegionPoly(value).(*ast.CallExpr); ok && call != nil {
+		if region := a.destinationAllocated[call]; region != "" {
+			return region
+		}
+	}
+	if threaded, found := a.regionPolymorphicCallerRegionArg(); found {
+		if ident, ok := stripParenExpr(threaded).(*ast.Ident); ok && ident != nil {
+			return ident.Name
+		}
+	}
+	return ""
 }
 
 // stampConditionBinderRegion is stampBindingRegion for `if make() is found:`. The binder holds

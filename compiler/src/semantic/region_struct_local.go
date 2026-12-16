@@ -116,15 +116,22 @@ func (a *Analyzer) recordStructLocalAllocRegion(sym *Symbol, bindingType Type, v
 			return
 		}
 	}
+	// A region-polymorphic builder call leaves its result in the region threaded to it, which is
+	// the caller's when this function hands storage out, also where no region is open here.
+	call, _ := unwrapParenForRegionPoly(value).(*ast.CallExpr)
+	if a.declaredCallReturnRegions[call] == "" && a.exprIsRegionPolyResultCarryingRegionData(value, valueType) {
+		if region := a.regionPolyResultRegion(value); region != "" {
+			a.currentStructLocalAllocRegion[sym] = region
+		}
+		return
+	}
 	region := a.activeContainerRegionName()
 	if region == "" {
 		return
 	}
-	if call, ok := unwrapParenForRegionPoly(value).(*ast.CallExpr); ok {
-		if owner := a.declaredCallReturnRegions[call]; owner != "" && a.structLocalRegionIsLive(owner) {
-			a.currentStructLocalAllocRegion[sym] = owner
-			return
-		}
+	if owner := a.declaredCallReturnRegions[call]; owner != "" && a.structLocalRegionIsLive(owner) {
+		a.currentStructLocalAllocRegion[sym] = owner
+		return
 	}
 	if _, isLit := unwrapParenForRegionPoly(value).(*ast.StructLitExpr); isLit {
 		a.currentStructLocalAllocRegion[sym] = region
@@ -148,11 +155,6 @@ func (a *Analyzer) recordStructLocalAllocRegion(sym *Symbol, bindingType Type, v
 	// and reassignment of this destination clears the record.
 	if sourceRegion := a.structLocalArgRegion(value); sourceRegion != "" {
 		a.currentStructLocalAllocRegion[sym] = sourceRegion
-		return
-	}
-	// Region-poly builder call: result lives in the ambient region (same as a literal).
-	if a.exprIsRegionPolyResultCarryingRegionData(value, valueType) {
-		a.currentStructLocalAllocRegion[sym] = region
 		return
 	}
 }
@@ -241,6 +243,10 @@ func (a *Analyzer) structLocalRegionIsLive(region string) bool {
 	// Function-scoped / program-lifetime synthesized regions: always live.
 	if region == "perm" || a.isCompilerGeneratedAutoRegion(region) {
 		return true
+	}
+	// The hidden region a region-polymorphic function was handed outlives the function.
+	if region == regionPolymorphicImplicitParamName {
+		return a.currentFuncType != nil && a.currentFuncType.RegionPolymorphic
 	}
 	// Named region: live iff still a region owner in scope and not destroyed. Once the
 	// `region r:` block exits, the symbol is no longer in currentScope (lookup fails);
