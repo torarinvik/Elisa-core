@@ -32,6 +32,22 @@ func (p *Parser) parseCatchArms() (ast.CatchArm, []ast.CatchArm) {
 		arms = append(arms, p.parseCatchArm())
 	}
 	p.expect(lexer.TOKEN_DEDENT)
+	// Only expression catches yield a value. Statement catches share
+	// parseCatchArm and must keep ordinary conditional statements.
+	valueTail := func(body []ast.Stmt) []ast.Stmt {
+		// A conditional return or raise lowers to a one-sided if.
+		// Let semantic analysis diagnose fallthrough at the arm.
+		if len(body) > 0 {
+			if branch, ok := body[len(body)-1].(*ast.IfStmt); ok && len(branch.Else) == 0 {
+				return body
+			}
+		}
+		return p.valueBlockTail(body)
+	}
+	success.Body = valueTail(success.Body)
+	for i := range arms {
+		arms[i].Body = valueTail(arms[i].Body)
+	}
 	return success, arms
 }
 func (p *Parser) parseCatchArm() ast.CatchArm {

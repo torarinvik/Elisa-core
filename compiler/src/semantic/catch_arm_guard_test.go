@@ -136,3 +136,25 @@ def total(key: i64) -> i64:
 		t.Fatal(result.Errors())
 	}
 }
+
+func TestCatchConditionalValues(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "catch_value.elisa", `
+error Failure:
+    Missing
+
+extern read(key: i64) -> i64 error[Failure]
+
+def result(key: i64) -> bool:
+    return catch read(key):
+        value:
+            if key > 0:
+                value == key
+            else:
+                false
+        error failure:
+            if key == 0:
+                failure == Failure.Missing
+            else:
+                false
+`)
+}
