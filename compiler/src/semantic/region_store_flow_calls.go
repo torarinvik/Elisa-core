@@ -54,7 +54,7 @@ func (a *Analyzer) applyCallStoreFlow(call *ast.CallExpr, c *storeFlowCtx, handl
 		retNames := append([]string(nil), receiver...)
 		// main: a pointer-free element type cannot retain the source, so no edge at all.
 		if !a.storeFlowDarrayElementPointerFree(fn.Object) {
-			group := a.storeFlowArgNames(call.Args[argumentIndex], handled)
+			group := a.storeFlowPushedNames(call.Args[argumentIndex], handled)
 			c.link(group)
 			if a.storeFlowGlobalPlace(fn.Object) != nil {
 				c.retainGlobally(group)
