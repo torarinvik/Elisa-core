@@ -88,3 +88,18 @@ def main() -> i32 can[Abort.Panic]:
     check(bytes[1:4])
 `)
 }
+
+func TestSViewByteBorrowRuns(t *testing.T) {
+	expectRunsAtO0AndO2(t, `def check(data: view[u8]) -> bool can[Abort.Panic]:
+    data.len == 3 and data[0] == 65 and data[1] == 0 and data[2] == 66
+
+def borrow(text: sview) -> view[u8]:
+    text
+
+def main() -> i32 can[Abort.Panic]:
+    bytes: u8[5] = [88, 65, 0, 66, 89]
+    text: sview = bytes[1:4].sview()
+    window: view[u8] = text
+    0 if check(text) and check(window) and check(borrow(text)) and borrow("").len == 0 else 1
+`)
+}

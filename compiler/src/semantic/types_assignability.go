@@ -181,6 +181,10 @@ func AssignableTo(dst, src Type) bool {
 	// whose source is immutable. Element type must match; other fields (bounds/region/surface) are
 	// inert, as in SameType.
 	if dv, ok := dst.(*ViewType); ok {
+		// A bounded string exposes its bytes, never write authority.
+		if _, text := src.(*SViewType); text {
+			return !dv.Mutable && isExtendU8Elem(dv.Elem)
+		}
 		if sv, ok := src.(*ViewType); ok {
 			if !SameType(dv.Elem, sv.Elem) {
 				return false

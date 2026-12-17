@@ -426,3 +426,37 @@ func TestByteViewSViewPreservesLifetime(t *testing.T) {
 		}
 	}
 }
+
+func TestSViewByteBorrowLimits(t *testing.T) {
+	for _, target := range []string{"mutable view[u8]", "view[u16]"} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "invalid.elisa", "def take(data: "+target+") -> usize:\n    data.len\n\ndef read(text: sview) -> usize:\n    take(text)\n")
+		if !strings.Contains(strings.Join(result.Errors(), "\n"), "expects "+target) {
+			t.Errorf("%s: %v", target, result.Errors())
+		}
+	}
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "escape.elisa", `def leak() -> view[u8] can[Abort.Panic]:
+    bytes: u8[3] = [1, 2, 3]
+    text: sview = bytes[:].sview()
+    text
+`)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "function-local storage") {
+		t.Errorf("stack borrow: %v", result.Errors())
+	}
+}
+
+func TestSViewByteBorrowAfterGrowth(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "borrowed_bytes.elisa", `def read(owner: mutable Arena&) -> u8:
+    can Memory.Allocate, Abort.Panic:
+        values: mutable darray[u8] = []
+        in owner:
+            values.push(65)
+            text: sview = values.as_sview()
+            bytes: view[u8] = text
+            values.push(66)
+            return bytes[0]
+    return 0
+`, AnalyzeOptions{EnforceUnsafePermissions: true})
+	if !strings.Contains(allDiagnostics(result), "stale reference") {
+		t.Fatalf("expected invalidation after growth, got %s", allDiagnostics(result))
+	}
+}

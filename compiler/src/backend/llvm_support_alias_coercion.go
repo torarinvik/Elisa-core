@@ -305,6 +305,22 @@ func (s *functionState) resizeUnsignedInt(value llvm.ValueRef, target llvm.TypeR
 }
 
 func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, expected semantic.Type) (llvm.ValueRef, error) {
+	if _, text := actual.(*semantic.SViewType); text {
+		if view, ok := expected.(*semantic.ViewType); ok && semantic.AssignableTo(view, actual) {
+			// StringView and DynArrayView have distinct named LLVM types.
+			layout, err := s.g.lowerType(view)
+			if err != nil {
+				return nil, err
+			}
+			data := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("text.data"))
+			length := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("text.len"))
+			if width := llvm.StructGetTypeAtIndex(layout, 1); llvm.TypeOf(length) != width {
+				length = llvm.BuildIntCast2(s.builder, length, width, 0, cStringFree("text.size"))
+			}
+			bytes := llvm.BuildInsertValue(s.builder, llvm.GetUndef(layout), data, 0, cStringFree("bytes.data"))
+			return llvm.BuildInsertValue(s.builder, bytes, length, 1, cStringFree("bytes.len")), nil
+		}
+	}
 	if semantic.HidesDynamicBindings(expected, actual) {
 		layout, err := s.g.lowerType(expected)
 		if err != nil {
