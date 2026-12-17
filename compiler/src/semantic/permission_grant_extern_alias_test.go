@@ -13,7 +13,7 @@ def write(text: u8&) -> int:
     return c_puts(text)
 `, AnalyzeOptions{EnforceUnsafePermissions: true})
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "c_puts" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.RawExtern or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "c_puts" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.RawExtern to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected missing raw extern grant warning, got:\n%s", all)
 	}
 	sym, ok := result.GlobalScope.Lookup("write")

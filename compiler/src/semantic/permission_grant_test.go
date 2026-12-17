@@ -90,7 +90,7 @@ def build() -> i64:
 	return alloc_value()
 `)
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "alloc_value" requires can[Abort, Atomics] and has no explicit local effect grant; add can[Abort.Panic, Atomics.Load] or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "alloc_value" requires can[Abort, Atomics] and has no explicit local effect grant; add can[Abort.Panic, Atomics.Load] to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected missing top-level grant warning on call, got:\n%s", all)
 	}
 }
@@ -166,7 +166,7 @@ def build() -> i64:
     return malloc_like()
 `)
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "malloc_like" requires can[Memory] and has no explicit local effect grant; add can Memory.Allocate or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "malloc_like" requires can[Memory] and has no explicit local effect grant; add can Memory.Allocate to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected explicit allocation API to require a local grant, got:\n%s", all)
 	}
 }
@@ -249,7 +249,7 @@ def run() -> void:
     load_fs(7)
 `, AnalyzeOptions{EnforceUnsafePermissions: true})
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "load_fs" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.SegmentMutation or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "load_fs" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.SegmentMutation to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected segment mutation to require local grant as an error, got:\n%s", all)
 	}
 	if len(result.Errors()) == 0 {
@@ -265,7 +265,7 @@ def run() -> void:
     install_guest_fs()
 `, AnalyzeOptions{EnforceUnsafePermissions: true})
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "install_guest_fs" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.GuestSegmentInstall or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "install_guest_fs" requires can[Unsafe] and has no explicit local effect grant; add can Unsafe.GuestSegmentInstall to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected guest segment install to require local grant as an error, got:\n%s", all)
 	}
 	if len(result.Errors()) == 0 {
@@ -282,7 +282,7 @@ def run() -> void:
     host_libc_call()
 `, AnalyzeOptions{EnforceUnsafePermissions: true})
 	all := allDiagnostics(result)
-	if !strings.Contains(all, `call to "host_libc_call" requires can[Segment] and has no explicit local effect grant; add can Segment.Host or a surrounding can ...: block`) {
+	if !strings.Contains(all, `call to "host_libc_call" requires can[Segment] and has no explicit local effect grant; add can Segment.Host to the call or a surrounding can ...: block`) {
 		t.Fatalf("expected Segment.Host to require local grant as an error, got:\n%s", all)
 	}
 	if len(result.Errors()) == 0 {

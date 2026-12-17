@@ -3,6 +3,7 @@ package semantic
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 func canonicalFactPaths(values []FactPath) []FactPath {
@@ -86,8 +87,16 @@ func consumedFactUseMessage(label string, name string, consumedBy string) string
 func nullableRefRequirementMessage(operation string, actual string) string {
 	return operation + " requires an optional or nullable reference (refstate fact nullable), got " + actual
 }
+
+// effectAuthorityGrantMessage says where a missing grant goes. For a call the hint
+// names the call itself: a function's own can clause states what its callers must
+// grant and never authorizes its body, so a grant placed there does not help.
 func effectAuthorityGrantMessage(label string, missing []string, hint string) string {
-	return label + " requires" + permissionFamiliesString(missing) + " and has no explicit local effect grant; add " + hint + " or a surrounding can ...: block; missing required effect facts"
+	place := ""
+	if strings.HasPrefix(label, "call to ") {
+		place = " to the call"
+	}
+	return label + " requires" + permissionFamiliesString(missing) + " and has no explicit local effect grant; add " + hint + place + " or a surrounding can ...: block; missing required effect facts"
 }
 func interfaceConformanceFactMessage(typ string, iface string, context string) string {
 	message := "type " + quoteFactTarget(typ) + " does not satisfy required interface fact " + quoteFactTarget(iface)
