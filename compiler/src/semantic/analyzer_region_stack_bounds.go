@@ -33,14 +33,15 @@ func collectInteriorRefNames(body []ast.Stmt, tracked map[string]bool) map[strin
 	return regionframesyntax.InteriorRefNames(body, tracked)
 }
 
-// hardBoundForName returns the provable maximum element count N for a fresh darray `name` when its
-// ONLY element growth is `name.push(...)` inside pure counting loops `for _ in 0..<N` (N a pure
-// ident/int), with no unbounded growth operations. Multiple push sites are summed, nested counting
-// loops multiply their bounds, and `push([a, b])` scales by the literal element count. Such a darray
-// can never hold more than the bound's elements, so a reserve_commit reservation sized to it can
-// never overflow. Returns the bound expression and ok; otherwise ok=false.
-func hardBoundForName(body []ast.Stmt, name string) (ast.Expr, bool) {
-	s := &hardBoundScan{name: name}
+// hardBoundForNames returns the provable maximum element count N for a fresh darray when the ONLY
+// element growth through NAMES, which stand for it, is `name.push(...)` inside pure counting loops
+// `for _ in 0..<N` (N a pure ident/int), with no unbounded growth operations. Multiple push sites
+// are summed, nested counting loops multiply their bounds, and `push([a, b])` scales by the literal
+// element count. Such a darray can never hold more than the bound's elements, so a reserve_commit
+// reservation sized to it can never overflow. Returns the bound expression and ok; otherwise
+// ok=false.
+func hardBoundForNames(body []ast.Stmt, names map[string]bool) (ast.Expr, bool) {
+	s := &hardBoundScan{names: names}
 	s.walk(reflect.ValueOf(body))
 	if s.disqualified || s.pushSites == 0 || s.bound == nil {
 		return nil, false
@@ -49,7 +50,7 @@ func hardBoundForName(body []ast.Stmt, name string) (ast.Expr, bool) {
 }
 
 type hardBoundScan struct {
-	name         string
+	names        map[string]bool
 	loopStack    []ast.Node // enclosing loops at the current position
 	pushSites    int
 	bound        ast.Expr
@@ -62,7 +63,7 @@ func (s *hardBoundScan) checkCall(call *ast.CallExpr) {
 		return
 	}
 	recv, ok := field.Object.(*ast.Ident)
-	if !ok || recv.Name != s.name {
+	if !ok || !s.names[recv.Name] {
 		return
 	}
 	switch field.Field {

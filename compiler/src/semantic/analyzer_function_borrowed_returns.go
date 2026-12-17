@@ -33,6 +33,7 @@ func (a *Analyzer) inferFuncReturnBorrowedOwnerRefs(fn *ast.FuncDecl, fnType *Fu
 	defer release()
 	fn = private
 	defer a.enterFunctionBoundsFacts()()
+	defer a.enterFreshAliasState()()
 
 	// This pass can use a call's concrete callback types. Its summary belongs to
 	// that call, but its expression annotations must not replace the template's

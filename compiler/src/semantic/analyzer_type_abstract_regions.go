@@ -206,6 +206,10 @@ func (a *Analyzer) abstractRegionTypeCanContainRefs(t Type) bool {
 	if _, builtin := t.(*BuiltinType); builtin {
 		return false
 	}
+	if _, function := t.(*FuncType); function {
+		// A function value may be a closure, whose calls return what it captured.
+		return true
+	}
 	return a.typeCanContainRegionRefs(t, map[string]bool{})
 }
 

@@ -65,6 +65,11 @@ func (a *Analyzer) ownedStorageRootRegion(expr ast.Expr, seen map[ast.Expr]bool)
 			r = a.innerRegion(r, a.ownedStorageRootRegion(n.Fallback, seen))
 		}
 		return r
+	case *ast.TernaryExpr, *ast.MatchExpr, *ast.CatchExpr, *ast.ExprBlock:
+		for _, yielded := range yieldedValues(n, true) {
+			own = a.innerRegion(own, a.ownedStorageRootRegion(yielded, seen))
+		}
+		return own
 	case *ast.Ident:
 		r := a.innerRegion(own, a.structInteriorTaintRegion(n))
 		if a.currentScope != nil {
@@ -93,6 +98,8 @@ func (a *Analyzer) ownedStorageRootRegion(expr ast.Expr, seen map[ast.Expr]bool)
 					// The binding's initializer (`r: Box& = get d.get(1) else return`) names the
 					// storage it copied or borrowed from.
 					r = a.innerRegion(r, a.ownedStorageRootRegion(value, seen))
+				} else if sym.TakenFrom != nil {
+					r = a.innerRegion(r, a.ownedStorageRootRegion(sym.TakenFrom, seen))
 				}
 				if state, tracked := a.lookupIterBinderElementState(sym); tracked {
 					r = a.innerRegion(r, a.innermostTrackedRegion(state))

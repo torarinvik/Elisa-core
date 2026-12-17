@@ -68,6 +68,7 @@ func (a *Analyzer) analyzeFixedArrayComprehension(expr *ast.ListComprehensionExp
 	}
 	startType := a.analyzeExpr(expr.Source)
 	endType := a.analyzeExpr(expr.RangeEnd)
+	a.checkRangeLiterals(expr.Source, startType, expr.RangeEnd, endType)
 	indexType := CommonNumericType(startType, endType)
 	if !IsIntegralType(indexType) {
 		a.errorf(expr.Pos(), "list comprehension range requires integral bounds, got %s and %s", startType, endType)

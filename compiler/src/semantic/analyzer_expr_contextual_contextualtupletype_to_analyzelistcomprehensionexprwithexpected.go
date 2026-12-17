@@ -154,22 +154,8 @@ func (a *Analyzer) analyzeValueExpr(expr ast.Expr, expected Type) Type {
 	if mf, ok := expr.(*ast.MachineFromExpr); ok {
 		return a.analyzeMachineFromExpr(mf, expected)
 	}
+	a.checkIntegerConstantFits(expr, expected)
 	if contextualExpected, ok := contextualIntLiteralType(expected); ok {
-		// A compile-time integer being adapted to a narrower integer type must be
-		// representable: `y: i8 = 1000` silently truncated to -24 before. There is no
-		// explicit cast here (the literal is implicitly taking the target type), so an
-		// out-of-range value is unambiguously a bug — reject it (cf. Rust's overflowing
-		// literal error). Explicit truncation must go through a cast.
-		//
-		// Only sub-64-bit targets are checked: a 64-bit literal that exceeds int64
-		// (e.g. a u64 hash constant 0xcbf2...) is stored as a negative bit pattern in the
-		// int64 const value, so the fit test would be wrong; and any literal the lexer
-		// accepted always fits a 64-bit type anyway.
-		if _, width, ok := BitIntInfo(contextualExpected); ok && width < 64 {
-			if value, ok := a.evalConstExpr(expr); ok && value.Kind == ConstInt && !IntegerTypeFitsValue(contextualExpected, value.Int) {
-				a.errorf(expr.Pos(), "integer literal %d does not fit in %s", value.Int, contextualExpected)
-			}
-		}
 		if contextualType, ok := a.analyzeContextualIntValueExpr(expr, contextualExpected); ok {
 			return contextualType
 		}
@@ -480,15 +466,15 @@ func (a *Analyzer) analyzeValueExprInScope(expr ast.Expr, expected Type, scope *
 	return result
 }
 func (a *Analyzer) analyzeValueExprInAffineScope(expr ast.Expr, expected Type, scope *Scope) (Type, affineFlowSnapshot) {
-	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, nil)
+	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, nil, false)
 }
 func (a *Analyzer) analyzeValueExprInConditionAffineScope(expr ast.Expr, expected Type, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, func() {
 		a.prepareTernaryArm(scope, cond, truthy)
-	})
+	}, true)
 }
-func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected Type, scope *Scope, prepare func()) (Type, affineFlowSnapshot) {
+func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected Type, scope *Scope, prepare func(), yields bool) (Type, affineFlowSnapshot) {
 	savedAffine := a.currentAffineValues
 	savedBorrowedOwnerRefs := a.currentBorrowedOwnerRefs
 	savedFunctionValues := a.currentFunctionValues
@@ -503,6 +489,9 @@ func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected
 		prepare()
 	}
 	result := a.analyzeValueExprInScope(expr, expected, scope)
+	if yields {
+		a.recordYieldedFacts(expr, scope)
+	}
 	// Entry clones belong to this path; transfer them before restoring the parent.
 	snapshot := affineFlowSnapshot{Affine: a.currentAffineValues, BorrowedOwnerRefs: a.currentBorrowedOwnerRefs, FunctionValues: a.currentFunctionValues, SpecializedValueTypes: a.snapshotPrivateSpecializedValueTypes(), ValueBindings: a.currentValueBindings, AliasCarriers: a.cloneAliasCarriers(), AliasCarrierFieldOverrides: a.cloneAliasCarrierFieldOverrides()}
 	a.currentAffineValues = savedAffine

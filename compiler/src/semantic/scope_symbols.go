@@ -49,6 +49,9 @@ type Symbol struct {
 	// narrowed on every later write through the local. A struct TYPE never carries its
 	// fields' regions, so without this a view into `local.buf` had no provenance at all.
 	HomeRegion string
+	// TakenFrom, on a name a pattern binds, is the examined value the name holds a part of. It
+	// is set when that part has no expression of its own (the payload of a call's result).
+	TakenFrom ast.Expr
 }
 
 func symbolAliasRoot(sym *Symbol) *Symbol {

@@ -325,35 +325,6 @@ func (s *functionState) regionArenaOwner(region string) (treeAllocOwnerBinding, 
 	return treeAllocOwnerBinding{}, false
 }
 
-// darrayGrowthOwner resolves the arena a darray growth op (push/reserve/resize/...) allocates into.
-// Multi-stack regions (Phase B1b): a fresh inferred-region darray routed to its own parallel
-// arena allocates there (kept consistent across all its growth ops, so a realloc never straddles
-// arenas). Falls back to the existing region/ambient resolution for everything else. All parallel
-// arenas share one region lifetime, so routing is layout-only and cannot affect when memory frees.
-func (s *functionState) darrayGrowthOwner(opExpr, receiver ast.Expr, darrayType *semantic.DArrayType) (treeAllocOwnerBinding, bool) {
-	if id, ok := receiver.(*ast.Ident); ok && s.darrayStackTag != nil {
-		if tag, ok := s.darrayStackTag[id.Name]; ok {
-			if owner, ok := s.regionArenaOwner(tag); ok {
-				return owner, true
-			}
-		}
-	}
-	if darrayType != nil {
-		if owner, ok := s.regionArenaOwner(darrayType.Region); ok {
-			return owner, true
-		}
-	}
-	if owner, ok := s.lookupTreeAllocOwner(); ok {
-		return owner, true
-	}
-	// Last resort: a growth op on a global-rooted container (the analyzer marked it
-	// program-lifetime) allocates from the perm arena, with no ambient region needed.
-	if owner, ok, err := s.permGrowthOwner(opExpr); err == nil && ok {
-		return owner, true
-	}
-	return treeAllocOwnerBinding{}, false
-}
-
 // containerRegionName peels ref wrappers and returns the allocation region of
 // the underlying region-carrying container (darray or dict), or "" if t is not
 // such a container. Used to match a region param against a call argument's
@@ -389,26 +360,6 @@ func containerRegionName(t semantic.Type) string {
 	}
 }
 
-// stackTagArgIdentName returns the underlying variable name of a call argument for a
-// darrayStackTag lookup, peeling the parens and `&` (AddrOfExpr) a by-reference
-// (`mutable darray&`) parameter wraps around the argument. Returns ok=false when the
-// argument is not ultimately a bare identifier (e.g. a field access or temporary), which
-// carries no stack tag.
-func stackTagArgIdentName(e ast.Expr) (string, bool) {
-	for {
-		switch n := e.(type) {
-		case *ast.Ident:
-			return n.Name, true
-		case *ast.ParenExpr:
-			e = n.Inner
-		case *ast.AddrOfExpr:
-			e = n.Operand
-		default:
-			return "", false
-		}
-	}
-}
-
 // resolveRegionArenaArgs builds the hidden Arena& arguments for a call to a
 // region-parameterized function: for each region param, find a container param
 // annotated with that region, read the matching argument's region, and pass
@@ -435,25 +386,11 @@ func (s *functionState) resolveRegionArenaArgs(expr *ast.CallExpr, fn *semantic.
 				arena = emittedArgs[i]
 				break
 			}
-			// Multi-stack routing (Phase B1b): a fresh inferred-region darray argument is routed
-			// to its own parallel arena via darrayStackTag, and ALL of its own growth ops allocate
-			// there (see darrayGrowthOwner). A forwarded-param grower must grow it into that SAME
-			// parallel arena — otherwise the darray's backing is split across two arenas (the grower
-			// allocates in the caller's nominal/ambient arena while the caller reallocs in the
-			// parallel one), and a later realloc straddles arenas, tripping the arena_realloc
-			// `a.end != null` / not-the-tail abort. Mirror darrayGrowthOwner: prefer the argument's
-			// stack-tagged parallel arena over its nominal region. Peel the `&`/parens a
-			// `mutable darray&` param puts around the argument — `f(body)` lowers the by-reference
-			// receiver to an AddrOfExpr, so without peeling a stack-tagged darray passed to a grower
-			// (e.g. `push_str(body, …)`) is missed and its backing splits (base vs parallel). Unlike
-			// darrayGrowthOwner, whose receiver is already a bare Ident, the call argument is wrapped.
-			if name, ok := stackTagArgIdentName(loweredArgs[i]); ok && s.darrayStackTag != nil {
-				if tag, ok := s.darrayStackTag[name]; ok {
-					if owner, ok := s.regionArenaOwner(tag); ok {
-						arena = owner.arenaRef
-						break
-					}
-				}
+			// A callee that grows a container must grow it in the arena the caller grows it in
+			// (darrayGrowthOwner), or its backing would be split across two arenas.
+			if owner, ok := s.containerStackOwner(loweredArgs[i]); ok {
+				arena = owner.arenaRef
+				break
 			}
 			actualType := s.exprType(loweredArgs[i])
 			argRegion := matchedRegionName(p, actualType, regionParam)

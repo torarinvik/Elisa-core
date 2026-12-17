@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/regionframesyntax"
 	"os"
 	"reflect"
 )
@@ -92,47 +93,47 @@ func isFreshAutoStructAllocation(vd *ast.VarDeclStmt) bool {
 	return ok && alloc != nil && alloc.AutoRegion
 }
 
-// collectAmbientForwardedContainers returns the subset of `candidates` (fresh region container
-// names) that are passed — bare, `&name`, or reborrow-cast — at the ambient-grown param position
-// of a call to a void grower (a callee the region-param pre-pass gave an
-// AmbientGrownContainerRegion, recorded in a.ambientGrownCalleeParamIndex). Such a container's
-// arena receives the callee's adopted payload allocations interleaved with its own growth, so
-// its stack must keep the chained (relocating) backing.
-func (a *Analyzer) collectAmbientForwardedContainers(body []ast.Stmt, candidates map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	if a == nil || len(a.ambientGrownCalleeParamIndex) == 0 || len(candidates) == 0 {
-		return out
-	}
-	checkCall := func(expr ast.Expr) {
-		calleeName, args, isCall := a.prepassCallArgsByParam(expr)
-		if !isCall {
-			return
-		}
-		idx, ok := a.ambientGrownCalleeParamIndex[calleeName]
-		if !ok || idx >= len(args) {
-			return
-		}
-		for n := range candidates {
-			if forwardsParamIdent(args[idx], n) {
-				out[n] = true
-			}
-		}
+// forwardedContainers returns the containers of a region that are passed, by their own name or
+// through a local reference, at a parameter position whose type carries a callee region
+// parameter. Such a call shares the container's arena with the callee, which can allocate there
+// between two growths of the container: a payload it adopts (AmbientGrownContainerRegion) or any
+// other value it builds in that region. A backing that only grows in place would then panic at
+// the first growth that is not at the tail ("cannot grow in place"), so the container keeps the
+// chained (relocating) backing.
+func (a *Analyzer) forwardedContainers(body []ast.Stmt, references containerReferences) map[string]bool {
+	forwarded := map[string]bool{}
+	if a == nil || len(a.ambientGrownCalleeParamIndex)+len(a.regionParamCalleeParamIndex) == 0 {
+		return forwarded
 	}
 	walkPruned(body, func(node any) bool {
-		if expr, ok := node.(ast.Expr); ok {
-			checkCall(expr)
+		expr, ok := node.(ast.Expr)
+		if !ok {
+			return true
+		}
+		calleeName, args, isCall := a.prepassCallArgsByParam(expr)
+		if !isCall {
+			return true
+		}
+		note := func(position int) {
+			if position >= 0 && position < len(args) {
+				for container := range references.forwardedContainers(args[position]) {
+					forwarded[container] = true
+				}
+			}
+		}
+		if position, ok := a.ambientGrownCalleeParamIndex[calleeName]; ok {
+			note(position)
+		}
+		for position := range a.regionParamCalleeIndices(calleeName) {
+			note(position)
 		}
 		return true
 	})
-	return out
+	return forwarded
 }
 
-// collectRegionParamForwardedContainers returns fresh region containers passed at a parameter
-// position whose type carries a callee region parameter. Such a call shares the candidate's
-// allocation region with the callee. The callee can allocate between two growth operations on the
-// candidate even when it does not insert a region-valued payload into the candidate itself. A
-// reserve_commit backing would then make the next realloc a non-tail growth, so the backing must
-// remain chained.
+// regionParamCalleeIndices returns the positions of the parameters of a callee, named plainly or
+// by its path, whose type carries a region parameter.
 func (a *Analyzer) regionParamCalleeIndices(calleeName string) map[int]bool {
 	if a == nil {
 		return nil
@@ -152,45 +153,17 @@ func (a *Analyzer) regionParamCalleeIndices(calleeName string) map[int]bool {
 	return nil
 }
 
-func (a *Analyzer) collectRegionParamForwardedContainers(body []ast.Stmt, candidates map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	if a == nil || len(a.regionParamCalleeParamIndex) == 0 || len(candidates) == 0 {
-		return out
-	}
-	checkCall := func(expr ast.Expr) {
-		calleeName, args, isCall := a.prepassCallArgsByParam(expr)
-		if !isCall {
-			return
-		}
-		for idx := range a.regionParamCalleeIndices(calleeName) {
-			if idx < 0 || idx >= len(args) {
-				continue
-			}
-			for n := range candidates {
-				if forwardsParamIdent(args[idx], n) {
-					out[n] = true
-				}
-			}
-		}
-	}
-	walkPruned(body, func(node any) bool {
-		if expr, ok := node.(ast.Expr); ok {
-			checkCall(expr)
-		}
-		return true
-	})
-	return out
-}
-
 func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[string]bool) RegionStackAssignment {
 	asn := RegionStackAssignment{StackOf: map[string]int{}, StackKind: map[int]string{0: "shared"}, StackStrategy: map[int]string{}, StackCapacity: map[int]ast.Expr{}, StackElemType: map[int]Type{}, StackBlockBound: map[int]ast.Expr{}, StackEarlyFreeAfter: map[int]int{}, StackCount: 1}
 	order := make([]string, 0, 4)
 	seen := map[string]bool{}
 	elemTypeByName := map[string]Type{}
 	fixedStruct := map[string]bool{} // new[auto] structs: fixed-footprint, shared stack 0
+	// Only the first declaration of a name counts: the back end ties the stack to it.
+	declarations := regionframesyntax.RegionContainerDeclarations(region.Body)
 	for _, stmt := range flattenRegionTopLevel(region.Body) {
 		vd, ok := stmt.(*ast.VarDeclStmt)
-		if !ok || seen[vd.Name] {
+		if !ok || vd != declarations[vd.Name] {
 			continue
 		}
 		if a.isFreshRegionAllocation(vd) {
@@ -223,16 +196,13 @@ func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[str
 	// reference stays valid across growth.
 	interiorRef := collectInteriorRefNames(region.Body, seen)
 
-	// Containers forwarded to an ambient-grown-container callee (a void grower, docs/76): the
-	// callee routes its ADOPTED payload allocations into the container's arena, interleaving
-	// foreign allocations between the container's growth steps. A tail-only reserve_commit stack
-	// would then panic at the first non-tail realloc ("cannot grow in place"), so such a
-	// container keeps the chained (relocating) backing. The proven-bound interior-ref path below
-	// is unaffected: its capacity is preallocated up front, so it never reallocs at all.
-	ambientForwarded := a.collectAmbientForwardedContainers(region.Body, seen)
-	// The broader region-parameter summary covers ordinary region-requiring callees too. The
-	// ambient map remains separate because it also controls the callee's ambient allocation binding.
-	regionParamForwarded := a.collectRegionParamForwardedContainers(region.Body, seen)
+	// The containers that something other than their own stack's tail may grow. Neither a default
+	// nor a bounded reserve_commit stack fits them: the bound counts the pushes made here only.
+	references := a.containerReferencesIn(region.Body, seen)
+	relocated := a.forwardedContainers(region.Body, references)
+	for container := range references.held {
+		relocated[container] = true
+	}
 
 	next := 1
 	mergeStack := -1
@@ -249,8 +219,8 @@ func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[str
 		// sole element growth is a single counting-loop push, bound N. A bare `reserve(n)` is a
 		// hint, not a hard limit, so it is NOT sufficient; reserve_commit on an unbounded darray
 		// would panic on overflow (worse than the current compile error).
-		if interiorRef[n] {
-			if bound, ok := hardBoundForName(region.Body, n); ok && boundInScopeAtRegionEntry(bound, paramNames) {
+		if interiorRef[n] && !relocated[n] {
+			if bound, ok := hardBoundForNames(region.Body, references.namesOf(n)); ok && boundInScopeAtRegionEntry(bound, paramNames) {
 				if elem, ok := elemTypeByName[n]; ok {
 					asn.StackOf[n] = next
 					asn.StackKind[next] = "growable"
@@ -286,7 +256,7 @@ func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[str
 		// docs/73 §5: gated on mmap-overcommit targets (POSIX). On Windows (VirtualAlloc) and the
 		// libc-malloc backend a 256 MiB reservation would commit eagerly, so those keep chained —
 		// the checker reads this same strategy, so trust and runtime stay consistent everywhere.
-		if a.targetMmapOvercommit() && !ambientForwarded[n] && !regionParamForwarded[n] {
+		if a.targetMmapOvercommit() && !relocated[n] {
 			asn.StackStrategy[next] = "reserve_commit"
 			if elem, ok := elemTypeByName[n]; ok {
 				if bound, ok := a.stackBlockAdvisoryBound(region.Body, n, elem, paramNames); ok {

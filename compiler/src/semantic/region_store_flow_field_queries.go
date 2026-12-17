@@ -375,6 +375,29 @@ func (a *Analyzer) storeFlowArgNames(expr ast.Expr, handled map[*ast.CallExpr][]
 	return a.storeFlowMentions(reflect.ValueOf(expr), 0, handled, nil, nil, false)
 }
 
+// storeFlowPushedNames is storeFlowArgNames for an element pushed into a darray. A struct
+// literal stores its field values one by one, and a field read from a pointer-free place
+// (`Row{line: source.line}`) is a copy that keeps nothing of `source`. Only plain places are
+// skipped: a numeric cast or call of pointer-free type may still encode an address. Literals
+// with spreads or a copy base keep the whole-expression walk.
+func (a *Analyzer) storeFlowPushedNames(expr ast.Expr, handled map[*ast.CallExpr][]string) []string {
+	literal, isLiteral := returnBorrowStripParens(expr).(*ast.StructLitExpr)
+	if !isLiteral || literal == nil || len(literal.Spreads) != 0 || literal.CopyBase != nil {
+		return a.storeFlowArgNames(expr, handled)
+	}
+	var names []string
+	for _, field := range literal.Args {
+		if field == nil {
+			continue
+		}
+		if _, isChain := storeFlowChainRoots(field); isChain && a.storeFlowPointerFreeValue(field) {
+			continue
+		}
+		names = append(names, a.storeFlowArgNames(field, handled)...)
+	}
+	return names
+}
+
 func (a *Analyzer) storeFlowExprNames(expr ast.Expr) []string {
 	if names, ok := a.storeFlowSimpleExprNames(expr); ok {
 		return names

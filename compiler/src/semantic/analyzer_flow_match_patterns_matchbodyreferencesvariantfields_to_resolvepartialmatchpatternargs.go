@@ -3,7 +3,6 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
-	"fmt"
 	"strconv"
 )
 
@@ -320,13 +319,18 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 		// They bind the same names, which the arm's body takes from the first; the others are
 		// analyzed in scopes of their own, whose refinements hold only where they matched.
 		packedViews := a.currentPackedVariantViews
+		alternatives := make([]*Scope, 0, len(p.Options)-1)
 		for _, option := range p.Options[1:] {
 			a.currentPackedVariantViews = packedViews
 			a.currentPackedVariantViews = a.clonePackedVariantViewBindings()
-			a.analyzeNestedMatchPattern(option, expected, valueExpr, NewScope(scope))
+			alternative := NewScope(scope)
+			a.analyzeNestedMatchPattern(option, expected, valueExpr, alternative)
+			alternatives = append(alternatives, alternative)
 		}
 		a.currentPackedVariantViews = packedViews
 		a.analyzeNestedMatchPattern(p.Options[0], expected, valueExpr, scope)
+		// The body runs after any alternative, so a name holds what it holds in any of them.
+		a.mergeAlternativeBindings(scope, patternBoundNames(p.Options[0]), alternatives)
 	case *ast.MatchBindPattern:
 		if p.Binder != "" {
 			a.errorf(p.Pos(), "category arm binder (`%s %s`) is only valid as a top-level match arm", p.Name, p.Binder)
@@ -337,12 +341,7 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 		}
 		sym := &Symbol{Name: p.Name, Kind: SymbolLocal, Type: expected, Node: p, Mutable: false}
 		a.defineLocal(sym, p.Pos())
-		a.recordValueBinding(sym, valueExpr)
-		a.recordBorrowedOwnerRefBinding(sym, valueExpr)
-		a.recordFunctionValueBinding(sym, valueExpr)
-		a.recordImmutableSymbolOptimizationFacts(sym, valueExpr)
-		a.recordRegionRefBinding(sym, valueExpr)
-		a.recordPatternStorageViewBinding(sym, valueExpr)
+		a.recordPatternBinding(sym, valueExpr)
 	case *ast.MatchVariantPattern:
 		switch variantBase := expected.(type) {
 		case *EnumType:
@@ -361,7 +360,7 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 			if p.As != "" {
 				sym := &Symbol{Name: p.As, Kind: SymbolLocal, Type: expected, Node: p, Mutable: false}
 				a.defineLocal(sym, p.Pos())
-				a.recordValueBinding(sym, valueExpr)
+				a.recordPatternBinding(sym, valueExpr)
 			}
 			orderedArgs := a.resolveMatchPatternArgs(p, variant, variantBase.Name+"."+variant.Name, true)
 			for i, arg := range orderedArgs {
@@ -414,15 +413,15 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 					}
 					sym := &Symbol{Name: rest.Name, Kind: SymbolLocal, Type: restType, Node: rest, Mutable: false}
 					a.defineLocal(sym, rest.Pos())
+					restValue := listPatternRest(valueExpr, rest.Pos(), i)
+					a.recordAnalyzedExprType(restValue, restType)
+					a.recordPatternBinding(sym, restValue)
 				}
 				continue
 			}
-			indexExpr := &ast.IndexExpr{
-				Position: elem.Pos(),
-				Object:   valueExpr,
-				Index:    &ast.IntLit{Position: elem.Pos(), Value: fmt.Sprintf("%d", i)},
-			}
+			indexExpr, restore := a.enterListPatternElement(valueExpr, elem.Pos(), i)
 			a.analyzeNestedMatchPattern(elem, elemType, indexExpr, scope)
+			restore()
 		}
 	case *ast.MatchStructPattern:
 		if a.analyzeCountMatchPattern(p, expected) {
@@ -436,14 +435,15 @@ func (a *Analyzer) analyzeNestedMatchPattern(pattern ast.MatchPattern, expected 
 		if p.As != "" {
 			sym := &Symbol{Name: p.As, Kind: SymbolLocal, Type: expected, Node: p, Mutable: false}
 			a.defineLocal(sym, p.Pos())
-			a.recordValueBinding(sym, valueExpr)
+			a.recordPatternBinding(sym, valueExpr)
 		}
 		for i, arg := range orderedArgs {
 			if arg == nil {
 				continue
 			}
-			fieldExpr := &ast.FieldExpr{Position: arg.Position, Object: valueExpr, Field: fields[i].Name}
+			fieldExpr, restore := a.enterStructPatternField(valueExpr, arg.Position, fields[i].Name)
 			a.analyzeNestedMatchPattern(arg.Pattern, fields[i].Type, fieldExpr, scope)
+			restore()
 		}
 	default:
 		a.errorf(pattern.Pos(), "unsupported nested match pattern %T", pattern)

@@ -280,6 +280,10 @@ func (a *Analyzer) analyzeCatchExpr(expr *ast.CatchExpr) Type {
 	savedValueBindings := a.currentValueBindings
 	a.currentValueBindings = a.cloneValueBindings()
 	a.recordValueBinding(valueSym, expr.Value)
+	// The success value holds what the fallible value holds when it succeeds.
+	a.recordBorrowedOwnerRefBinding(valueSym, expr.Value)
+	a.recordRegionRefBinding(valueSym, expr.Value)
+	a.recordStorageViewBinding(valueSym, expr.Value)
 	mergeArm(expr.Success.Position, expr.Success.Body, successScope)
 	a.currentValueBindings = savedValueBindings
 	covered := map[string]bool{}

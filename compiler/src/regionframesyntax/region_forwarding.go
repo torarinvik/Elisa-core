@@ -47,23 +47,30 @@ inspectPath:
 	return "", false, false
 }
 
+// ForwardsParamIdent reports whether an argument passes the variable NAME through.
 func ForwardsParamIdent(arg ast.Expr, name string) bool {
+	ident := ForwardedIdent(arg)
+	return ident != nil && ident.Name == name
+}
+
+// ForwardedIdent is the variable an argument passes through, bare, as `&name` or cast, or nil.
+func ForwardedIdent(arg ast.Expr) *ast.Ident {
 	for {
 		switch e := UnwrapRegionValue(arg).(type) {
 		case *ast.Ident:
-			return e != nil && e.Name == name
+			return e
 		case *ast.AddrOfExpr:
 			if e == nil {
-				return false
+				return nil
 			}
 			arg = e.Operand
 		case *ast.CastExpr:
 			if e == nil {
-				return false
+				return nil
 			}
 			arg = e.Operand
 		default:
-			return false
+			return nil
 		}
 	}
 }

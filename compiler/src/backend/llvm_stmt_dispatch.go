@@ -219,9 +219,9 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		// the new backing into that darray's parallel arena, exactly like the VarDecl seed path —
 		// otherwise a later grower's realloc straddles the region base arena (task_00a7fdf3).
 		savedAssignSink := s.currentDArraySinkTag
-		if id, ok := n.Target.(*ast.Ident); ok && s.darrayStackTag != nil {
-			if tag, ok := s.darrayStackTag[id.Name]; ok {
-				s.currentDArraySinkTag = tag
+		if id, ok := n.Target.(*ast.Ident); ok {
+			if binding, ok := s.lookupBinding(id.Name); ok && binding.stackTag != "" {
+				s.currentDArraySinkTag = binding.stackTag
 			}
 		}
 		value, _, err := s.emitExpr(n.Value, targetType)

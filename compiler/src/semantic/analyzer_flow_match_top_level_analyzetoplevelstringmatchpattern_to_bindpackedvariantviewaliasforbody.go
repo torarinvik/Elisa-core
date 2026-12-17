@@ -123,14 +123,15 @@ func (a *Analyzer) analyzeTopLevelStructMatchPattern(pattern ast.MatchPattern, v
 		if p.As != "" {
 			sym := &Symbol{Name: p.As, Kind: SymbolLocal, Type: valueType, Node: p, Mutable: false}
 			a.defineLocal(sym, p.Pos())
-			a.recordValueBinding(sym, valueExpr)
+			a.recordPatternBinding(sym, valueExpr)
 		}
 		for i, arg := range orderedArgs {
 			if arg == nil {
 				continue
 			}
-			fieldExpr := &ast.FieldExpr{Position: arg.Position, Object: valueExpr, Field: fields[i].Name}
+			fieldExpr, restore := a.enterStructPatternField(valueExpr, arg.Position, fields[i].Name)
 			a.analyzeNestedMatchPattern(arg.Pattern, fields[i].Type, fieldExpr, scope)
+			restore()
 		}
 		return false
 	case *ast.MatchBindPattern:
@@ -165,8 +166,9 @@ func (a *Analyzer) analyzeTopLevelTupleMatchPattern(pattern ast.MatchPattern, va
 			limit = len(fields)
 		}
 		for i := 0; i < limit; i++ {
-			fieldExpr := &ast.FieldExpr{Position: p.Elems[i].Pos(), Object: valueExpr, Field: fields[i].Name}
+			fieldExpr, restore := a.enterStructPatternField(valueExpr, p.Elems[i].Pos(), fields[i].Name)
 			a.analyzeNestedMatchPattern(p.Elems[i], fields[i].Type, fieldExpr, scope)
+			restore()
 		}
 		return false
 	case *ast.MatchBindPattern:
@@ -211,15 +213,15 @@ func (a *Analyzer) analyzeTopLevelSequenceMatchPattern(pattern ast.MatchPattern,
 					}
 					sym := &Symbol{Name: rest.Name, Kind: SymbolLocal, Type: restType, Node: rest, Mutable: false}
 					a.defineLocal(sym, rest.Pos())
+					restValue := listPatternRest(valueExpr, rest.Pos(), i)
+					a.recordAnalyzedExprType(restValue, restType)
+					a.recordPatternBinding(sym, restValue)
 				}
 				continue
 			}
-			indexExpr := &ast.IndexExpr{
-				Position: elem.Pos(),
-				Object:   valueExpr,
-				Index:    &ast.IntLit{Position: elem.Pos(), Value: strconv.Itoa(i)},
-			}
+			indexExpr, restore := a.enterListPatternElement(valueExpr, elem.Pos(), i)
 			a.analyzeNestedMatchPattern(elem, elemType, indexExpr, scope)
+			restore()
 		}
 		return false
 	case *ast.MatchStructPattern:

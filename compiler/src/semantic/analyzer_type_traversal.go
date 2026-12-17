@@ -312,6 +312,17 @@ func (a *Analyzer) typeCanContainRegionRefsWalk(t Type, seen map[string]bool) bo
 		return true
 	case *OptionalType:
 		return a.typeCanContainRegionRefsWalk(tt.Value, seen)
+	case *ErrorUnionType:
+		return a.typeCanContainRegionRefsWalk(tt.Value, seen)
+	case *AggregateStateType:
+		return a.typeCanContainRegionRefsWalk(tt.Base, seen)
+	case *TupleType:
+		for _, field := range tt.Fields {
+			if a.typeCanContainRegionRefsWalk(field.Type, seen) {
+				return true
+			}
+		}
+		return false
 	case *ViewType:
 		return true
 	case *CStrType:

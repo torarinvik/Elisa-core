@@ -74,10 +74,8 @@ func (s *functionState) emitLocalVarDecl(n *ast.VarDeclStmt) error {
 		// literal/comprehension emit), so later growth through a grower never straddles the
 		// region base arena and the parallel arena (task_00a7fdf3).
 		savedSink := s.currentDArraySinkTag
-		if s.darrayStackTag != nil {
-			if tag, ok := s.darrayStackTag[n.Name]; ok {
-				s.currentDArraySinkTag = tag
-			}
+		if tag := s.containerStackTags[n]; tag != "" {
+			s.currentDArraySinkTag = tag
 		}
 		value, _, err := s.emitExpr(n.Value, declType)
 		s.currentDArraySinkTag = savedSink
@@ -117,7 +115,7 @@ func (s *functionState) emitLocalVarDecl(n *ast.VarDeclStmt) error {
 			return fmt.Errorf("while zero-initializing local %q: %w", n.Name, err)
 		}
 	}
-	s.defineBinding(n.Name, valueBinding{ptr: alloca, typ: declType, mutable: n.Mutable})
+	s.defineBinding(n.Name, valueBinding{ptr: alloca, typ: declType, mutable: n.Mutable, stackTag: s.declaredStackTag(n, declType)})
 	// docs/126 D1: a drop-typed local arms its destructor here, after the binding is
 	// in scope (the synthesized `__drop__(move n.Name)` resolves through it) and
 	// after the initializer ran (a shadowing decl must not arm the outer value).

@@ -53,7 +53,7 @@ func (a *Analyzer) analyzeOptionalMatchStmt(stmt *ast.MatchStmt, optionalType *O
 					hasPayloadWildcard = true
 				}
 			}
-			a.analyzeNestedMatchPattern(arm.Pattern, optionalType.Value, nil, scope)
+			a.analyzeOptionalPayloadPattern(arm.Pattern, optionalType, stmt.Value, scope)
 		}
 		a.analyzeMatchArmGuard(arm.Guard, scope)
 		armSnapshot := a.analyzeBlockWithAffineClone(arm.Body, scope)
@@ -141,7 +141,7 @@ func (a *Analyzer) analyzeOptionalMatchExpr(expr *ast.MatchExpr, optionalType *O
 			if _, ok := arm.Pattern.(*ast.MatchBindPattern); ok && arm.Guard == nil {
 				hasPayloadCatchAll = true
 			}
-			a.analyzeNestedMatchPattern(arm.Pattern, optionalType.Value, nil, scope)
+			a.analyzeOptionalPayloadPattern(arm.Pattern, optionalType, expr.Value, scope)
 		}
 		a.analyzeMatchArmGuard(arm.Guard, scope)
 		armType, armSnapshot := a.analyzeMatchExprArmBodyWithAffineSnapshot(arm.Body, scope)
@@ -198,4 +198,13 @@ func (a *Analyzer) analyzeOptionalMatchExpr(expr *ast.MatchExpr, optionalType *O
 		return neverType
 	}
 	return resultType
+}
+
+// analyzeOptionalPayloadPattern analyzes an arm's pattern against the payload of the examined
+// optional. The payload has no expression of its own, so the names the pattern binds record
+// the optional they were taken from.
+func (a *Analyzer) analyzeOptionalPayloadPattern(pattern ast.MatchPattern, optionalType *OptionalType, examined ast.Expr, scope *Scope) {
+	restore := a.enterExaminedValue(examined)
+	a.analyzeNestedMatchPattern(pattern, optionalType.Value, nil, scope)
+	restore()
 }

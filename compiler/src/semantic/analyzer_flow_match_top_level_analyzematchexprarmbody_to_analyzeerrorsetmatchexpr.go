@@ -35,7 +35,9 @@ func (a *Analyzer) analyzeMatchExprArmBody(body []ast.Stmt, scope *Scope) Type {
 			continue
 		}
 		if exprStmt, ok := stmt.(*ast.ExprStmt); ok {
-			return a.analyzeExpr(exprStmt.Expr)
+			result := a.analyzeExpr(exprStmt.Expr)
+			a.recordYieldedFacts(exprStmt.Expr, scope)
+			return result
 		}
 		a.analyzeStmt(stmt)
 		if stmtDefinitelyExits(stmt) || matchArmsAllExit(stmt) {
@@ -117,7 +119,7 @@ func (a *Analyzer) analyzeTopLevelMatchPattern(pattern ast.MatchPattern, enumTyp
 		if p.As != "" {
 			sym := &Symbol{Name: p.As, Kind: SymbolLocal, Type: owner, Node: p, Mutable: false}
 			a.defineLocal(sym, p.Pos())
-			a.recordValueBinding(sym, valueExpr)
+			a.recordPatternBinding(sym, valueExpr)
 		}
 		orderedArgs := a.resolveMatchPatternArgs(p, variant, qualified, false)
 		for i, arg := range orderedArgs {
@@ -147,7 +149,7 @@ func (a *Analyzer) analyzeTopLevelMatchPattern(pattern ast.MatchPattern, enumTyp
 			if p.Binder != "" {
 				sym := &Symbol{Name: p.Binder, Kind: SymbolLocal, Type: category, Node: p, Mutable: false}
 				a.defineLocal(sym, p.Pos())
-				a.recordValueBinding(sym, valueExpr)
+				a.recordPatternBinding(sym, valueExpr)
 			}
 			if category != enumType {
 				a.bindRefinedExprType(scope, valueExpr, category)

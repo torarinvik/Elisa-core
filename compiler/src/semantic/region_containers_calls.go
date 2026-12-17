@@ -151,7 +151,7 @@ func (a *Analyzer) storeCallRegionsSafeForTarget(arg ast.Expr, targetRegion stri
 // -- the struct's field containers live in R by field-region propagation) and R is one of the
 // current function's region params (a value-level Arena symbol the hidden region argument can
 // name). Container params are excluded: their arena's stack layout assumes no interleaved foreign
-// allocations (collectAmbientForwardedContainers). "" otherwise.
+// allocations (forwardedContainers). "" otherwise.
 func (a *Analyzer) destinationPlaceRegion(target ast.Expr, targetType Type) string {
 	if a == nil || a.currentFuncDecl == nil || target == nil || a.currentScope == nil {
 		return ""

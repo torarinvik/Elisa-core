@@ -2,7 +2,9 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/lexer"
 	"reflect"
+	"slices"
 )
 
 // functionReturnsRegionAllocatedValue reports whether any value-returning path of fn hands back a
@@ -235,33 +237,11 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					return true
 				}
 			}
-		case *ast.TernaryExpr:
-			// docs/119 §4: a value `if` — either branch producing a region-allocated
-			// value makes the whole conditional region-allocated.
-			if regiony(e.Value) || regiony(e.Alt) {
+		case *ast.TernaryExpr, *ast.MatchExpr, *ast.CatchExpr:
+			// docs/119 §4: a value `if`, match or catch is region-allocated when any branch or
+			// arm tail is (the arm bodies' interior returns are seen by the statement walk below).
+			if slices.ContainsFunc(regionPolyForwardedValues(e), regiony) {
 				return true
-			}
-		case *ast.CatchExpr:
-			// Both success and recovery arms can yield owned storage.
-			if tail := matchArmTailExpr(e.Success.Body); tail != nil && regiony(tail) {
-				return true
-			}
-			for _, arm := range e.Arms {
-				if tail := matchArmTailExpr(arm.Body); tail != nil && regiony(tail) {
-					return true
-				}
-			}
-		case *ast.MatchExpr:
-			// docs/119 §4: a match-expression — an arm whose tail value is
-			// region-allocated makes the whole match region-allocated (arm bodies'
-			// interior returns are seen by the statement walk below).
-			for _, arm := range e.Arms {
-				if len(arm.Body) == 0 {
-					continue
-				}
-				if tail, ok := arm.Body[len(arm.Body)-1].(*ast.ExprStmt); ok && tail != nil && regiony(tail.Expr) {
-					return true
-				}
 			}
 		case *ast.ExprBlock:
 			// docs/119 §2: a block expression's value is the block's result.
@@ -271,6 +251,16 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 		}
 		return a.exprResultIsRegionAllocated(value)
 	}
+	// A name a pattern binds holds a part of the examined value, so it carries that value's
+	// storage when the function can return any.
+	returnsStorage := retCarriesRegionStorage || returnType != nil && a.typeMayOwnArenaStorage(returnType, map[string]bool{})
+	bindNames := func(names []string, examined ast.Expr) {
+		if returnsStorage && len(names) != 0 && regiony(examined) {
+			for _, name := range names {
+				regionLocals[name] = true
+			}
+		}
+	}
 	var collect func(stmts []ast.Stmt)
 	// A binding's RHS can itself carry statements (a match-expression's arm bodies, a
 	// block expression's leading statements — docs/119 §2/§4): the locals declared there
@@ -279,25 +269,17 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 	var collectValueStmts func(value ast.Expr)
 	collectValueStmts = func(value ast.Expr) {
 		switch e := unwrapParenForRegionPoly(value).(type) {
-		case *ast.CatchExpr:
-			// The success binder owns the payload of the fallible call. Propagate
-			// that origin through local copies just as for an optional binder.
-			collectValueStmts(e.Value)
-			if name := e.Success.Name; name != "" && name != "_" && regiony(e.Value) {
-				regionLocals[name] = true
-			}
-			collect(e.Success.Body)
-			for _, arm := range e.Arms {
-				collect(arm.Body)
-			}
-		case *ast.MatchExpr:
-			for _, arm := range e.Arms {
-				collect(arm.Body)
-			}
+		case *ast.MatchExpr, *ast.CatchExpr:
+			visitValueArms(e, func(names []string, examined ast.Expr, body []ast.Stmt) {
+				collectValueStmts(examined)
+				bindNames(names, examined)
+				collect(body)
+			})
 		case *ast.ExprBlock:
 			collect(e.Stmts)
 			collectValueStmts(e.Value)
 		case *ast.TernaryExpr:
+			visitConditionBindings(e.Cond, bindNames)
 			collectValueStmts(e.Value)
 			collectValueStmts(e.Alt)
 		}
@@ -318,6 +300,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 				}
 			}
 		case *ast.BinaryExpr:
+			if c.Op == lexer.TOKEN_IS {
+				visitConditionBindings(c, bindNames)
+				return
+			}
 			collectConditionBindings(c.Left)
 			collectConditionBindings(c.Right)
 		case *ast.UnaryExpr:
@@ -358,9 +344,7 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					}
 				}
 			case *ast.ExprStmt:
-				if caught, ok := s.Expr.(*ast.CatchExpr); ok {
-					collectValueStmts(caught)
-				}
+				collectValueStmts(s.Expr)
 			case *ast.ReturnStmt:
 				// A returned block expression declares locals of its own: a loop expression
 				// as a function's tail (`for … |out: mutable darray[T] = []| -> out:`) is a
@@ -412,6 +396,7 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 				}
 			case *ast.MatchStmt:
 				for _, arm := range s.Arms {
+					bindNames(patternBoundNames(arm.Pattern), s.Value)
 					collect(arm.Body)
 				}
 			}
@@ -433,11 +418,12 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			found = true
 		}
 	}
-	walkCatch := func(caught *ast.CatchExpr) {
-		walk(caught.Success.Body)
-		for _, arm := range caught.Arms {
-			walk(arm.Body)
-		}
+	// docs/119 §4: the arm bodies of a match or catch expression hold statements of their own,
+	// so an arm's interior `return <alloc>` classifies.
+	walkArms := func(value ast.Expr) {
+		visitValueArms(unwrapParenForRegionPoly(value), func(_ []string, _ ast.Expr, body []ast.Stmt) {
+			walk(body)
+		})
 	}
 	walk = func(stmts []ast.Stmt) {
 		for _, stmt := range stmts {
@@ -447,21 +433,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			switch s := stmt.(type) {
 			case *ast.ExprStmt:
 				// Implicit tail returns are inserted inside each catch arm.
-				if caught, ok := s.Expr.(*ast.CatchExpr); ok {
-					walkCatch(caught)
-				}
+				walkArms(s.Expr)
 			case *ast.ReturnStmt:
 				check(s.Value)
-				// docs/119 §4: a returned match-expression carries statement arm
-				// bodies — walk them so an arm's interior `return <alloc>` classifies.
-				switch me := unwrapParenForRegionPoly(s.Value).(type) {
-				case *ast.CatchExpr:
-					walkCatch(me)
-				case *ast.MatchExpr:
-					for _, arm := range me.Arms {
-						walk(arm.Body)
-					}
-				}
+				walkArms(s.Value)
 			case *ast.IfStmt:
 				walk(s.Then)
 				for _, elif := range s.Elifs {

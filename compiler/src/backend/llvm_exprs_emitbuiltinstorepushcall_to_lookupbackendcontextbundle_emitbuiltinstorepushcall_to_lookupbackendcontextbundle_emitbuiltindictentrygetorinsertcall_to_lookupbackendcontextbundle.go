@@ -170,7 +170,7 @@ func (s *functionState) emitCallArg(arg ast.Expr, expected semantic.Type, fnType
 	// is allocated immediately after caller-owned reserve/fixed storage and a later
 	// growth can reject the non-tail realloc. Scalar initializers are excluded: a
 	// region-polymorphic call used for a side effect must retain the caller binding.
-	if value, ok, err := s.regionPolyImplicitArgForActiveInitializer(expected, fnType, index); ok {
+	if value, ok, err := s.regionPolyImplicitArgForActiveInitializer(arg, fnType, index); ok {
 		return value, expected, err
 	}
 	if s != nil && fnType != nil && fnType.SinkParamsKnown && index >= 0 && index < len(fnType.SinkParams) && fnType.SinkParams[index] {
@@ -216,13 +216,18 @@ func (s *functionState) emitCallArg(arg ast.Expr, expected semantic.Type, fnType
 	return s.emitExpr(arg, expected)
 }
 
-func (s *functionState) regionPolyImplicitArgForActiveInitializer(expected semantic.Type, fnType *semantic.FuncType, index int) (llvm.ValueRef, bool, error) {
+func (s *functionState) regionPolyImplicitArgForActiveInitializer(arg ast.Expr, fnType *semantic.FuncType, index int) (llvm.ValueRef, bool, error) {
 	if s == nil || fnType == nil || index < 0 {
 		return nil, false, nil
 	}
 	explicitCount := backendExplicitParamCount(fnType, s.decl)
 	implicitIndex := index - explicitCount
 	if implicitIndex < 0 || implicitIndex >= len(fnType.ImplicitParamNames) || fnType.ImplicitParamNames[implicitIndex] != semantic.RegionPolymorphicImplicitParamName {
+		return nil, false, nil
+	}
+	// A result the analyzer placed in a program-lived region (docs/128 section 5) outlives the
+	// initializer and every region of this function.
+	if region, ok := arg.(*ast.Ident); ok && s.g.result.IsProgramRegion(region.Name) {
 		return nil, false, nil
 	}
 	// A region-carrying local initializer inside a synthesized auto region uses that region's

@@ -141,14 +141,15 @@ func (k *keptParameters) search(asked keptParameter, visited map[keptParameter]b
 	}
 	visited[asked] = true
 	fn := asked.fn
-	container, carriers := fn.Params[asked.target].Name, map[string]bool{fn.Params[asked.kept].Name: true}
+	target := &fn.Params[asked.target]
+	container, carriers := target.Name, map[string]bool{fn.Params[asked.kept].Name: true}
 	walkStoreScanNodes(fn.Body, func(node any) {
 		if local, ok := node.(*ast.VarDeclStmt); ok && local != nil && local.Value != nil && storeScanMentions(local.Value, carriers) {
 			carriers[local.Name] = true
 		}
 	})
 	mentions := func(value ast.Expr) bool { return storeScanMentions(value, carriers) }
-	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, container, containerGrowthMethods, mentions) ||
+	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, target, containerGrowthMethods, mentions) ||
 		k.anyForwardedWith(fn, container, func(next keptParameter, value ast.Expr) bool {
 			return mentions(value) && k.search(next, visited)
 		})

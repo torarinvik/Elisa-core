@@ -9,9 +9,9 @@ import (
 //
 // A function that BOTH grows a forwarded `mutable darray[T]&` param AND allocates a FRESH
 // local darray used to mis-thread regions. The caller's `out` darray is a multi-stack
-// darray routed to its own parallel arena (`__auto#1`) via darrayStackTag, so all of the
+// darray routed to its own parallel arena (`__auto#1`) via its binding's stack tag, so all of the
 // caller's OWN growth ops allocate there. But when `out` was passed to the grower, the call
-// site's hidden-Arena resolution (resolveRegionArenaArgs) ignored darrayStackTag and threaded
+// site's hidden-Arena resolution (resolveRegionArenaArgs) ignored the binding stack tag and threaded
 // the caller's *base* ambient arena instead — so the grower allocated `out`'s first backing
 // in the base arena while the caller later realloc'd it in the parallel arena. The realloc
 // then straddled two arenas and tripped `assert a.end != null` inside arena_realloc.
@@ -25,7 +25,7 @@ import (
 //
 // Fix: resolveRegionArenaArgs
 // (llvm_support_createentryalloca_to_invalidatepackedvariantview.go) now consults
-// darrayStackTag for the forwarded argument, exactly like darrayGrowthOwner, so the grower
+// binding stack tag for the forwarded argument, exactly like darrayGrowthOwner, so the grower
 // threads the SAME parallel arena the caller grows into. `consume` returns 281 (= 1 + 280);
 // as a process exit code that is 281 mod 256 = 25, which s4CompileRun reports as RUNERR
 // with output " exit status 25".

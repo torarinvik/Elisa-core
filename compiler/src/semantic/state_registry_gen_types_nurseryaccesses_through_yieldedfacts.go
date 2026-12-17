@@ -5,8 +5,9 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_nurseryLoop_through_writtenName() []reflect.Type {
+func semanticStateTypes_nurseryAccesses_through_yieldedFacts() []reflect.Type {
 	return []reflect.Type{
+		reflect.TypeOf((*nurseryAccesses)(nil)).Elem(),
 		reflect.TypeOf((*nurseryLoop)(nil)).Elem(),
 		reflect.TypeOf((*optimizationAffineExpr)(nil)).Elem(),
 		reflect.TypeOf((*overlaySizeGuardFact)(nil)).Elem(),
@@ -325,5 +326,6 @@ func semanticStateTypes_nurseryLoop_through_writtenName() []reflect.Type {
 		reflect.TypeOf((*wpStep)(nil)).Elem(),
 		reflect.TypeOf((*wrappedBodyFrame)(nil)).Elem(),
 		reflect.TypeOf((*writtenName)(nil)).Elem(),
+		reflect.TypeOf((*yieldedFacts)(nil)).Elem(),
 	}
 }

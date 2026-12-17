@@ -130,7 +130,9 @@ func (a *Analyzer) analyzeVariableDeclaration(n *ast.VarDeclStmt) {
 		bindingType = specializedViewType
 	}
 	if specializedContainerType, ok := concreteContainerRegionBindingType(bindingType, valueType); ok {
-		bindingType = specializedContainerType
+		if _, isReference := bindingType.(*RefType); !isReference || !a.mayBeRepointed(n) {
+			bindingType = specializedContainerType
+		}
 	}
 	if !n.Mutable {
 		if specializedType, ok := a.specializeCallbackCarryingType(bindingType, valueType); ok {

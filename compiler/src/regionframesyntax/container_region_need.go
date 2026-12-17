@@ -8,15 +8,15 @@ import (
 // ParamContainerNeedsRegion reports whether direct growth or a fresh-backing
 // assignment needs the parameter's region. Program-lifetime store scopes suppress
 // only growth; assignments inside them still need to be inspected.
-func ParamContainerNeedsRegion(stmts []ast.Stmt, name string, permRoots, growthMethods map[string]bool, rootName func(ast.Expr) string) bool {
-	names := NarrowedNames(stmts, name)
+func ParamContainerNeedsRegion(stmts []ast.Stmt, param *ast.ParamDecl, permRoots, growthMethods map[string]bool, rootName func(ast.Expr) string) bool {
+	names := NarrowedNames(stmts, param)
 	found := false
 	visitAssignment := func(node any) bool {
 		if found {
 			return false
 		}
 		if asn, ok := node.(*ast.AssignStmt); ok && asn != nil && !asn.Optional {
-			if id, ok := asn.Target.(*ast.Ident); ok && id != nil && id.Name == name && ReassignmentAllocatesFreshBacking(asn.Value) {
+			if id, ok := asn.Target.(*ast.Ident); ok && id != nil && id.Name == param.Name && ReassignmentAllocatesFreshBacking(asn.Value) {
 				found = true
 				return false
 			}
@@ -47,8 +47,8 @@ func ParamContainerNeedsRegion(stmts []ast.Stmt, name string, permRoots, growthM
 
 // ParamContainerGrownNeedingRegion excludes growth under program-lifetime
 // stores. It is also used to fingerprint the retained-analysis fast path.
-func ParamContainerGrownNeedingRegion(stmts []ast.Stmt, name string, permRoots, growthMethods map[string]bool, rootName func(ast.Expr) string) bool {
-	names := NarrowedNames(stmts, name)
+func ParamContainerGrownNeedingRegion(stmts []ast.Stmt, param *ast.ParamDecl, permRoots, growthMethods map[string]bool, rootName func(ast.Expr) string) bool {
+	names := NarrowedNames(stmts, param)
 	found := false
 	astprunedscan.WalkPruned(stmts, func(node any) bool {
 		if found {

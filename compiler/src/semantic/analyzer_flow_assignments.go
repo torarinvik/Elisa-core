@@ -173,7 +173,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			if !n.WriteThrough {
 				a.invalidateStorageViewsForWholeAssignment(n.Target, targetType, valueType)
 				a.recordRegionRefAssignment(n.Target, n.Value)
-				a.recordStorageViewAssignment(n.Target, n.Value)
+				a.recordStorageViewAssignment(n.Target, targetType, n.Value)
 				a.recordStorageContainerAliasTarget(n.Target, n.Value, targetType, valueType)
 			}
 		}
@@ -308,6 +308,9 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			if !IsNumericType(targetType) || !IsNumericType(valueType) {
 				a.errorf(n.Pos(), "augmented assignment requires numeric operands")
 			}
+			if op, ok := augAssignBaseOp(n.Op); ok {
+				a.checkLiteralOperand(op, n.Value, targetType)
+			}
 		}
 		// A compound field store (`recv.field += v`) stores `recv.field + v`, so it re-proves the
 		// field's where-predicate exactly as the plain store above does.
@@ -349,7 +352,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		a.recordAssignmentRefinement(n.Target, targetType, targetType)
 		a.noteNurseryWrite(n.Target)
 		a.recordRegionRefAssignment(n.Target, n.Value)
-		a.recordStorageViewAssignment(n.Target, n.Value)
+		a.recordStorageViewAssignment(n.Target, targetType, n.Value)
 		a.recordStorageContainerAliasTarget(n.Target, n.Value, targetType, valueType)
 		a.recordSpecializedValueTypeTarget(n.Target, valueType)
 		a.recordNamedStateAssignmentTarget(n.Target, n.Value, valueType)

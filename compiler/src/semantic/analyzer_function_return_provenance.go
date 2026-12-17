@@ -351,6 +351,7 @@ func (a *Analyzer) inferFuncReturnProvenance(fn *ast.FuncDecl, fnType *FuncType)
 	defer release()
 	fn = private
 	defer a.enterFunctionBoundsFacts()()
+	defer a.enterFreshAliasState()()
 
 	restoreFreshShapes := a.enterFreshShapeScope(fn, nil, "infer-provenance")
 	defer restoreFreshShapes()

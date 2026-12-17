@@ -5,7 +5,7 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_AddressSpaceType_through_nurseryAccesses() []reflect.Type {
+func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf((*AddressSpaceType)(nil)).Elem(),
 		reflect.TypeOf((*AggregateStateType)(nil)).Elem(),
@@ -278,6 +278,7 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccesses() []reflect.Typ
 		reflect.TypeOf((*comparisonFact)(nil)).Elem(),
 		reflect.TypeOf((*conditionalThread)(nil)).Elem(),
 		reflect.TypeOf((*conservativeCallWidening)(nil)).Elem(),
+		reflect.TypeOf((*containerReferences)(nil)).Elem(),
 		reflect.TypeOf((*darrayBuilderKnownTypes)(nil)).Elem(),
 		reflect.TypeOf((*deathTimeAlloc)(nil)).Elem(),
 		reflect.TypeOf((*declKey)(nil)).Elem(),
@@ -406,6 +407,5 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccesses() []reflect.Typ
 		reflect.TypeOf((*nodeKeyedMapGroup)(nil)).Elem(),
 		reflect.TypeOf((*numRange)(nil)).Elem(),
 		reflect.TypeOf((*nurseryAccess)(nil)).Elem(),
-		reflect.TypeOf((*nurseryAccesses)(nil)).Elem(),
 	}
 }

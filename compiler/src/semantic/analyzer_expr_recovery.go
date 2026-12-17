@@ -117,6 +117,9 @@ func (a *Analyzer) analyzeScopedBlock(expr *ast.ExprBlock, expected Type, diverg
 	} else {
 		result = a.analyzeExpr(expr.Value)
 	}
+	if expr.Value != nil && len(expr.Stmts) != 0 {
+		a.recordYieldedFacts(expr.Value, a.currentScope)
+	}
 	a.valueBlockLoopDepths = a.valueBlockLoopDepths[:len(a.valueBlockLoopDepths)-1]
 	a.valueBlockAllowed = a.valueBlockAllowed[:len(a.valueBlockAllowed)-1]
 	a.currentScope = savedScope
@@ -155,6 +158,7 @@ func (a *Analyzer) analyzeRecoveryClause(recovery *ast.RecoveryClause, expected 
 	fallThrough := a.cloneAffineValueStates()
 	switch recovery.Kind {
 	case ast.RecoveryValue:
+		a.checkBranchLiterals(recovery.Value, expected)
 		return a.analyzeExpr(recovery.Value)
 	case ast.RecoveryRaise:
 		a.analyzeExpr(&ast.RaiseExpr{Position: recovery.Position, Error: recovery.Value})

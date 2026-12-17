@@ -3,7 +3,6 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
-	"strconv"
 )
 
 // analyzeMatchArmGuard type-checks the docs/122 §5.1 arm-header guard (`Pattern if
@@ -234,26 +233,12 @@ func (a *Analyzer) bindExpectPatternLocal(scope *Scope, name string, typ Type, n
 			scope.symbolsVersion++
 			a.symbolTypeEpoch++
 		}
-		if valueExpr != nil {
-			a.recordValueBinding(existing, valueExpr)
-			a.recordBorrowedOwnerRefBinding(existing, valueExpr)
-			a.recordFunctionValueBinding(existing, valueExpr)
-			a.recordImmutableSymbolOptimizationFacts(existing, valueExpr)
-			a.recordRegionRefBinding(existing, valueExpr)
-			a.recordPatternStorageViewBinding(existing, valueExpr)
-		}
+		a.recordPatternBinding(existing, valueExpr)
 		return
 	}
 	sym := &Symbol{Name: name, Kind: SymbolLocal, Type: typ, Node: node, Mutable: false}
 	a.defineLocalInScope(scope, sym, pos)
-	if valueExpr != nil {
-		a.recordValueBinding(sym, valueExpr)
-		a.recordBorrowedOwnerRefBinding(sym, valueExpr)
-		a.recordFunctionValueBinding(sym, valueExpr)
-		a.recordImmutableSymbolOptimizationFacts(sym, valueExpr)
-		a.recordRegionRefBinding(sym, valueExpr)
-		a.recordPatternStorageViewBinding(sym, valueExpr)
-	}
+	a.recordPatternBinding(sym, valueExpr)
 }
 
 func (a *Analyzer) bindExpectPatternLocals(scope *Scope, pattern ast.MatchPattern, expected Type, valueExpr ast.Expr) {
@@ -280,11 +265,9 @@ func (a *Analyzer) bindExpectPatternLocals(scope *Scope, pattern ast.MatchPatter
 			if arg == nil {
 				continue
 			}
-			var fieldExpr ast.Expr
-			if valueExpr != nil {
-				fieldExpr = &ast.FieldExpr{Position: arg.Position, Object: valueExpr, Field: fields[i].Name}
-			}
+			fieldExpr, restore := a.enterStructPatternField(valueExpr, arg.Position, fields[i].Name)
 			a.bindExpectPatternLocals(scope, arg.Pattern, fields[i].Type, fieldExpr)
+			restore()
 		}
 	case *ast.MatchListPattern:
 		elemType, ok := SequenceMatchElementType(expected)
@@ -295,21 +278,22 @@ func (a *Analyzer) bindExpectPatternLocals(scope *Scope, pattern ast.MatchPatter
 			if _, ok := elem.(*ast.MatchRestPattern); ok {
 				continue
 			}
-			var indexExpr ast.Expr
-			if valueExpr != nil {
-				indexExpr = &ast.IndexExpr{
-					Position: elem.Pos(),
-					Object:   valueExpr,
-					Index:    &ast.IntLit{Position: elem.Pos(), Value: strconv.Itoa(i)},
-				}
-			}
+			indexExpr, restore := a.enterListPatternElement(valueExpr, elem.Pos(), i)
 			a.bindExpectPatternLocals(scope, elem, elemType, indexExpr)
+			restore()
 		}
 	case *ast.MatchOrPattern:
 		if _, ok := a.collectOrPatternBindingTypes(p, expected); !ok || len(p.Options) == 0 {
 			return
 		}
+		alternatives := make([]*Scope, 0, len(p.Options)-1)
+		for _, option := range p.Options[1:] {
+			alternative := NewScope(scope)
+			a.bindExpectPatternLocals(alternative, option, expected, valueExpr)
+			alternatives = append(alternatives, alternative)
+		}
 		a.bindExpectPatternLocals(scope, p.Options[0], expected, valueExpr)
+		a.mergeAlternativeBindings(scope, patternBoundNames(p.Options[0]), alternatives)
 	case *ast.MatchVariantPattern:
 		switch variantBase := expected.(type) {
 		case *EnumType:

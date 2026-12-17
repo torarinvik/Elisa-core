@@ -147,7 +147,11 @@ type analyzerFunctionRegionState struct {
 	currentSpecializedValueTypes map[*Symbol]Type
 	currentValueBindings         map[*Symbol]ast.Expr
 	currentStorageViewDeps       map[*Symbol]storageViewDependencyState
-	patternStorageFallback       ast.Expr
+	// patternStorageFallback and patternStoragePath are the value a pattern examines and the keys
+	// to the part of it the pattern under analysis matches, where no expression names that part
+	// (analyzer_pattern_binding_facts.go).
+	patternStorageFallback ast.Expr
+	patternStoragePath     []string
 	// pendingStorageViewErrors holds invalidated-view uses deferred until the per-function region
 	// stack assignment is known (Phase C1b): a use whose source darray got a reserve_commit stack
 	// is stable and the error is dropped; otherwise it is emitted. Scoped per function.

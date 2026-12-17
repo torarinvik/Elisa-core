@@ -236,7 +236,7 @@ func (a *Analyzer) analyzeExprInScope(expr ast.Expr, scope *Scope) Type {
 	return result
 }
 func (a *Analyzer) analyzeExprInAffineScope(expr ast.Expr, scope *Scope) (Type, affineFlowSnapshot) {
-	return a.analyzeExprInAffineScopePrepared(expr, scope, nil)
+	return a.analyzeExprInAffineScopePrepared(expr, scope, nil, false)
 }
 
 // Both inferred and contextually typed arms inherit only their own guard.
@@ -251,13 +251,15 @@ func (a *Analyzer) prepareTernaryArm(scope *Scope, cond ast.Expr, truthy bool) {
 	}
 }
 
+// analyzeExprInConditionAffineScope analyzes an arm of a conditional value, which records what
+// the arm yields while the names its condition binds are in scope.
 func (a *Analyzer) analyzeExprInConditionAffineScope(expr ast.Expr, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeExprInAffineScopePrepared(expr, scope, func() {
 		a.prepareTernaryArm(scope, cond, truthy)
-	})
+	}, true)
 }
-func (a *Analyzer) analyzeExprInAffineScopePrepared(expr ast.Expr, scope *Scope, prepare func()) (Type, affineFlowSnapshot) {
+func (a *Analyzer) analyzeExprInAffineScopePrepared(expr ast.Expr, scope *Scope, prepare func(), yields bool) (Type, affineFlowSnapshot) {
 	savedAffine := a.currentAffineValues
 	savedBorrowedOwnerRefs := a.currentBorrowedOwnerRefs
 	savedFunctionValues := a.currentFunctionValues
@@ -272,6 +274,9 @@ func (a *Analyzer) analyzeExprInAffineScopePrepared(expr ast.Expr, scope *Scope,
 		prepare()
 	}
 	result := a.analyzeExprInScope(expr, scope)
+	if yields {
+		a.recordYieldedFacts(expr, scope)
+	}
 	// Entry clones belong to this path; transfer them before restoring the parent.
 	snapshot := affineFlowSnapshot{Affine: a.currentAffineValues, BorrowedOwnerRefs: a.currentBorrowedOwnerRefs, FunctionValues: a.currentFunctionValues, SpecializedValueTypes: a.snapshotPrivateSpecializedValueTypes(), ValueBindings: a.currentValueBindings, AliasCarriers: a.cloneAliasCarriers(), AliasCarrierFieldOverrides: a.cloneAliasCarrierFieldOverrides()}
 	a.currentAffineValues = savedAffine

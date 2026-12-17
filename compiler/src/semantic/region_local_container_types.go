@@ -218,6 +218,23 @@ func headerOnlyDarrayElemTypeName(t Type) (string, bool) {
 	return "", false
 }
 
+// holdsOnlyProgramLivedElements reports a `darray[E]` (through a reference) whose own storage
+// holds no bytes a view could point at and whose elements reach only program-lived storage:
+// handles into a declared program-lived store, or views of a program region (docs/128 §8).
+func (a *Analyzer) holdsOnlyProgramLivedElements(t Type) bool {
+	elem, ok := darrayElemType(t)
+	if !ok {
+		return false
+	}
+	switch e := StripAggregateStateType(elem).(type) {
+	case *SViewType:
+		return a.isProgramRegion(e.Region)
+	case *EnumType:
+		return (e.Packed || e.Root() != nil && e.Root().Packed) && a.typeIsProgramLived(e, map[Type]bool{})
+	}
+	return false
+}
+
 // darrayElemType returns the element type of a `darray[E]` (through a reference).
 func darrayElemType(t Type) (Type, bool) {
 	if ref, ok := t.(*RefType); ok && ref != nil {

@@ -294,7 +294,7 @@ func (a *Analyzer) returnBorrowDeclaredType(expr ast.TypeExpr) Type {
 }
 
 // returnBorrowLocalRebound reports whether the current function assigns the named local directly
-// (`r <- v`, `(r, s) <- t`) anywhere. Name-based, so a shadowing binding counts too.
+// (`r <- v`, `r as & = v`, `(r, s) <- t`) anywhere. Name-based, so a shadowing binding counts too.
 func (a *Analyzer) returnBorrowLocalRebound(name string) bool {
 	fn := a.currentFuncDecl
 	if fn == nil {
@@ -321,6 +321,10 @@ func (a *Analyzer) returnBorrowLocalRebound(name string) bool {
 				}
 				switch n := v.Interface().(type) {
 				case *ast.AssignStmt:
+					if ident, isIdent := returnBorrowStripParens(n.Target).(*ast.Ident); isIdent && ident != nil {
+						rebound[ident.Name] = true
+					}
+				case *ast.AsRefAssignStmt:
 					if ident, isIdent := returnBorrowStripParens(n.Target).(*ast.Ident); isIdent && ident != nil {
 						rebound[ident.Name] = true
 					}

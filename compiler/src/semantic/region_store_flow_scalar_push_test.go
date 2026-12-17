@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +34,44 @@ func TestStoreFlowGenericDarrayPushRetainsNumericAddressExpressions(t *testing.T
 				}
 			}
 		})
+	}
+}
+
+// pushedRowProgram pushes a Row built from a scratch row into a longer-lived darray through a
+// callee, whose store-flow summary decides whether the scratch row reaches the darray.
+func pushedRowProgram(fields string) string {
+	return `
+struct Row:
+    line: u32
+    detail: sview = ""
+
+def export_row[@output](source: Row, rows: mutable darray[Row]& @output) -> void:
+    can Memory.Allocate, Abort.Panic:
+        rows.push(Row{` + fields + `})
+
+def main() -> i32:
+    can Memory.Allocate, Abort.Panic:
+        region output:
+            rows: mutable darray[Row] @output = []
+            region scratch:
+                text: mutable darray[u8] @scratch = [104, 105]
+                table: mutable darray[Row] @scratch = [Row{line: 1, detail: text.as_sview()}]
+                for each in table |rows|:
+                    export_row(each, rows)
+            return 0 if rows.count == 1 and rows[0].line == 1 else 1
+`
+}
+
+// A struct literal copies a scalar field read from the source: nothing of the source's storage
+// reaches the darray.
+func TestStoreFlowPushedLiteralCopiesScalarFields(t *testing.T) {
+	analyzeTreeTestSource(t, "pushed_scalar_field.elisa", pushedRowProgram("line: source.line"))
+}
+
+// A view field read from the source still carries the source's storage into the darray.
+func TestStoreFlowPushedLiteralKeepsViewFields(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "pushed_view_field.elisa", pushedRowProgram("line: source.line, detail: source.detail"))
+	if diagnostics := strings.Join(result.Errors(), "\n"); !strings.Contains(diagnostics, `region "scratch" is freed first`) {
+		t.Fatalf("expected the view field pushed past region scratch to be refused, got:\n%s", diagnostics)
 	}
 }

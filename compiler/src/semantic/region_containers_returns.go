@@ -411,7 +411,7 @@ func (a *Analyzer) exprIsRegionPolyResultCarryingRegionData(valueExpr ast.Expr, 
 	unwrapped := unwrapParenForRegionPoly(valueExpr)
 	// A value-forwarding expression (`get make() else ...`, `try`, a value `if`, ...) yields
 	// one of its operands, so it carries the ambient region when any operand it yields does.
-	for _, forwarded := range regionPolyForwardedValues(unwrapped) {
+	for _, forwarded := range yieldedValues(unwrapped, true) {
 		if a.exprIsRegionPolyResultCarryingRegionData(forwarded, valueType) {
 			return true
 		}
@@ -437,6 +437,14 @@ func (a *Analyzer) checkRegionContainerEscape(valueExpr ast.Expr, valueType Type
 		// stamped region from valueType. Recover it from the source expression instead;
 		// in particular, a slice borrows the region of its underlying cstr/sview/view.
 		region = a.returnBorrowedRegion(valueExpr)
+	}
+	if region == "" && typeCarriesRegionStorage(valueType) {
+		// A value whose type names no region, such as a name bound to part of another value by
+		// a pattern, a narrowing test or a destructuring: its provenance says where the storage
+		// it holds or borrows lives.
+		if state, ok := a.regionRefStateForExpr(valueExpr); ok {
+			region = a.innermostTrackedRegion(state)
+		}
 	}
 	if region == "" {
 		region = a.declaredCallValueRegion(valueExpr)
