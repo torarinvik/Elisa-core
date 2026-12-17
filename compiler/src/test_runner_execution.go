@@ -70,7 +70,7 @@ func buildTestRunnerSource(source []byte, cases []selectedTestCase, filter strin
 		out.WriteString(runLine)
 		out.WriteString(".cast[u8&])\n")
 		out.WriteString(bodyIndent)
-		out.WriteString(testCase.Func.Name)
+		out.WriteString(testCallName(testCase.Func))
 		out.WriteString("()\n")
 		out.WriteString(bodyIndent)
 		out.WriteString("puts(")
@@ -103,7 +103,7 @@ func buildIsolatedTestRunnerSource(source []byte, testCase selectedTestCase) str
 	out.WriteString(":\n")
 	if testCase.Func != nil {
 		out.WriteString("\t")
-		out.WriteString(testCase.Func.Name)
+		out.WriteString(testCallName(testCase.Func))
 		out.WriteString("()")
 		if grant != "" {
 			out.WriteString(" can ")
@@ -156,7 +156,7 @@ func buildDispatchTestRunnerSource(source []byte, cases []selectedTestCase) stri
 		out.WriteString(permissionRowString(grant))
 		out.WriteString(":\n")
 		out.WriteString("\t")
-		out.WriteString(testCase.Func.Name)
+		out.WriteString(testCallName(testCase.Func))
 		out.WriteString("()")
 		if grant != "" {
 			out.WriteString(" can ")

@@ -82,7 +82,7 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 					a.validateContractDecl(n)
 					return
 				}
-				a.analyzeFunctionAnnotations(n)
+				a.analyzeFunctionAnnotations(n, scoped.Namespace)
 				if !scoped.effectsRewritten {
 					a.rewriteEffectHandlers(n)
 				}
@@ -112,7 +112,7 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 						if !ok {
 							continue
 						}
-						a.analyzeFunctionAnnotations(fnDecl)
+						a.analyzeFunctionAnnotations(fnDecl, scoped.Namespace)
 						if !scoped.effectsRewritten {
 							a.rewriteEffectHandlers(fnDecl)
 						}
@@ -135,7 +135,7 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 							if !ok {
 								continue
 							}
-							a.analyzeFunctionAnnotations(fnDecl)
+							a.analyzeFunctionAnnotations(fnDecl, scoped.Namespace)
 							a.rewriteEffectHandlers(fnDecl)
 							a.analyzeFunc(fnDecl)
 						}
@@ -151,7 +151,8 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 	}
 }
 
-func (a *Analyzer) analyzeFunctionAnnotations(fn *ast.FuncDecl) {
+// namespace is the dot-joined module path fn is declared in, empty at the top level.
+func (a *Analyzer) analyzeFunctionAnnotations(fn *ast.FuncDecl, namespace string) {
 	if len(fn.Annotations) == 0 {
 		return
 	}
@@ -220,6 +221,7 @@ func (a *Analyzer) analyzeFunctionAnnotations(fn *ast.FuncDecl) {
 	}
 	a.annotatedFuncs = append(a.annotatedFuncs, &AnnotatedFunc{
 		Name:        fn.Name,
+		Namespace:   namespace,
 		Annotations: accepted,
 		Signature:   signature,
 		Decl:        fn,

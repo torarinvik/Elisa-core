@@ -369,7 +369,10 @@ type PackedLoweringMetadata struct {
 }
 
 type AnnotatedFunc struct {
-	Name        string
+	Name string
+	// Namespace is the dot-joined module path the function is declared in, empty
+	// at the top level. Source code calls it as Namespace::Name with `::` for `.`.
+	Namespace   string
 	Annotations []ast.Annotation
 	Signature   *FuncType
 	Decl        *ast.FuncDecl

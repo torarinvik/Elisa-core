@@ -149,6 +149,15 @@ type selectedTestCase struct {
 	SkipReason string
 }
 
+// testCallName is how the generated runner calls fn: qualified with its module
+// path, so a test declared inside a module resolves from the top level.
+func testCallName(fn *semantic.AnnotatedFunc) string {
+	if fn.Namespace == "" {
+		return fn.Name
+	}
+	return ast.ModulePathSpelling(fn.Namespace) + "::" + fn.Name
+}
+
 func (tc selectedTestCase) skipped() bool {
 	return strings.TrimSpace(tc.SkipReason) != ""
 }
