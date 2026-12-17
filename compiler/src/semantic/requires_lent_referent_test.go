@@ -46,3 +46,40 @@ def main() -> i64:
 		t.Fatalf("`source.count + 1 <= source.count` never holds and must be reported; got: %v", result.Errors())
 	}
 }
+
+// Linear and ordinary mutable loans wrap their reference annotation in MutableType.
+// A contract on a nested field reads the caller's value before the loan begins.
+func TestRequiresReadsMutableLentFields(t *testing.T) {
+	for _, mode := range []struct{ name, parameter, call string }{
+		{"linear", "lmut Batch", "batch <- check(batch, length)"},
+		{"mutable", "mutable Batch&", "check(&batch, length)"},
+	} {
+		for _, test := range []struct {
+			length string
+			valid  bool
+		}{
+			{"batch.data.count", true},
+			{"batch.data.count + 1", false},
+		} {
+			source := `
+struct Batch:
+    data: darray[u8]
+
+def check(batch: ` + mode.parameter + `, length: usize) -> void:
+    requires length == batch.data.count
+    pass
+
+def main() -> i64:
+    batch: mutable Batch = Batch{data: [1, 2]}
+    length: usize = ` + test.length + `
+    ` + mode.call + `
+    0
+`
+			result := analyzeContractStrict(t, "mutable_loan_"+mode.name+".elisa", source)
+			errs := result.Errors()
+			if (test.valid && len(errs) != 0) || (!test.valid && !strings.Contains(strings.Join(errs, "\n"), "precondition of \"check\"")) {
+				t.Fatalf("%s, %s: unexpected contract result: %v", mode.name, test.length, errs)
+			}
+		}
+	}
+}

@@ -162,7 +162,13 @@ func (a *Analyzer) resolveDirectCallExternFuncDeclForReport(call *ast.CallExpr) 
 // the value the caller lent. Bound to the borrow `&value` (written, or inserted for a plain
 // value argument), the clause would read `(&value).count`, which no caller fact mentions.
 func lentReferent(param ast.ParamDecl, arg ast.Expr) ast.Expr {
-	if _, reference := param.Type.(*ast.RefType); !reference {
+	typ := param.Type
+	// Both lmut T and mutable T& wrap a reference. Mutable values alone
+	// do not justify removing an address operator.
+	if writable, ok := typ.(*ast.MutableType); ok && writable != nil {
+		typ = writable.Elem
+	}
+	if _, reference := typ.(*ast.RefType); !reference {
 		return arg
 	}
 	if borrow, ok := arg.(*ast.AddrOfExpr); ok && borrow.Operand != nil {
