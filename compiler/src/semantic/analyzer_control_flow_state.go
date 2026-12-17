@@ -48,6 +48,9 @@ type analyzerControlFlowState struct {
 	// storageViewLoopUseFrames records each enclosing loop's first view uses (back-edge check).
 	storageViewLoopUseFrames []storageViewLoopUseFrame
 	loopRepeatReported       map[*Symbol]bool
+	// yieldedValueFacts holds what each arm of a conditional, match or catch value and each
+	// value block's tail holds, read in the scope it was analyzed in (analyzer_yielded_facts.go).
+	yieldedValueFacts map[ast.Expr]yieldedFacts
 	// protocolLeakReported dedupes "must be consumed before scope exit" between an early exit
 	// (return, try, break, continue) and the end of the function.
 	protocolLeakReported map[affineValueKey]bool

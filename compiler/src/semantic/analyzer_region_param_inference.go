@@ -316,7 +316,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 			// requires a region there (so the region must thread through this function too).
 			grownWithRegionValue := false
 			if forwarding.grownContainers[p.Name] {
-				grownWithRegionValue = a.containerParamGrownWithRegionValue(fn, p.Name, funcByName, funcScopes)
+				grownWithRegionValue = a.containerParamGrownWithRegionValue(fn, p, funcByName, funcScopes)
 			}
 			if !grownWithRegionValue && len(forwarding.direct[p.Name]) != 0 {
 				grownWithRegionValue = a.containerParamForwardedWithRegionValue(fn, p.Name, stores, funcScopes)
@@ -325,14 +325,16 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 			if !needsRegion {
 				facts := bodyFactsForParam(bodyFacts, fn, p.Name)
 				if !facts.containerNeedsRegionKnown {
-					facts.containerNeedsRegion = regionframesyntax.ParamContainerNeedsRegion(fn.Body, p.Name, permRoots, containerGrowthMethods, storeRegionRootName)
+					facts.containerNeedsRegion = regionframesyntax.ParamContainerNeedsRegion(fn.Body, p, permRoots, containerGrowthMethods, storeRegionRootName)
 					facts.containerNeedsRegionKnown = true
 				}
 				needsRegion = facts.containerNeedsRegion
 			}
 			if needsRegion {
 				stamp = cstamp
-				if grownWithRegionValue && ambientGrownParam == "" && containerParamCount == 1 {
+				// A null argument binds the region of an optional borrow to `perm`, where the
+				// body's own values must not be built.
+				if grownWithRegionValue && ambientGrownParam == "" && containerParamCount == 1 && !regionframesyntax.IsOptionalBorrow(p.Type) {
 					ambientGrownParam = p.Name
 				}
 			}
@@ -349,7 +351,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 				facts.fieldAssignedFreshKnown = true
 			}
 			if !facts.fieldGrownKnown {
-				facts.fieldGrown = paramFieldContainerIsGrown(fn.Body, p.Name)
+				facts.fieldGrown = paramFieldContainerIsGrown(fn.Body, p)
 				facts.fieldGrownKnown = true
 			}
 			assignedFresh := facts.fieldAssignedFresh

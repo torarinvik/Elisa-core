@@ -204,10 +204,7 @@ func (a *Analyzer) analyzeOptionalMatchExpr(expr *ast.MatchExpr, optionalType *O
 // optional. The payload has no expression of its own, so the names the pattern binds record
 // the optional they were taken from.
 func (a *Analyzer) analyzeOptionalPayloadPattern(pattern ast.MatchPattern, optionalType *OptionalType, examined ast.Expr, scope *Scope) {
+	restore := a.enterExaminedValue(examined)
 	a.analyzeNestedMatchPattern(pattern, optionalType.Value, nil, scope)
-	for _, name := range patternBoundNames(pattern) {
-		if sym := scope.Symbols[name]; sym != nil && sym.TakenFrom == nil {
-			sym.TakenFrom = examined
-		}
-	}
+	restore()
 }

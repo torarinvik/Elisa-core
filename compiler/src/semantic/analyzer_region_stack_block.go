@@ -24,7 +24,7 @@ import (
 //   - the element type is numeric or bool (no owned payload allocations land in the arena);
 //   - the name is initialized by `[]`, a list literal, or a single-binder list comprehension
 //     over `0..<K` (optionally filtered), and grows only through counting-loop pushes — every
-//     such site multiplies by its enclosing counting loops, as hardBoundForName does;
+//     such site multiplies by its enclosing counting loops, as hardBoundForNames does;
 //   - `name.resize(n)` is also accepted when flow facts at the call proved a constant upper
 //     bound on n (recordResizeArgUpperBound). resize SETS the count, so the site contributes
 //     that bound once, wherever it sits (loops included), rather than multiplying by loops;
@@ -37,7 +37,7 @@ func (a *Analyzer) stackBlockAdvisoryBound(body []ast.Stmt, name string, elem Ty
 	if !stackBlockElemEligible(elem) {
 		return nil, false
 	}
-	s := &stackBlockScan{hardBoundScan: hardBoundScan{name: name}, paramNames: paramNames, upperBounds: a.stackBlockUpperBound}
+	s := &stackBlockScan{hardBoundScan: hardBoundScan{names: map[string]bool{name: true}}, paramNames: paramNames, upperBounds: a.stackBlockUpperBound}
 	s.walk(reflect.ValueOf(body))
 	if s.disqualified || s.decls != 1 || s.bound == nil || s.mentions != s.allowed {
 		return nil, false
@@ -115,7 +115,7 @@ func (s *stackBlockScan) declInit(vd *ast.VarDeclStmt) {
 
 func (s *stackBlockScan) isName(e ast.Expr) bool {
 	id, ok := e.(*ast.Ident)
-	return ok && id.Name == s.name
+	return ok && s.names[id.Name]
 }
 
 func (s *stackBlockScan) walk(v reflect.Value) {
@@ -133,14 +133,14 @@ func (s *stackBlockScan) walk(v reflect.Value) {
 		}
 		switch n := v.Interface().(type) {
 		case *ast.VarDeclStmt:
-			if n.Name == s.name {
+			if s.names[n.Name] {
 				s.declInit(n)
 				if s.disqualified {
 					return
 				}
 			}
 		case *ast.Ident:
-			if n.Name == s.name {
+			if s.names[n.Name] {
 				s.mentions++
 			}
 			return
@@ -162,7 +162,7 @@ func (s *stackBlockScan) walk(v reflect.Value) {
 		case *ast.LambdaExpr:
 			// A closure can run any number of times from anywhere: a mention inside one is
 			// never bounded by the enclosing loops.
-			inner := &stackBlockScan{hardBoundScan: hardBoundScan{name: s.name}}
+			inner := &stackBlockScan{hardBoundScan: hardBoundScan{names: s.names}}
 			inner.walk(v.Elem())
 			if inner.mentions > 0 || inner.decls > 0 {
 				s.disqualified = true

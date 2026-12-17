@@ -294,6 +294,7 @@ var specializationOpaqueMapFields = [...]string{
 	"valueMatchArmTails",
 	"viewEquationCache",
 	"warnOnceSeen",
+	"yieldedValueFacts",
 	"zeroedStructLocals",
 }
 

@@ -173,7 +173,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 			if !n.WriteThrough {
 				a.invalidateStorageViewsForWholeAssignment(n.Target, targetType, valueType)
 				a.recordRegionRefAssignment(n.Target, n.Value)
-				a.recordStorageViewAssignment(n.Target, n.Value)
+				a.recordStorageViewAssignment(n.Target, targetType, n.Value)
 				a.recordStorageContainerAliasTarget(n.Target, n.Value, targetType, valueType)
 			}
 		}
@@ -352,7 +352,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		a.recordAssignmentRefinement(n.Target, targetType, targetType)
 		a.noteNurseryWrite(n.Target)
 		a.recordRegionRefAssignment(n.Target, n.Value)
-		a.recordStorageViewAssignment(n.Target, n.Value)
+		a.recordStorageViewAssignment(n.Target, targetType, n.Value)
 		a.recordStorageContainerAliasTarget(n.Target, n.Value, targetType, valueType)
 		a.recordSpecializedValueTypeTarget(n.Target, valueType)
 		a.recordNamedStateAssignmentTarget(n.Target, n.Value, valueType)

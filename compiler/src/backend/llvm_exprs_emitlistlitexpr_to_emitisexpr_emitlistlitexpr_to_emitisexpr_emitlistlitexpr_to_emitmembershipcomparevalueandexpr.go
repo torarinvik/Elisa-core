@@ -251,7 +251,7 @@ func (s *functionState) emitSpreadListLitExpr(expr *ast.ListLitExpr, darrayType 
 		Stmts:    stmts,
 		Value:    resultIdent,
 	}
-	return s.emitExprBlock(block, darrayType)
+	return s.emitContainerBuildingBlock(block, darrayType)
 }
 func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr.LoweredParallel != nil {
@@ -293,21 +293,6 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 	}
 	resultIdent := &ast.Ident{Position: expr.Position, Name: resultName}
 
-	// task_00a7fdf3: a comprehension stored into a stack-tagged darray must build its synthetic
-	// result in that SAME parallel arena, so the resized/pushed backing and a later grower's
-	// reallocs share one arena (else the backing lands in the region base arena and the grower's
-	// realloc in the parallel arena straddles → `assert a.end != null`). Alias the destination's
-	// stack tag onto the synthetic result name (consumed once) so the desugar block's growth ops
-	// route there via darrayGrowthOwner.
-	if s.currentDArraySinkTag != "" {
-		if s.darrayStackTag == nil {
-			s.darrayStackTag = map[string]string{}
-		}
-		s.darrayStackTag[resultName] = s.currentDArraySinkTag
-		s.currentDArraySinkTag = ""
-		defer delete(s.darrayStackTag, resultName)
-	}
-
 	// Vectorizable fast path: a no-filter map over a re-evaluable darray source lowers to a
 	// presized indexed-store loop (`result.resize(src.count); for i: result[i] <- value`)
 	// rather than per-element `push`. push carries a per-iteration capacity check + conditional
@@ -315,7 +300,7 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 	// scalar. The indexed store into the presized buffer has no such barrier and auto-vectorizes
 	// at -O3 (docs/79; the proven "map into preallocated darray" shape).
 	if block, ok := s.indexedStoreComprehensionBlock(expr, resultName, resultInit, resultIdent); ok {
-		return s.emitExprBlock(block, resultType)
+		return s.emitContainerBuildingBlock(block, resultType)
 	}
 
 	last := expr
@@ -332,7 +317,7 @@ func (s *functionState) emitListComprehensionExpr(expr *ast.ListComprehensionExp
 		Args: []ast.Expr{last.Value},
 	}
 	block := comprehensionDesugarBlock(expr, resultName, resultInit, resultIdent, pushCall)
-	return s.emitExprBlock(block, resultType)
+	return s.emitContainerBuildingBlock(block, resultType)
 }
 
 // indexedStoreComprehensionBlock builds the vectorizable presized-indexed-store desugar for a

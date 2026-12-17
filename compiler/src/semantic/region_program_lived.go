@@ -195,6 +195,17 @@ func (a *Analyzer) typeIsProgramLived(t Type, seen map[Type]bool) bool {
 			}
 		}
 		return true
+	case *TupleType:
+		for _, field := range tt.Fields {
+			if !a.typeIsProgramLived(field.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *ErrorUnionType:
+		return a.typeIsProgramLived(tt.Value, seen)
+	case *AggregateStateType:
+		return a.typeIsProgramLived(tt.Base, seen)
 	}
 	return !a.typeCanContainRegionRefs(t, map[string]bool{})
 }

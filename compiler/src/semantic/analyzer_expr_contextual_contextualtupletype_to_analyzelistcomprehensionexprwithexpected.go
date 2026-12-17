@@ -466,15 +466,15 @@ func (a *Analyzer) analyzeValueExprInScope(expr ast.Expr, expected Type, scope *
 	return result
 }
 func (a *Analyzer) analyzeValueExprInAffineScope(expr ast.Expr, expected Type, scope *Scope) (Type, affineFlowSnapshot) {
-	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, nil)
+	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, nil, false)
 }
 func (a *Analyzer) analyzeValueExprInConditionAffineScope(expr ast.Expr, expected Type, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeValueExprInAffineScopePrepared(expr, expected, scope, func() {
 		a.prepareTernaryArm(scope, cond, truthy)
-	})
+	}, true)
 }
-func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected Type, scope *Scope, prepare func()) (Type, affineFlowSnapshot) {
+func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected Type, scope *Scope, prepare func(), yields bool) (Type, affineFlowSnapshot) {
 	savedAffine := a.currentAffineValues
 	savedBorrowedOwnerRefs := a.currentBorrowedOwnerRefs
 	savedFunctionValues := a.currentFunctionValues
@@ -489,6 +489,9 @@ func (a *Analyzer) analyzeValueExprInAffineScopePrepared(expr ast.Expr, expected
 		prepare()
 	}
 	result := a.analyzeValueExprInScope(expr, expected, scope)
+	if yields {
+		a.recordYieldedFacts(expr, scope)
+	}
 	// Entry clones belong to this path; transfer them before restoring the parent.
 	snapshot := affineFlowSnapshot{Affine: a.currentAffineValues, BorrowedOwnerRefs: a.currentBorrowedOwnerRefs, FunctionValues: a.currentFunctionValues, SpecializedValueTypes: a.snapshotPrivateSpecializedValueTypes(), ValueBindings: a.currentValueBindings, AliasCarriers: a.cloneAliasCarriers(), AliasCarrierFieldOverrides: a.cloneAliasCarrierFieldOverrides()}
 	a.currentAffineValues = savedAffine

@@ -146,13 +146,19 @@ func storageViewScalarBindingType(t Type) bool {
 	return isBitInt
 }
 
-func (a *Analyzer) recordStorageViewAssignment(target ast.Expr, value ast.Expr) {
+// recordStorageViewAssignment records what target holds after `target <- value`, where
+// targetType is the type of the place written.
+func (a *Analyzer) recordStorageViewAssignment(target ast.Expr, targetType Type, value ast.Expr) {
 	if a.currentScope == nil {
 		return
 	}
 	ident, ok := stripOptimizationParens(target).(*ast.Ident)
 	if !ok {
-		a.recordStorageViewPlaceStore(target, value)
+		// A place of scalar-only type (`counts[row] <- held`, with `held: u32&`) receives a
+		// copy of the value, never the view it was read through.
+		if targetType == nil || !scalarOnlyType(peelRefType(targetType), map[Type]bool{}) {
+			a.recordStorageViewPlaceStore(target, value)
+		}
 		return
 	}
 	sym, ok := a.currentScope.Lookup(ident.Name)
@@ -346,13 +352,7 @@ func (a *Analyzer) storageViewDependencyForExpr(expr ast.Expr) (storageViewDepen
 		}
 		return guarded, ok
 	case *ast.TernaryExpr:
-		var deps []storageViewDependencyState
-		for _, arm := range []ast.Expr{n.Value, n.Alt} {
-			if dep, ok := a.storageViewDependencyForExpr(arm); ok {
-				deps = append(deps, dep)
-			}
-		}
-		return mergeStorageViewDependencies(deps...)
+		return a.yieldedViewDependencyOfArms([]ast.Expr{n.Value, n.Alt})
 	case *ast.StructLitExpr:
 		var deps []storageViewDependencyState
 		for _, argument := range n.LoweredArgs() {
@@ -395,16 +395,10 @@ func (a *Analyzer) storageViewDependencyForExpr(expr ast.Expr) (storageViewDepen
 			return mergeStorageViewDependencies(deps...)
 		}
 		return storageViewDependencyState{}, false
-	case *ast.MatchExpr:
-		var deps []storageViewDependencyState
-		for _, arm := range n.Arms {
-			if dep, ok := a.storageViewDependencyForExpr(storageViewTailValue(arm.Body)); ok {
-				deps = append(deps, dep)
-			}
-		}
-		return mergeStorageViewDependencies(deps...)
+	case *ast.MatchExpr, *ast.CatchExpr:
+		return a.yieldedViewDependencyOfArms(a.valueTails(n))
 	case *ast.ExprBlock:
-		if dep, ok := a.storageViewDependencyForExpr(n.Value); ok {
+		if dep, ok := a.yieldedViewDependency(n.Value); ok {
 			return dep, true
 		}
 		return a.storageViewDependencyForExpr(storageViewTailValue(n.Stmts))

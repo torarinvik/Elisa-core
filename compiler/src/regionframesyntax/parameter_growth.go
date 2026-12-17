@@ -5,7 +5,8 @@ import (
 	"elisacore/src/astprunedscan"
 )
 
-func ParamFieldContainerIsGrown(stmts []ast.Stmt, name string, isAuto func(*ast.RegionStmt) bool, growthMethods map[string]bool, rootIdent func(ast.Expr) *ast.Ident) bool {
+func ParamFieldContainerIsGrown(stmts []ast.Stmt, param *ast.ParamDecl, isAuto func(*ast.RegionStmt) bool, growthMethods map[string]bool, rootIdent func(ast.Expr) *ast.Ident) bool {
+	names := NarrowedNames(stmts, param)
 	found := false
 	astprunedscan.WalkPruned(stmts, func(node any) bool {
 		if found {
@@ -51,7 +52,7 @@ func ParamFieldContainerIsGrown(stmts []ast.Stmt, name string, isAuto func(*ast.
 					isPath = true
 				}
 				if isPath {
-					if root := rootIdent(growth.Object); root != nil && root.Name == name {
+					if root := rootIdent(growth.Object); root != nil && names[root.Name] {
 						found = true
 						return false
 					}
@@ -63,8 +64,8 @@ func ParamFieldContainerIsGrown(stmts []ast.Stmt, name string, isAuto func(*ast.
 	return found
 }
 
-func ParamContainerIsGrown(stmts []ast.Stmt, name string, growthMethods map[string]bool) bool {
-	names := NarrowedNames(stmts, name)
+func ParamContainerIsGrown(stmts []ast.Stmt, param *ast.ParamDecl, growthMethods map[string]bool) bool {
+	names := NarrowedNames(stmts, param)
 	found := false
 	astprunedscan.WalkPruned(stmts, func(node any) bool {
 		if found {

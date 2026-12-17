@@ -33,7 +33,7 @@ func (a *Analyzer) warnOnByValueGrownContainerParams(decls []scopedDecl) {
 			if !ok {
 				continue
 			}
-			if !paramContainerIsGrown(fn.Body, p.Name) {
+			if !paramContainerIsGrown(fn.Body, p) {
 				continue
 			}
 			if paramReturnedBare(fn.Body, p.Name) {
@@ -128,7 +128,7 @@ func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, funcByNa
 		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name, threads) {
 			continue
 		}
-		if !regionframesyntax.ParamContainerGrownNeedingRegion(fn.Body, p.Name, permRoots, containerGrowthMethods, storeRegionRootName) &&
+		if !regionframesyntax.ParamContainerGrownNeedingRegion(fn.Body, p, permRoots, containerGrowthMethods, storeRegionRootName) &&
 			!a.forwardTargetsRequireRegion(forwarding.direct[p.Name]) {
 			continue
 		}

@@ -289,12 +289,13 @@ func (r *RetainedAnalysis) localFactDigestWithStoreEnums(a *Analyzer, live, fn *
 		fmt.Fprintf(&b, "storeHost=%v;", a.bodyCallsStoreNeedingOutsideRegion(fn.Body, r.classify.storeNeeds, r.classify.regionBacked))
 		a.regionPolyFn = nil
 		fwd := collectRegionParamForwarding([]*ast.FuncDecl{fn}, tables.funcByName, nil)[fn]
-		for _, p := range fn.Params {
+		for i := range fn.Params {
+			p := &fn.Params[i]
 			fmt.Fprintf(&b, "p:%s=%v,%v,%v,%v,%v,%v,%v,%v,%v;", p.Name,
-				paramContainerIsGrownNeedingRegion(fn.Body, p.Name, tables.permRoots), paramContainerReassignedFromLiteral(fn.Body, p.Name),
-				paramFieldAssignedFreshContainer(fn.Body, p.Name, tables.funcByName), paramFieldContainerIsGrown(fn.Body, p.Name),
-				a.containerParamGrownWithRegionValue(fn, p.Name, tables.funcByName, tables.funcScopes), a.hasOtherFreshFieldTarget(fn, p.Name),
-				paramStoresBodyLocal(fn, p.Name), paramContainerIsGrown(fn.Body, p.Name), paramReturnedBare(fn.Body, p.Name))
+				paramContainerIsGrownNeedingRegion(fn.Body, p, tables.permRoots), paramContainerReassignedFromLiteral(fn.Body, p.Name),
+				paramFieldAssignedFreshContainer(fn.Body, p.Name, tables.funcByName), paramFieldContainerIsGrown(fn.Body, p),
+				a.containerParamGrownWithRegionValue(fn, p, tables.funcByName, tables.funcScopes), a.hasOtherFreshFieldTarget(fn, p.Name),
+				paramStoresBodyLocal(fn, p.Name), paramContainerIsGrown(fn.Body, p), paramReturnedBare(fn.Body, p.Name))
 			fmt.Fprintf(&b, "fwd=%v,%v;", forwardTargetNames(fwd.direct[p.Name]), forwardTargetNames(fwd.fields[p.Name]))
 		}
 		var stores []string

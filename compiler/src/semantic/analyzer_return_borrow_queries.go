@@ -444,8 +444,24 @@ func (a *Analyzer) defineReturnBorrowConditionBindings(cond ast.Expr, aliases ma
 			return
 		}
 		flow := a.returnBorrowFlowForExpr(n.Value, aliases, active, localBindings)
-		a.defineReturnBorrowBinding(aliases, n.Name, n, nil, flow)
+		a.defineReturnBorrowBinding(aliases, n.Name, n, a.returnBorrowUnwrappedType(n.Value), flow)
 	}
+}
+
+// returnBorrowUnwrappedType is the type of the name that `VALUE is name` binds, or nil while it
+// is not known. What is reached through a bound reference lies in its referent, not in the name.
+func (a *Analyzer) returnBorrowUnwrappedType(value ast.Expr) Type {
+	value = returnBorrowStripParens(value)
+	valueType := a.exprType(value)
+	if ident, ok := value.(*ast.Ident); ok && valueType == nil && a.currentScope != nil {
+		if sym, ok := a.currentScope.Lookup(ident.Name); ok && sym != nil {
+			valueType = sym.Type
+		}
+	}
+	if bound, ok := conditionOptionalBindType(valueType); ok {
+		return bound
+	}
+	return valueType
 }
 
 // defineReturnBorrowPatternTestBindings defines the binders of `subject is Variant(binder, ...)`:

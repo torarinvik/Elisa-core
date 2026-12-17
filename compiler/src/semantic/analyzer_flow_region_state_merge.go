@@ -444,6 +444,23 @@ func projectRegionIndexKeyState(state regionRefState, key string) (regionRefStat
 	return cloneRegionRefState(fieldState), true
 }
 
+// regionElementState is the provenance of one element of a container whose provenance is state:
+// within everything the container depends on, its parts as far as the container's element
+// parts tell them apart. summarizeRegionIndexStates keeps the container's own shape instead.
+func regionElementState(state regionRefState) (regionRefState, bool) {
+	summary, ok := summarizeRegionIndexStates(state)
+	if !ok {
+		return regionRefState{}, false
+	}
+	element, told := summary.Fields[regionAnyIndexFieldKey()]
+	if !told {
+		return summary, true
+	}
+	whole := summary
+	whole.Fields = nil
+	return mergeRegionRefStates(whole, element)
+}
+
 func summarizeRegionIndexStates(state regionRefState) (regionRefState, bool) {
 	if !hasRegionProvenance(state) {
 		return regionRefState{}, false

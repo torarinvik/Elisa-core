@@ -230,7 +230,8 @@ func (a *Analyzer) recordCallFilledElementStates(call *ast.CallExpr) {
 			// sview could view: what it can hand
 			// the filled container is its ELEMENTS (merged below), not its own storage.
 			ownStorageIsOnlyElements := false
-			if id, isIdent := stripAddrAndParens(otherArg).(*ast.Ident); isIdent && containerElementsHoldOnlyViews(sym.Type) {
+			id, isIdent := stripAddrAndParens(otherArg).(*ast.Ident)
+			if isIdent && containerElementsHoldOnlyViews(sym.Type) {
 				if otherSym, found := a.currentScope.Lookup(id.Name); found && otherSym != nil && (isSviewDarrayType(otherSym.Type) || isNonByteScalarContainerType(otherSym.Type)) {
 					ownStorageIsOnlyElements = true
 				}
@@ -246,6 +247,11 @@ func (a *Analyzer) recordCallFilledElementStates(call *ast.CallExpr) {
 						}
 					}
 				}
+			}
+			if !isIdent && a.holdsOnlyProgramLivedElements(a.exprType(otherArg)) {
+				// A projection such as `row.statements` hands the callee only elements, and
+				// everything they reach outlives any local region.
+				continue
 			}
 			if state, ok := a.regionRefStateForExpr(otherArg); ok && !ownStorageIsOnlyElements && hasRegionProvenance(state) {
 				states = append(states, state)

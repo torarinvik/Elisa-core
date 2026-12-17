@@ -303,26 +303,31 @@ func (a *Analyzer) checkNestedRegionStoreEscapeAtScope(targetExpr, valueExpr ast
 			regions := liveRegionDependencyNames(state)
 			sort.Strings(regions)
 			for _, valueRegion := range regions {
-				if targetRegion == "" {
-					if declarationScope != nil {
-						a.checkRegionlessTargetStoreEscapeInScope(targetExpr, valueRegion, declarationScope)
-					} else {
-						a.checkRegionlessTargetStoreEscape(targetExpr, valueRegion)
-					}
-					continue
-				}
-				if a.regionStoreEscapes(targetRegion, valueRegion) {
-					a.errorf(targetExpr.Pos(), "value in region %q is stored into longer-lived region %q; region %q is freed first, leaving a dangling reference. Copy it into region %q (or a region that outlives %q) before storing", a.regionDisplayName(valueRegion), a.regionDisplayName(targetRegion), a.regionDisplayName(valueRegion), a.regionDisplayName(targetRegion), a.regionDisplayName(targetRegion))
-				}
+				a.checkStoreOfRegionInto(targetExpr, targetRegion, valueRegion, declarationScope)
 			}
 		}
 		return
 	}
+	a.checkStoreOfRegionInto(targetExpr, targetRegion, valueRegion, declarationScope)
+	// A value that one of several arms may yield takes the first arm's region in its type; its
+	// provenance names every region it may live in.
+	if state, ok := a.regionRefStateForExpr(valueExpr); ok {
+		regions := liveRegionDependencyNames(state)
+		sort.Strings(regions)
+		for _, region := range regions {
+			if region != valueRegion {
+				a.checkStoreOfRegionInto(targetExpr, targetRegion, region, declarationScope)
+			}
+		}
+	}
+}
+
+// checkStoreOfRegionInto rejects storing a value that lives in valueRegion into a target whose
+// storage outlives that region: the target's region, or, for a region-less target slot (a plain
+// local, or a field of a region-less struct), the scope it was declared in. A binding declared in
+// a scope that strictly encloses the region's declaration scope survives the region's exit.
+func (a *Analyzer) checkStoreOfRegionInto(targetExpr ast.Expr, targetRegion, valueRegion string, declarationScope *Scope) {
 	if targetRegion == "" {
-		// Region-less target slot (a plain local, or a field of a region-less
-		// struct). The slot still dangles if its backing storage outlives the
-		// value's region block: a binding declared in a scope that strictly
-		// encloses the region's declaration scope survives the region's exit.
 		if declarationScope != nil {
 			a.checkRegionlessTargetStoreEscapeInScope(targetExpr, valueRegion, declarationScope)
 		} else {

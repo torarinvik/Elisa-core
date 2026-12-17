@@ -13,7 +13,7 @@ import (
 //
 // The comprehension lowering emits the build into a SYNTHETIC result variable
 // (`list.comp.result.N`), so the initial backing is allocated under a name that has no
-// darrayStackTag entry — while the user variable the result is bound to IS stack-tagged to
+// binding stack tag — while the user variable the result is bound to IS stack-tagged to
 // its own parallel arena. The backing then straddles two arenas once growth continues under
 // the user variable's tag (in-function or through a grower callee).
 //

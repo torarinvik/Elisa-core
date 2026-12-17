@@ -98,17 +98,31 @@ func concreteBorrowedViewBindingType(declared Type, actual Type) (Type, bool) {
 func concreteContainerRegionBindingType(declared Type, actual Type) (Type, bool) {
 	// A typed reference local (`e: mutable darray[T]& = edges`, or `= get edges else ...`)
 	// names the same container as its initializer, so it grows in that container's region.
+	// So do the containers of a struct it refers to (`h: mutable Holder& = holder`).
 	if declaredRef, ok := declared.(*RefType); ok && declaredRef != nil {
 		actualRef, ok := actual.(*RefType)
 		if !ok || actualRef == nil {
 			return nil, false
 		}
-		elem, ok := concreteContainerRegionBindingType(declaredRef.Elem, actualRef.Elem)
-		if !ok {
+		if !SameType(declaredRef.Elem, actualRef.Elem) {
+			return nil, false
+		}
+		elem, ofContainer := declaredRef.Elem, false
+		switch elem.(type) {
+		case *DArrayType, *DictType, *SetType:
+			elem, ofContainer = stampContainerRegion(elem, containerTypeRegion(actualRef.Elem))
+		}
+		ofReferent := declaredRef.Region == "" && actualRef.Region != ""
+		if !ofContainer && !ofReferent {
 			return nil, false
 		}
 		specialized := cloneRefType(declaredRef)
-		specialized.Elem = elem
+		if ofContainer {
+			specialized.Elem = elem
+		}
+		if ofReferent {
+			specialized.Region = actualRef.Region
+		}
 		return specialized, true
 	}
 	declaredArray, ok := declared.(*DArrayType)

@@ -126,8 +126,9 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 	a.exprTypes[expr] = resultType
 	a.invalidateStorageViewsForSource(fieldExpr.Object, storageViewMutationReason(fieldExpr.Object, "darray push"))
 	a.noteNurseryWrite(fieldExpr.Object)
-	if len(expr.Args) == 1 {
-		// The pushed element may itself be a view: the container now holds it.
+	if len(expr.Args) == 1 && !scalarOnlyType(darrayType.Elem, map[Type]bool{}) {
+		// The pushed element may itself be a view: the container now holds it. Elements of
+		// scalar-only type are copies of the values pushed.
 		a.recordStorageViewPlaceStore(fieldExpr.Object, expr.Args[0])
 	}
 	a.invalidateIndexBoundsForContainer(fieldExpr.Object)

@@ -240,22 +240,12 @@ func (s *functionState) emitRegionExtraStacksWithAssignment(n *ast.RegionStmt, l
 			}
 		}
 	}
-	if s.darrayStackTag == nil {
-		s.darrayStackTag = map[string]string{}
-	}
-	type prevTag struct {
-		value string
-		had   bool
-	}
-	saved := map[string]prevTag{}
-	for allocName, stackID := range asn.StackOf {
-		if stackID <= 0 {
-			continue // stack 0 = the main arena (ambient); no tag needed
+	s.assignContainerStacks(n.Body, func(name string) string {
+		if stack := asn.StackOf[name]; stack > 0 {
+			return fmt.Sprintf("%s#%d", n.Name, stack)
 		}
-		v, had := s.darrayStackTag[allocName]
-		saved[allocName] = prevTag{value: v, had: had}
-		s.darrayStackTag[allocName] = fmt.Sprintf("%s#%d", n.Name, stackID)
-	}
+		return "" // stack 0 = the main arena (ambient); no tag needed
+	})
 	// Phase B2: schedule each early-freeable own stack's arena to be freed right after the
 	// statement at its recorded offset. Stacks whose objects die after the SAME statement are
 	// all freed there (the analyzer counts them as one lifetime class), so the entry is a list,
@@ -286,13 +276,6 @@ func (s *functionState) emitRegionExtraStacksWithAssignment(n *ast.RegionStmt, l
 		s.earlyFreeByOffset[off] = append(s.earlyFreeByOffset[off], alloca)
 	}
 	return func() {
-		for name, p := range saved {
-			if p.had {
-				s.darrayStackTag[name] = p.value
-			} else {
-				delete(s.darrayStackTag, name)
-			}
-		}
 		for off, p := range savedFree {
 			if p.had {
 				s.earlyFreeByOffset[off] = p.value

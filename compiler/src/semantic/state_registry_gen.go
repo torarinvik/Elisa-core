@@ -8,7 +8,7 @@ import (
 
 func semanticStateTypes() []reflect.Type {
 	types := statesyntax.Types()
-	types = append(types, semanticStateTypes_AddressSpaceType_through_nurseryAccesses()...)
-	types = append(types, semanticStateTypes_nurseryLoop_through_writtenName()...)
+	types = append(types, semanticStateTypes_AddressSpaceType_through_nurseryAccess()...)
+	types = append(types, semanticStateTypes_nurseryAccesses_through_yieldedFacts()...)
 	return types
 }

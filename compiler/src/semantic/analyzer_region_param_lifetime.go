@@ -314,8 +314,8 @@ func storeRegionRootName(store ast.Expr) string {
 // "cannot infer region parameter" / escape behaviour — soundness unchanged). This is the missing
 // complement to paramFieldContainerIsGrown's scope-skip, but restricted to PROGRAM-LIFETIME scopes
 // so a scoped-arena growth is never silently accepted.
-func paramContainerIsGrownNeedingRegion(stmts []ast.Stmt, name string, permRoots map[string]bool) bool {
-	return regionframesyntax.ParamContainerGrownNeedingRegion(stmts, name, permRoots, containerGrowthMethods, storeRegionRootName)
+func paramContainerIsGrownNeedingRegion(stmts []ast.Stmt, param *ast.ParamDecl, permRoots map[string]bool) bool {
+	return regionframesyntax.ParamContainerGrownNeedingRegion(stmts, param, permRoots, containerGrowthMethods, storeRegionRootName)
 }
 
 // Retained-state fingerprints distinguish direct growth from fresh-backing assignments.

@@ -67,9 +67,10 @@ func TestRegionForwardingGrowthPrefilterMatchesBodyWalk(t *testing.T) {
 `)
 	fn := file.Decls[0].(*ast.FuncDecl)
 	forwarding := collectRegionParamForwarding([]*ast.FuncDecl{fn}, nil, nil)[fn]
-	for _, name := range []string{"first", "second", "untouched"} {
-		if got, want := forwarding.grownContainers[name], paramContainerIsGrown(fn.Body, name); got != want {
-			t.Errorf("growth prefilter for %s: got %v, want %v", name, got, want)
+	for i := range fn.Params {
+		param := &fn.Params[i]
+		if got, want := forwarding.grownContainers[param.Name], paramContainerIsGrown(fn.Body, param); got != want {
+			t.Errorf("growth prefilter for %s: got %v, want %v", param.Name, got, want)
 		}
 	}
 }

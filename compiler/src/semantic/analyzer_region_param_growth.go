@@ -10,8 +10,8 @@ import (
 // peels one field access (the container lives inside the struct). A false negative only forgoes the
 // ergonomic rewrite (the old "active region" error still fires, which is safe); a false positive only
 // threads an unused region param.
-func paramFieldContainerIsGrown(stmts []ast.Stmt, name string) bool {
-	return regionframesyntax.ParamFieldContainerIsGrown(stmts, name, isCompilerGeneratedAutoRegionStmt, containerGrowthMethods, rootIdentExpr)
+func paramFieldContainerIsGrown(stmts []ast.Stmt, param *ast.ParamDecl) bool {
+	return regionframesyntax.ParamFieldContainerIsGrown(stmts, param, isCompilerGeneratedAutoRegionStmt, containerGrowthMethods, rootIdentExpr)
 }
 
 // paramStoresBodyLocal reports whether the body may store a value built by this body (a value
@@ -69,8 +69,8 @@ func paramFieldAssignedFreshContainer(stmts []ast.Stmt, name string, funcByName 
 // ergonomic rewrite (the "has no region to grow into" error still fires, which is
 // safe); a false positive only threads an unused region param. Scans structurally via reflection,
 // mirroring bodyCallsStoreNeedingOutsideRegion.
-func paramContainerIsGrown(stmts []ast.Stmt, name string) bool {
-	return regionframesyntax.ParamContainerIsGrown(stmts, name, containerGrowthMethods)
+func paramContainerIsGrown(stmts []ast.Stmt, param *ast.ParamDecl) bool {
+	return regionframesyntax.ParamContainerIsGrown(stmts, param, containerGrowthMethods)
 }
 
 // containerParamGrownWithRegionValue reports whether the body grows the named container parameter
@@ -89,7 +89,7 @@ func paramContainerIsGrown(stmts []ast.Stmt, name string) bool {
 // producing expression. Conservative both ways: an unresolved insert simply doesn't trigger (the prior
 // behavior, sound), and over-triggering only threads a region the caller — which owns the container —
 // can always supply.
-func (a *Analyzer) containerParamGrownWithRegionValue(fn *ast.FuncDecl, name string, funcByName map[string]*ast.FuncDecl, funcScopes map[*ast.FuncDecl]scopedDecl) bool {
+func (a *Analyzer) containerParamGrownWithRegionValue(fn *ast.FuncDecl, param *ast.ParamDecl, funcByName map[string]*ast.FuncDecl, funcScopes map[*ast.FuncDecl]scopedDecl) bool {
 	if fn == nil {
 		return false
 	}
@@ -119,5 +119,5 @@ func (a *Analyzer) containerParamGrownWithRegionValue(fn *ast.FuncDecl, name str
 		return baseRegionValued(arg)
 	}
 
-	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, name, containerGrowthMethods, argIsRegionValued)
+	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, param, containerGrowthMethods, argIsRegionValued)
 }

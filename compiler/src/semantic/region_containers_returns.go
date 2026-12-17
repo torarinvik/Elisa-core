@@ -438,6 +438,14 @@ func (a *Analyzer) checkRegionContainerEscape(valueExpr ast.Expr, valueType Type
 		// in particular, a slice borrows the region of its underlying cstr/sview/view.
 		region = a.returnBorrowedRegion(valueExpr)
 	}
+	if region == "" && typeCarriesRegionStorage(valueType) {
+		// A value whose type names no region, such as a name bound to part of another value by
+		// a pattern, a narrowing test or a destructuring: its provenance says where the storage
+		// it holds or borrows lives.
+		if state, ok := a.regionRefStateForExpr(valueExpr); ok {
+			region = a.innermostTrackedRegion(state)
+		}
+	}
 	if region == "" {
 		region = a.declaredCallValueRegion(valueExpr)
 	}

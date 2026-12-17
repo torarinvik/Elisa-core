@@ -184,6 +184,9 @@ func unifyTypePattern(pattern, actual Type, freeVars map[string]bool, subst map[
 	case *DictType:
 		a, ok := actual.(*DictType)
 		return ok && unifyTypePattern(p.Key, a.Key, freeVars, subst) && unifyTypePattern(p.Value, a.Value, freeVars, subst)
+	case *SetType:
+		a, ok := actual.(*SetType)
+		return ok && unifyTypePattern(p.Elem, a.Elem, freeVars, subst)
 	case *RefType:
 		a, ok := actual.(*RefType)
 		return ok && unifyTypePattern(p.Elem, a.Elem, freeVars, subst)
@@ -241,6 +244,10 @@ func substituteTypeParamsByName(t Type, subst map[string]Type) Type {
 		clone := *tt
 		clone.Key = substituteTypeParamsByName(tt.Key, subst)
 		clone.Value = substituteTypeParamsByName(tt.Value, subst)
+		return &clone
+	case *SetType:
+		clone := *tt
+		clone.Elem = substituteTypeParamsByName(tt.Elem, subst)
 		return &clone
 	case *RefType:
 		clone := *tt

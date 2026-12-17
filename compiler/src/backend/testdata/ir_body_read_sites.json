@@ -137,8 +137,8 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_region_stack_codegen.go": {
-      "sha256": "8ee1c61f3a20b7a164f03430a334fb7bc60853aa45d8b81e0b5b8f267a674b49",
-      "selectors": 1,
+      "sha256": "08b0f523cd36bdf057ce2914d55cd7136314a11dbd6107bd0d738ccf561d48eb",
+      "selectors": 2,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_sequence_rewrite.go": {
@@ -152,7 +152,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_stmt_dispatch.go": {
-      "sha256": "1b28fbc84a6e2713b4d51c287c72c25ee64d1ead1835332468b5d66d03f95576",
+      "sha256": "3c51ba8f066a7fc8a62d2380934756d2ff751a80dce6eed04e3b5399ed20302e",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

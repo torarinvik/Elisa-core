@@ -15,6 +15,9 @@ type valueBinding struct {
 	mutable bool
 	// Storage declared for the alternatives of a pattern to fill (declarePatternSlot).
 	patternSlot bool
+	// The parallel arena "__auto_N#k" that the container, or the one a reference is declared
+	// from, grows in; "" for the arena of its region (llvm_container_stacks.go).
+	stackTag string
 }
 type conditionBindingInfo struct {
 	name string
@@ -113,13 +116,13 @@ type functionState struct {
 	pendingDisjointScope *disjointParamScope
 	regions              []regionBinding
 	emptyArenaCandidates []llvm.ValueRef
-	// darrayStackTag routes a fresh inferred-region darray (by name) to its assigned parallel
-	// arena (multi-stack regions, Phase B1b): name -> region arena tag "__auto_N#k". Populated at
-	// region entry from Result.RegionStacks, cleared at region exit. Empty for ordinary code.
-	darrayStackTag map[string]string
+	// containerStackTags gives the declaration of a container with a parallel arena of its own
+	// that arena's tag "__auto_N#k" (llvm_container_stacks.go). Filled at region entry from
+	// Result.RegionStacks. Empty for ordinary code.
+	containerStackTags map[*ast.VarDeclStmt]string
 	// currentDArraySinkTag is the parallel-arena tag ("__auto_N#k") of the darray a seeded
 	// container initializer is being stored into — set around a VarDecl/assign RHS emit when the
-	// destination has a darrayStackTag, and CONSUMED ONCE (read-and-cleared) by the container
+	// destination has such an arena, and CONSUMED ONCE (read-and-cleared) by the container
 	// literal / comprehension emit so its initial backing lands in the SAME parallel arena its
 	// later growth ops use. Without this a non-empty-seeded local's backing goes to the region
 	// base arena while a grower reallocs in the parallel arena — a straddling realloc that trips

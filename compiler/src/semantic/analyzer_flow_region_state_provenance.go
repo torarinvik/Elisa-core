@@ -166,7 +166,9 @@ func (a *Analyzer) instantiateReturnProvenanceWithContext(state regionRefState, 
 	if state.ParamOnlySummary {
 		if index, ok := singleRegionParamDepIndex(state); ok {
 			argState, argOK := a.instantiateReturnProvenanceArgState(index, args, ctx)
-			if argOK && argState.ParamOnlySummary {
+			if argOK && argState.ParamOnlySummary && sameRegionFieldKeys(state.Fields, argState.Fields) {
+				// The result is shaped like the argument: it is the argument's provenance. A
+				// result that holds the argument as a part (a tuple, a struct) is not.
 				return cloneRegionRefState(argState), true
 			}
 		}
@@ -353,4 +355,17 @@ func stripAddrOfParens(expr ast.Expr) ast.Expr {
 			return expr
 		}
 	}
+}
+
+// sameRegionFieldKeys reports whether two provenance states tell apart the same parts.
+func sameRegionFieldKeys(left, right map[string]regionRefState) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for key := range left {
+		if _, ok := right[key]; !ok {
+			return false
+		}
+	}
+	return true
 }

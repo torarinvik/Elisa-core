@@ -261,6 +261,13 @@ func (a *Analyzer) bindConditionPatternLocals(scope *Scope, expr ast.Expr, truth
 		boundType = a.stampConditionBinderRegion(boundType, n.Value, valueType)
 		sym := &Symbol{Name: n.Name, Kind: SymbolLocal, Type: boundType, Node: n, Mutable: false}
 		a.defineLocalInScope(scope, sym, n.Pos())
+		// The name holds what the value holds: a reference or view of the same storage. A
+		// scalar is a copy and holds none.
+		if !isScalarValueType(sym.Type) {
+			a.recordBorrowedOwnerRefBinding(sym, n.Value)
+			a.recordRegionRefBinding(sym, n.Value)
+			a.recordStorageViewBinding(sym, n.Value)
+		}
 		return
 	case *ast.UnaryExpr:
 		if n.Op == lexer.TOKEN_NOT {
@@ -275,11 +282,14 @@ func (a *Analyzer) bindConditionPatternLocals(scope *Scope, expr ast.Expr, truth
 			return
 		case lexer.TOKEN_OR:
 			truthy := a.collectGuaranteedTruthyConditionBindingTypes(n)
-			for _, name := range slices.Sorted(maps.Keys(truthy)) { // map: sort for a stable report order
+			names := slices.Sorted(maps.Keys(truthy)) // map: sort for a stable report order
+			for _, name := range names {
 				typ := truthy[name]
 				sym := &Symbol{Name: name, Kind: SymbolLocal, Type: typ, Node: n, Mutable: false}
 				a.defineLocalInScope(scope, sym, n.Pos())
 			}
+			// Either side may have bound a name to a part of the value it tests.
+			a.recordEitherTestedPart(scope, names, n)
 			return
 		}
 		if n.Op == lexer.TOKEN_IS {
@@ -290,12 +300,7 @@ func (a *Analyzer) bindConditionPatternLocals(scope *Scope, expr ast.Expr, truth
 			if name, typ, ok := a.conditionAliasBindingType(n.Left, n.Right, valueType); ok && typ != nil {
 				sym := &Symbol{Name: name, Kind: SymbolLocal, Type: typ, Node: n.Right, Mutable: false}
 				a.defineLocalInScope(scope, sym, n.Right.Pos())
-				a.recordValueBinding(sym, n.Left)
-				a.recordBorrowedOwnerRefBinding(sym, n.Left)
-				a.recordFunctionValueBinding(sym, n.Left)
-				a.recordImmutableSymbolOptimizationFacts(sym, n.Left)
-				a.recordRegionRefBinding(sym, n.Left)
-				a.recordStorageViewBinding(sym, n.Left)
+				a.recordPatternBinding(sym, n.Left)
 			}
 		}
 	}
@@ -311,14 +316,7 @@ func (a *Analyzer) bindConditionPatternLocals(scope *Scope, expr ast.Expr, truth
 		if name, typ, ok := a.conditionAliasBindingType(valueExpr, binary.Right, valueType); ok && typ != nil {
 			sym := &Symbol{Name: name, Kind: SymbolLocal, Type: typ, Node: binary.Right, Mutable: false}
 			a.defineLocalInScope(scope, sym, binary.Right.Pos())
-			if valueExpr != nil {
-				a.recordValueBinding(sym, valueExpr)
-				a.recordBorrowedOwnerRefBinding(sym, valueExpr)
-				a.recordFunctionValueBinding(sym, valueExpr)
-				a.recordImmutableSymbolOptimizationFacts(sym, valueExpr)
-				a.recordRegionRefBinding(sym, valueExpr)
-				a.recordPatternStorageViewBinding(sym, valueExpr)
-			}
+			a.recordPatternBinding(sym, valueExpr)
 		}
 	}
 	a.bindConditionStructPatternLocals(scope, pattern, valueType, valueExpr)

@@ -2,8 +2,6 @@ package semantic
 
 import (
 	"elisacore/src/ast"
-	"maps"
-	"slices"
 )
 
 func (a *Analyzer) regionRefStateForExpr(expr ast.Expr) (regionRefState, bool) {
@@ -199,6 +197,13 @@ unwrapped:
 		if len(unionStates) == 0 {
 			return regionRefState{}, false
 		}
+		if len(fieldStates) == 0 {
+			// Elements without names are not told apart: an element's own parts are not the
+			// tuple's, so the tuple holds all of them in each element.
+			merged, ok := mergeRegionRefStates(unionStates...)
+			merged.Fields = nil
+			return merged, ok
+		}
 		return mergeRegionRefStatesWithExplicitFields(unionStates, fieldStates)
 	case *ast.RecordUpdateExpr:
 		actual := a.exprType(n)
@@ -307,11 +312,11 @@ unwrapped:
 		if projected, ok := projectRegionFieldState(state, n.Field); ok {
 			return projected, true
 		}
-		// The raw buffer pointer of a builtin view/container (`view.data`, `xs.items`)
-		// points into the storage the whole value's provenance describes.
-		if _, isRef := a.exprType(n).(*RefType); isRef && len(state.Fields) == 0 && hasRegionProvenance(state) {
-			switch StripAggregateStateType(stripRefForBounds(a.exprType(n.Object))).(type) {
-			case *SViewType, *ViewType, *CStrType, *DArrayType:
+		// A value whose provenance does not tell its parts apart (a call's tuple result, the raw
+		// buffer pointer of a builtin view or container) may hold any of its storage in each
+		// part that can hold some.
+		if len(state.Fields) == 0 && hasRegionProvenance(state) {
+			if fieldType := a.exprType(n); fieldType != nil && a.typeCanContainRegionRefs(fieldType, map[string]bool{}) {
 				return cloneRegionRefState(state), true
 			}
 		}
@@ -375,7 +380,7 @@ unwrapped:
 	case *ast.TryExpr:
 		return a.regionRefStateForRecoveredExpr(n.Value, n.Fallback)
 	case *ast.CatchExpr:
-		return regionRefState{}, false
+		return a.yieldedRegionStateOfArms(a.valueTails(n))
 	case *ast.UnwrapElseExpr:
 		return a.regionRefStateForRecoveredExpr(n.Value, n.Fallback)
 	case *ast.GetExpr:
@@ -384,15 +389,16 @@ unwrapped:
 		return a.regionRefStateForMatchArms(n)
 	case *ast.ExprBlock:
 		// A value block yields its tail value (a `match` written as a binding's value is one).
-		// The tail is resolved in the enclosing scope, so a block with its own statements
-		// (which could shadow what the tail reads) is not traced.
+		// A block with statements of its own yields what its tail held in the block's scope.
 		if len(n.Stmts) != 0 {
-			return regionRefState{}, false
+			if _, recorded := a.yieldedValueFacts[n.Value]; !recorded {
+				return regionRefState{}, false
+			}
 		}
-		return a.regionRefStateForExpr(n.Value)
+		return a.yieldedRegionState(n.Value)
 	case *ast.TernaryExpr:
-		left, leftOK := a.regionRefStateForExpr(n.Value)
-		right, rightOK := a.regionRefStateForExpr(n.Alt)
+		left, leftOK := a.yieldedRegionState(n.Value)
+		right, rightOK := a.yieldedRegionState(n.Alt)
 		if !leftOK && !rightOK {
 			return regionRefState{}, false
 		}
@@ -404,146 +410,7 @@ unwrapped:
 		}
 		return cloneRegionRefState(right), true
 	case *ast.CallExpr:
-		// docs/128 §8: a bare constructor of a declared program-lived store builds its node
-		// there; the handle depends on no local region.
-		if fieldExpr, isField := n.Func.(*ast.FieldExpr); isField {
-			if enumType, _, ok := a.enumConstructorInfoFromFieldExpr(fieldExpr); ok && enumType != nil && enumType.DeclaredStoreRegion() != "" {
-				return regionRefState{}, true
-			}
-		}
-		if region := a.declaredCallReturnRegions[n]; region != "" {
-			if owner, state := a.lookupRegionState(region); owner != nil && !state.Destroyed {
-				return regionRefStateFromDependency(owner, state.Generation), true
-			}
-		}
-		// `old(expr)` in an `ensure` clause is a pseudo-call (the entry-time value of expr), not a real
-		// callee — its provenance is that of the captured expression. Resolve it directly so we never
-		// analyze the `old` identifier as a function (which has no binding → "undefined identifier old").
-		if a.inEnsureContext && ast.IsOldCall(n) && len(n.Args) == 1 {
-			return a.regionRefStateForExpr(n.Args[0])
-		}
-		// A borrowed protocol stores its receiver's address even when the
-		// concrete record itself has no reference fields.
-		if _, dynamic := ast.DynamicProtocol(callIdentName(n)); dynamic && len(n.Args) == 1 {
-			if _, moved := n.Args[0].(*ast.MoveExpr); !moved || dynamicRegionReceiver(n.Args[0]) {
-				return a.regionRefStateForExpr(n.Args[0])
-			}
-		}
-		if state, ok := a.regionRefStateForProofCarryingViewCall(n); ok {
-			return state, true
-		}
-		if freezeStoreArg, ok := a.freezeStoreArg(n); ok {
-			return a.regionRefStateForExpr(freezeStoreArg)
-		}
-		if _, ok := a.packedStoreConstructorCall(n); ok {
-			return regionRefState{}, false
-		}
-		if enumType, variant, ok := a.enumConstructorCall(n); ok && enumType != nil && variant != nil {
-			states := make([]regionRefState, 0, len(n.Args))
-			fieldStates := map[string]regionRefState{}
-			if enumType.Packed {
-				orderedArgs, commonArgs, ok := a.resolvePackedEnumConstructorArgs(n, enumType, variant)
-				if !ok {
-					return regionRefState{}, false
-				}
-				for i := 0; i < len(orderedArgs) && i < len(variant.Payload); i++ {
-					state, ok := a.regionRefStateForExpr(orderedArgs[i])
-					if !ok || !hasRegionProvenance(state) {
-						continue
-					}
-					states = append(states, state)
-					fieldStates[moveBindVariantFieldKey(variant, i)] = state
-				}
-				for _, name := range slices.Sorted(maps.Keys(commonArgs)) { // map: sort so the merged provenance is stable
-					arg := commonArgs[name]
-					state, ok := a.regionRefStateForExpr(arg)
-					if !ok || !hasRegionProvenance(state) {
-						continue
-					}
-					states = append(states, state)
-					fieldStates[name] = state
-				}
-			} else {
-				orderedArgs, ok := a.resolveEnumConstructorArgs(n, enumType, variant)
-				if !ok {
-					return regionRefState{}, false
-				}
-				for _, arg := range orderedArgs {
-					if state, ok := a.regionRefStateForExpr(arg); ok && hasRegionProvenance(state) {
-						states = append(states, state)
-					}
-				}
-				for i := 0; i < len(orderedArgs) && i < len(variant.Payload); i++ {
-					if state, ok := a.regionRefStateForExpr(orderedArgs[i]); ok && hasRegionProvenance(state) {
-						fieldStates[moveBindVariantFieldKey(variant, i)] = state
-					}
-				}
-			}
-			return mergeRegionRefStatesWithExplicitFields(states, fieldStates)
-		}
-		if a.isCompilerBuiltinHelperCall(n, "transition") && len(n.Args) == 1 {
-			return a.regionRefStateForExpr(n.Args[0])
-		}
-		if state, ok := a.regionRefStateForThreadHandleCall(n); ok {
-			return state, true
-		}
-		fnType, _ := a.exprType(n.Func).(*FuncType)
-		if fnType == nil && len(n.Args) == 1 && a.isTypeConstructorCall(n) {
-			return a.regionRefStateForExpr(n.Args[0])
-		}
-		if fnType == nil {
-			if analyzed := a.analyzeExpr(n.Func); analyzed != nil {
-				fnType, _ = analyzed.(*FuncType)
-			}
-		}
-		fnType = a.privateFuncType(nil, fnType)
-		if fnType != nil {
-			if !fnType.ReturnProvenanceKnown {
-				if a.suppressLazyFuncSummaryInference {
-					return regionRefState{}, false
-				}
-				a.inferFuncReturnProvenanceForExpr(n.Func, fnType)
-			}
-			if fnType.ReturnProvenanceKnown {
-				if state, ok := a.instantiateReturnProvenance(fnType.ReturnProvenance, n.Args); ok && hasRegionProvenance(state) {
-					return state, true
-				}
-				// A generic callee's summary is computed over its template (`id[T](x: T) -> T`
-				// carries nothing for a type parameter); fall through to the syntactic origins.
-				if state, ok := a.regionRefStateForCallOrigins(n); ok {
-					return state, true
-				}
-				return a.instantiateReturnProvenance(fnType.ReturnProvenance, n.Args)
-			}
-		}
-		if state, ok := a.regionRefStateForCallOrigins(n); ok {
-			return state, true
-		}
-		if state, ok := a.regionRefStateForThreadHandleCall(n); ok {
-			return state, true
-		}
-		// A call may have a concrete region directly on its result type even when
-		// it has no inferred return-provenance summary (notably built-in view
-		// constructors such as darray.as_sview). Preserve that dependency when
-		// the result is assigned into an existing, region-less binding.
-		if state, ok := a.containerRegionDependency(a.exprType(n)); ok {
-			return state, true
-		}
-		// `buf.as_sview()` / `buf.as_cstr()` borrow the receiver's buffer. A region-less
-		// receiver (a parameter) stamps no region on the result type; carry the receiver's
-		// own provenance instead.
-		if builtin, ok := a.exprType(n.Func).(*FuncType); ok && builtin != nil && (builtin.Name == "darray.sview" || builtin.Name == "darray.cstr") {
-			if field, ok := n.Func.(*ast.FieldExpr); ok && field != nil {
-				if state, ok := a.regionRefStateForExpr(field.Object); ok && hasRegionProvenance(state) {
-					return state, true
-				}
-				if state, ok := a.containerRegionDependency(a.exprType(field.Object)); ok {
-					return state, true
-				}
-				return a.paramRootRegionDependency(field.Object)
-			}
-		}
-		return regionRefState{}, false
+		return a.regionRefStateForCall(n)
 	default:
 		return regionRefState{}, false
 	}

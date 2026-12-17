@@ -5,8 +5,8 @@ import (
 	"elisacore/src/astprunedscan"
 )
 
-func ContainerGrowthHasArgument(body []ast.Stmt, name string, growthMethods map[string]bool, acceptArg func(ast.Expr) bool) bool {
-	names := NarrowedNames(body, name)
+func ContainerGrowthHasArgument(body []ast.Stmt, param *ast.ParamDecl, growthMethods map[string]bool, acceptArg func(ast.Expr) bool) bool {
+	names := NarrowedNames(body, param)
 	found := false
 	astprunedscan.WalkPruned(body, func(node any) bool {
 		if found {

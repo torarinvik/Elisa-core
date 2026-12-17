@@ -372,7 +372,7 @@ func (a *Analyzer) iterBinderRegionRefState(source ast.Expr, sourceType Type, it
 	}
 	state, ok := regionRefState{}, false
 	if srcState, srcOK := a.regionRefStateForExpr(source); srcOK && hasRegionProvenance(srcState) {
-		state, ok = summarizeRegionIndexStates(srcState)
+		state, ok = regionElementState(srcState)
 	}
 	if a.typeMayOwnArenaStorage(itemType, map[string]bool{}) {
 		if owner, ownerOK := a.containerRegionDependency(sourceType); ownerOK {

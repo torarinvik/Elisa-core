@@ -276,8 +276,8 @@ func (a *Analyzer) borrowedOwnerRefStateForExpr(expr ast.Expr) (borrowedOwnerRef
 		return borrowedOwnerRefState{}, false
 	case *ast.TryExpr:
 		return a.borrowedOwnerRefStateForRecoveredExpr(n.Value, n.Fallback)
-	case *ast.CatchExpr:
-		return borrowedOwnerRefState{}, false
+	case *ast.CatchExpr, *ast.MatchExpr, *ast.ExprBlock:
+		return a.borrowedOwnerRefStateOfArms(a.valueTails(n))
 	case *ast.UnwrapElseExpr:
 		return a.borrowedOwnerRefStateForRecoveredExpr(n.Value, n.Fallback)
 	case *ast.GetExpr:
@@ -285,12 +285,7 @@ func (a *Analyzer) borrowedOwnerRefStateForExpr(expr ast.Expr) (borrowedOwnerRef
 	case *ast.OptionalBindExpr:
 		return a.borrowedOwnerRefStateForExpr(n.Value)
 	case *ast.TernaryExpr:
-		left, leftOK := a.borrowedOwnerRefStateForExpr(n.Value)
-		right, rightOK := a.borrowedOwnerRefStateForExpr(n.Alt)
-		if !leftOK || !rightOK {
-			return borrowedOwnerRefState{}, false
-		}
-		return mergeBorrowedOwnerRefState(left, right)
+		return a.borrowedOwnerRefStateOfArms([]ast.Expr{n.Value, n.Alt})
 	default:
 		return borrowedOwnerRefState{}, false
 	}

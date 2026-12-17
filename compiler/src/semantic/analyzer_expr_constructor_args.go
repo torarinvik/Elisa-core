@@ -420,6 +420,11 @@ func (a *Analyzer) collectTypeBindings(pattern, actual Type, bindings map[string
 			a.collectTypeBindings(p.Key, act.Key, bindings, shapeBindings, regionBindings, permissionBindings, regionParams)
 			a.collectTypeBindings(p.Value, act.Value, bindings, shapeBindings, regionBindings, permissionBindings, regionParams)
 		}
+	case *SetType:
+		if act, ok := actual.(*SetType); ok {
+			a.collectRegionBinding(p.Region, act.Region, regionBindings, regionParams)
+			a.collectTypeBindings(p.Elem, act.Elem, bindings, shapeBindings, regionBindings, permissionBindings, regionParams)
+		}
 	case *SViewType:
 		if act, ok := actual.(*SViewType); ok {
 			a.collectRegionBinding(p.Region, act.Region, regionBindings, regionParams)

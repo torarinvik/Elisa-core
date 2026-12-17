@@ -29,9 +29,9 @@ func TestCombinedContainerRegionScanPreservesScopeRules(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			roots := map[string]bool{"perm": true}
-			got := regionframesyntax.ParamContainerNeedsRegion(tc.body, "out", roots, containerGrowthMethods, storeRegionRootName)
-			old := paramContainerIsGrownNeedingRegion(tc.body, "out", roots) || paramContainerReassignedFromLiteral(tc.body, "out")
+			roots, out := map[string]bool{"perm": true}, &ast.ParamDecl{Name: "out"}
+			got := regionframesyntax.ParamContainerNeedsRegion(tc.body, out, roots, containerGrowthMethods, storeRegionRootName)
+			old := paramContainerIsGrownNeedingRegion(tc.body, out, roots) || paramContainerReassignedFromLiteral(tc.body, "out")
 			if got != tc.want || got != old {
 				t.Fatalf("combined scan = %v, previous scans = %v, want %v", got, old, tc.want)
 			}

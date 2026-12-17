@@ -111,7 +111,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			}
 			a.recordAssignmentRefinement(target, targetType, fields[i].Type)
 			a.recordRegionRefAssignment(target, fieldExpr)
-			a.recordStorageViewAssignment(target, fieldExpr)
+			a.recordStorageViewAssignment(target, targetType, fieldExpr)
 			a.recordSpecializedValueTypeTarget(target, fields[i].Type)
 			a.recordNamedStateAssignmentTarget(target, fieldExpr, fields[i].Type)
 			a.reportOverwrittenOwner(target)

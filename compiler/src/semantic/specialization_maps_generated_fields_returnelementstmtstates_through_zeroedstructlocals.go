@@ -269,6 +269,9 @@ func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	case "warnOnceSeen":
 		dst.warnOnceSeen = maps.Clone(src.warnOnceSeen)
 		return true
+	case "yieldedValueFacts":
+		dst.yieldedValueFacts = maps.Clone(src.yieldedValueFacts)
+		return true
 	case "zeroedStructLocals":
 		dst.zeroedStructLocals = maps.Clone(src.zeroedStructLocals)
 		return true

@@ -12,13 +12,13 @@ import (
 // resolveRegionArenaArgs as a bare identifier. Here the darray is grown by a UFCS/by-ref
 // helper call (`body.emit()` lowers to `emit(&body)`), so the argument is an *ast.AddrOfExpr
 // wrapping the identifier. resolveRegionArenaArgs matched only a bare *ast.Ident, so it
-// missed the darrayStackTag and threaded the caller's BASE arena into the helper — while the
+// missed the binding's stack tag and threaded the caller's BASE arena into the helper — while the
 // darray itself is routed to its own parallel stack (#1). The helper allocated `body`'s first
 // backing in the base arena; the later `extend` reallocated it in the parallel arena; the
 // straddling realloc tripped `assert a.end != null`.
 //
 // Fix: resolveRegionArenaArgs peels ParenExpr/AddrOfExpr (stackTagArgIdentName) before the
-// darrayStackTag lookup, so a stack-tagged darray passed by reference to a grower threads its
+// binding stack-tag lookup, so a stack-tagged darray passed by reference to a grower threads its
 // OWN stack arena — matching darrayGrowthOwner (whose receiver is already a bare Ident).
 //
 // Shape (reduced from the live Elisa-LSP publishDiagnostics crash, `extend` variant):

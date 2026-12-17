@@ -208,6 +208,9 @@ func (a *Analyzer) returnBorrowAddressFlow(arg ast.Expr, aliases map[string]retu
 		return returnBorrowFlow{Local: true}
 	case SymbolLocal:
 		switch t := sym.Type.(type) {
+		case nil:
+			// A pattern's binder has no type here: it may be a value of this frame or a reference.
+			return mergeReturnBorrowFlow(returnBorrowFlow{Local: true}, a.returnBorrowFlowForExpr(ident, aliases, active, localBindings))
 		case *RefType, *ViewType, *SViewType:
 			return a.returnBorrowFlowForExpr(ident, aliases, active, localBindings)
 		case *DArrayType:
