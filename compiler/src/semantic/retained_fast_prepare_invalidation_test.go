@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"elisacore/src/ast"
+	"elisacore/src/unparse"
 )
 
 func enableRetainedFastPrepareForTest(t *testing.T) {
@@ -188,5 +189,49 @@ func TestRetainedFastPrepareDropsHistoricalDigestASTs(t *testing.T) {
 		if len(fn.Body) != 0 {
 			t.Fatal("snapshot retained a digest declaration body")
 		}
+	}
+}
+
+func TestRetainedFastPrepareReinstallsEffectHelpersAfterBodyEdit(t *testing.T) {
+	enableRetainedFastPrepareForTest(t)
+	const base = `module Example:
+    private:
+        effect Op:
+            def apply(x: i32) -> i32
+
+        handler static Identity() for Op:
+            def apply(x: i32) -> i32:
+                x
+
+        def helper(x: i32) -> i32 can[Op]:
+            Op.apply(x)
+
+    public:
+        def compute(x: i32) -> i32:
+            can Op with Identity():
+                return helper(x) + 2
+
+def main() -> i32:
+    Example::compute(0)
+`
+	initial, state := AnalyzeRetained(retainedParse(t, base), retainedParse(t, base), []byte(base), AnalyzeOptions{})
+	if len(initial.Errors()) != 0 {
+		t.Fatal(initial.Errors())
+	}
+	state = reloadRetainedFastPrepareForTest(t, state)
+	edit := strings.Replace(base, "+ 2", "+ 3", 1)
+	warm, err := state.Update(retainedParse(t, edit), retainedParse(t, edit), []byte(edit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warm.Errors()) != 0 {
+		t.Fatal(warm.Errors())
+	}
+	cold := AnalyzeWithOptions(retainedParse(t, edit), AnalyzeOptions{})
+	if got, want := retainedDiagnostics(warm), retainedDiagnostics(cold); got != want {
+		t.Fatalf("diagnostics differ after replay: got %s, want %s", got, want)
+	}
+	if got, want := unparse.FormatFile(warm.File), unparse.FormatFile(cold.File); got != want {
+		t.Fatalf("specialized program differs after replay:\n%s\nwant:\n%s", got, want)
 	}
 }

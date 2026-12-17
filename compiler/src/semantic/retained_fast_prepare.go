@@ -111,6 +111,23 @@ func (r *RetainedAnalysis) fastPrepareBody(a *Analyzer, live, edit *ast.FuncDecl
 	if ft == nil {
 		return nil, "no function type"
 	}
+	// Handler installation rewrites helper calls and materializes private
+	// specializations during declaration preparation. A cloned source body
+	// cannot reuse those bindings. Check both sides for removed handlers.
+	if len(a.effectHandlers) != 0 {
+		for _, fn := range []*ast.FuncDecl{live, edit} {
+			installed := false
+			walkPruned(fn.Body, func(node any) bool {
+				if block, ok := node.(*ast.CanStmt); ok && block.HandlerName != "" {
+					installed = true
+				}
+				return !installed
+			})
+			if installed {
+				return nil, "requires effect handler specialization"
+			}
+		}
+	}
 	body, ok := ast.CloneBlock(edit.Body)
 	if !ok {
 		snap, err := ast.NewSyntaxSnapshot(&ast.File{Decls: []ast.Decl{edit}}, 1<<30)
