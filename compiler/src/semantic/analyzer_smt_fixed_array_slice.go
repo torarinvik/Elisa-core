@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"slices"
+
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 )
@@ -99,11 +101,17 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 		return
 	}
 	comp, ok := decl.Value.(*ast.ListComprehensionExpr)
-	if !ok || comp.More || comp.RangeEnd != nil || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
+	if !ok || comp.More || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
 		return
 	}
 	// Exclude control transfers from per-item bindings or value blocks.
 	if len(comp.Bindings) != 0 || !ghostInitIsErasureSafe(comp.Value) {
+		return
+	}
+	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
+	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
+	if comp.RangeEnd != nil {
+		a.recordRangeComprehensionLength(decl, comp, count)
 		return
 	}
 	source, ok := comp.Source.(*ast.Ident)
@@ -117,8 +125,6 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 	if !found || input.Kind != SymbolParam || input.Node != a.currentFuncDecl || symbolRootMutable(input) {
 		return
 	}
-	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
-	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
 	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: "len"}
 	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length}
 	if comp.Filter == nil {
@@ -138,4 +144,35 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: &ast.IntLit{Position: decl.Pos(), Value: "0"}}
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(flag, false), Right: full})
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: flag, Right: empty})
+}
+
+// A zero-based half-open range appends once per index. Its upper bound
+// is evaluated before binding the result and must still mean the same
+// thing here. A signed negative bound produces an empty array.
+func (a *Analyzer) recordRangeComprehensionLength(decl *ast.VarDeclStmt, comp *ast.ListComprehensionExpr, count ast.Expr) {
+	if comp.RangeOp != lexer.TOKEN_RANGE_LT || comp.RangeStep != nil || comp.Filter != nil || comp.Parallel {
+		return
+	}
+	zero, literal := stripOptimizationParens(comp.Source).(*ast.IntLit)
+	if !literal || zero.Value != "0" {
+		return
+	}
+	end := comp.RangeEnd
+	if slices.Contains(exprIdentNames(end), decl.Name) || !a.forRangeBoundStable(end, 0) || !ghostInitIsErasureSafe(end) {
+		return
+	}
+	endType := a.exprType(end)
+	signed, bits, ok := smtIntWidthSign(endType)
+	if !ok || bits > 64 || !SameType(endType, CommonNumericType(a.exprType(comp.Source), endType)) {
+		return
+	}
+	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: end}
+	if !signed {
+		a.recordSMTAssertFact(full)
+		return
+	}
+	negative := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_LT, Left: end, Right: zero}
+	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: zero}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: negative, Right: full})
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(negative, false), Right: empty})
 }

@@ -201,3 +201,31 @@ def check(source: view[bool], enabled: bool) -> usize can[Memory.Allocate, Abort
 		})
 	}
 }
+
+func TestSMTRangeComprehensionLength(t *testing.T) {
+	for _, tc := range []struct {
+		name, extent, size string
+		failures           int
+	}{
+		{"header", "0..<(source.len + 1)", "source.len + 1", 0},
+		{"signed", "0..<n", "n.usize()", 0},
+		{"negative", "0..<negative", "0", 0},
+		{"offset", "1..<n", "n.usize()", 1},
+		{"filtered", "0..<n if i > 0", "n.usize()", 1},
+		{"unrelated", "0..<n", "source.len", 1},
+		{"negative_not_wrapped", "0..<negative", "negative.usize()", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fixedArraySliceRequires + `
+def apply(source: view[i64], n: i64, negative: i64) -> usize can[Memory.Allocate, Abort.Panic]:
+    requires n > 0 and negative < 0
+    data: mutable darray[i64] = [0 for i in ` + tc.extent + `]
+    exact(data[0:data.count], ` + tc.size + `)
+`
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
+	}
+}
