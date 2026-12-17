@@ -248,8 +248,17 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 		// The partition cache keys on these digests when code generation starts.
 		defer prewarmNativeCacheIdentities()()
 	}
-	_, result, ok := analyzeLoadedProgramWithOptions(program, stderr, semanticOptionsForCLI(options))
+	analysisOptions := semanticOptionsForCLI(options)
+	// Audit the original program before emitting any archive artifacts. Analysis
+	// lowers static handlers in place, so a second pass sees generated calls.
+	if options.emit == emitCArchive {
+		analysisOptions.EnforceUnsafePermissions = true
+	}
+	_, result, ok := analyzeLoadedProgramWithOptions(program, stderr, analysisOptions)
 	if !ok {
+		if options.emit == emitCArchive {
+			fmt.Fprintln(stderr, "error: archive analysis or unsafe permission audit failed")
+		}
 		return 1
 	}
 	defer func() {

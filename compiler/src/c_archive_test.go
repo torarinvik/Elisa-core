@@ -168,3 +168,48 @@ def main() -> i64:
 		}
 	}
 }
+
+func TestEmitCArchiveStaticHandlerCapture(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"clang", "ar"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s unavailable", tool)
+		}
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.elisa")
+	archive := filepath.Join(dir, "source.a")
+	writeFixtureFile(t, source, `
+effect Source:
+    def read() -> i64
+
+handler static Fixed(value: i64) for Source:
+    def read() -> i64:
+        value
+
+def read_source() -> i64 can[Source]:
+    Source.read()
+
+def resolve(value: i64) -> i64:
+    can Source with Fixed(value):
+        return read_source()
+
+export fn elisa_resolve(value: i64) -> i64 = resolve
+`)
+	var stdout, stderr bytes.Buffer
+	if runCLI([]string{"-emit", "c-archive", "-O2", "-o", archive, source}, &stdout, &stderr) != 0 {
+		t.Fatalf("archive of captured handler: %s", stderr.String())
+	}
+	client := filepath.Join(dir, "client.c")
+	writeFixtureFile(t, client, `#include <stdint.h>
+extern int64_t elisa_resolve(int64_t value);
+int main(void) { return elisa_resolve(42) == 42 && elisa_resolve(-1) == -1 ? 0 : 1; }
+`)
+	exe := filepath.Join(dir, "client")
+	if output, err := exec.Command("clang", client, archive, "-o", exe).CombinedOutput(); err != nil {
+		t.Fatalf("link: %v: %s", err, output)
+	}
+	if output, err := exec.Command(exe).CombinedOutput(); err != nil {
+		t.Fatalf("handler capture: %v: %s", err, output)
+	}
+}
