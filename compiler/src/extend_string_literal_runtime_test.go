@@ -64,3 +64,22 @@ def main() -> i32 can[Memory.Allocate, Abort.Panic]:
     0 if text.as_sview() == "s71:é\0z" and bytes.as_sview() == "Xs71:" else 1
 `)
 }
+
+func TestFallibleStringGrowthRuns(t *testing.T) {
+	expectRunsAtO0AndO2(t, `error Limit:
+    Full
+
+def append_text(data: mutable dstr, suffix: sview, space: usize) -> dstr error[Limit] can[Memory.Allocate, Abort.Panic]:
+    raise Limit.Full if suffix.len.usize() > space
+    data <- data.extend(suffix)
+    data
+
+def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    message: mutable dstr = ""
+    catch append_text(message, "s71:", 4):
+        result:
+            0 if result.as_sview() == "s71:" else 1
+        error _:
+            2
+`)
+}

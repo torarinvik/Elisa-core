@@ -23,3 +23,31 @@ func TestFactoryTypeClassificationPreservesRegionRules(t *testing.T) {
 		t.Fatal("region annotation classification changed")
 	}
 }
+
+func TestRegionlessFallibleContainer(t *testing.T) {
+	text := &ast.NamedType{Name: "dstr"}
+	errors := &ast.NamedType{Name: "Limit"}
+	result := &ast.ErrorUnionTypeExpr{Value: text, Errors: errors}
+	fn := &ast.FuncDecl{ReturnType: result}
+	if _, ok := RegionlessReturnContainer(fn, "darray"); ok {
+		t.Fatal("a string result cannot thread an array")
+	}
+	fn.ReturnRegion = "caller"
+	if _, ok := RegionlessReturnContainer(fn, "dstr"); ok {
+		t.Fatal("an explicit return region cannot be inferred")
+	}
+	fn.ReturnRegion = ""
+	slot, ok := RegionlessReturnContainer(fn, "dstr")
+	if !ok || slot != &text.Region {
+		t.Fatal("expected the success payload's region slot")
+	}
+	*slot = "caller"
+	if _, ok := RegionlessReturnContainer(fn, "dstr"); ok || errors.Region != "" {
+		t.Fatal("inference must preserve the assigned region and leave the error type alone")
+	}
+	array := &ast.BuiltinTypeExpr{Name: "darray"}
+	result.Value = array
+	if slot, ok := RegionlessReturnContainer(fn, "darray"); !ok || slot != &array.Region {
+		t.Fatal("expected the array payload's region slot")
+	}
+}

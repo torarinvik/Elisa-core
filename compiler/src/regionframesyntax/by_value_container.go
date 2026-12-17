@@ -33,17 +33,17 @@ func RegionlessByValueContainer(p *ast.ParamDecl) (*string, string, bool) {
 // RegionlessReturnContainer returns the region slot of a region-less container return type of the
 // given kind (`-> darray[T]`), so a build-and-return function can return in its parameter's region.
 func RegionlessReturnContainer(fn *ast.FuncDecl, kind string) (*string, bool) {
-	if fn.ReturnRegion != "" {
-		return nil, false
+	switch result := containerSuccessType(fn).(type) {
+	case *ast.NamedType:
+		if result != nil && kind == "dstr" && result.Name == kind && result.Region == "" {
+			return &result.Region, true
+		}
+	case *ast.BuiltinTypeExpr:
+		if result != nil && result.Name == kind && result.Region == "" {
+			return &result.Region, true
+		}
 	}
-	if text, ok := fn.ReturnType.(*ast.NamedType); ok && text != nil && kind == "dstr" && text.Name == kind && text.Region == "" {
-		return &text.Region, true
-	}
-	builtin, ok := fn.ReturnType.(*ast.BuiltinTypeExpr)
-	if !ok || builtin == nil || builtin.Region != "" || builtin.Name != kind {
-		return nil, false
-	}
-	return &builtin.Region, true
+	return nil, false
 }
 
 // ReturnsOnlyParam reports whether the body has at least one return and every return yields the
@@ -127,4 +127,16 @@ func ThreadsReturnedContainer(callee *ast.FuncDecl, args []ast.Expr, name string
 		}
 	}
 	return false
+}
+
+// An error carries no container. Only the success payload can share the
+// parameter's region, and an explicit return region always takes priority.
+func containerSuccessType(fn *ast.FuncDecl) ast.TypeExpr {
+	if fn.ReturnRegion != "" {
+		return nil
+	}
+	if union, ok := fn.ReturnType.(*ast.ErrorUnionTypeExpr); ok && union != nil {
+		return union.Value
+	}
+	return fn.ReturnType
 }
