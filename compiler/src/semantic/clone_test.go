@@ -149,3 +149,15 @@ def dup(handle: Handle&) -> i64:
 		t.Fatalf("expected affine clone rejection, got:\n%s", all)
 	}
 }
+
+func TestAnalyzeCloneInferredViewOwnsDynamicArray(t *testing.T) {
+	analyzeTreeTestSource(t, "clone_view.elisa", `error Failure:
+    Failed
+
+def copy(source: u8[71] error[Failure]) -> darray[u8] error[Failure] can[Memory.Allocate, Abort.Panic]:
+    (try source)[:].clone()
+
+def duplicate(source: view[u32]) -> darray[u32] can[Memory.Allocate, Abort.Panic]:
+    clone(source)
+`)
+}

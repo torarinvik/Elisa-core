@@ -222,18 +222,18 @@ func (scan *Scan) containsAutoRegionAllocation(stmts []ast.Stmt, hasExprBlocks *
 		case *ast.StructLitExpr:
 			found = scan.structLiteralAllocatesContainerArg(node)
 		case *ast.CallExpr:
-			found = isCloneCallSyntax(node)
+			found = IsCloneCallSyntax(node)
 		}
 		return !found
 	})
 	return found
 }
 
-// isCloneCallSyntax reports a clone call in any spelling: `clone[T](x)`, `clone(x)` or
+// IsCloneCallSyntax reports a clone call in any spelling: `clone[T](x)`, `clone(x)` or
 // `x.clone()`. Clone allocates its copy region-lessly, so like a container literal it needs
 // the function body's synthesized auto region. Wrapping a body whose clone turns out to copy
 // only plain values is a lazy no-op region.
-func isCloneCallSyntax(call *ast.CallExpr) bool {
+func IsCloneCallSyntax(call *ast.CallExpr) bool {
 	if call == nil {
 		return false
 	}

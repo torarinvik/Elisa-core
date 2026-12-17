@@ -513,7 +513,7 @@ func cloneInferredTargetType(source Type) Type {
 		source = StripAggregateStateType(ref.Elem)
 	}
 	if view, ok := source.(*ViewType); ok && view != nil {
-		return &DArrayType{Elem: view.Elem}
+		return &DArrayType{Elem: view.Elem, Shape: &WildcardShape{}, SurfaceName: "darray"}
 	}
 	return source
 }

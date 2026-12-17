@@ -3,6 +3,7 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
+	"elisacore/src/parserregionscan"
 	"reflect"
 	"slices"
 )
@@ -166,6 +167,11 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 				}
 			}
 		case *ast.CallExpr:
+			// Cloning a borrowed input builds fresh storage even when neither
+			// the receiver nor any argument uses the function's local region.
+			if retCarriesRegionStorage && parserregionscan.IsCloneCallSyntax(e) {
+				return true
+			}
 			// An INLINE (non-packed) enum constructor whose payload carries region-allocated
 			// data — `return Box.Full(tag, items)`, items a region-fed local. The value enum
 			// embeds its payload, so the returned value holds the container's header while the

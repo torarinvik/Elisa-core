@@ -37,6 +37,9 @@ def explicit_field_pair[@r](seed: darray[i64] @r) -> (items: darray[i64] @r, cou
 def make_region_bag() -> RegionBag can[Memory.Allocate, Abort.Panic]:
     return RegionBag{items: [17]}
 
+def clone_return_view(source: view[u8]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    source.clone()
+
 def churn_return_region() -> i64 can[Memory.Allocate, Abort.Panic]:
     values: mutable darray[i64] = []
     for i in 0..<1024:
@@ -54,8 +57,13 @@ def composite_return_region_runtime_test() -> void:
             explicit = explicit_region_pair(seed)
             field = explicit_field_pair(seed)
             bag = make_region_bag()
+            original: mutable u8[2] = [37, 41]
+            copied = clone_return_view(original[:])
+            original[0] <- 0
             if churn_return_region() != 23:
                 panic("local arena churn failed")
+            if copied.count != 2 or copied[0] != 37 or copied[1] != 41:
+                panic("returned view clone lost its independent backing")
             if pair.items[0] != 7 or left.items[0] != 7 or right.items[0] != 9:
                 panic("tuple return backing did not survive")
             if explicit.items[0] != 11 or field.items[0] != 13:
