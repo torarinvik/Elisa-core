@@ -159,7 +159,7 @@ func (a *Analyzer) analyzeRecoveryClause(recovery *ast.RecoveryClause, expected 
 	switch recovery.Kind {
 	case ast.RecoveryValue:
 		a.checkBranchLiterals(recovery.Value, expected)
-		return a.analyzeExpr(recovery.Value)
+		return a.analyzeValueExpr(recovery.Value, expected)
 	case ast.RecoveryRaise:
 		a.analyzeExpr(&ast.RaiseExpr{Position: recovery.Position, Error: recovery.Value})
 		a.currentAffineValues = fallThrough

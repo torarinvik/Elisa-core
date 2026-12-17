@@ -117,3 +117,15 @@ func TestUncheckedIndexDiagnosticTeachesGet(t *testing.T) {
 		t.Fatalf("expected teaching hint with get/else/trusted alternatives, got:\n%s", all)
 	}
 }
+
+func TestGetFallbackUsesOptionalElementType(t *testing.T) {
+	analyzeTreeTestSource(t, "get_empty_fallback.elisa", `def size(values: darray[u8]?) -> usize can[Abort.Panic, Memory.Allocate]:
+    (get values else []).count
+`)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "get_wrong_fallback.elisa", `def size(values: darray[u8]?) -> usize:
+    (get values else 7).count
+`)
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, "get fallback expects darray[u8]") {
+		t.Fatalf("expected an incompatible fallback diagnostic, got %s", errors)
+	}
+}
