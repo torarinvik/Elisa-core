@@ -484,7 +484,7 @@ func (tr *smtTranslator) sameWidthSignRoundTripEnv(outer *ast.CastExpr, env map[
 	if !ok || inner == nil || !isPureNumericValueCast(inner) {
 		return "", false
 	}
-	sourceType := tr.castOperandType(inner)
+	sourceType := tr.castOperandType(inner, env)
 	sourceSigned, sourceBits, sourceOK := smtIntWidthSign(sourceType)
 	innerSigned, innerBits, innerOK := smtIntWidthSign(tr.a.exprType(inner))
 	if !innerOK {

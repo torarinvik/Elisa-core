@@ -221,3 +221,34 @@ def swapped(text: sview, other: sview) -> usize:
 		})
 	}
 }
+
+func TestSMTForwardViewCast(t *testing.T) {
+	const callee = `def bounded(initial: i64, pool: mutable view[i64]) -> i64:
+    requires initial.usize() <= pool.len
+    initial
+`
+	const caller = `def caller(used: i64, pool: mutable view[i64]) -> i64 can[Abort.Panic]:
+    assert(used.usize() <= pool.len)
+    bounded(used, pool)
+`
+	options := AnalyzeOptions{EnableSMT: true, EnforceStrictProofs: true}
+	for _, source := range []string{caller + callee, callee + caller} {
+		for _, reject := range []bool{false, true} {
+			src := source
+			if reject {
+				src = strings.Replace(src, "used.usize()", "used.u8().usize()", 1)
+			}
+			build, err := BeginAnalysisBuild(retainedParse(t, src), nil, []byte(src), options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, _, err := build.Advance(0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (preconditionFailures(result.Errors()) != 0) != reject || (!reject && len(result.Errors()) != 0) {
+				t.Fatalf("reject=%v: %v\n%s", reject, result.Errors(), src)
+			}
+		}
+	}
+}

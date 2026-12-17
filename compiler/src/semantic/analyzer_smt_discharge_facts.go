@@ -187,11 +187,22 @@ func (a *Analyzer) castOperandResolvedType(n *ast.CastExpr) Type {
 
 // Callee environments bind values, not the caller's same-spelled source types. Cloned callee
 // operands without recorded types must decline rather than borrowing a caller local's width.
-func (tr *smtTranslator) castOperandType(n *ast.CastExpr) Type {
+func (tr *smtTranslator) castOperandType(n *ast.CastExpr, env map[string]string) Type {
 	if n == nil {
 		return nil
 	}
 	if tr.calleeBodyDepth == 0 {
+		// In source-order analysis the callee's body may still be pending.
+		// A bound parameter uses its declared width, never a same-named caller local.
+		if id, ok := stripOptimizationParens(n.Operand).(*ast.Ident); ok && env[id.Name] != "" && tr.bindingCallee != nil {
+			if typ := tr.a.exprType(id); typ != nil {
+				return typ
+			}
+			if smtEnvHasQuantifierBinder(env) {
+				return nil
+			}
+			return tr.bindingFormalType(id.Name)
+		}
 		return tr.a.castOperandResolvedType(n)
 	}
 	operand := n.Operand

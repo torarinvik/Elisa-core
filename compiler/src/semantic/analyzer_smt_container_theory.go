@@ -111,26 +111,30 @@ func (tr *smtTranslator) bindContainerArg(env map[string]string, name string, ar
 // bindingFormalImmutableRef reports whether the formal being bound (of tr.bindingCallee) is an
 // immutable reference.
 func (tr *smtTranslator) bindingFormalImmutableRef(name string) bool {
+	ref, ok := tr.bindingFormalType(name).(*RefType)
+	return ok && !ref.Mutable && !ref.Linear
+}
+
+func (tr *smtTranslator) bindingFormalType(name string) Type {
 	decl := tr.bindingCallee
 	if decl == nil {
-		return false
+		return nil
 	}
 	sym, ok := tr.a.symbolForFuncDecl(decl)
 	if !ok || sym == nil {
-		return false
+		return nil
 	}
 	fn, ok := sym.Type.(*FuncType)
 	if !ok || fn == nil || len(fn.Params) != len(decl.Params) {
-		return false
+		return nil
 	}
 	for i, p := range decl.Params {
 		if p.Name != name {
 			continue
 		}
-		ref, isRef := fn.Params[i].(*RefType)
-		return isRef && !ref.Mutable && !ref.Linear
+		return fn.Params[i]
 	}
-	return false
+	return nil
 }
 
 // containerArgType is the darray type of an argument (seeing through an implicit borrow), or nil.
