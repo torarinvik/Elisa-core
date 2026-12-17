@@ -391,7 +391,7 @@ unwrapped:
 		// A value block yields its tail value (a `match` written as a binding's value is one).
 		// A block with statements of its own yields what its tail held in the block's scope.
 		if len(n.Stmts) != 0 {
-			if _, recorded := a.yieldedValueFacts[n.Value]; !recorded {
+			if _, recorded := a.lookupYieldedFacts(n.Value); !recorded {
 				return regionRefState{}, false
 			}
 		}

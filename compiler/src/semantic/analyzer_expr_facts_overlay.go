@@ -11,6 +11,7 @@ import (
 // serialized with analyzer-backed Result queries by the shared codegen mutex.
 // Values retain the exact old shallow-copy policy, including Extent aliases.
 type analyzerExprFactsOverlay struct {
+	yielded map[ast.Expr]yieldedFacts
 	base    map[ast.Expr]OptimizationFacts
 	symbols map[*Symbol]OptimizationFacts
 	deleted map[ast.Expr]bool
@@ -115,7 +116,7 @@ func cloneAnalyzerExprFactsOverlay(source *analyzerExprFactsOverlay) *analyzerEx
 	if source == nil {
 		return nil
 	}
-	return &analyzerExprFactsOverlay{base: source.base, symbols: source.symbols, deleted: maps.Clone(source.deleted)}
+	return &analyzerExprFactsOverlay{base: source.base, symbols: source.symbols, yielded: source.yielded, deleted: maps.Clone(source.deleted)}
 }
 
 func (a *Analyzer) rejectExprFactsOverlayOperation(operation string) error {

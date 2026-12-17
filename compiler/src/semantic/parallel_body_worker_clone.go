@@ -201,7 +201,7 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 			settable(cloned.FieldByIndex(schema.Index)).Set(reflect.ValueOf(cloneAnalyzerExprFactsOverlay(a.exprFactsOverlay)))
 			continue
 		}
-		if useExprFactsOverlay && (name == "exprFacts" || name == "symbolFacts") {
+		if useExprFactsOverlay && (name == "exprFacts" || name == "symbolFacts" || name == "yieldedValueFacts") {
 			if field.IsNil() {
 				settable(cloned.FieldByIndex(schema.Index)).Set(reflect.Zero(field.Type()))
 			} else {
@@ -383,7 +383,7 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 		worker.iterBinderElementOverlay = &analyzerIterBinderElementOverlay{base: a.iterBinderElementStates, sources: a.iterBindingSources}
 		worker.exprTypeOverlay = &analyzerExprTypeOverlay{base: a.exprTypes}
 		if useExprFactsOverlay {
-			worker.exprFactsOverlay = &analyzerExprFactsOverlay{base: a.exprFacts, symbols: a.symbolFacts}
+			worker.exprFactsOverlay = &analyzerExprFactsOverlay{base: a.exprFacts, symbols: a.symbolFacts, yielded: a.yieldedValueFacts}
 		}
 	}
 	return cloned

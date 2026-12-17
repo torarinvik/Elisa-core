@@ -1,6 +1,10 @@
 package semantic
 
-import "elisacore/src/ast"
+import (
+	"reflect"
+
+	"elisacore/src/ast"
+)
 
 // yieldedFacts is what a value made in a scope of its own holds: an arm of a conditional, match or
 // catch value, or the tail of a value block. The names such a value reads, a pattern's binders or
@@ -37,10 +41,30 @@ func (a *Analyzer) recordYieldedFacts(value ast.Expr, scope *Scope) {
 	a.yieldedValueFacts[value] = facts
 }
 
+// A specialization sees a frozen base. Copy only rows it reads, preserving
+// the isolation of nested maps and capping view slices on the first lookup.
+// Locally recorded facts, including empty facts, always take precedence.
+func (a *Analyzer) lookupYieldedFacts(value ast.Expr) (yieldedFacts, bool) {
+	facts, ok := a.yieldedValueFacts[value]
+	if ok || a.exprFactsOverlay == nil {
+		return facts, ok
+	}
+	facts, ok = a.exprFactsOverlay.yielded[value]
+	if !ok {
+		return yieldedFacts{}, false
+	}
+	private := deepCloneValue(reflect.ValueOf(facts)).Interface().(yieldedFacts)
+	if a.yieldedValueFacts == nil {
+		a.yieldedValueFacts = make(map[ast.Expr]yieldedFacts)
+	}
+	a.yieldedValueFacts[value] = private
+	return private, true
+}
+
 // yieldedRegionState is the region provenance of a value an arm or block yields: as recorded
 // where it was analyzed, or else as read in the current scope.
 func (a *Analyzer) yieldedRegionState(value ast.Expr) (regionRefState, bool) {
-	if facts, ok := a.yieldedValueFacts[value]; ok {
+	if facts, ok := a.lookupYieldedFacts(value); ok {
 		if !facts.hasRegion {
 			return regionRefState{}, false
 		}
@@ -51,7 +75,7 @@ func (a *Analyzer) yieldedRegionState(value ast.Expr) (regionRefState, bool) {
 
 // yieldedViewDependency is the storage a value an arm or block yields may view.
 func (a *Analyzer) yieldedViewDependency(value ast.Expr) (storageViewDependencyState, bool) {
-	if facts, ok := a.yieldedValueFacts[value]; ok {
+	if facts, ok := a.lookupYieldedFacts(value); ok {
 		return facts.view, facts.hasView
 	}
 	return a.storageViewDependencyForExpr(value)
@@ -59,7 +83,7 @@ func (a *Analyzer) yieldedViewDependency(value ast.Expr) (storageViewDependencyS
 
 // yieldedOwnerState is what a value an arm or block yields borrows from an owner.
 func (a *Analyzer) yieldedOwnerState(value ast.Expr) (borrowedOwnerRefState, bool) {
-	if facts, ok := a.yieldedValueFacts[value]; ok {
+	if facts, ok := a.lookupYieldedFacts(value); ok {
 		if !facts.hasOwner {
 			return borrowedOwnerRefState{}, false
 		}

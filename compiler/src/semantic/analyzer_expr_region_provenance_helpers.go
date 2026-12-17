@@ -483,7 +483,7 @@ func (a *Analyzer) regionRefStateForMatchArms(match *ast.MatchExpr) (regionRefSt
 		// An arm analyzed in its own scope recorded what its tail holds there. Read in the
 		// enclosing scope, an arm that binds names (a pattern binder or a local) could
 		// shadow what the tail reads, so such an arm is not traced.
-		if _, recorded := a.yieldedValueFacts[tail]; !recorded && (len(arm.Body) != 1 || matchPatternHasNamedBindings(arm.Pattern)) {
+		if _, recorded := a.lookupYieldedFacts(tail); !recorded && (len(arm.Body) != 1 || matchPatternHasNamedBindings(arm.Pattern)) {
 			continue
 		}
 		if tail != nil && !a.exprDefinitelyNever(tail) {
