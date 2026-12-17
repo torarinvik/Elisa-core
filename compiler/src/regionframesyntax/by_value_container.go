@@ -99,12 +99,15 @@ func yieldsParam(value ast.Expr, name string) bool {
 	return false
 }
 
-// ThreadsReturnedContainer reports whether a call to CALLEE with ARGS passes the parameter NAME,
-// bare, to a by-value container parameter that shares its region with the callee's container
-// return: `[@r](xs: mutable darray[T] @r) -> darray[T] @r`, written or inferred. The call's result
-// then lives in the region of the container passed there. Region inference only uses this to
-// decide which region a function returns in; the call site still checks the region binding.
-func ThreadsReturnedContainer(callee *ast.FuncDecl, args []ast.Expr, name string) bool {
+// ThreadsReturnedContainer follows nested calls only through parameters that
+// share the result's container kind and region. A different argument may
+// mention the same name without supplying the returned storage.
+func ThreadsReturnedContainer(value ast.Expr, name string, functions map[string]*ast.FuncDecl) bool {
+	calleeName, _, ok := ast.PrepassCallShape(value)
+	if !ok {
+		return false
+	}
+	callee := functions[calleeName]
 	if callee == nil || callee.ReturnRegion != "" {
 		return false
 	}
@@ -112,9 +115,9 @@ func ThreadsReturnedContainer(callee *ast.FuncDecl, args []ast.Expr, name string
 	if !ok || returned == nil || returned.Region == "" {
 		return false
 	}
+	_, args, _ := ast.PrepassCallArgsByParam(value, callee.Params)
 	for position, argument := range args {
-		id, ok := UnwrapRegionValue(argument).(*ast.Ident)
-		if !ok || id == nil || id.Name != name || position >= len(callee.Params) {
+		if argument == nil || position >= len(callee.Params) {
 			continue
 		}
 		parameter := callee.Params[position].Type
@@ -122,7 +125,14 @@ func ThreadsReturnedContainer(callee *ast.FuncDecl, args []ast.Expr, name string
 			parameter = mutable.Elem
 		}
 		container, ok := parameter.(*ast.BuiltinTypeExpr)
-		if ok && container != nil && container.Name == returned.Name && container.Region == returned.Region {
+		if !ok || container == nil || container.Name != returned.Name || container.Region != returned.Region {
+			continue
+		}
+		source := UnwrapRegionValue(argument)
+		if id, ok := source.(*ast.Ident); ok && id != nil && id.Name == name {
+			return true
+		}
+		if ThreadsReturnedContainer(source, name, functions) {
 			return true
 		}
 	}

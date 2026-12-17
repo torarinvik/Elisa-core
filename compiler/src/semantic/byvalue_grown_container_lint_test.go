@@ -59,3 +59,22 @@ func TestByValueReadOnlyContainerParamNoWarn(t *testing.T) {
 		t.Fatalf("read-only by-value container should not warn, got:\n%s", warnings)
 	}
 }
+
+func TestByValueGrownContainerCallChain(t *testing.T) {
+	const source = `def add(buffer: mutable darray[u8], byte: u8) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    buffer.push(byte)
+    buffer
+
+def encode(out: mutable darray[u8]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    `
+	for _, expression := range []string{
+		"out.add(1).add(2).add(3).add(4)",
+		"add(add(out, 1), 2)",
+		"add(byte: 2, buffer: out.add(1)).add(3)",
+	} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "chain.elisa", source+expression+"\n")
+		if errs := result.Errors(); len(errs) != 0 {
+			t.Errorf("%s: %v", expression, errs)
+		}
+	}
+}

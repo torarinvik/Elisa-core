@@ -117,13 +117,7 @@ func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, funcByNa
 			continue
 		}
 		threads := func(value ast.Expr) bool {
-			calleeName, _, isCall := ast.PrepassCallShape(value)
-			callee := funcByName[calleeName]
-			if !isCall || callee == nil {
-				return false
-			}
-			_, args, _ := ast.PrepassCallArgsByParam(value, callee.Params)
-			return regionframesyntax.ThreadsReturnedContainer(callee, args, p.Name)
+			return regionframesyntax.ThreadsReturnedContainer(value, p.Name, funcByName)
 		}
 		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name, threads) {
 			continue
