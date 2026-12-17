@@ -91,6 +91,15 @@ def mt_borrowed_tests() -> void:
     can Abort.Panic:
         rng: mutable MT19937 = mt19937_new()
         mt_seed_int(&rng, 42)
+        key: u32[2] = [42, 0]
+        borrowed: mutable u32[624] = []
+        assert_eq(mt_mix_words(borrowed[:], key[0:0]), false)
+        assert_eq(mt_seed_words(borrowed[1:], 42), false)
+        assert_eq(all word in borrowed where word == 0, true)
+        assert_eq(mt_seed_words(borrowed[:], 42), true)
+        assert_eq(all index in 0..<MT_N where borrowed[index] == rng.mt[index], true)
+        mt_init_by_array(&rng, &key, 1)
+        assert_eq(rng.mti, MT_N)
         before = rng.mt[0]
         assert_eq(mt_twist(rng.mt[0:MT_N - 1]), false)
         assert_eq(rng.mt[0], before)
