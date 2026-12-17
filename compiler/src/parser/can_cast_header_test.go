@@ -48,3 +48,16 @@ func TestParsePlainCanHeaderHasNoCastTarget(t *testing.T) {
 		t.Fatalf("expected no cast target, got %q", canStmt.As)
 	}
 }
+
+func TestParseQualifiedCanCastTarget(t *testing.T) {
+	for _, target := range []string{"Outer::Inner::Access", "Outer.Inner.Access"} {
+		file, errs := parseSourceFile(t, "def read() -> void:\n    can Disk.Read as "+target+":\n        pass\n")
+		if len(errs) != 0 {
+			t.Fatalf("%s: %v", target, errs)
+		}
+		stmt := file.Decls[0].(*ast.FuncDecl).Body[0].(*ast.CanStmt)
+		if stmt.As != "Outer.Inner.Access" {
+			t.Fatalf("%s resolved to %q", target, stmt.As)
+		}
+	}
+}

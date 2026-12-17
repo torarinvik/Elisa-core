@@ -346,3 +346,21 @@ def main() -> i32:
 		t.Fatal(diagnostics)
 	}
 }
+
+func TestQualifiedCastRejectsUnrelatedPermission(t *testing.T) {
+	const source = `
+module Store:
+    public:
+        permission Access:
+            Read
+permission Access:
+    includes Memory
+def invalid() -> void:
+    can Memory.Allocate as Store::Access:
+        pass
+`
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "qualified_cast.elisa", source)
+	if all := allDiagnostics(result); !strings.Contains(all, "does not subsume") || !strings.Contains(all, "Store.Access") {
+		t.Fatal(all)
+	}
+}

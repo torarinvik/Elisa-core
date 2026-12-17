@@ -61,3 +61,34 @@ def nested_direct() -> void:
 `
 	runSingleTestProgramExpectOK(t, "nested_direct", source, "nested direct effect failed")
 }
+
+func TestQualifiedEffectCast(t *testing.T) {
+	const source = `
+module Requests:
+    public:
+        effect Input:
+            def read() -> i64
+
+        permission Access:
+            includes Input
+
+        def fetch() -> i64 can[Input]:
+            Input.read()
+
+handler static Fixed() for Requests::Input:
+    def read() -> i64:
+        resume(42)
+
+def value() -> i64 can[Requests::Access]:
+    can Requests::Input as Requests::Access:
+        can Requests::Input with Fixed():
+            return Requests::fetch()
+
+@test
+def qualified_cast() -> void:
+    can Abort.Panic, Requests::Access:
+        if value() != 42:
+            panic("incorrect qualified handler result")
+`
+	runSingleTestProgramExpectOK(t, "qualified_cast", source, "qualified effect cast failed")
+}
