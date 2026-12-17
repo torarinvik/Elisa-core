@@ -10,6 +10,7 @@ func CollectGrowthTargetCounts(body []ast.Stmt) (map[string]ast.Expr, []string) 
 	counts := map[string]ast.Expr{}
 	order := []string{}
 	listed := map[string]bool{}
+	locals := map[string]bool{}
 	disqualified := map[string]bool{}
 	grow := func(name string, growth ast.Expr, pos lexer.Pos) {
 		if !listed[name] {
@@ -27,6 +28,14 @@ func CollectGrowthTargetCounts(body []ast.Stmt) (map[string]ast.Expr, []string) 
 		case reflect.Pointer, reflect.Interface:
 			if v.IsNil() {
 				return
+			}
+			switch binding := v.Interface().(type) {
+			case *ast.VarDeclStmt:
+				locals[binding.Name] = true
+			case *ast.TupleBindStmt:
+				for _, name := range binding.Names {
+					locals[name.Name] = true
+				}
 			}
 			if call, ok := v.Interface().(*ast.CallExpr); ok {
 				if field, ok := call.Func.(*ast.FieldExpr); ok && (field.Field == "push" || field.Field == "extend") {
@@ -76,6 +85,11 @@ func CollectGrowthTargetCounts(body []ast.Stmt) (map[string]ast.Expr, []string) 
 	// from counts; keep only the survivors, still in first-grown order.
 	names := make([]string, 0, len(counts))
 	for _, name := range order {
+		// A nested bound must keep its meaning before the loop, even
+		// when a function or outer variable has the same spelling.
+		if bound, ok := counts[name]; ok && len(locals) != 0 && !IdentifiersResolvable(bound, func(id string) bool { return !locals[id] }) {
+			delete(counts, name)
+		}
 		if _, ok := counts[name]; ok {
 			names = append(names, name)
 		}

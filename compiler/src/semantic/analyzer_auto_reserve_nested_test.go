@@ -218,3 +218,21 @@ func TestIterFillLintSuppressedPassDoesNotDecide(t *testing.T) {
 		t.Fatalf("re-analysis: diagnostics=%d, want the lint again", len(a.diagnostics))
 	}
 }
+
+func TestAutoReserveBodyLocalShadowsFunction(t *testing.T) {
+	file := analyzeAndGetFile(t, `def count(x: i64) -> usize:
+    x.usize()
+
+def collect(xs: view[i64]) -> usize can[Memory.Allocate, Abort.Panic]:
+    out: mutable darray[i64] = []
+    for x in xs |out|:
+        count: usize = x.usize()
+        for i in 0..<count |out|:
+            out <- out.push(x)
+    out.count
+`)
+	loop := firstIterForStmt(file)
+	if loop == nil || loop.PreReserve != nil || len(loop.PreReserves) != 0 {
+		t.Fatal("local trip count must not resolve to the outer function")
+	}
+}
