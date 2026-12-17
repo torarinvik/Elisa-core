@@ -182,7 +182,13 @@ func (a *Analyzer) clearSMTAssertFacts() {
 }
 
 func (a *Analyzer) invalidateSMTAssertFactsForTarget(target ast.Expr) {
-	a.invalidateSMTAssertFactsForTargetPreservingNullness(target, "")
+	element := ""
+	if index, ok := target.(*ast.IndexExpr); ok && index.Index2 == nil {
+		if id, ok := index.Object.(*ast.Ident); ok {
+			element = id.Name
+		}
+	}
+	a.invalidateTargetFacts(target, "", element)
 }
 
 // A direct reference argument passes the pointer value, not its caller-side slot.
@@ -197,7 +203,7 @@ func (a *Analyzer) invalidateSMTAssertFactsForPointeeCall(target ast.Expr) {
 			}
 		}
 	}
-	a.invalidateSMTAssertFactsForTargetPreservingNullness(target, preserve)
+	a.invalidateTargetFacts(target, preserve, "")
 }
 
 func pointerNullnessFact(expr ast.Expr, name string) bool {
@@ -213,7 +219,36 @@ func pointerNullnessFact(expr ast.Expr, name string) bool {
 	return ok && id.Name == name
 }
 
-func (a *Analyzer) invalidateSMTAssertFactsForTargetPreservingNullness(target ast.Expr, preserve string) {
+// Element writes leave the header intact. Preserve only comparisons of
+// lengths, never facts about the elements or any other aliased root.
+func headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool) bool {
+	b, ok := stripOptimizationParens(expr).(*ast.BinaryExpr)
+	if !ok || b.LoweredCall != nil || !isNumericComparisonOperator(b.Op) {
+		return false
+	}
+	for _, side := range []ast.Expr{b.Left, b.Right} {
+		field, ok := stripOptimizationParens(side).(*ast.FieldExpr)
+		if !ok || field.Safe || (field.Field != "len" && field.Field != "count") {
+			return false
+		}
+		id, ok := field.Object.(*ast.Ident)
+		if !ok || pins[id.Name] == nil || (immutableOnly && symbolRootMutable(pins[id.Name])) {
+			return false
+		}
+		switch pins[id.Name].Type.(type) {
+		case *ViewType:
+		case *DArrayType:
+			if immutableOnly {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Analyzer) invalidateTargetFacts(target ast.Expr, preserve, element string) {
 	// Drop facts depending on the target's structural root OR any place it aliases (a borrow local
 	// mutated through writes the underlying place — audit cluster C). No identifiable root ⇒ clear all.
 	roots := a.mutationRootsForTarget(target)
@@ -226,12 +261,16 @@ func (a *Analyzer) invalidateSMTAssertFactsForTargetPreservingNullness(target as
 	for _, r := range roots {
 		rootSet[r] = true
 	}
+	onlyElements := element != "" && len(rootSet) == 1 && rootSet[element]
 	a.markLocalDefinitionsStale(rootSet)
 	for sc := a.currentScope; sc != nil; sc = sc.Parent {
 		if len(sc.smtAssertFacts) == 0 {
 			continue
 		}
 		sc.smtAssertFacts = dropSMTFactsCopyOnWrite(sc.smtAssertFacts, func(fact smtFact) bool {
+			if onlyElements && headerComparison(fact.Expr, fact.Pins, false) {
+				return false
+			}
 			if preserve != "" && pointerNullnessFact(fact.Expr, preserve) {
 				return false
 			}

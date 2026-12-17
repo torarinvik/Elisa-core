@@ -73,3 +73,44 @@ func TestRegionPolyConditionBinderOutlivesCall(t *testing.T) {
 		})
 	}
 }
+
+func TestRegionPolyCatchPayloadOutlivesCall(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang not available")
+	}
+	const source = `
+error InputError:
+    Empty
+error OutputError:
+    Missing
+
+struct Scores:
+    values: darray[i64]
+
+def scores(value: i64) -> Scores error[InputError] can[Memory.Allocate]:
+    raise InputError.Empty if value == 0
+    Scores{values: [value, value + 1]}
+
+def translated(value: i64) -> Scores error[OutputError] can[Memory.Allocate]:
+    catch scores(value):
+        result:
+            result
+        error failure:
+            raise OutputError.Missing
+
+def checked() -> bool error[OutputError] can[Memory.Allocate, Abort.Panic]:
+    first = try translated(17)
+    second = try translated(31)
+    first.values[0] == 17 and first.values[1] == 18 and second.values[0] == 31
+
+@test
+def catch_owner() -> void:
+    can Memory.Allocate, Abort.Panic:
+        if not (try checked() else false):
+            panic("lost returned scores")
+`
+	for _, prefix := range []string{"", "return "} {
+		program := strings.Replace(source, "catch scores", prefix+"catch scores", 1)
+		runSingleTestProgramExpectOK(t, "catch_owner", program, "a translated result lost its array")
+	}
+}

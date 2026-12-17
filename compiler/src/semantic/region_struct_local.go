@@ -140,7 +140,17 @@ func (a *Analyzer) recordStructLocalAllocRegion(sym *Symbol, bindingType Type, v
 		a.currentStructLocalAllocRegion[sym] = owner
 		return
 	}
-	if _, isLit := unwrapParenForRegionPoly(value).(*ast.StructLitExpr); isLit {
+	// A plain value block introduces a lexical scope, not a new arena.
+	// Only follow literal construction, never an arbitrary forwarded binding.
+	result := unwrapParenForRegionPoly(value)
+	for {
+		block, ok := result.(*ast.ExprBlock)
+		if !ok || block.Value == nil {
+			break
+		}
+		result = unwrapParenForRegionPoly(block.Value)
+	}
+	if _, isLit := result.(*ast.StructLitExpr); isLit {
 		a.currentStructLocalAllocRegion[sym] = region
 		return
 	}

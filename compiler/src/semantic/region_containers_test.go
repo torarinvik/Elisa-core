@@ -486,3 +486,19 @@ func TestOmittedSliceBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestRegionStructLocalBlockLiteral(t *testing.T) {
+	analyzeTreeTestSource(t, "block_literal.elisa", `struct Bag:
+    items: mutable darray[i64]
+
+def append_item(bag: lmut Bag) -> void:
+    bag.items <- bag.items.push(2)
+
+def build() -> Bag:
+    bag: mutable Bag =
+        items: darray[i64] = [1]
+        Bag{items: items}
+    bag <- append_item(bag)
+    bag
+`)
+}

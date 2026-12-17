@@ -1,0 +1,76 @@
+include "./elisacore_fileio.elisa"
+
+# Darwin and Linux stdio streams backed by file descriptors. Locks are advisory
+# and last until the last descriptor for this open file description is closed.
+extern fileno(stream: void&) -> i32 can[Blocking.IO]
+extern flock(descriptor: i32, operation: i32) -> i32 can[Blocking.IO]
+extern fflush(stream: void&) -> i32 can[Blocking.IO]
+extern fsync(descriptor: i32) -> i32 can[Blocking.IO]
+
+@link_name("mkstemp")
+extern posix_temporary(name: mutable u8&) -> i32 can[Blocking.IO]
+@link_name("fdopen")
+extern posix_stream(descriptor: i32, mode: cstr) -> mutable heap void&? can[Blocking.IO, Memory.Allocate]
+@link_name("open")
+extern posix_open(path: cstr, flags: i32, ...) -> i32 can[Blocking.IO]
+@link_name("close")
+extern posix_close(descriptor: i32) -> i32 can[Blocking.IO]
+@link_name("link")
+extern posix_link(source: cstr, destination: cstr) -> i32 can[Blocking.IO]
+
+module PosixFile:
+    public:
+        def lock_shared(stream: void&) -> bool can[Blocking.IO]:
+            flock(fileno(stream), Shared) == 0
+
+        def lock_exclusive(stream: void&) -> bool can[Blocking.IO]:
+            flock(fileno(stream), Exclusive) == 0
+
+        # Drain stdio before asking the filesystem to persist the file. A
+        # directory entry requires separate synchronization by the creator.
+        def synchronize(stream: void&) -> bool can[Blocking.IO]:
+            fflush(stream) == 0 and fsync(fileno(stream)) == 0
+
+        # mkstemp replaces the six trailing X bytes in place. Keep the
+        # resulting path alive until the stream is closed and unlinked.
+        def temporary_name(destination: cstr) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+            name: mutable darray[u8] = [byte for byte in destination[0:destination.len]]
+            for byte in ".XXXXXX" |name|:
+                name.push(byte)
+            name.push(0)
+            name
+
+        def create_temporary(name: mutable view[u8]) -> mutable heap void&? can[Blocking.IO, Memory.Allocate, Abort.Panic]:
+            return null if name.len < 7 or name[name.len - 1] != 0
+            descriptor: i32 = posix_temporary(&name[0])
+            return null if descriptor < 0
+            stream: mutable heap void&? = posix_stream(descriptor, "w+b")
+            if stream == null:
+                _ = posix_close(descriptor)
+                _ = unlink(&name[0])
+            stream
+
+        # Same-filesystem publication without replacing an existing name.
+        def link_exclusive(source: cstr, destination: cstr) -> bool can[Blocking.IO]:
+            posix_link(source, destination) == 0
+
+        # Persist a new name after publication. Include the final slash
+        # so that a path directly under the filesystem root selects "/".
+        def synchronize_parent(path: cstr) -> bool can[Blocking.IO, Memory.Allocate, Abort.Panic, Unsafe.PointerCast]:
+            descriptor: i32 =
+                end: usize =
+                    for index, byte in path[0:path.len].enumerate() |end: mutable usize = 0| -> end:
+                        end <- index + 1 if byte == 47
+                if end == 0:
+                    posix_open(".", 0)
+                else:
+                    directory: mutable darray[u8] = [byte for byte in path[0:end]]
+                    directory.push(0)
+                    posix_open((&directory[0]).cast[cstr], 0)
+            return false if descriptor < 0
+            synchronized: bool = fsync(descriptor) == 0
+            posix_close(descriptor) == 0 and synchronized
+
+    private:
+        const Shared: i32 = 1
+        const Exclusive: i32 = 2

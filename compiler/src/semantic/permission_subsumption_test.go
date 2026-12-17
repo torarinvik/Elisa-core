@@ -317,3 +317,32 @@ module B:
 		t.Fatal(allDiagnostics(result))
 	}
 }
+
+func TestModulePermissionIdentityInCallback(t *testing.T) {
+	const source = `
+module A:
+    public:
+        permission Access:
+            Read
+        def local() -> i32 can[Access]:
+            1
+module B:
+    public:
+        permission Access:
+            Read
+        def local() -> i32 can[Access]:
+            2
+
+def apply(read: fn() -> i32 can[A::Access]) -> i32 can[A::Access]:
+    read()
+
+def main() -> i32:
+    apply(A::local)
+`
+	analyzeFunctionAnalysisTestSource(t, "same_permission.elisa", source)
+	wrong := strings.Replace(source, "apply(A::local)", "apply(B::local)", 1)
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "other_permission.elisa", wrong)
+	if diagnostics := allDiagnostics(result); !strings.Contains(diagnostics, "argument 1") || !strings.Contains(diagnostics, "B.Access") {
+		t.Fatal(diagnostics)
+	}
+}

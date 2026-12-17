@@ -77,7 +77,26 @@ func (f assertHypothesisFact) hypotheses(tr *smtTranslator) []string {
 	if h, ok := tr.boolTerm(f.fact.Expr, nil); ok {
 		return []string{"(assert " + h + ")\n"}
 	}
-	return nil
+	// A failed disjunction establishes that each arm was false. Even
+	// when an arm contains an opaque query, a comparison of immutable
+	// by-value view lengths still holds after evaluating the other arm.
+	neg, ok := stripOptimizationParens(f.fact.Expr).(*ast.UnaryExpr)
+	if !ok || neg.Op != lexer.TOKEN_NOT || neg.LoweredCall != nil {
+		return nil
+	}
+	disjunction, ok := stripOptimizationParens(neg.Operand).(*ast.BinaryExpr)
+	if !ok || disjunction.Op != lexer.TOKEN_OR || disjunction.LoweredCall != nil {
+		return nil
+	}
+	var facts []string
+	for _, arm := range []ast.Expr{disjunction.Left, disjunction.Right} {
+		if headerComparison(arm, f.fact.Pins, true) {
+			if h, ok := tr.boolTerm(arm, nil); ok {
+				facts = append(facts, "(assert (not "+h+"))\n")
+			}
+		}
+	}
+	return facts
 }
 
 func (f assertHypothesisFact) deps() map[string]bool { return f.fact.Deps }

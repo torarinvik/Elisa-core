@@ -358,7 +358,7 @@ func (a *Analyzer) resolvePermissionRefs(refs []ast.PermissionRef, report bool) 
 			valid = append(valid, clonePermissionRef(ref))
 			continue
 		}
-		permission, _, ok := a.lookupVisiblePermission(ref.Name)
+		permission, qualified, ok := a.lookupVisiblePermission(ref.Name)
 		if !ok {
 			if report {
 				a.errorf(ref.Position, "%s", UnknownPermissionMessage(ref.Name))
@@ -377,9 +377,12 @@ func (a *Analyzer) resolvePermissionRefs(refs []ast.PermissionRef, report bool) 
 			}
 			continue
 		}
+		// The row can escape its declaring module through a callback. Preserve
+		// the resolved identity in both the row and its nested realizations.
 		clone := clonePermissionRef(ref)
+		clone.Name = qualified
 		valid = append(valid, clone)
-		for _, via := range ref.Via {
+		for i, via := range ref.Via {
 			viaClone := clonePermissionRef(via)
 			viaClone.Via = nil
 			if viaClone.Name == permissionAnyName || a.lookupPermissionParam(viaClone.Name) {
@@ -389,7 +392,7 @@ func (a *Analyzer) resolvePermissionRefs(refs []ast.PermissionRef, report bool) 
 				valid = append(valid, viaClone)
 				continue
 			}
-			concrete, _, concreteOK := a.lookupVisiblePermission(viaClone.Name)
+			concrete, concreteName, concreteOK := a.lookupVisiblePermission(viaClone.Name)
 			if !concreteOK || concrete.Abstract {
 				if report {
 					a.errorf(viaClone.Position, "effect realization %q must name a concrete permission", PermissionRefString(viaClone))
@@ -402,6 +405,8 @@ func (a *Analyzer) resolvePermissionRefs(refs []ast.PermissionRef, report bool) 
 				}
 				continue
 			}
+			viaClone.Name = concreteName
+			clone.Via[i].Name = concreteName
 			valid = append(valid, viaClone)
 		}
 	}

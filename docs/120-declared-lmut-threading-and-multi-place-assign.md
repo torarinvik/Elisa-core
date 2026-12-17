@@ -96,6 +96,13 @@ targets are a self-documenting manifest of what the call mutates — replacing a
 (its references do the in-place mutation), so it is zero-overhead: proven to emit
 byte-identical IR to the bare call.
 
+Stage0 also recognizes a propagating `try` around a fallible void call.
+For example, `draft <- try append(draft, entry)` updates the draft in place
+and propagates any error to the caller. Mutations made before the error
+remain visible. The same rule applies to field paths and multiple targets.
+A fallback or recovery arm may provide a separate value and keeps its
+ordinary assignment semantics.
+
 Recognized in the semantic pass (analyzer_value_block_e4.go `isLmutArgManifest` /
 `namesAreMutableArgRoots`): the void-return check disambiguates a manifest
 (`bound <- bound.push(v)`) from an ordinary value-reassign

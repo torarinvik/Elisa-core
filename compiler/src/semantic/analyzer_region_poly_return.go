@@ -271,6 +271,7 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 		switch e := unwrapParenForRegionPoly(value).(type) {
 		case *ast.MatchExpr, *ast.CatchExpr:
 			visitValueArms(e, func(names []string, examined ast.Expr, body []ast.Stmt) {
+				collectValueStmts(examined)
 				bindNames(names, examined)
 				collect(body)
 			})
@@ -342,6 +343,8 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 						regionLocals[root.Name] = true
 					}
 				}
+			case *ast.ExprStmt:
+				collectValueStmts(s.Expr)
 			case *ast.ReturnStmt:
 				// A returned block expression declares locals of its own: a loop expression
 				// as a function's tail (`for … |out: mutable darray[T] = []| -> out:`) is a
@@ -415,19 +418,25 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			found = true
 		}
 	}
+	// docs/119 §4: the arm bodies of a match or catch expression hold statements of their own,
+	// so an arm's interior `return <alloc>` classifies.
+	walkArms := func(value ast.Expr) {
+		visitValueArms(unwrapParenForRegionPoly(value), func(_ []string, _ ast.Expr, body []ast.Stmt) {
+			walk(body)
+		})
+	}
 	walk = func(stmts []ast.Stmt) {
 		for _, stmt := range stmts {
 			if found {
 				return
 			}
 			switch s := stmt.(type) {
+			case *ast.ExprStmt:
+				// Implicit tail returns are inserted inside each catch arm.
+				walkArms(s.Expr)
 			case *ast.ReturnStmt:
 				check(s.Value)
-				// docs/119 §4: a returned match or catch expression carries statement arm
-				// bodies — walk them so an arm's interior `return <alloc>` classifies.
-				visitValueArms(unwrapParenForRegionPoly(s.Value), func(_ []string, _ ast.Expr, body []ast.Stmt) {
-					walk(body)
-				})
+				walkArms(s.Value)
 			case *ast.IfStmt:
 				walk(s.Then)
 				for _, elif := range s.Elifs {

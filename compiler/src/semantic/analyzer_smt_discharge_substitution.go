@@ -295,7 +295,7 @@ func (a *Analyzer) bindSMTEnvArg(tr *smtTranslator, env map[string]string, name 
 		return true
 	}
 	if _, view := stripRefForBounds(a.exprType(argExpr)).(*ViewType); view {
-		if length, ok := tr.fixedArraySliceLengthTerm(argExpr, argEnv); ok {
+		if length, ok := tr.typedSliceLengthTerm(argExpr, argEnv); ok {
 			tr.bindSMTLengthOnlyTerm(env, name, length)
 			return true
 		}

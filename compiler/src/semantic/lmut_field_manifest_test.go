@@ -71,3 +71,25 @@ def main() -> i64:
 		t.Fatalf("expected §10 bare-mutation error naming report.cache, got: %s", all)
 	}
 }
+
+func TestLmutFallibleFieldManifest(t *testing.T) {
+	const source = lmutFieldManifestPrelude + `
+error Problem:
+    Stopped
+
+def record(cache: lmut Cache, stop: bool) -> void error[Problem]:
+    raise Problem.Stopped if stop
+    cache.hits <- cache.hits + 1
+
+def update(stop: bool) -> i64 error[Problem]:
+    report: mutable Report = Report{}
+    report.cache <- try record(report.cache, stop)
+    return report.cache.hits
+`
+	analyzeTreeTestSource(t, "fallible_field.elisa", source)
+	wrong := strings.Replace(source, "report.cache <- try", "report.total <- try", 1)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "wrong_field.elisa", wrong)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "cannot assign void to i64") {
+		t.Fatalf("expected mismatched field rejection, got %v", result.Errors())
+	}
+}

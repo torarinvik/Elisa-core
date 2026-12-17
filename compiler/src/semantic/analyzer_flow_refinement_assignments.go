@@ -63,6 +63,19 @@ func stmtDefinitelyExits(stmt ast.Stmt) bool {
 	case *ast.ReturnStmt, *ast.BreakStmt, *ast.ContinueStmt, *ast.PanicStmt, *ast.StaticErrorStmt:
 		return true
 	case *ast.ExprStmt:
+		if caught, ok := n.Expr.(*ast.CatchExpr); ok {
+			// Catch analysis requires exhaustive coverage. Tail normalization
+			// inserts returns into each arm, including nested catches.
+			if !blockDefinitelyExits(caught.Success.Body) {
+				return false
+			}
+			for _, arm := range caught.Arms {
+				if !blockDefinitelyExits(arm.Body) {
+					return false
+				}
+			}
+			return true
+		}
 		_, ok := n.Expr.(*ast.RaiseExpr)
 		return ok
 	case *ast.IfStmt:
@@ -225,12 +238,23 @@ func (a *Analyzer) analyzeExprInScope(expr ast.Expr, scope *Scope) Type {
 func (a *Analyzer) analyzeExprInAffineScope(expr ast.Expr, scope *Scope) (Type, affineFlowSnapshot) {
 	return a.analyzeExprInAffineScopePrepared(expr, scope, nil)
 }
+
+// Both inferred and contextually typed arms inherit only their own guard.
+// A condition with side effects cannot be replayed as a proof about the
+// values left behind by evaluating it.
+func (a *Analyzer) prepareTernaryArm(scope *Scope, cond ast.Expr, truthy bool) {
+	a.trackAffineBinders(scope)
+	a.applyConditionRefinementsInternal(scope, cond, truthy, true)
+	a.settleAbsentOwners(cond, truthy)
+	if a.shortCircuitStablePredicate(cond) {
+		a.recordSMTAssertFactInScope(scope, smtFactExprForCondition(cond, truthy))
+	}
+}
+
 func (a *Analyzer) analyzeExprInConditionAffineScope(expr ast.Expr, parent *Scope, cond ast.Expr, truthy bool) (Type, affineFlowSnapshot) {
 	scope := a.refinedScopeForCondition(parent, cond, truthy)
 	return a.analyzeExprInAffineScopePrepared(expr, scope, func() {
-		a.trackAffineBinders(scope)
-		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
-		a.settleAbsentOwners(cond, truthy)
+		a.prepareTernaryArm(scope, cond, truthy)
 	})
 }
 func (a *Analyzer) analyzeExprInAffineScopePrepared(expr ast.Expr, scope *Scope, prepare func()) (Type, affineFlowSnapshot) {

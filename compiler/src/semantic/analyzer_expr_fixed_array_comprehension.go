@@ -76,6 +76,7 @@ func (a *Analyzer) analyzeFixedArrayComprehension(expr *ast.ListComprehensionExp
 	}
 	loopScope := NewScope(a.currentScope)
 	a.defineLocalInScope(loopScope, &Symbol{Name: expr.Name, Kind: SymbolLocal, Type: indexType, Node: expr, Mutable: false}, expr.Pos())
+	a.recordComprehensionRangeFacts(expr, loopScope, indexType)
 	// The value runs once per element: a value declared outside that it consumes is consumed
 	// on every iteration.
 	entryAffine := a.cloneAffineValueStates()

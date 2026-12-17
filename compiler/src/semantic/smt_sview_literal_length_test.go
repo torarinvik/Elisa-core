@@ -4,6 +4,7 @@ package semantic
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"elisacore/src/ast"
@@ -81,5 +82,36 @@ def shadowed() -> usize:
 		if rejected := ensureFailuresFor(r.Errors(), "shadowed") != 0; rejected != (expected != 3) {
 			t.Fatalf("expected %d: %s", expected, allDiagnostics(r))
 		}
+	}
+}
+
+func TestSMTLocalViewLengthGuard(t *testing.T) {
+	const source = `def pair(a: view[f64], b: mutable view[f64]) -> void:
+    requires a.len == b.len
+    pass
+
+def sliced(values: view[f64], rows: mutable view[f64], width: usize) -> void:
+    row: mutable view[f64] = rows[0:width]
+    return if values.len != row.len
+%s
+`
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"same", "    pair(values, row)", true},
+		{"other", "    pair(values, rows)", false},
+		{"rebound", "    row <- rows[0:1]\n    pair(values, row)", false},
+		{"shadow", "    if width > 1:\n        row: mutable view[f64] = rows[0:1]\n        pair(values, row)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, "local_view.elisa", fmt.Sprintf(source, tc.body))
+			if !tc.valid && !strings.Contains(strings.Join(result.Errors(), "\n"), "precondition of \"pair\"") {
+				t.Fatal(result.Errors())
+			}
+			if (len(result.Errors()) == 0) != tc.valid {
+				t.Fatal(result.Errors())
+			}
+		})
 	}
 }

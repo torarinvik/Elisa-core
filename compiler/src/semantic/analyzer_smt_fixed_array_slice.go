@@ -1,15 +1,20 @@
 package semantic
 
-import "elisacore/src/ast"
+import (
+	"slices"
 
-// fixedArraySliceLengthTerm mirrors the unsigned clamp used to lower slices
-// of fixed arrays. Model only bounds already typed as usize, so a conversion
-// at the slice boundary cannot silently change the translated value.
-func (tr *smtTranslator) fixedArraySliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
+	"elisacore/src/ast"
+	"elisacore/src/lexer"
+)
+
+// typedSliceLengthTerm mirrors the unsigned clamp used to lower slices
+// of arrays and typed views. Lowering compares both bounds as usize.
+func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]string) (string, bool) {
 	if tr.a == nil {
 		return "", false
 	}
 	expr = stripOptimizationParens(expr)
+	original := expr
 	if id, ok := expr.(*ast.Ident); ok {
 		if tr.envBindsRoot(id, env) || tr.calleeBodyDepth != 0 {
 			return "", false
@@ -24,31 +29,150 @@ func (tr *smtTranslator) fixedArraySliceLengthTerm(expr ast.Expr, env map[string
 	if !ok || slice == nil || slice.Start == nil || slice.End == nil {
 		return "", false
 	}
-	array, ok := stripRefForBounds(tr.a.exprType(slice.Object)).(*ArrayType)
-	if !ok || !array.HasConstSize || array.ConstSize < 0 {
+	var length string
+	switch source := stripRefForBounds(tr.a.exprType(slice.Object)).(type) {
+	case *ArrayType:
+		if !source.HasConstSize || source.ConstSize < 0 {
+			return "", false
+		}
+		length = smtInt(source.ConstSize)
+	case *DArrayType, *ViewType:
+		base, named := stripOptimizationParens(slice.Object).(*ast.Ident)
+		if !named {
+			return "", false
+		}
+		switch tr.a.exprType(base).(type) {
+		case *DArrayType:
+			// A captured view need not have the current length of its source.
+			if original != slice || tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) {
+				return "", false
+			}
+		case *ViewType:
+			// The view carries a by-value header.
+		default:
+			return "", false
+		}
+		length, ok = tr.arrayLenSymForAnyElem(base, env)
+		if !ok {
+			return "", false
+		}
+		tr.lenDecls[length] = true
+	default:
 		return "", false
 	}
 	if _, ok := stripRefForBounds(tr.a.exprType(slice)).(*ViewType); !ok {
 		return "", false
 	}
-	for _, bound := range []ast.Expr{slice.Start, slice.End} {
-		builtin, ok := stripRefForBounds(tr.a.exprType(bound)).(*BuiltinType)
-		if !ok || builtin.Name != "usize" {
+	boundTerm := func(bound ast.Expr) (string, bool) {
+		signed, bits, known := smtIntWidthSign(tr.a.exprType(bound))
+		if !known || bits != 64 {
 			return "", false
 		}
+		value, ok := tr.termEnv(bound, env)
+		if ok && signed {
+			// A negative index has a large unsigned bit pattern before
+			// clamping. In particular, an end of -1 includes the last item.
+			return smtModTerm(value, smtPow2(bits)), true
+		}
+		return value, ok
 	}
-	start, ok := tr.termEnv(slice.Start, env)
+	start, ok := boundTerm(slice.Start)
 	if !ok {
 		return "", false
 	}
-	end, ok := tr.termEnv(slice.End, env)
+	end, ok := boundTerm(slice.End)
 	if !ok {
 		return "", false
 	}
-	length := smtInt(array.ConstSize)
 	clamp := func(bound string) string {
 		return "(ite (> " + bound + " " + length + ") " + length + " " + bound + ")"
 	}
 	lo, hi := clamp(start), clamp(end)
 	return "(ite (< " + hi + " " + lo + ") 0 (- " + hi + " " + lo + "))", true
+}
+
+// An unfiltered map over a built-in view appends once per element. Record
+// this at the declaration so normal flow invalidation drops it on mutation.
+func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol) {
+	if !a.smtEnabled || decl.Value == nil || decl.Name == "_" {
+		return
+	}
+	if _, array := sym.Type.(*DArrayType); !array {
+		return
+	}
+	comp, ok := decl.Value.(*ast.ListComprehensionExpr)
+	if !ok || comp.More || comp.Key != nil || comp.Set || len(comp.ProtocolLoop) != 0 || comp.Owner != nil {
+		return
+	}
+	// Exclude control transfers from per-item bindings or value blocks.
+	if len(comp.Bindings) != 0 || !ghostInitIsErasureSafe(comp.Value) {
+		return
+	}
+	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
+	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
+	if comp.RangeEnd != nil {
+		a.recordRangeComprehensionLength(decl, comp, count)
+		return
+	}
+	source, ok := comp.Source.(*ast.Ident)
+	if !ok || source.Name == decl.Name {
+		return
+	}
+	if _, view := a.exprType(source).(*ViewType); !view {
+		return
+	}
+	input, found := a.currentScope.Lookup(source.Name)
+	if !found || input.Kind != SymbolParam || input.Node != a.currentFuncDecl || symbolRootMutable(input) {
+		return
+	}
+	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: "len"}
+	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length}
+	if comp.Filter == nil {
+		a.recordSMTAssertFact(full)
+		return
+	}
+	// A fixed Boolean parameter selects either every element or none.
+	// A loop binder with the same spelling denotes a different value.
+	flag, ok := stripOptimizationParens(comp.Filter).(*ast.Ident)
+	if !ok || flag.Name == comp.Name || flag.Name == comp.SecondName || flag.Name == decl.Name {
+		return
+	}
+	param, found := a.currentScope.Lookup(flag.Name)
+	if !found || param.Kind != SymbolParam || param.Node != a.currentFuncDecl || symbolRootMutable(param) || !IsBoolType(param.Type) {
+		return
+	}
+	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: &ast.IntLit{Position: decl.Pos(), Value: "0"}}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(flag, false), Right: full})
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: flag, Right: empty})
+}
+
+// A zero-based half-open range appends once per index. Its upper bound
+// is evaluated before binding the result and must still mean the same
+// thing here. A signed negative bound produces an empty array.
+func (a *Analyzer) recordRangeComprehensionLength(decl *ast.VarDeclStmt, comp *ast.ListComprehensionExpr, count ast.Expr) {
+	if comp.RangeOp != lexer.TOKEN_RANGE_LT || comp.RangeStep != nil || comp.Filter != nil || comp.Parallel {
+		return
+	}
+	zero, literal := stripOptimizationParens(comp.Source).(*ast.IntLit)
+	if !literal || zero.Value != "0" {
+		return
+	}
+	end := comp.RangeEnd
+	if slices.Contains(exprIdentNames(end), decl.Name) || !a.forRangeBoundStable(end, 0) || !ghostInitIsErasureSafe(end) {
+		return
+	}
+	endType := a.exprType(end)
+	signed, bits, ok := smtIntWidthSign(endType)
+	if !ok || bits > 64 || !SameType(endType, CommonNumericType(a.exprType(comp.Source), endType)) {
+		return
+	}
+	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: end}
+	if !signed {
+		a.recordSMTAssertFact(full)
+		return
+	}
+	negative := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_LT, Left: end, Right: zero}
+	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: zero}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: negative, Right: full})
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(negative, false), Right: empty})
 }

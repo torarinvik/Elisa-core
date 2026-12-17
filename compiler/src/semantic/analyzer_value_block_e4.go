@@ -169,10 +169,8 @@ func (a *Analyzer) isPlaceMutatingBuiltinManifest(target, value ast.Expr) bool {
 	return a.isMutableBinding(troot)
 }
 
-// unwrapToCall peels a manifest RHS to the direct call a manifest attaches to: the call
-// itself, or one wrapped in a `can Effects` grant (`x.push(v) can Memory.Allocate`). The
-// grant is preserved by erasure (the backend re-emits the whole RHS); only recognition
-// needs to see the inner call.
+// Only recognition peels grants and propagating try expressions. The original
+// expression is emitted intact, including any error exit.
 func unwrapToCall(e ast.Expr) (*ast.CallExpr, bool) {
 	for {
 		switch n := e.(type) {
@@ -180,6 +178,13 @@ func unwrapToCall(e ast.Expr) (*ast.CallExpr, bool) {
 			return n, true
 		case *ast.CanExpr:
 			e = n.Expr
+		case *ast.TryExpr:
+			// The backend emits the entire RHS, including the error exit.
+			// A recovery arm could supply a different value or mutation.
+			if n.Fallback != nil || n.Recovery != nil {
+				return nil, false
+			}
+			e = n.Value
 		default:
 			return nil, false
 		}

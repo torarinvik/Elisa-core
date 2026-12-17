@@ -147,6 +147,14 @@ func (g *llvmGenerator) evalConstReflectionCallWith(expr *ast.CallExpr, evalArg 
 	if name != "variants" && name != "fields" {
 		return semantic.ConstValue{}, false
 	}
+	// A resolved callable shadows the reflection builtin even when its
+	// argument happens to have the same spelling as a type.
+	if fn, resolved := g.exprType(expr.Func).(*semantic.FuncType); resolved && fn != nil {
+		// The builtin itself has a synthetic constant-valued signature.
+		if _, builtin := fn.Return.(*semantic.ConstValueType); !builtin {
+			return semantic.ConstValue{}, false
+		}
+	}
 	return semantic.ConstReflectionCallValue(name, expr.Args, func(typeName string) (semantic.Type, bool) {
 		return g.lookupConstReflectionType(typeName)
 	})

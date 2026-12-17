@@ -3,6 +3,7 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
+	"slices"
 )
 
 // recordForRangeSMTFact gives the body of `for i in start..<end:` the SMT path fact
@@ -19,18 +20,44 @@ func (a *Analyzer) recordForRangeSMTFact(stmt *ast.ForStmt, loopScope *Scope, lo
 	if a == nil || stmt == nil || loopScope == nil || stmt.Reverse || stmt.Step != nil || stmt.Op != lexer.TOKEN_RANGE_LT {
 		return
 	}
+	a.recordAscendingRangeFacts(loopScope, loopType, stmt.Position, stmt.Name, stmt.Start, stmt.End)
+}
+
+func (a *Analyzer) recordComprehensionRangeFacts(expr *ast.ListComprehensionExpr, scope *Scope, item Type) {
+	if !a.smtEnabled || expr.RangeStep != nil || expr.RangeOp != lexer.TOKEN_RANGE_LT || expr.Name == "_" {
+		return
+	}
+	// The emitted loop converts both endpoints to the common type. Do
+	// not compare a converted index with an endpoint that may have wrapped.
+	for _, bound := range []ast.Expr{expr.Source, expr.RangeEnd} {
+		if SameType(a.exprType(bound), item) {
+			continue
+		}
+		if value, ok := a.constIntValue(bound); !ok || !smtTypeFitsValue(item, value) {
+			return
+		}
+	}
+	a.recordAscendingRangeFacts(scope, item, expr.Position, expr.Name, expr.Source, expr.RangeEnd)
+}
+
+func (a *Analyzer) recordAscendingRangeFacts(loopScope *Scope, loopType Type, pos lexer.Pos, name string, start, end ast.Expr) {
 	if _, _, ok := smtIntWidthSign(loopType); !ok {
 		return
 	}
-	if !a.forRangeBoundStable(stmt.Start, 0) || !a.forRangeBoundStable(stmt.End, 0) {
+	if !a.forRangeBoundStable(start, 0) || !a.forRangeBoundStable(end, 0) {
 		return
 	}
-	lowerIndex := &ast.Ident{Position: stmt.Position, Name: stmt.Name}
-	upperIndex := &ast.Ident{Position: stmt.Position, Name: stmt.Name}
+	// Bounds are evaluated before binding the index. A same-named outer
+	// value would otherwise turn the upper bound into index < index.
+	if slices.Contains(exprIdentNames(start), name) || slices.Contains(exprIdentNames(end), name) {
+		return
+	}
+	lowerIndex := &ast.Ident{Position: pos, Name: name}
+	upperIndex := &ast.Ident{Position: pos, Name: name}
 	a.exprTypes[lowerIndex] = loopType
 	a.exprTypes[upperIndex] = loopType
-	lower := &ast.BinaryExpr{Position: stmt.Position, Op: lexer.TOKEN_LTEQ, Left: stmt.Start, Right: lowerIndex}
-	upper := &ast.BinaryExpr{Position: stmt.Position, Op: lexer.TOKEN_LT, Left: upperIndex, Right: stmt.End}
+	lower := &ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_LTEQ, Left: start, Right: lowerIndex}
+	upper := &ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_LT, Left: upperIndex, Right: end}
 	for _, fact := range []*ast.BinaryExpr{lower, upper} {
 		a.exprTypes[fact] = &BuiltinType{Name: "bool"}
 		a.recordSMTAssertFactInScope(loopScope, fact)

@@ -93,3 +93,139 @@ def read(xs: view[f32]) -> usize:
 		t.Fatalf("only the length is known: %v", result.Errors())
 	}
 }
+
+func TestSMTViewSliceLengthClamps(t *testing.T) {
+	result := analyzeContractStrict(t, "view_slice_length.elisa", typedViewLengths+fixedArraySliceRequires+`
+def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> void:
+    return if total.len != added.len
+    accumulate(added[lo:hi], total[lo:hi])
+
+def reversed(data: view[i64], lo: usize, hi: usize) -> usize:
+    requires hi <= lo
+    exact(data[lo:hi], 0.usize())
+
+def clipped(data: view[i64], lo: usize, hi: usize) -> usize:
+    requires data.len == 5 and lo == 3 and hi == 9
+    exact(data[lo:hi], 2.usize())
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected independently clamped view lengths: %v", errors)
+	}
+}
+
+func TestSMTViewSliceLengthRejectsDifferentExtents(t *testing.T) {
+	result := analyzeContractStrict(t, "short_view_slice.elisa", typedViewLengths+`
+def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> void:
+    requires total.len == 1 and added.len == 3 and lo == 0 and hi == 3
+    accumulate(added[lo:hi], total[lo:hi])
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("identical bounds can clamp to different lengths: %v", result.Errors())
+	}
+}
+
+func TestSMTViewSliceSignedBounds(t *testing.T) {
+	result := analyzeContractStrict(t, "signed_bounds.elisa", typedViewLengths+fixedArraySliceRequires+`
+def apply(total: mutable view[f32], added: view[f32], lo: i64, hi: i64) -> void:
+    return if total.len != added.len
+    accumulate(added[lo:hi], total[lo:hi])
+
+def negative_end(data: view[i64], lo: usize, hi: i64) -> usize:
+    requires data.len == 5 and lo == 2 and hi == -1
+    exact(data[lo:hi], 3.usize())
+
+def negative_start(lo: i64, hi: i64) -> usize:
+    requires lo == -1 and hi == 3
+    data: i64[8] = zeroed
+    exact(data[lo:hi], 0.usize())
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected unsigned clamping after conversion: %v", errors)
+	}
+}
+
+func TestSMTViewSliceSignedOrderDoesNotImplyEmpty(t *testing.T) {
+	result := analyzeContractStrict(t, "signed_order.elisa", fixedArraySliceRequires+`
+def reversed(data: view[i64], lo: i64, hi: i64) -> usize:
+    requires data.len == 5 and lo == 2 and hi == -1
+    exact(data[lo:hi], 0.usize())
+`)
+	if preconditionFailures(result.Errors()) != 1 {
+		t.Fatalf("signed ordering must not prove unsigned emptiness: %v", result.Errors())
+	}
+}
+
+func TestSMTViewComprehensionLength(t *testing.T) {
+	const prefix = fixedArraySliceRequires + `
+def check(source: view[i64]) -> usize can[Memory.Allocate, Abort.Panic]:
+    data: mutable darray[i64] = `
+	for _, tc := range []struct {
+		name, init string
+		failures   int
+	}{
+		{"direct", "[0 for _ in source]", 0},
+		{"copy", "[v for v in source]", 0},
+		{"branch_growth", "[0 for _ in source]\n    if source.len > 0:\n        data.push(1)", 1},
+		{"filtered", "[v for v in source if v > 0]", 1},
+		{"grown", "[0 for _ in source]\n    data.push(1)", 1},
+		{"replaced", "[0 for _ in source]\n    data <- []", 1},
+		{"loop_growth", "[0 for _ in source]\n    for _ in source |data|:\n        _ = exact(data[0:data.count], source.len)\n        data.push(1)", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.init+"\n    exact(data[0:data.count], source.len)\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d missing proofs: %v", tc.failures, errs)
+			}
+		})
+	}
+}
+
+func TestSMTViewComprehensionBooleanFilter(t *testing.T) {
+	const prefix = fixedArraySliceRequires + `
+def check(source: view[bool], enabled: bool) -> usize can[Memory.Allocate, Abort.Panic]:
+    data: mutable darray[i64] = `
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"both", "[0 for _ in source if enabled]\n    if enabled:\n        exact(data[0:data.count], source.len)\n    else:\n        exact(data[0:data.count], 0.usize())", 0},
+		{"unchecked", "[0 for _ in source if enabled]\n    exact(data[0:data.count], source.len)", 1},
+		{"changed", "[0 for _ in source if enabled]\n    data.push(1)\n    return 0 if not enabled\n    exact(data[0:data.count], source.len)", 1},
+		{"element", "[0 for item in source if item]\n    return 0 if not enabled\n    exact(data[0:data.count], source.len)", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.body+"\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d missing proofs: %v", tc.failures, errs)
+			}
+		})
+	}
+}
+
+func TestSMTRangeComprehensionLength(t *testing.T) {
+	for _, tc := range []struct {
+		name, extent, size string
+		failures           int
+	}{
+		{"header", "0..<(source.len + 1)", "source.len + 1", 0},
+		{"signed", "0..<n", "n.usize()", 0},
+		{"negative", "0..<negative", "0", 0},
+		{"offset", "1..<n", "n.usize()", 1},
+		{"filtered", "0..<n if i > 0", "n.usize()", 1},
+		{"unrelated", "0..<n", "source.len", 1},
+		{"negative_not_wrapped", "0..<negative", "negative.usize()", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fixedArraySliceRequires + `
+def apply(source: view[i64], n: i64, negative: i64) -> usize can[Memory.Allocate, Abort.Panic]:
+    requires n > 0 and negative < 0
+    data: mutable darray[i64] = [0 for i in ` + tc.extent + `]
+    exact(data[0:data.count], ` + tc.size + `)
+`
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
+	}
+}

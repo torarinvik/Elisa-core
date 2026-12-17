@@ -20,7 +20,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		// falls through to the normal path using the already-analyzed type.
 		manifestCandidate := false
 		if !n.Declare {
-			if call, ok := n.Value.(*ast.CallExpr); ok && a.namesAreMutableArgRoots(n.Names, call) {
+			if call, ok := unwrapToCall(n.Value); ok && a.namesAreMutableArgRoots(n.Names, call) {
 				manifestCandidate = true
 			}
 		}
@@ -524,6 +524,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			return
 		}
 		exprType := a.analyzeExpr(n.Expr)
+		a.recordTryPostconditions(n.Expr)
 		// An error union must be handled (`try`/`match`/`catch`) or propagated
 		// (`return`/`raise`); it cannot be silently dropped as a bare statement, or its
 		// error — and any owned payload it carries — is swallowed. `try`/`raise` already

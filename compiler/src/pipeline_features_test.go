@@ -434,3 +434,52 @@ func TestCompileServerRequestSupportsFactTraceV2Filter(t *testing.T) {
 		t.Fatalf("expected compile server filter failure to be tagged, status=%d resp=%+v", status, resp)
 	}
 }
+
+func TestRunCLIErrorUnionContainerLiterals(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "container_result.elisa")
+	src := `error Failure:
+    Missing
+
+def build(n: i64) -> darray[i64] error[Failure] can[Memory.Allocate, Abort.Panic]:
+    raise Failure.Missing if n < 0
+    return [] if n == 0
+    return [7] if n == 1
+    [i for i in 0..<n]
+
+def inspect(n: i64) -> i64 can[Memory.Allocate, Abort.Panic]:
+    values: darray[i64] = try build(n) else return -1
+    0 if values.count == 0 else values[values.count - 1]
+
+@test
+def container_result() -> void can[Memory.Allocate, Abort.Panic]:
+    can [Memory.Allocate, Abort.Panic]:
+        if inspect(-1) != -1 or inspect(0) != 0 or inspect(1) != 7 or inspect(4) != 3:
+            panic("wrong container result")
+`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"-emit", "test", path}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "[       OK ] container_result") {
+		t.Fatalf("container result failed (%d): %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunCLIErrorUnionRejectsWrongContainerElement(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "wrong_element.elisa")
+	src := `error Failure:
+    Missing
+
+def build() -> darray[i64] error[Failure] can[Memory.Allocate]:
+    return [true]
+`
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"-emit", "ir", path}, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "darray literal element expects i64, got bool") {
+		t.Fatalf("expected element mismatch: %s%s", stdout.String(), stderr.String())
+	}
+}
