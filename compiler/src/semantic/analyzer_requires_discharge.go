@@ -478,10 +478,15 @@ func (a *Analyzer) proveRequiresClause(expr ast.Expr, subst map[string]ast.Expr)
 	instantiated := substituteIdents(expr, subst)
 	goalKey := optimizationExprString(stripOptimizationParens(instantiated))
 	if goalKey != "" {
+		goal, _ := stripOptimizationParens(instantiated).(*ast.BinaryExpr)
 		for sc := a.currentScope; sc != nil; sc = sc.Parent {
 			for _, fact := range sc.smtAssertFacts {
-				if optimizationExprString(stripOptimizationParens(fact.Expr)) == goalKey &&
-					a.hypothesisFactBindingsCurrent(sc, assertHypothesisFact{fact: fact}) {
+				assertion := stripOptimizationParens(fact.Expr)
+				key := optimizationExprString(assertion)
+				if key != goalKey && !a.reversedIntegerEquality(goal, assertion) {
+					continue
+				}
+				if a.hypothesisFactBindingsCurrent(sc, assertHypothesisFact{fact: fact}) {
 					return requiresProven
 				}
 			}
@@ -510,6 +515,22 @@ func (a *Analyzer) proveRequiresClause(expr ast.Expr, subst map[string]ast.Expr)
 	default:
 		return requiresUnknown
 	}
+}
+
+// Only commute built-in integer equality on stable places. Reordering calls
+// or assuming an overloaded comparison is symmetric would be unsound.
+func (a *Analyzer) reversedIntegerEquality(goal *ast.BinaryExpr, assertion ast.Expr) bool {
+	if goal == nil || goal.Op != lexer.TOKEN_EQEQ {
+		return false
+	}
+	fact, ok := assertion.(*ast.BinaryExpr)
+	if !ok || fact.Op != lexer.TOKEN_EQEQ {
+		return false
+	}
+	left, ok := a.exprType(fact.Left).(*BuiltinType)
+	right, sameKind := a.exprType(fact.Right).(*BuiltinType)
+	return ok && sameKind && left.Name == right.Name && IsIntegralType(left) &&
+		returnBorrowSamePlace(goal.Left, fact.Right) && returnBorrowSamePlace(goal.Right, fact.Left)
 }
 
 // proveRequiresComparison proves a single `L OP R` precondition comparison by forming the affine

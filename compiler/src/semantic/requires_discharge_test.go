@@ -130,3 +130,65 @@ def good_call(x: i64) -> i64:
 		t.Fatalf("a caller whose own `requires x != 0` establishes the extern precondition should discharge, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
+
+func TestRequiresReversedLengthEquality(t *testing.T) {
+	const source = `
+struct Batch:
+    data: view[f32]
+
+def consume(left: view[f32], right: view[f32]) -> usize:
+    requires left.len == right.len
+    left.len
+
+def caller(batch: Batch, other: view[f32]) -> usize can[Abort.Panic]:
+    assert(other.len == batch.data.len)
+    consume(batch.data, other)
+`
+	result := analyzeTreeTestSource(t, "reversed_lengths.elisa", source)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatalf("expected a clean analysis: %v", errs)
+	}
+	for _, fact := range result.ProofReport {
+		if fact.Outcome == ProofProvenLinear && strings.Contains(fact.Subject, "precondition of consume") {
+			return
+		}
+	}
+	t.Fatalf("reversed assertion did not prove the precondition: %+v", result.ProofReport)
+}
+
+func TestRequiresReversedEqualityRejectsStalePlaces(t *testing.T) {
+	const prefix = `
+struct Record:
+    value: mutable i64
+
+def consume(left: Record, right: Record) -> i64:
+    requires left.value == right.value
+    left.value
+
+def caller(a: Record, b: mutable Record, replacement: Record) -> i64 can[Abort.Panic]:
+    assert(b.value == a.value)
+`
+	for name, body := range map[string]string{
+		"mutation": `    b.value <- replacement.value
+    consume(a, b)
+`,
+		"shadow": `    if replacement.value > 0:
+        b: Record = replacement
+        return consume(a, b)
+    0
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := analyzeTreeTestSource(t, name+".elisa", prefix+body)
+			if errs := result.Errors(); len(errs) != 0 {
+				t.Fatalf("expected a valid runtime-checked program: %v", errs)
+			}
+			for _, fact := range result.ProofReport {
+				if fact.Outcome == ProofRuntime && strings.Contains(fact.Subject, "precondition of consume") {
+					return
+				}
+			}
+			t.Fatalf("expected a runtime check after %s: %+v", name, result.ProofReport)
+		})
+	}
+}
