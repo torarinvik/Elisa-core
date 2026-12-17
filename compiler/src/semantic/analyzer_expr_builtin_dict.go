@@ -168,17 +168,8 @@ func (a *Analyzer) rewriteBuiltinDictMethodCall(expr *ast.CallExpr) builtinDictM
 	if !ok || fieldExpr == nil || fieldExpr.Object == nil {
 		return builtinDictMethodRewriteNone
 	}
-	if a.exprResolvesToTypePath(fieldExpr.Object) {
-		return builtinDictMethodRewriteNone
-	}
-	receiverType := a.analyzeExpr(fieldExpr.Object)
-	dictType, receiverRefType, ok := builtinDictReceiverType(receiverType)
-	if !ok || dictType == nil {
-		return builtinDictMethodRewriteNone
-	}
-	if !a.ensureRuntimeBackedDictSupported(fieldExpr.Object.Pos(), dictType) {
-		return builtinDictMethodRewriteInvalid
-	}
+	// Select the method before analyzing its receiver. Probing unrelated
+	// methods recursively reanalyzes every prefix of a call chain.
 	method := fieldExpr.Field
 	helperName := ""
 	mutates := false
@@ -186,24 +177,14 @@ func (a *Analyzer) rewriteBuiltinDictMethodCall(expr *ast.CallExpr) builtinDictM
 	switch method {
 	case "get":
 		helperName = "arena_dict_get"
-		if len(expr.Args) == 1 && dictCstrKeyAcceptsSView(dictType, a.analyzeExpr(expr.Args[0])) {
-			helperName = "arena_dict_get_cstr_view"
-			if a.dictReceiverCanYieldMutableValue(fieldExpr.Object, receiverRefType) {
-				helperName = "arena_dict_get_cstr_view_mut"
-			}
-		}
 	case "contains":
 		helperName = "arena_dict_contains"
 	case "remove":
 		helperName = "arena_dict_remove"
 		mutates = true
-		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Value, "dict remove")
-		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Key, "dict remove")
 	case "clear":
 		helperName = "arena_dict_clear"
 		mutates = true
-		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Value, "dict clear")
-		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Key, "dict clear")
 	case "reserve":
 		helperName = "arena_dict_reserve"
 		mutates = true
@@ -218,6 +199,27 @@ func (a *Analyzer) rewriteBuiltinDictMethodCall(expr *ast.CallExpr) builtinDictM
 		needsAlloc = true
 	default:
 		return builtinDictMethodRewriteNone
+	}
+	if a.exprResolvesToTypePath(fieldExpr.Object) {
+		return builtinDictMethodRewriteNone
+	}
+	receiverType := a.analyzeExpr(fieldExpr.Object)
+	dictType, receiverRefType, ok := builtinDictReceiverType(receiverType)
+	if !ok || dictType == nil {
+		return builtinDictMethodRewriteNone
+	}
+	if !a.ensureRuntimeBackedDictSupported(fieldExpr.Object.Pos(), dictType) {
+		return builtinDictMethodRewriteInvalid
+	}
+	if method == "get" && len(expr.Args) == 1 && dictCstrKeyAcceptsSView(dictType, a.analyzeExpr(expr.Args[0])) {
+		helperName = "arena_dict_get_cstr_view"
+		if a.dictReceiverCanYieldMutableValue(fieldExpr.Object, receiverRefType) {
+			helperName = "arena_dict_get_cstr_view_mut"
+		}
+	}
+	if method == "remove" || method == "clear" {
+		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Value, "dict "+method)
+		a.rejectAffineElementDrop(fieldExpr.Object, dictType.Key, "dict "+method)
 	}
 	if mutates && receiverRefType == nil && !a.exprCanYieldWritableRef(fieldExpr.Object) {
 		a.errorf(fieldExpr.Object.Pos(), "dict %s requires a mutable dict receiver", method)

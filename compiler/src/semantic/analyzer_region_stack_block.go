@@ -132,6 +132,12 @@ func (s *stackBlockScan) walk(v reflect.Value) {
 			return
 		}
 		switch n := v.Interface().(type) {
+		case *ast.AssignStmt:
+			// The manifest target is erased. Its RHS still has to pass all
+			// mention checks and account for every push in the chain.
+			if n.ArgManifest && s.isName(n.Target) {
+				s.allowed++
+			}
 		case *ast.VarDeclStmt:
 			if s.names[n.Name] {
 				s.declInit(n)
@@ -205,7 +211,7 @@ func (s *stackBlockScan) walk(v reflect.Value) {
 // FieldExpr was not counted), so it disqualifies through the mention/allowed balance.
 func (s *stackBlockScan) checkPush(call *ast.CallExpr) {
 	field, ok := call.Func.(*ast.FieldExpr)
-	if !ok || !s.isName(field.Object) {
+	if !ok || !s.growsTrackedArray(field.Object) {
 		return
 	}
 	switch field.Field {
@@ -219,6 +225,9 @@ func (s *stackBlockScan) checkPush(call *ast.CallExpr) {
 		}
 		// resize sets the count to at most hi; it never accumulates across iterations.
 		s.bound = semanticAddReserveExpr(s.bound, semanticIntReserveExpr(int(hi), call.Pos()), call.Pos())
+	default:
+		// A method after push can grow the array without mentioning its name.
+		s.disqualified = true
 	}
 }
 

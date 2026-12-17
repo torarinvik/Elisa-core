@@ -46,6 +46,12 @@ func (a *Analyzer) containerReferencesIn(body []ast.Stmt, containers map[string]
 			}
 		case *ast.ExprStmt:
 			pass(n.Expr)
+		case *ast.AssignStmt:
+			// A mutation manifest discards the returned reference just
+			// like the same call written as an expression statement.
+			if n.ArgManifest {
+				pass(n.Value)
+			}
 		case *ast.FieldExpr:
 			pass(n.Object)
 		case *ast.IndexExpr:

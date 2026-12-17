@@ -80,6 +80,32 @@ func (a *Analyzer) rewriteBuiltinSetMethodCall(expr *ast.CallExpr) builtinDictMe
 	if !ok || fieldExpr == nil || fieldExpr.Object == nil {
 		return builtinDictMethodRewriteNone
 	}
+	// Select the method before analyzing its receiver. Probing unrelated
+	// methods recursively reanalyzes every prefix of a call chain.
+	method := fieldExpr.Field
+	helperName := ""
+	mutates := false
+	needsAlloc := false
+	switch method {
+	case "contains", "has":
+		helperName = "arena_set_contains"
+	case "remove":
+		helperName = "arena_set_remove"
+		mutates = true
+	case "clear":
+		helperName = "arena_set_clear"
+		mutates = true
+	case "reserve":
+		helperName = "arena_set_reserve"
+		mutates = true
+		needsAlloc = true
+	case "add", "insert":
+		helperName = "arena_set_add"
+		mutates = true
+		needsAlloc = true
+	default:
+		return builtinDictMethodRewriteNone
+	}
 	if a.exprResolvesToTypePath(fieldExpr.Object) {
 		return builtinDictMethodRewriteNone
 	}
@@ -91,31 +117,8 @@ func (a *Analyzer) rewriteBuiltinSetMethodCall(expr *ast.CallExpr) builtinDictMe
 	if !a.ensureRuntimeBackedSetSupported(fieldExpr.Object.Pos(), setType) {
 		return builtinDictMethodRewriteInvalid
 	}
-	method := fieldExpr.Field
-	helperName := ""
-	mutates := false
-	needsAlloc := false
-	switch method {
-	case "contains", "has":
-		helperName = "arena_set_contains"
-	case "remove":
-		helperName = "arena_set_remove"
-		mutates = true
-		a.rejectAffineElementDrop(fieldExpr.Object, setType.Elem, "set remove")
-	case "clear":
-		helperName = "arena_set_clear"
-		mutates = true
-		a.rejectAffineElementDrop(fieldExpr.Object, setType.Elem, "set clear")
-	case "reserve":
-		helperName = "arena_set_reserve"
-		mutates = true
-		needsAlloc = true
-	case "add", "insert":
-		helperName = "arena_set_add"
-		mutates = true
-		needsAlloc = true
-	default:
-		return builtinDictMethodRewriteNone
+	if method == "remove" || method == "clear" {
+		a.rejectAffineElementDrop(fieldExpr.Object, setType.Elem, "set "+method)
 	}
 	if mutates && receiverRefType == nil && !a.exprCanYieldWritableRef(fieldExpr.Object) {
 		a.errorf(fieldExpr.Object.Pos(), "set %s requires a mutable set receiver", method)

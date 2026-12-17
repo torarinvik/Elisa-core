@@ -93,3 +93,19 @@ def update(stop: bool) -> i64 error[Problem]:
 		t.Fatalf("expected mismatched field rejection, got %v", result.Errors())
 	}
 }
+
+func TestLmutChainedFieldManifest(t *testing.T) {
+	const source = lmutFieldManifestPrelude + `
+def main() -> i64:
+    report: mutable Report = Report{}
+    other: mutable Report = Report{}
+    report.cache.slots <- report.cache.slots.push(3).push(7)
+    report.cache.slots.count.i64() + other.cache.slots.count.i64()
+`
+	analyzeTreeTestSource(t, "chained_field.elisa", source)
+	wrong := strings.Replace(source, "slots <- report.", "slots <- other.", 1)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "wrong_receiver.elisa", wrong)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "cannot assign mutable darray[i64]& to darray[i64]") {
+		t.Fatalf("expected mismatched receiver rejection, got %v", result.Errors())
+	}
+}

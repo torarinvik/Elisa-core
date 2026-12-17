@@ -153,6 +153,21 @@ func (a *Analyzer) isPlaceMutatingBuiltinManifest(target, value ast.Expr) bool {
 	if !ok {
 		return false
 	}
+	// A chain still mutates the same place only when each intermediate
+	// builtin returns its receiver. Never follow an arbitrary call's result.
+	for {
+		inner, ok := unwrapToCall(recv)
+		if !ok {
+			break
+		}
+		if returnsReceiver, _ := BuiltinContainerMethod(a.exprType(inner.Func)); !returnsReceiver {
+			return false
+		}
+		recv, ok = a.mutatingBuiltinMethodReceiver(inner)
+		if !ok {
+			return false
+		}
+	}
 	troot, tfields, ok := exprPlacePath(target)
 	if !ok {
 		return false

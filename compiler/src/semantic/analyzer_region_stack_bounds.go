@@ -57,13 +57,31 @@ type hardBoundScan struct {
 	disqualified bool
 }
 
+// A push returns the same collection. Each call in the chain is visited
+// separately, so charge only the current operation to the original name.
+func (s *hardBoundScan) growsTrackedArray(receiver ast.Expr) bool {
+	for {
+		switch value := stripParenExpr(receiver).(type) {
+		case *ast.Ident:
+			return s.names[value.Name]
+		case *ast.CallExpr:
+			field, ok := stripParenExpr(value.Func).(*ast.FieldExpr)
+			if !ok || field.Field != "push" {
+				return false
+			}
+			receiver = field.Object
+		default:
+			return false
+		}
+	}
+}
+
 func (s *hardBoundScan) checkCall(call *ast.CallExpr) {
 	field, ok := call.Func.(*ast.FieldExpr)
 	if !ok {
 		return
 	}
-	recv, ok := field.Object.(*ast.Ident)
-	if !ok || !s.names[recv.Name] {
+	if !s.growsTrackedArray(field.Object) {
 		return
 	}
 	switch field.Field {

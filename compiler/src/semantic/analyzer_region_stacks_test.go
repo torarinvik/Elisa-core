@@ -406,3 +406,47 @@ func TestRegionLifetimeClassesEndToEnd(t *testing.T) {
 		t.Fatalf("function cohort + loop-local cohort: expected 2 unified lifetime classes, got %d", got)
 	}
 }
+
+func TestRegionStacksChainedPushBounds(t *testing.T) {
+	const loop = `def f(n: usize) -> void:
+    can Memory.Allocate, Memory.Release, Abort.Panic:
+        xs: mutable darray[i64] = []
+        gap: i64 = 0
+        for i in 0..<n:
+            xs.push(i.i64()).push(2)
+        e0: i64& = &xs[0]
+        if e0[0] + gap < 0:
+            panic("x")
+`
+	result := analyzeFunctionAnalysisTestSource(t, "chain_loop.elisa", loop)
+	asn := onlyRegionStack(t, result)
+	capacity := asn.StackCapacity[asn.StackOf["xs"]]
+	product, ok := capacity.(*ast.BinaryExpr)
+	if !ok || product.Op != lexer.TOKEN_STAR {
+		t.Fatalf("two pushes per iteration need twice the loop bound, got %#v", capacity)
+	}
+	if factor, ok := product.Right.(*ast.IntLit); !ok || factor.Value != "2" {
+		t.Fatalf("expected multiplier 2, got %#v", product.Right)
+	}
+
+	unbounded := strings.Replace(loop, ".push(2)", ".reserve(n)", 1)
+	result = analyzeFunctionAnalysisTestSource(t, "chain_reserve.elisa", unbounded)
+	asn = onlyRegionStack(t, result)
+	if bound := asn.StackCapacity[asn.StackOf["xs"]]; bound != nil {
+		t.Fatalf("reserve after push must disqualify the push-only bound, got %#v", bound)
+	}
+
+	for _, prefix := range []string{"", "xs <- "} {
+		source := `def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    xs: mutable darray[u8] = []
+    ` + prefix + `xs.push(1).push(2).push(3)
+    xs.count.i32() - 3
+`
+		result := analyzeFunctionAnalysisTestSource(t, "chain_block.elisa", source)
+		asn := onlyRegionStack(t, result)
+		bound := asn.StackBlockBound[asn.StackOf["xs"]]
+		if size, ok := bound.(*ast.IntLit); !ok || size.Value != "3" {
+			t.Errorf("expected a three-element frame bound with prefix %q, got %#v", prefix, bound)
+		}
+	}
+}

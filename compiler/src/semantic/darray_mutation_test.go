@@ -252,3 +252,15 @@ def add(x: i64) -> void:
 		t.Fatal("expected the global push to be recorded in PermGrowthOps")
 	}
 }
+
+func TestAnalyzeChainedDArrayReceiver(t *testing.T) {
+	// Dict and set probes must not recursively analyze every push prefix.
+	const start = "def main() -> i32 can[Memory.Allocate, Abort.Panic]:\n    xs: mutable darray[u8] = []\n    xs <- xs"
+	source := start + strings.Repeat(".push(1)", 16) + ".push(2)\n    0\n"
+	analyzeTreeTestSource(t, "push_chain.elisa", source)
+	bad := strings.Replace(source, ".push(2)", ".push(false)", 1)
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "push_chain_type.elisa", bad)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "darray push expects u8, got bool") {
+		t.Fatalf("expected element type rejection, got %v", result.Errors())
+	}
+}

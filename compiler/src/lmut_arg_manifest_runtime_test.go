@@ -138,3 +138,12 @@ def main() -> i32:
             0 if failure == Failure.Stop else 3
 `)
 }
+
+func TestLmutChainedBuiltinManifest(t *testing.T) {
+	expectRunsAtO0AndO2(t, `def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    values: mutable darray[u8] = []
+    values <- values.push(1).push(2).push(3)
+    return 1 if values.count != 3
+    0 if values[0] == 1 and values[1] == 2 and values[2] == 3 else 2
+`)
+}
