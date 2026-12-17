@@ -221,6 +221,14 @@ func contextualStringLiteralType(expected Type) (Type, bool) {
 	if _, ok := expected.(*CStrType); ok {
 		return expected, true
 	}
+	// Materialize a literal with its byte length before the ordinary read-only
+	// sview-to-view coercion. Literal storage never grants write access.
+	if view, ok := expected.(*ViewType); ok {
+		if !view.Mutable && isExtendU8Elem(view.Elem) {
+			return &SViewType{}, true
+		}
+		return nil, false
+	}
 	if isStringViewType(expected) {
 		return expected, true
 	}

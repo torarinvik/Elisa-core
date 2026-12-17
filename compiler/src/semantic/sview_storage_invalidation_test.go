@@ -460,3 +460,12 @@ func TestSViewByteBorrowAfterGrowth(t *testing.T) {
 		t.Fatalf("expected invalidation after growth, got %s", allDiagnostics(result))
 	}
 }
+
+func TestByteViewLiteralRejectsWriteAccess(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "mutable_literal.elisa", `def borrow() -> mutable view[u8]:
+    "abc"
+`)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "expects mutable view[u8]") {
+		t.Fatalf("unexpected diagnostics: %v", result.Errors())
+	}
+}

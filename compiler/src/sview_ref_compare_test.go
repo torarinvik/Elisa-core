@@ -103,3 +103,17 @@ def main() -> i32 can[Abort.Panic]:
     0 if check(text) and check(window) and check(borrow(text)) and borrow("").len == 0 else 1
 `)
 }
+
+func TestByteViewLiteralRuns(t *testing.T) {
+	expectRunsAtO0AndO2(t, `def literal() -> view[u8]:
+    "abc"
+
+def size(bytes: view[u8]) -> usize:
+    bytes.len
+
+def main() -> i32 can[Abort.Panic]:
+    bytes: view[u8] = "é"
+    return 1 if size("") != 0 or size("xyz") != 3 or bytes.len != 2
+    0 if literal().len == 3 and literal()[1] == 98 else 2
+`)
+}
