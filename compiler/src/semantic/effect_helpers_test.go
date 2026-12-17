@@ -144,3 +144,22 @@ def main() -> i64:
 		t.Fatal(all)
 	}
 }
+
+func TestEffectHelperHandlerRequiresOwnInstallation(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "handler_missing_installation.elisa", helperEffectPrelude+`
+effect Query:
+    def price() -> i64
+
+handler static Local() for Query:
+    def price() -> i64:
+        return relay[i64](0)
+
+def main() -> i64:
+    can Ask with Constant(7):
+        can Query with Local():
+            return Query.price()
+`)
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "requires an installed handler for Ask") {
+		t.Fatal(all)
+	}
+}

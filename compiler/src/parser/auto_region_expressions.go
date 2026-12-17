@@ -72,7 +72,7 @@ func (p *Parser) parseCanStmt() *ast.CanStmt {
 	}
 	var asTarget string
 	if p.match(lexer.TOKEN_AS) {
-		asTarget = p.expect(lexer.TOKEN_IDENT).Text
+		asTarget = p.parsePermissionName()
 		for p.match(lexer.TOKEN_DOT) {
 			asTarget += "." + p.expect(lexer.TOKEN_IDENT).Text
 		}

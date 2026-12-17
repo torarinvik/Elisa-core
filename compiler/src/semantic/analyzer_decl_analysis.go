@@ -113,6 +113,9 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 							continue
 						}
 						a.analyzeFunctionAnnotations(fnDecl)
+						if !scoped.effectsRewritten {
+							a.rewriteEffectHandlers(fnDecl)
+						}
 						a.analyzeFunc(fnDecl)
 					}
 					return

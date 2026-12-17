@@ -287,7 +287,7 @@ func (tr *smtTranslator) termEnv(expr ast.Expr, env map[string]string) (string, 
 		// model, so the prover sees THROUGH the conversion and refinement bounds survive it
 		// (docs/85 gap #2). Narrowing and sign changes can wrap; the cases below model their bits
 		// explicitly rather than treating them as identity.
-		sourceType := tr.castOperandType(n)
+		sourceType := tr.castOperandType(n, env)
 		ssign, sbits, sok := smtIntWidthSign(sourceType)
 		dsign, dbits, dok := smtIntWidthSign(tr.a.exprType(n))
 		if !dok {

@@ -140,15 +140,33 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 	if len(plan.templates) == 0 && len(plan.dynamicTemplates) == 0 {
 		return nil, nil
 	}
-	for i, s := range decls {
-		fn, ok := s.Decl.(*ast.FuncDecl)
-		if !ok || plan.templates[joinQualifiedName(s.Namespace, fn.Name)] != nil {
-			continue
-		}
+	rewrite := func(s scopedDecl, fn *ast.FuncDecl) {
 		a.withResolutionContext(s.Namespace, s.Usings, func() {
 			plan.current, plan.locals, plan.scope = fn, nil, s
 			a.rewriteEffectTree(plan, reflect.ValueOf(fn.Body), effectRewriteContext{})
 		})
+	}
+	for i, s := range decls {
+		switch decl := s.Decl.(type) {
+		case *ast.FuncDecl:
+			if plan.templates[joinQualifiedName(s.Namespace, decl.Name)] != nil {
+				continue
+			}
+			rewrite(s, decl)
+		case *ast.ImplDecl:
+			if !decl.IsHandler {
+				continue
+			}
+			// Handler methods can install their own handlers. Resolve helpers in
+			// the declaring namespace, independently of each installation site.
+			for _, member := range decl.Members {
+				if fn, ok := member.(*ast.FuncDecl); ok {
+					rewrite(s, fn)
+				}
+			}
+		default:
+			continue
+		}
 		decls[i].effectsRewritten = true
 	}
 	plan.checkUnused(a, decls)
