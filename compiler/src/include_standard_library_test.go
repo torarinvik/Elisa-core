@@ -96,3 +96,25 @@ def main() -> i64 can[Blocking.IO, Memory.Allocate, Memory.Release, Abort.Panic,
     unlink(destination.cast[u8&]).i64()
 `, filepath.Join(t.TempDir(), "published")))
 }
+
+func TestStandardLibraryDirectoryEntries(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "freebsd" {
+		t.Skip("requires directory streams")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "module.so"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	expectRunsAtO0AndO2(t, fmt.Sprintf(`include "std:elisacore_directories.elisa"
+
+def main() -> i64 can[Blocking.IO, Memory.Allocate, Memory.Release, Unsafe.PointerCast, Abort.Panic]:
+    catch Directories::open(%q):
+        directory:
+            valid: bool =
+                name: sview = get Directories::next(directory) else ""
+                name == "module.so"
+            done: bool = Directories::next(directory) == null
+            0 if Directories::close(directory) and valid and done else 1
+        error _: 2
+`, dir))
+}

@@ -1,0 +1,59 @@
+# ============================================================
+# Elisa core Runtime - the entries of a directory
+# ============================================================
+# A program reads the names in a directory while it runs, to find the plug-ins, data files
+# or other inputs placed there. Exists on macOS, Linux and FreeBSD (opendir and readdir);
+# Windows and WebAssembly targets have no definition of it yet.
+
+error DirectoryError:
+    # The directory could not be opened: no such directory, not a directory, or no permission.
+    NotOpened
+
+static if ELISA_TARGET_OS_MACOS or ELISA_TARGET_OS_LINUX or ELISA_TARGET_OS_FREEBSD:
+    @link_name("opendir")
+    extern directory_open_raw(path: cstr) -> mutable heap void&? can[Blocking.IO, Memory.Allocate]
+
+    # A `struct dirent` address, or nought after the last entry. Intel macOS keeps the entry
+    # with 64-bit inode numbers under its own symbol.
+    static if ELISA_TARGET_OS_MACOS and ELISA_TARGET_ARCH_X86_64:
+        @link_name("readdir$INODE64")
+        extern directory_read_raw(stream: void&) -> uintptr can[Blocking.IO]
+    static else:
+        @link_name("readdir")
+        extern directory_read_raw(stream: void&) -> uintptr can[Blocking.IO]
+
+    @link_name("closedir")
+    extern directory_close_raw(stream: heap void&) -> i32 can[Blocking.IO, Memory.Release]
+
+    # Where `d_name` starts in a `struct dirent`.
+    static if ELISA_TARGET_OS_MACOS:
+        const DIRECTORY_NAME_OFFSET: uintptr = 21
+    static elif ELISA_TARGET_OS_FREEBSD:
+        const DIRECTORY_NAME_OFFSET: uintptr = 24
+    static else:
+        const DIRECTORY_NAME_OFFSET: uintptr = 19
+
+# An open directory. `Directories::close` gives it back.
+struct Directory:
+    stream: mutable heap void&
+
+module Directories:
+    public:
+        # Open the directory at `path` to read its entries.
+        def open(path: cstr) -> Directory error[DirectoryError] can[Blocking.IO, Memory.Allocate]:
+            stream: mutable heap void&? = directory_open_raw(path) can[Blocking.IO, Memory.Allocate]
+            Directory{stream: get stream else raise DirectoryError.NotOpened}
+
+        # The name of the directory's next entry, or null once every entry has been read. The
+        # entries `.` and `..` are left out, and the order is the file system's. The name is
+        # valid until the next read of this directory or its close; copy it to keep it.
+        def next(directory: Directory&) -> sview? can[Blocking.IO, Unsafe.PointerCast]:
+            entry: uintptr = directory_read_raw(directory.stream) can Blocking.IO
+            return null if entry == 0.uintptr()
+            name: sview = (entry + DIRECTORY_NAME_OFFSET).cast[u8&].cast[cstr][:] can Unsafe.PointerCast
+            return (next(directory) can[Blocking.IO, Unsafe.PointerCast]) if name == "." or name == ".."
+            name
+
+        # Give the directory back. False when the system refused.
+        def close(directory: Directory) -> bool can[Blocking.IO, Memory.Release]:
+            (directory_close_raw(directory.stream) can[Blocking.IO, Memory.Release]) == 0
