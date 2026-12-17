@@ -49,7 +49,13 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvm.Val
 		return nil, nil, true, err
 	}
 	countValue := llvm.BuildLoad2(s.builder, usizeLLVMType, countPtr, cStringFree("darray.sview.count"))
-	// An empty darray may have a nil items pointer, but StringView.data is a
+	view, err := s.boundedStringView(dataValue, countValue, resultType)
+	return view, resultType, true, err
+}
+
+func (s *functionState) boundedStringView(dataValue, countValue llvm.ValueRef, resultType *semantic.SViewType) (llvm.ValueRef, error) {
+	usizeLLVMType := llvm.TypeOf(countValue)
+	// An empty byte sequence may have a nil pointer, but StringView.data is a
 	// non-null reference even when len is zero. Give empty views a process-lived
 	// NUL byte rather than allowing a null pointer into the StringView carrier.
 	empty := llvm.BuildICmp(
@@ -63,7 +69,7 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvm.Val
 	dataValue = llvm.BuildSelect(s.builder, empty, emptyBacking, dataValue, cStringFree("darray.sview.data.valid"))
 	sviewLLVMType, err := s.g.lowerType(resultType)
 	if err != nil {
-		return nil, nil, true, err
+		return nil, err
 	}
 	// StringView is { ptr data, i64 len }; coerce count to the len field type.
 	lenFieldType := llvm.StructGetTypeAtIndex(sviewLLVMType, 1)
@@ -74,7 +80,7 @@ func (s *functionState) emitBuiltinDArraySviewCall(expr *ast.CallExpr) (llvm.Val
 	view := llvm.GetUndef(sviewLLVMType)
 	view = llvm.BuildInsertValue(s.builder, view, dataValue, 0, cStringFree("darray.sview.insert.data"))
 	view = llvm.BuildInsertValue(s.builder, view, lenValue, 1, cStringFree("darray.sview.insert.len"))
-	return view, resultType, true, nil
+	return view, nil
 }
 
 // emitBuiltinDArrayCstrCall lowers `d.cstr()` for `d: darray[u8] @r` to a

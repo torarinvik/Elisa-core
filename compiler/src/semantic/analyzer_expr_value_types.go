@@ -86,6 +86,14 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 				return
 			}
 		}
+		// A byte window already carries its extent. Borrow it as read-only
+		// text without erasing its region or interpreting a NUL as the end.
+		if view, ok := src.(*ViewType); ok && n.Origin == ast.CastExprOriginPostfixShorthand && isExtendU8Elem(view.Elem) {
+			if _, text := dst.(*SViewType); text {
+				result = &SViewType{Begin: view.Begin, End: view.End, Region: view.Region}
+				return
+			}
+		}
 		if a.rejectForeignEnumReinterpret(n.Pos(), src, dst) {
 			result = dst
 			return

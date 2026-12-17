@@ -75,3 +75,16 @@ def main() -> int can[Memory.Allocate, Abort.Panic]:
 		t.Fatalf("sview-via-ref literal equality: expected exit 1 (match found), got status=%s out=%q", status, out)
 	}
 }
+
+func TestBoundedByteWindowText(t *testing.T) {
+	expectRunsAtO0AndO2(t, `def check(data: view[u8]) -> i32 can[Abort.Panic]:
+    text: sview = data.sview()
+    return 1 if text.len != 3
+    return 2 if data[1:1].sview().len != 0
+    0 if text[0] == 'A' and text[1] == 0 and text[2] == 'B' else 3
+
+def main() -> i32 can[Abort.Panic]:
+    bytes: u8[5] = [88, 65, 0, 66, 89]
+    check(bytes[1:4])
+`)
+}

@@ -82,6 +82,14 @@ func (s *functionState) emitCastExpr(expr *ast.CastExpr) (llvm.ValueRef, semanti
 		}
 		return llvm.BuildPtrToInt(s.builder, value, expectedLLVM, cStringFree("cast.addr")), targetType, nil
 	}
+	if _, ok := actualType.(*semantic.ViewType); ok && expr.Origin == ast.CastExprOriginPostfixShorthand {
+		if text, ok := targetType.(*semantic.SViewType); ok {
+			data := llvm.BuildExtractValue(s.builder, value, 0, cStringFree("bytes.data"))
+			length := llvm.BuildExtractValue(s.builder, value, 1, cStringFree("bytes.len"))
+			view, err := s.boundedStringView(data, length, text)
+			return view, targetType, err
+		}
+	}
 	coerced, err := s.coerceValue(value, actualType, targetType)
 	if err != nil {
 		return nil, nil, err

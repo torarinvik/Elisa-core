@@ -375,3 +375,54 @@ func TestTupleOfSViewsRetainsEveryBackingDependency(t *testing.T) {
 		t.Fatalf("expected tuple storage to retain its sview fields' backing dependencies, got:\n%s", allDiagnostics(result))
 	}
 }
+
+func TestByteViewSViewRequiresBytes(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "wide_text.elisa", `def bad(words: view[u16]) -> sview:
+    words.sview()
+`)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "invalid cast from view[u16] to sview") {
+		t.Fatalf("expected a byte-only conversion, got %v", result.Errors())
+	}
+}
+
+func TestByteViewSViewAfterGrowth(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "borrowed_text.elisa", `def read(owner: mutable Arena&) -> char:
+    can Memory.Allocate, Abort.Panic:
+        values: mutable darray[u8] = []
+        in owner:
+            values.push(65)
+            text: sview = values[:].sview()
+            values.push(66)
+            return text[0]
+    return 'x'
+`, AnalyzeOptions{EnforceUnsafePermissions: true})
+	if !strings.Contains(allDiagnostics(result), "stale reference") {
+		t.Fatalf("expected invalidation after growth, got %s", allDiagnostics(result))
+	}
+}
+
+func TestByteViewSViewPreservesLifetime(t *testing.T) {
+	analyzeTreeTestSource(t, "borrowed_view.elisa", `def borrow[@r](bytes: view[u8] @r) -> sview @r:
+    bytes.sview()
+`)
+	for _, test := range []struct {
+		name, source, diagnostic string
+	}{
+		{"region", `def leak() -> sview:
+    can Memory.Allocate, Abort.Panic:
+        region a(4096):
+            bytes: mutable darray[u8] @a = []
+            bytes.push(65)
+            return bytes[:].sview()
+`, "escapes via return"},
+		{"stack", `def leak() -> sview can[Abort.Panic]:
+    bytes: u8[3] = [1, 2, 3]
+    bytes[:].sview()
+`, "function-local storage"},
+	} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, test.name+".elisa", test.source)
+		if !strings.Contains(strings.Join(result.Errors(), "\n"), test.diagnostic) {
+			t.Errorf("%s: expected %q, got %v", test.name, test.diagnostic, result.Errors())
+		}
+	}
+}
