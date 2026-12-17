@@ -1,0 +1,23 @@
+module Utf8:
+    public:
+        # RFC 3629 scalar sequences. Accept NUL and noncharacters, reject
+        # overlong encodings, surrogate code points and values above U+10FFFF.
+        def valid(bytes: view[u8]) -> bool can[Abort.Panic]:
+            while offset < bytes.len |offset: mutable usize = 0|:
+                offset <-
+                    first: u8 = bytes[offset]
+                    if first < 128:
+                        offset + 1
+                    else:
+                        return false if first < 194 or first > 244
+                        width: usize = 2 if first < 224 else (3 if first < 240 else 4)
+                        return false if width > bytes.len - offset
+                        _ =
+                            second: u8 = bytes[offset + 1]
+                            return false if first == 224 and second < 160
+                            return false if first == 237 and second >= 160
+                            return false if first == 240 and second < 144
+                            return false if first == 244 and second >= 144
+                        return false if any byte in bytes[offset + 1:offset + width] where byte < 128 or byte > 191
+                        offset + width
+            true
