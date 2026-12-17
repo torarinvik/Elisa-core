@@ -6,11 +6,19 @@ import (
 	"reflect"
 )
 
-func collectionAppendCall(n *ast.AugAssignStmt) *ast.CallExpr {
-	return &ast.CallExpr{Position: n.Pos(), Func: &ast.FieldExpr{Position: n.Pos(), Object: n.Target, Field: "push"}, Args: []ast.Expr{n.Value}}
+func appendsTextLiteral(element Type, value ast.Expr) bool {
+	return isExtendU8Elem(element) && isStringLitExtendArg(value)
 }
 
-// Region signatures are inferred before expression checking. Expose the push
+func collectionAppendCall(n *ast.AugAssignStmt, element Type) *ast.CallExpr {
+	method := "push"
+	if appendsTextLiteral(element, n.Value) {
+		method = "extend"
+	}
+	return &ast.CallExpr{Position: n.Pos(), Func: &ast.FieldExpr{Position: n.Pos(), Object: n.Target, Field: method}, Args: []ast.Expr{n.Value}}
+}
+
+// Region signatures are inferred before expression checking. Expose the append
 // spelling for typed container updates so they reuse the existing caller-region
 // inference. Numeric updates remain untouched; full checking still owns validity.
 func hasCollectionAppendSyntax(fn *ast.FuncDecl) bool {
@@ -151,8 +159,8 @@ func (a *Analyzer) lowerCollectionAppends(fn *ast.FuncDecl) {
 		}
 		if n, ok := v.Interface().(*ast.AugAssignStmt); ok && n != nil {
 			if n.Op == lexer.TOKEN_PLUSEQ {
-				if _, _, ok := builtinDArrayPushReceiverType(exprType(n.Target)); ok {
-					n.CollectionAppend = collectionAppendCall(n)
+				if array, _, ok := builtinDArrayPushReceiverType(exprType(n.Target)); ok {
+					n.CollectionAppend = collectionAppendCall(n, array.Elem)
 				}
 			}
 			walk(reflect.ValueOf(n.Target))

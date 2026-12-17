@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"strings"
 	"testing"
 
 	"elisacore/src/ast"
@@ -45,5 +46,26 @@ func TestCollectionAppendRestoresShadowedBinding(t *testing.T) {
 	a.prepareCollectionAppends(fn)
 	if shadowed.CollectionAppend != nil || outer.CollectionAppend == nil {
 		t.Fatal("nested numeric update shadowed the outer darray append")
+	}
+}
+
+func TestTextAppendRejectsStaleBorrowAndWideElements(t *testing.T) {
+	for _, test := range []struct{ source, want string }{
+		{`def stale() -> char can[Memory.Allocate, Abort.Panic]:
+    text: mutable dstr = []
+    text += "a"
+    previous: sview = text.as_sview()
+    text += "bc"
+    previous[0]
+`, "storage dependency facts were invalidated by darray extend of text"},
+		{`def wrong() -> void can[Memory.Allocate, Abort.Panic]:
+    values: mutable darray[u16] = []
+    values += "abc"
+`, "u16"},
+	} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "text_append.elisa", test.source)
+		if !strings.Contains(allDiagnostics(result), test.want) {
+			t.Errorf("expected %q, got %s", test.want, allDiagnostics(result))
+		}
 	}
 }

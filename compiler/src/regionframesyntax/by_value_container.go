@@ -5,7 +5,7 @@ import (
 	"elisacore/src/astprunedscan"
 )
 
-// RegionlessByValueContainer reports whether a parameter is a darray passed BY VALUE and
+// RegionlessByValueContainer reports whether a parameter is a darray or dstr passed BY VALUE and
 // writable (`xs: mutable darray[T]`), with no region written on it, and if so returns the
 // container's region slot for stamping and its kind. References and `owned` move-ins are not
 // by-value containers here: references have their own inference path. dict and set are left out
@@ -16,6 +16,9 @@ func RegionlessByValueContainer(p *ast.ParamDecl) (*string, string, bool) {
 	if m, ok := typ.(*ast.MutableType); ok && m != nil {
 		writable = true
 		typ = m.Elem
+	}
+	if text, ok := typ.(*ast.NamedType); ok && text != nil && writable && text.Name == "dstr" && text.Region == "" {
+		return &text.Region, text.Name, true
 	}
 	builtin, ok := typ.(*ast.BuiltinTypeExpr)
 	if !writable || !ok || builtin == nil || builtin.Region != "" {
@@ -32,6 +35,9 @@ func RegionlessByValueContainer(p *ast.ParamDecl) (*string, string, bool) {
 func RegionlessReturnContainer(fn *ast.FuncDecl, kind string) (*string, bool) {
 	if fn.ReturnRegion != "" {
 		return nil, false
+	}
+	if text, ok := fn.ReturnType.(*ast.NamedType); ok && text != nil && kind == "dstr" && text.Name == kind && text.Region == "" {
+		return &text.Region, true
 	}
 	builtin, ok := fn.ReturnType.(*ast.BuiltinTypeExpr)
 	if !ok || builtin == nil || builtin.Region != "" || builtin.Name != kind {

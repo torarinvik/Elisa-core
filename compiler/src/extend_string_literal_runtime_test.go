@@ -47,3 +47,20 @@ def literal_and_view_sources_agree() -> void:
 	assertAllPassed(t, exit, stdout, stderr,
 		"literal_bytes_appended", "empty_literal_is_noop", "literal_and_view_sources_agree")
 }
+
+func TestTextAppendRuns(t *testing.T) {
+	expectRunsAtO0AndO2(t, `def header(message: mutable dstr) -> dstr can[Memory.Allocate, Abort.Panic]:
+    message += "s71:"
+    message
+
+def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    text: mutable dstr = []
+    text <- header(text)
+    text += ""
+    text += ("é\0z")
+    bytes: mutable darray[u8] = []
+    bytes += 88.u8()
+    bytes += "s71:"
+    0 if text.as_sview() == "s71:é\0z" and bytes.as_sview() == "Xs71:" else 1
+`)
+}

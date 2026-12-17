@@ -61,7 +61,7 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 			// dstr is an owned dynamic string: the u8 specialization of darray
 			// (docs/26). It shares darray's {ptr, count, capacity} representation
 			// and every darray operation; the distinct name carries string intent.
-			return &DArrayType{Elem: a.namedTypes["u8"], Shape: &WildcardShape{}, SurfaceName: "dstr"}
+			return &DArrayType{Elem: a.namedTypes["u8"], Shape: &WildcardShape{}, SurfaceName: "dstr", Region: n.Region}
 		}
 		a.maybeRejectRuntimeCarrierTypeUse(n.Pos(), n.Name)
 		if t, ok := a.lookupTypeParamAt(n); ok {

@@ -295,11 +295,11 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		}
 		if array, _, ok := builtinDArrayPushReceiverType(targetType); ok && n.Op == lexer.TOKEN_PLUSEQ {
 			if n.CollectionAppend == nil {
-				n.CollectionAppend = collectionAppendCall(n)
+				n.CollectionAppend = collectionAppendCall(n, array.Elem)
 			}
 			a.analyzeExpr(n.CollectionAppend)
 			valueType := a.exprType(n.Value)
-			if !AssignableTo(array.Elem, valueType) {
+			if !appendsTextLiteral(array.Elem, n.Value) && !AssignableTo(array.Elem, valueType) {
 				a.errorf(n.Pos(), "darray += requires one element of type %s, got %s; use extend for multiple elements", array.Elem, valueType)
 			}
 		} else {

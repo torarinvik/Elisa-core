@@ -36,7 +36,7 @@ type AssignStmt struct {
 	WriteThrough bool
 }
 type AugAssignStmt struct {
-	// CollectionAppend is the checked single-element push lowering for darray +=.
+	// CollectionAppend is the checked push or bulk extend lowering for darray +=.
 	CollectionAppend *CallExpr
 	Position         lexer.Pos
 	Op               lexer.TokenKind
