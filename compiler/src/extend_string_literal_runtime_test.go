@@ -83,3 +83,32 @@ def main() -> i32 can[Memory.Allocate, Abort.Panic]:
             2
 `)
 }
+
+func TestFallibleBuilderReturnsLocalString(t *testing.T) {
+	expectRunsAtO0AndO2(t, `error Limit:
+    Full
+
+def append_text(data: mutable dstr, suffix: sview, space: usize) -> dstr error[Limit] can[Memory.Allocate, Abort.Panic]:
+    raise Limit.Full if suffix.len.usize() > space
+    data <- data.extend(suffix)
+    data
+
+def build(space: usize) -> dstr error[Limit] can[Memory.Allocate, Abort.Panic]:
+    message: mutable dstr = ""
+    try append_text(message, "s71:", space)
+
+def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    rejected: bool =
+        catch build(3):
+            _:
+                false
+            error _:
+                true
+    return 1 if not rejected
+    catch build(4):
+        result:
+            0 if result.as_sview() == "s71:" else 2
+        error _:
+            3
+`)
+}

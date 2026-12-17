@@ -237,12 +237,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					return true
 				}
 			}
-		case *ast.TernaryExpr, *ast.MatchExpr, *ast.CatchExpr:
-			// docs/119 §4: a value `if`, match or catch is region-allocated when any branch or
-			// arm tail is (the arm bodies' interior returns are seen by the statement walk below).
-			if slices.ContainsFunc(regionPolyForwardedValues(e), regiony) {
-				return true
-			}
+		case *ast.TryExpr, *ast.TernaryExpr, *ast.MatchExpr, *ast.CatchExpr:
+			// Forwarded values can share a local's backing even when the
+			// callee allocates nothing. Check them with the local facts.
+			return slices.ContainsFunc(regionPolyForwardedValues(e), regiony)
 		case *ast.ExprBlock:
 			// docs/119 §2: a block expression's value is the block's result.
 			if regiony(e.Value) {
@@ -316,7 +314,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			case *ast.VarDeclStmt:
 				if s.Value != nil {
 					collectValueStmts(s.Value)
-					if regiony(s.Value) {
+					// A string literal acquires growable storage only when
+					// the declaration gives it an owned string type.
+					_, literal := unwrapParenForRegionPoly(s.Value).(*ast.StringLit)
+					if regiony(s.Value) || literal && typeExprIsRegionless(s.Type) && typeExprNamedIs(s.Type, "dstr") {
 						regionLocals[s.Name] = true
 					}
 				}
