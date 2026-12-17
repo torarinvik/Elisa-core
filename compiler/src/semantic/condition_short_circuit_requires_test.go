@@ -58,3 +58,58 @@ def caller(start: usize) -> void:
 		t.Fatalf("the guard fact must not survive erase(x): %v", result.Errors())
 	}
 }
+
+func TestGuardFallthroughContracts(t *testing.T) {
+	for _, tc := range []struct {
+		name, guard string
+		reject      bool
+	}{
+		{"both_checked", "not (x > 0.0 and x < 1.0) or bad", false},
+		{"double_negative", "not (x > 0.0 and x < 1.0)", false},
+		{"partial", "not (x > 0.0) or bad", true},
+		{"false_and", "not (x > 0.0 and x < 1.0) and bad", true},
+		{"unordered", "x <= 0.0 or x >= 1.0", true},
+		{"mutated", "not (x > 0.0 and x < 1.0) or clear(x)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := `error Failure:
+    Invalid
+def checked(value: f64) -> f64:
+    requires value > 0.0 and value < 1.0
+    value
+def clear(value: mutable f64&) -> bool:
+    value <- 0.0
+    false
+def run(input: f64, bad: bool) -> f64 error[Failure]:
+    x: mutable f64 = input
+    raise Failure.Invalid if ` + tc.guard + `
+    checked(x)
+`
+			errors := analyzeContractStrict(t, tc.name+".elisa", source).Errors()
+			if tc.reject && len(errors) == 1 && strings.Contains(errors[0], `precondition of "checked"`) {
+				return
+			}
+			if tc.reject || len(errors) != 0 {
+				t.Fatalf("reject=%v: %v", tc.reject, errors)
+			}
+		})
+	}
+}
+
+func TestFallthroughIndependentViewLengths(t *testing.T) {
+	source := `error Failure:
+    Invalid
+def copy(dst: mutable view[i64], src: view[i64]) -> void can[Abort.Panic]:
+    requires dst.len == src.len
+    for i, v in src.enumerate() |dst|:
+        dst[i] <- v
+def write(dst: mutable view[i64], level: mutable view[f64]) -> void error[Failure] can[Abort.Panic]:
+    raise Failure.Invalid if dst.len != 7 or level.len != 1
+    level[0] <- 0.0
+    row: i64[7] = []
+    copy(dst, row[0:7])
+`
+	if errors := analyzeContractStrict(t, "lengths.elisa", source).Errors(); len(errors) != 0 {
+		t.Fatal(errors)
+	}
+}

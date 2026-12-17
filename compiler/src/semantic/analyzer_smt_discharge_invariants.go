@@ -172,6 +172,21 @@ func smtFactExprForCondition(expr ast.Expr, truthy bool) ast.Expr {
 	if truthy || expr == nil {
 		return expr
 	}
+	// False OR means both operands ran and were false. Keep their facts
+	// independent so a later write invalidates only the affected one.
+	// Never split across side effects or invert floating-point comparisons
+	// (unordered values make their apparent complements inequivalent).
+	switch n := stripOptimizationParens(expr).(type) {
+	case *ast.UnaryExpr:
+		if n.Op == lexer.TOKEN_NOT && sideEffectFreeExpr(n, 0) {
+			return n.Operand
+		}
+	case *ast.BinaryExpr:
+		if n.Op == lexer.TOKEN_OR && sideEffectFreeExpr(n, 0) {
+			return &ast.BinaryExpr{Position: n.Pos(), Op: lexer.TOKEN_AND,
+				Left: smtFactExprForCondition(n.Left, false), Right: smtFactExprForCondition(n.Right, false)}
+		}
+	}
 	return &ast.UnaryExpr{Position: expr.Pos(), Op: lexer.TOKEN_NOT, Operand: expr}
 }
 
