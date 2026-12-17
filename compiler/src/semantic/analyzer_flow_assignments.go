@@ -85,6 +85,12 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		savedThread := a.conditionalThread
 		thread := a.conditionalAssignment(n)
 		a.conditionalThread = thread
+		// Runtime dictionary and set methods lower in place to helper calls.
+		// Keep the source receiver for the same-place check after type checking.
+		var sourceMethod *ast.FieldExpr
+		if call, ok := unwrapToCall(n.Value); ok {
+			sourceMethod, _ = stripParenExpr(call.Func).(*ast.FieldExpr)
+		}
 		valueType := a.analyzeValueExpr(n.Value, targetType)
 		a.conditionalThread = savedThread
 		a.destinationCalls, a.destinationRegion = savedDestCalls, savedDestRegion
@@ -151,6 +157,15 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		// docs/120 §8 place-manifest: `place <- place.push(v)` — a mutating builtin whose
 		// receiver is the same place as the target. The builtin returns a ref (never void), so
 		// this bypasses the void arg-manifest above; erase to the in-place call all the same.
+		if sourceMethod != nil && sourceMethod.Field == "remove" {
+			if call, ok := unwrapToCall(n.Value); ok {
+				if helper, ok := call.Func.(*ast.Ident); ok && (helper.Name == "arena_dict_remove" || helper.Name == "arena_set_remove") &&
+					a.isPlaceMutatingBuiltinManifest(n.Target, &ast.CallExpr{Func: sourceMethod}) {
+					n.ArgManifest = true
+					return
+				}
+			}
+		}
 		if a.isPlaceMutatingBuiltinManifest(n.Target, n.Value) {
 			n.ArgManifest = true
 			return
