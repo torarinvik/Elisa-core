@@ -36,7 +36,10 @@ type loadedProgram struct {
 	file                  *ast.File
 	easm                  []*easm.Module
 	sourceFiles           []string
-	cacheHandoff          *buildCacheArtifactHandoff
+	// testScope is the resolved, sorted -test-source files of an -emit test request.
+	// It is part of the early test cache key, which a scoped run both reads and writes.
+	testScope    []string
+	cacheHandoff *buildCacheArtifactHandoff
 }
 
 // loadedProgramLoader pins only the matching input to the snapshot loaded by

@@ -59,6 +59,7 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 	// early (source-level) cache, run it directly and skip the whole front-end
 	// (parse + whole-program analysis), which otherwise re-runs on every invocation.
 	if options.emit == emitTest {
+		program.testScope = canonicalTestSources(options.testSources)
 		if code, handled := tryEarlyCachedTestRun(program, options, stdout, stderr); handled {
 			return code
 		}
@@ -342,8 +343,12 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 			fmt.Fprintf(stderr, "error: -o is not supported for -emit %s\n", emitTest)
 			return 1
 		}
+		scoped, ok := resultScopedToTestSources(program, result, options.testSources, stderr)
+		if !ok {
+			return 1
+		}
 		writeTestPhaseLine(stderr, "emit_test", "selected_test_execution")
-		return executeSelectedTests(program, result, options.filter, options.foreignFiles, options.linkFlags, effectiveOptimizationLevel(options), options.packedProfile, options.targetTriple, options.debugInfo, options.recordTrace, stdout, stderr, options.enableSMT)
+		return executeSelectedTests(program, scoped, options.filter, options.foreignFiles, options.linkFlags, effectiveOptimizationLevel(options), options.packedProfile, options.targetTriple, options.debugInfo, options.recordTrace, stdout, stderr, options.enableSMT)
 	case emitInterpret:
 		if options.output != "" {
 			fmt.Fprintf(stderr, "error: -o is not supported for -emit %s\n", emitInterpret)

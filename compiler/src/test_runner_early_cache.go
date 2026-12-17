@@ -144,5 +144,9 @@ func earlyTestCacheKeyForProgram(program *loadedProgram, filter string, easmModu
 	for _, origin := range origins {
 		testRunnerCacheWriteString(hash, origin)
 	}
+	testRunnerCacheWriteString(hash, "test-sources")
+	for _, scoped := range program.testScope {
+		testRunnerCacheWriteString(hash, scoped)
+	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }

@@ -48,6 +48,7 @@ type cliOptions struct {
 	output              string
 	addr                string
 	filter              string
+	testSources         []string
 	unsafeBudget        string
 	foreignFiles        []string
 	linkFlags           []string
@@ -186,6 +187,12 @@ func parseArgs(args []string) (cliOptions, error) {
 				return cliOptions{}, fmt.Errorf("missing value after -filter")
 			}
 			options.filter = strings.TrimSpace(args[i])
+		case arg == "-test-source":
+			i++
+			if i >= len(args) {
+				return cliOptions{}, fmt.Errorf("missing value after -test-source")
+			}
+			options.testSources = append(options.testSources, args[i])
 		case arg == "-g" || arg == "-debug-info":
 			options.debugInfo = true
 		case arg == "-ftrace" || arg == "-record-trace":
