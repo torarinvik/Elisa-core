@@ -570,3 +570,18 @@ func exclusiveElement(elem Type) bool {
 	receiver := dynamicReceiver(elem)
 	return receiver != nil && receiver.Exclusive
 }
+
+// enterFreshAliasState starts the analysis of another function's body inside the current one
+// (a lazily inferred summary) with no live borrows, and returns the function that gives the
+// current body its own borrows back. Borrows are function-local: a callee local `items = m.items`
+// left live would conflict with the caller's unrelated `m`.
+func (a *Analyzer) enterFreshAliasState() func() {
+	accesses, bindings := a.currentAliasAccesses, a.currentAliasBindings
+	carriers, overrides := a.currentAliasCarriers, a.currentAliasCarrierFieldOverrides
+	a.currentAliasAccesses, a.currentAliasBindings = nil, nil
+	a.currentAliasCarriers, a.currentAliasCarrierFieldOverrides = nil, nil
+	return func() {
+		a.currentAliasAccesses, a.currentAliasBindings = accesses, bindings
+		a.currentAliasCarriers, a.currentAliasCarrierFieldOverrides = carriers, overrides
+	}
+}

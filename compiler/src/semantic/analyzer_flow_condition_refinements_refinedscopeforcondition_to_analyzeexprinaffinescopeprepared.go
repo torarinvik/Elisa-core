@@ -386,6 +386,12 @@ func (a *Analyzer) shadowRefinedExpr(scope *Scope, expr ast.Expr, nonNull bool) 
 	if scope == nil {
 		return
 	}
+	// Only a name or a field chain can carry a refinement. Analyzing anything else again (a
+	// call tested by `is`) would only repeat its effects: borrows of its arguments, views it
+	// invalidates, summaries it infers.
+	if _, keyed := exprRefinementKey(unwrapPackedVariantViewExpr(expr)); !keyed {
+		return
+	}
 	baseType := a.analyzeExprInScope(expr, scope)
 	refined, ok := refinedNullComparableType(baseType, nonNull)
 	if !ok {
