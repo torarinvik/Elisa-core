@@ -100,7 +100,7 @@ def main() -> i32 can[Abort.Panic]:
     bytes: u8[5] = [88, 65, 0, 66, 89]
     text: sview = bytes[1:4].sview()
     window: view[u8] = text
-    0 if check(text) and check(window) and check(borrow(text)) and borrow("").len == 0 else 1
+    0 if check(text) and text.check() and check(window) and check(borrow(text)) and borrow("").len == 0 else 1
 `)
 }
 

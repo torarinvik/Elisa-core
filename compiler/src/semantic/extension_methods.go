@@ -273,6 +273,13 @@ func (a *Analyzer) ufcsReceiverAssignableTo(expected Type, actual Type) bool {
 	if a == nil || expected == nil || actual == nil {
 		return false
 	}
+	// Match the same by-value byte borrow as an ordinary call. Do not
+	// reinterpret references to the two different view descriptors.
+	if _, text := actual.(*SViewType); text {
+		if _, view := expected.(*ViewType); view {
+			return AssignableTo(expected, actual)
+		}
+	}
 	// A raw u8 string pointer (the type of a string literal, `static u8&`) serves
 	// as a cstr / string-view receiver, mirroring the contextual string-literal
 	// coercion used in ordinary argument position. This makes `"x".open()` resolve
