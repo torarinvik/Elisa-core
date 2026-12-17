@@ -164,15 +164,7 @@ func writeAnnotationsList(b *strings.Builder, annotations []ast.Annotation) {
 }
 
 func formatDocField(field ast.FieldDecl) string {
-	line := field.Name + ": "
-	if field.Mutable {
-		line += "mutable "
-	}
-	if field.IsTail {
-		line += "tail "
-	}
-	line += unparse.FormatType(field.Type)
-	return line
+	return unparse.FormatFieldType(field)
 }
 
 func formatDocEnumVariant(variant ast.EnumVariantDecl) string {

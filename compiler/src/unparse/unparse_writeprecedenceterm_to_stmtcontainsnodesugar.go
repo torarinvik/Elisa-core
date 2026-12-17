@@ -331,14 +331,7 @@ func formatReadableSeparatedTerm(elem ast.GrammarTerm, separator ast.GrammarTerm
 }
 func (f *formatter) writeField(level int, field ast.FieldDecl) {
 	f.writeAnnotations(level, field.Annotations)
-	line := field.Name + ": "
-	if field.Mutable {
-		line += "mutable "
-	}
-	if field.IsTail {
-		line += "tail "
-	}
-	line += formatTypeExpr(field.Type)
+	line := FormatFieldType(field)
 	if field.DefaultValue != nil {
 		line += " = " + formatExpr(field.DefaultValue)
 	}
@@ -553,4 +546,21 @@ func stmtContainsAllocExpr(stmt ast.Stmt) bool {
 	default:
 		return false
 	}
+}
+
+// FormatFieldType preserves both the slot and element permissions on reparse.
+func FormatFieldType(field ast.FieldDecl) string {
+	typ := FormatType(field.Type)
+	line := field.Name + ": "
+	if field.Mutable {
+		if strings.HasPrefix(typ, "view[") || strings.HasPrefix(typ, "mutable view[") {
+			line = "mutable " + line
+		} else {
+			line += "mutable "
+		}
+	}
+	if field.IsTail {
+		line += "tail "
+	}
+	return line + typ
 }

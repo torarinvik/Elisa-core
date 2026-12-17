@@ -151,6 +151,24 @@ Only expose a new source form when one of these is true:
 3. a safe API must visibly guarantee the stronger fact
 4. a restricted kernel form needs an explicit syntactic boundary
 
+### View fields
+
+In a struct, `mutable` before the field name permits replacing the stored
+view. Before `view[T]` it permits writing through the view. Both permissions
+are checked at compile time and use the same representation.
+
+| Declaration | Replace the field | Write elements |
+| --- | --- | --- |
+| `values: view[T]` | No | No |
+| `values: mutable view[T]` | No | Yes |
+| `mutable values: view[T]` | Yes | No |
+| `mutable values: mutable view[T]` | Yes | Yes |
+
+Replacing a field also requires writable access to its owner. A writable
+view requires a writable source. The older `values: (mutable view[T])`
+spelling remains valid. Migrate old declarations that used
+`values: mutable view[T]` for replacement to `mutable values: view[T]`.
+
 ## First Concrete Target
 
 The best first optimization target is the semantic shape behind elementwise

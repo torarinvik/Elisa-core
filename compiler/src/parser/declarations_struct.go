@@ -267,13 +267,15 @@ func (p *Parser) parseFieldDecl() ast.FieldDecl {
 		ghost = true
 		pos = p.cur().Pos
 	}
+	mutable := p.match(lexer.TOKEN_MUTABLE)
 	name := p.expect(lexer.TOKEN_IDENT).Text
 	p.expect(lexer.TOKEN_COLON)
 
-	mutable := false
 	isTail := false
-
-	if p.match(lexer.TOKEN_MUTABLE) {
+	// A view's qualifier belongs to the element access capability. Only
+	// the modifier before the name permits replacing the view itself.
+	viewQualifier := p.peek() == lexer.TOKEN_MUTABLE && p.hasToken(p.pos+2) && p.tokenAt(p.pos+1).Text == "view" && p.tokenAt(p.pos+2).Kind == lexer.TOKEN_LBRACKET
+	if !viewQualifier && p.match(lexer.TOKEN_MUTABLE) {
 		mutable = true
 	}
 	if p.match(lexer.TOKEN_TAIL) {

@@ -96,3 +96,20 @@ func TestAnalyzeAcceptsReadOnlyViewRead(t *testing.T) {
 		t.Fatalf("view reads must remain legal, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
+
+func TestViewFieldCapabilities(t *testing.T) {
+	for _, item := range []struct{ field, store, want string }{
+		{"values: mutable view[i64]", "r.values[0] <- 1", ""},
+		{"values: mutable view[i64]", "r.values <- src", "immutable"},
+		{"mutable values: view[i64]", "r.values[0] <- 1", "read-only"},
+		{"mutable values: view[i64]", "r.values <- src", ""},
+		{"mutable values: mutable view[i64]", "r.values <- src\n    r.values[0] <- 1", ""},
+		{"values: (mutable view[i64])", "r.values[0] <- 1", ""},
+	} {
+		source := "struct Rows:\n    " + item.field + "\n\ndef probe(r: mutable Rows&, src: mutable view[i64]) -> void:\n    " + item.store + "\n"
+		_, errs := parseAndAnalyze(t, "field.elisa", source)
+		if (item.want == "" && len(errs) != 0) || !strings.Contains(strings.Join(errs, "\n"), item.want) {
+			t.Errorf("%s: %s expected %q, got %v", item.field, item.store, item.want, errs)
+		}
+	}
+}

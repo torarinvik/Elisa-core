@@ -44,10 +44,10 @@ struct JsonField:
     key: mutable JsonNode
     value: mutable JsonNode
 struct JsonAstArrayIterCursor:
-    items: mutable view[JsonNode]
+    mutable items: view[JsonNode]
     index: mutable usize
 struct JsonAstObjectIterCursor:
-    fields: mutable view[JsonField]
+    mutable fields: view[JsonField]
     index: mutable usize
 @packed_profile(retained_reads)
 packed enum JsonNode:
