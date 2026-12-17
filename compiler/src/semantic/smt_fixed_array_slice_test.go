@@ -229,3 +229,37 @@ def apply(source: view[i64], n: i64, negative: i64) -> usize can[Memory.Allocate
 		})
 	}
 }
+
+const fixedFieldSlice = fixedArraySliceRequires + `
+struct Window:
+    data: mutable i64[8]
+`
+
+func TestSMTFixedArrayFieldSliceLength(t *testing.T) {
+	result := analyzeContractStrict(t, "fixed_field.elisa", fixedFieldSlice+`
+def read(window: mutable Window&, start: usize) -> usize:
+    return 0 if start > 5
+    span: view[i64] = window.data[start:start + 3]
+    return exact(span, 3.usize())
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("fixed field extent should prove the width: %v", errors)
+	}
+}
+
+func TestSMTFixedArrayFieldSliceRejectsStaleAndClampedBounds(t *testing.T) {
+	result := analyzeContractStrict(t, "fixed_field_bounds.elisa", fixedFieldSlice+`
+def clamped(window: mutable Window&) -> usize:
+    span: view[i64] = window.data[6:9]
+    return exact(span, 3.usize())
+
+def stale(window: mutable Window&) -> usize:
+    end: mutable usize = 2
+    span: view[i64] = window.data[0:end]
+    end <- 3
+    return exact(span, end)
+`)
+	if preconditionFailures(result.Errors()) != 2 {
+		t.Fatalf("expected both invalid lengths to fail: %v", result.Errors())
+	}
+}

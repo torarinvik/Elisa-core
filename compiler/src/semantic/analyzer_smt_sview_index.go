@@ -312,6 +312,17 @@ func (a *Analyzer) immutableLocalSliceInit(id *ast.Ident, fixedArrayView bool) (
 		}
 		return false
 	}
+	// Only typedSliceLengthTerm asks for a typed view. A fixed array's
+	// extent belongs to its type, even through a mutable record reference.
+	// The saved bounds still need to denote the values used at capture.
+	if fixedArrayView {
+		if array, ok := stripRefForBounds(a.exprType(slice.Object)).(*ArrayType); ok && array.HasConstSize {
+			if field, ok := stripOptimizationParens(slice.Object).(*ast.FieldExpr); ok && !field.Safe &&
+				stable(slice.Start, 1) && stable(slice.End, 1) {
+				return slice, true
+			}
+		}
+	}
 	if !stable(slice, 0) {
 		return nil, false
 	}
