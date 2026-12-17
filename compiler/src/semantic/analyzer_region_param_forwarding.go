@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"strings"
+
 	"elisacore/src/ast"
 	"elisacore/src/regionforwardscan"
 	"elisacore/src/regionframesyntax"
@@ -10,7 +12,7 @@ import (
 // function, recording reverse dependencies in the same walk when requested. The inference fixpoint can revisit every function multiple times as callees gain
 // inferred region parameters, so reflect-walking the body in each pass made region-heavy inputs
 // scale with both AST size and fixpoint iterations.
-func collectRegionParamForwarding(cands []*ast.FuncDecl, funcByName map[string]*ast.FuncDecl, callers map[*ast.FuncDecl][]*ast.FuncDecl) map[*ast.FuncDecl]regionParamForwarding {
+func collectRegionParamForwarding(cands []*ast.FuncDecl, funcByName map[string]*ast.FuncDecl, scopes map[*ast.FuncDecl]scopedDecl, callers map[*ast.FuncDecl][]*ast.FuncDecl) map[*ast.FuncDecl]regionParamForwarding {
 	byFunc := make(map[*ast.FuncDecl]regionParamForwarding, len(cands))
 	for _, fn := range cands {
 		if fn == nil || len(fn.Body) == 0 || (len(fn.Params) == 0 && callers == nil) {
@@ -26,7 +28,18 @@ func collectRegionParamForwarding(cands []*ast.FuncDecl, funcByName map[string]*
 				callers[callee] = append(previous, fn)
 			}
 		}
-		regionforwardscan.Scan(fn, funcByName, containerGrowthMethods, walkStoreScanNodes, callers != nil, noteCaller, func(name string) {
+		// A sibling takes precedence over an unrelated module's last bare
+		// declaration. Resolve references and forwarding edges identically.
+		namespace := scopes[fn].Namespace
+		resolve := func(name string) *ast.FuncDecl {
+			if namespace != "" && name != "" && !strings.Contains(name, ".") {
+				if sibling := funcByName[joinQualifiedName(namespace, name)]; sibling != nil {
+					return sibling
+				}
+			}
+			return funcByName[name]
+		}
+		regionforwardscan.Scan(fn, resolve, containerGrowthMethods, walkStoreScanNodes, callers != nil, noteCaller, func(name string) {
 			if forwarding.grownContainers == nil {
 				forwarding.grownContainers = make(map[string]bool)
 			}

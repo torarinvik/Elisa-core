@@ -155,7 +155,7 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParams(decls []scopedDecl) 
 	callers := make(map[*ast.FuncDecl][]*ast.FuncDecl)
 	// Only functions with a stampable parameter can gain a region or need a
 	// second look after a callee changes. All functions remain call targets.
-	forwardingByFunc := collectRegionParamForwarding(inferable, funcByName, callers)
+	forwardingByFunc := collectRegionParamForwarding(inferable, funcByName, funcScopes, callers)
 	// These facts depend only on a function body and parameter name. Bodies stop
 	// changing after prepareCollectionAppends, while the worklist may revisit a
 	// function after a callee gains a region parameter.

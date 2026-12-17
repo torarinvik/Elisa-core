@@ -288,7 +288,7 @@ func (r *RetainedAnalysis) localFactDigestWithStoreEnums(a *Analyzer, live, fn *
 		fmt.Fprintf(&b, "callees=%v;", names)
 		fmt.Fprintf(&b, "storeHost=%v;", a.bodyCallsStoreNeedingOutsideRegion(fn.Body, r.classify.storeNeeds, r.classify.regionBacked))
 		a.regionPolyFn = nil
-		fwd := collectRegionParamForwarding([]*ast.FuncDecl{fn}, tables.funcByName, nil)[fn]
+		fwd := collectRegionParamForwarding([]*ast.FuncDecl{fn}, tables.funcByName, tables.funcScopes, nil)[fn]
 		for i := range fn.Params {
 			p := &fn.Params[i]
 			fmt.Fprintf(&b, "p:%s=%v,%v,%v,%v,%v,%v,%v,%v,%v;", p.Name,

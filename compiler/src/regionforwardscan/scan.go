@@ -8,7 +8,7 @@ import (
 
 // Scan reports function references, parameter growth, and parameter forwarding
 // in the order supplied by walk. The caller owns traversal and visited-node policy.
-func Scan(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, growthMethods map[string]bool, walk func([]ast.Stmt, func(any)), trackReferences bool, noteCaller func(*ast.FuncDecl), noteGrowth func(string), noteForward func(string, bool, *ast.FuncDecl, int)) {
+func Scan(fn *ast.FuncDecl, resolve func(string) *ast.FuncDecl, growthMethods map[string]bool, walk func([]ast.Stmt, func(any)), trackReferences bool, noteCaller func(*ast.FuncDecl), noteGrowth func(string), noteForward func(string, bool, *ast.FuncDecl, int)) {
 	// What is done through a local that stands for a parameter's referent is done to the parameter.
 	var parameters map[string]string
 	parameterOf := func(name string) (string, bool) {
@@ -23,7 +23,7 @@ func Scan(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, growthMethods m
 		switch n := node.(type) {
 		case *ast.Ident:
 			if trackReferences {
-				noteCaller(funcByName[n.Name])
+				noteCaller(resolve(n.Name))
 			}
 			return
 		case *ast.CallExpr:
@@ -43,7 +43,7 @@ func Scan(fn *ast.FuncDecl, funcByName map[string]*ast.FuncDecl, growthMethods m
 			return
 		}
 		calleeName, _, isCall := ast.PrepassCallShape(expr)
-		callee := funcByName[calleeName]
+		callee := resolve(calleeName)
 		if !isCall || callee == nil {
 			return
 		}
