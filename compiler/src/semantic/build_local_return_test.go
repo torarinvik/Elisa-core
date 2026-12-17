@@ -214,3 +214,32 @@ def fill(dst: mutable dict[cstr, darray[i64]]&, other: mutable dict[cstr, darray
 		t.Fatalf("putting a region-poly result into a ref-param dict must be rejected, got:\n%s", all)
 	}
 }
+
+func TestReturnedStructWithRebuiltFieldUsesCallerRegion(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "rebuilt_field.elisa", `error Failure:
+    Empty
+
+struct Buffer:
+    data: mutable darray[u8]
+
+def add(bytes: mutable darray[u8], byte: u8) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    bytes.push(byte)
+    bytes
+
+def rebuilt(buffer: mutable Buffer, count: usize) -> Buffer error[Failure] can[Memory.Allocate, Abort.Panic]:
+    raise Failure.Empty if count == 0
+    buffer.data <-
+        for index in 0..<count |bytes: mutable darray[u8] = add([], 42).add(43)| -> bytes:
+            bytes.push(index.u8())
+    buffer
+
+def unchanged(buffer: Buffer) -> Buffer error[Failure]:
+    buffer
+`)
+	if !regionPolymorphicFuncType(t, result, "rebuilt").RegionPolymorphic {
+		t.Fatal("the returned buffer must keep its rebuilt field alive")
+	}
+	if regionPolymorphicFuncType(t, result, "unchanged").RegionPolymorphic {
+		t.Fatal("a forwarded buffer needs no new arena")
+	}
+}

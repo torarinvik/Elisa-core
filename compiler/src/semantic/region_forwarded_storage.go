@@ -29,7 +29,17 @@ func (a *Analyzer) builtValueMayOwnStorage(value ast.Expr) bool {
 		return false
 	}
 	callee := a.regionPolyCalleeFuncType(call)
-	return callee == nil || argCarriesRegionlessBacking(callee.Return)
+	if callee == nil {
+		return true
+	}
+	// A builder can return the region of its input. In add([], x).add(y)
+	// the inner call's result has a region parameter, but its backing still
+	// belongs to the surrounding function. Follow the input to its origin.
+	switch callee.Return.(type) {
+	case *DArrayType, *DictType, *SetType:
+		return true
+	}
+	return argCarriesRegionlessBacking(callee.Return)
 }
 
 // keptParameters answers which parameters a function stores in which of its container
