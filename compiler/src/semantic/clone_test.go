@@ -185,3 +185,19 @@ func TestAnalyzeCloneConstructorRejectsElementMismatch(t *testing.T) {
 		t.Fatalf("expected incompatible element diagnostic, got %s", all)
 	}
 }
+
+func TestAnalyzeCloneRejectsScratchEscape(t *testing.T) {
+	for _, expression := range []string{"darray[u8](source)", "clone[darray[u8]](source)", "source.clone()", "clone(source)", "dstr(text)"} {
+		t.Run(expression, func(t *testing.T) {
+			result := analyzeTreeTestSourceWithSemanticErrors(t, "escaped.elisa", `def bad(source: darray[u8], text: sview) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    answer: mutable darray[u8] = []
+    region scratch:
+        answer <- `+expression+`
+    answer
+`)
+			if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "longer-lived region") {
+				t.Fatalf("expected scratch escape rejection, got %s", all)
+			}
+		})
+	}
+}

@@ -169,6 +169,9 @@ func (a *Analyzer) analyzeCloneBuiltinCall(expr *ast.CallExpr) (Type, bool) {
 		a.settleInferredCloneCallee(expr)
 		return invalidType, true
 	}
+	// A fresh container belongs to the allocation scope. Preserve any
+	// explicit destination region supplied by the programmer.
+	targetType = a.stampContainerRegion(targetType)
 	a.recordBuiltinHelperFuncType(expr, "clone", targetType)
 	return targetType, true
 }
