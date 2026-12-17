@@ -233,6 +233,15 @@ the affine-capability axis (doc 09), not regions. Net: regions are static
 per-phase lifetime management; refcounting is dynamic per-object — and per-phase
 covers the overwhelming majority of systems/compiler/emulator code.
 
+## Explicit owned copies in Stage0
+
+Use `darray[T](source)` for an independent copy of a fixed array, view or
+dynamic array with compatible elements. Use `dstr(text)` for owned bytes
+from a bounded string view. These expressions follow the same allocation,
+region and element restrictions as `clone[darray[T]]` and `clone[dstr]`.
+For example, `darray[u8](try read_header())` propagates a failed read
+before copying the returned fixed array. A slice alone remains borrowed.
+
 ## Implementation status (this branch)
 
 - **Step 1 — `copy`/`clone` array symmetry: DONE.** `clone(view|array|darray) ->

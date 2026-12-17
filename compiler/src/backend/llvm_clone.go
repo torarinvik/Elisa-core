@@ -182,6 +182,14 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceTy
 	}
 	zeroCount := llvm.ConstInt(usizeLLVMType, 0, 0)
 
+	materialize := func(allocPtr, countValue llvm.ValueRef) llvm.ValueRef {
+		materialized := llvm.GetUndef(llvmResultType)
+		materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 1, cStringFree(name+".count"))
+		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 2, cStringFree(name+".capacity"))
+		return materialized
+	}
+
 	cloneDynamicElems := func(sourceData llvm.ValueRef, sourceElemType semantic.Type, countValue llvm.ValueRef) (llvm.ValueRef, error) {
 		elemSizeBytes, err := s.sizeOfType(targetType.Elem)
 		if err != nil {
@@ -194,6 +202,12 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceTy
 		allocPtr, err := s.emitTreeOwnerAllocBytes(owner, byteCount, name)
 		if err != nil {
 			return nil, err
+		}
+		if _, plain := targetType.Elem.(*semantic.BuiltinType); plain && semantic.SameType(sourceElemType, targetType.Elem) {
+			if err := s.emitArenaMemcpy(allocPtr, sourceData, byteCount, name+".memcpy"); err != nil {
+				return nil, err
+			}
+			return materialize(allocPtr, countValue), nil
 		}
 		elemLLVMType, err := s.g.lowerType(targetType.Elem)
 		if err != nil {
@@ -227,11 +241,7 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceTy
 		llvm.AddIncoming(indexValue, llvmValueSlicePtr([]llvm.ValueRef{zeroCount, next}), llvmBlockSlicePtr([]llvm.BlockRef{loopEntry, backEdge}), 2)
 
 		llvm.PositionBuilderAtEnd(s.builder, endBB)
-		materialized := llvm.GetUndef(llvmResultType)
-		materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
-		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 1, cStringFree(name+".count"))
-		materialized = llvm.BuildInsertValue(s.builder, materialized, countValue, 2, cStringFree(name+".capacity"))
-		return materialized, nil
+		return materialize(allocPtr, countValue), nil
 	}
 
 	buildMaterializedFromDynamicSource := func(sourceData llvm.ValueRef, sourceElemType semantic.Type, countValue llvm.ValueRef) (llvm.ValueRef, error) {
@@ -291,6 +301,10 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceTy
 		if err != nil {
 			return nil, err
 		}
+		if _, plain := targetType.Elem.(*semantic.BuiltinType); plain && semantic.SameType(st.Elem, targetType.Elem) {
+			llvm.BuildStore(s.builder, sourceValue, allocPtr)
+			return materialize(allocPtr, countConst), nil
+		}
 		elemLLVMType, err := s.g.lowerType(targetType.Elem)
 		if err != nil {
 			return nil, err
@@ -305,11 +319,7 @@ func (s *functionState) emitCloneDArrayValue(sourceValue llvm.ValueRef, sourceTy
 			destPtr := llvm.BuildGEP2(s.builder, elemLLVMType, allocPtr, llvmValueSlicePtr([]llvm.ValueRef{indexValue}), 1, cStringFree(name+".dst.ptr"))
 			llvm.BuildStore(s.builder, clonedElem, destPtr)
 		}
-		materialized := llvm.GetUndef(llvmResultType)
-		materialized = llvm.BuildInsertValue(s.builder, materialized, allocPtr, 0, cStringFree(name+".items"))
-		materialized = llvm.BuildInsertValue(s.builder, materialized, countConst, 1, cStringFree(name+".count"))
-		materialized = llvm.BuildInsertValue(s.builder, materialized, countConst, 2, cStringFree(name+".capacity"))
-		return materialized, nil
+		return materialize(allocPtr, countConst), nil
 	default:
 		return nil, fmt.Errorf("clone cannot materialize %s into %s", sourceType.String(), targetType.String())
 	}

@@ -107,7 +107,35 @@ func (a *Analyzer) cloneBuiltinCompatible(target Type, source Type, seen map[str
 		return false, false
 	}
 }
+
+func (a *Analyzer) builtinCloneIdent(origin ast.Node) *ast.Ident {
+	callee := &ast.Ident{Position: origin.Pos(), Name: "clone"}
+	if a.cloneMethodCallees == nil {
+		a.cloneMethodCallees = make(map[*ast.Ident]bool)
+	}
+	a.cloneMethodCallees[callee] = true
+	return callee
+}
+
+// Resolve explicit ownership construction to the builtin even when a
+// user function named clone exists. Keep the original argument intact
+// so a fallible source is evaluated exactly once.
+func (a *Analyzer) rewriteOwnedConstructor(expr *ast.CallExpr) {
+	var target ast.TypeExpr
+	if id, ok := expr.Func.(*ast.Ident); ok && id.Name == "dstr" && a.callNameIsUnshadowed(id.Name) {
+		target = &ast.NamedType{Position: id.Position, Name: id.Name}
+	} else if id, spec, ok := callSpecializedIdent(expr.Func); ok && id.Name == "darray" && len(spec.TypeArgs) == 1 && a.callNameIsUnshadowed(id.Name) {
+		target = &ast.BuiltinTypeExpr{Position: id.Position, Name: id.Name, TypeArgs: spec.TypeArgs}
+	} else {
+		return
+	}
+	expr.Func = &ast.SpecializeExpr{Position: target.Pos(), Operand: a.builtinCloneIdent(target), TypeArgs: []ast.TypeExpr{target}}
+}
+
 func (a *Analyzer) analyzeCloneBuiltinCall(expr *ast.CallExpr) (Type, bool) {
+	if expr != nil {
+		a.rewriteOwnedConstructor(expr)
+	}
 	callee, isClone := cloneCallIdent(expr)
 	if expr == nil || !isClone || (!a.cloneMethodCallees[callee] && !a.callNameIsUnshadowed("clone")) {
 		return nil, false

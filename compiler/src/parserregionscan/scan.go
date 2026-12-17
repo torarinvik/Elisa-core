@@ -229,7 +229,7 @@ func (scan *Scan) containsAutoRegionAllocation(stmts []ast.Stmt, hasExprBlocks *
 	return found
 }
 
-// IsCloneCallSyntax reports a clone call in any spelling: `clone[T](x)`, `clone(x)` or
+// IsCloneCallSyntax includes owned collection constructors. It reports a clone call in any spelling: `clone[T](x)`, `clone(x)` or
 // `x.clone()`. Clone allocates its copy region-lessly, so like a container literal it needs
 // the function body's synthesized auto region. Wrapping a body whose clone turns out to copy
 // only plain values is a lazy no-op region.
@@ -243,7 +243,8 @@ func IsCloneCallSyntax(call *ast.CallExpr) bool {
 	}
 	switch c := callee.(type) {
 	case *ast.Ident:
-		return c != nil && c.Name == "clone" && len(call.Args) == 1
+		return c != nil && len(call.Args) == 1 && (c.Name == "clone" ||
+			c.Name == "dstr" && callee == call.Func || c.Name == "darray" && callee != call.Func)
 	case *ast.FieldExpr:
 		return c != nil && !c.Safe && c.Field == "clone" && len(call.Args) == 0
 	}

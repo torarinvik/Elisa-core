@@ -161,3 +161,27 @@ def duplicate(source: view[u32]) -> darray[u32] can[Memory.Allocate, Abort.Panic
     clone(source)
 `)
 }
+
+func TestAnalyzeCloneOwnedConstructors(t *testing.T) {
+	analyzeTreeTestSource(t, "owned_constructors.elisa", `error Failure:
+    Failed
+
+def copy(source: u8[71] error[Failure]) -> darray[u8] error[Failure] can[Memory.Allocate, Abort.Panic]:
+    darray[u8](try source)
+
+def duplicate(source: view[u32]) -> darray[u32] can[Memory.Allocate, Abort.Panic]:
+    darray[u32](source)
+
+def text(source: sview) -> dstr can[Memory.Allocate, Abort.Panic]:
+    dstr(source)
+`)
+}
+
+func TestAnalyzeCloneConstructorRejectsElementMismatch(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "wrong_element.elisa", `def copy(source: view[u32]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    darray[u8](source)
+`)
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, "clone cannot clone") {
+		t.Fatalf("expected incompatible element diagnostic, got %s", all)
+	}
+}

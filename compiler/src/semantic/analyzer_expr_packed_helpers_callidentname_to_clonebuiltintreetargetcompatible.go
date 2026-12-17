@@ -541,12 +541,7 @@ func (a *Analyzer) rewriteCloneMethodCall(expr *ast.CallExpr, fieldExpr *ast.Fie
 	if a == nil || expr == nil || fieldExpr == nil || fieldExpr.Safe || fieldExpr.Field != "clone" || len(expr.Args) != 0 || len(expr.ArgNames) != 0 {
 		return false
 	}
-	callee := &ast.Ident{Position: fieldExpr.Position, Name: "clone"}
-	if a.cloneMethodCallees == nil {
-		a.cloneMethodCallees = make(map[*ast.Ident]bool)
-	}
-	a.cloneMethodCallees[callee] = true
-	expr.Func = callee
+	expr.Func = a.builtinCloneIdent(fieldExpr)
 	expr.Args = []ast.Expr{fieldExpr.Object}
 	return true
 }

@@ -151,7 +151,7 @@ func TestGenerateLLVMIRLowersCloneSViewIntoOwnedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generateLLVMIRWithDefaultPackedLoweringForTest returned error: %v", err)
 	}
-	for _, check := range []string{"define", "@persist", "clone.alloc", "clone.body"} {
+	for _, check := range []string{"define", "@persist", "clone.alloc", "clone.memcpy", "@arena_memcpy"} {
 		if !strings.Contains(output, check) {
 			t.Fatalf("expected sview clone lowering to include %q, got:\n%s", check, output)
 		}

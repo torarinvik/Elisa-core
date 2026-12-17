@@ -40,6 +40,12 @@ def make_region_bag() -> RegionBag can[Memory.Allocate, Abort.Panic]:
 def clone_return_view(source: view[u8]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
     source.clone()
 
+def own_fixed(source: u8[2]) -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    darray[u8](source)
+
+def own_text(source: sview) -> dstr can[Memory.Allocate, Abort.Panic]:
+    dstr(source)
+
 def churn_return_region() -> i64 can[Memory.Allocate, Abort.Panic]:
     values: mutable darray[i64] = []
     for i in 0..<1024:
@@ -59,9 +65,13 @@ def composite_return_region_runtime_test() -> void:
             bag = make_region_bag()
             original: mutable u8[2] = [37, 41]
             copied = clone_return_view(original[:])
+            fixed = own_fixed(original)
+            text = own_text("AB")
             original[0] <- 0
             if churn_return_region() != 23:
                 panic("local arena churn failed")
+            if fixed.count != 2 or fixed[0] != 37 or text.count != 2 or text[1] != 66:
+                panic("owned constructor lost its backing")
             if copied.count != 2 or copied[0] != 37 or copied[1] != 41:
                 panic("returned view clone lost its independent backing")
             if pair.items[0] != 7 or left.items[0] != 7 or right.items[0] != 9:
