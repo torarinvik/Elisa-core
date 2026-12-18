@@ -289,7 +289,7 @@ def bad(flag: bool) -> void:
 	if warns == "" {
 		t.Fatal("expected semantic warning, got none")
 	}
-	if !strings.Contains(warns, `call to "func" requires can[Pool]`) {
+	if !strings.Contains(warns, `call to "local_fn" requires can[Pool]`) {
 		t.Fatalf("expected branch-merged callback warning, got:\n%s", warns)
 	}
 	if !strings.Contains(warns, `can[Pool{Submit,WaitAll}]`) {

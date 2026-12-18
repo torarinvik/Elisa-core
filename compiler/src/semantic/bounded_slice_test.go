@@ -145,7 +145,7 @@ def run() -> void:
 
 func TestRecordViewWriteThrough(t *testing.T) {
 	const source = `struct Buffer:
-    values: (mutable view[i32])
+    values: mutable view[i32]
 
 def put(buffer: Buffer) -> void:
     buffer.values[0] <- 7
@@ -160,12 +160,14 @@ def run() -> void:
 	if all := allDiagnostics(result); !strings.Contains(all, "mutable view[i32]") {
 		t.Fatalf("expected rejection of a read-only backing slice, got %s", all)
 	}
-	replaceable := strings.Replace(source, "(mutable view[i32])", "mutable view[i32]", 1)
+	parenthesized := strings.Replace(source, "mutable view[i32]", "(mutable view[i32])", 1)
+	analyzeFunctionAnalysisTestSourceWithOptions(t, "parenthesized_view.elisa", parenthesized, AnalyzeOptions{})
+	replaceable := strings.Replace(source, "values: mutable view[i32]", "mutable values: view[i32]", 1)
 	result = analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "replaceable_field.elisa", replaceable, AnalyzeOptions{})
 	if all := allDiagnostics(result); !strings.Contains(all, "read-only view index result") {
 		t.Fatalf("a replaceable field must not grant write access to its elements, got %s", all)
 	}
-	narrow := strings.Replace(source, "(mutable view[i32])", "view[i32]", 1)
+	narrow := strings.Replace(source, "mutable view[i32]", "view[i32]", 1)
 	result = analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "record_narrow.elisa", narrow, AnalyzeOptions{})
 	if all := allDiagnostics(result); !strings.Contains(all, "read-only view index result") {
 		t.Fatalf("expected rejection of a write through a read-only field, got %s", all)

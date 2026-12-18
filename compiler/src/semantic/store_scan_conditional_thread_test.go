@@ -12,7 +12,7 @@ func conditionalThreadStoreSource(walk string) string {
 	return `struct Table:
     names: mutable darray[sview] = []
     depth: mutable i64 = 0
-    kept: mutable view[sview] = []
+    mutable kept: view[sview] = []
 
 def resolve[@table](table: mutable Table& @table, first: sview @table) -> void:
     can Memory.Allocate, Abort.Panic:
