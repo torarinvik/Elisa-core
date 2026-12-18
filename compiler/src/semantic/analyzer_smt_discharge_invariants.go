@@ -241,8 +241,14 @@ func headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool
 	if !ok || b.LoweredCall != nil || !isNumericComparisonOperator(b.Op) {
 		return false
 	}
+	hasHeader := false
 	for _, side := range []ast.Expr{b.Left, b.Right} {
-		field, ok := stripOptimizationParens(side).(*ast.FieldExpr)
+		side = stripOptimizationParens(side)
+		if _, literal := side.(*ast.IntLit); literal {
+			continue
+		}
+		hasHeader = true
+		field, ok := side.(*ast.FieldExpr)
 		if !ok || field.Safe || (field.Field != "len" && field.Field != "count") {
 			return false
 		}
@@ -260,7 +266,7 @@ func headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool
 			return false
 		}
 	}
-	return true
+	return hasHeader
 }
 
 func (a *Analyzer) invalidateTargetFacts(target ast.Expr, preserve, element string) {
