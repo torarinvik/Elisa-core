@@ -163,3 +163,38 @@ def main() -> i64:
 		t.Fatal(all)
 	}
 }
+
+func TestHandlerUsesOuterOperation(t *testing.T) {
+	const source = `
+effect SourceAccess:
+    def at(i: usize) -> i32
+handler static Input(data: view[i32]) for SourceAccess:
+    def at(i: usize) -> i32:
+        data[i]
+effect TargetAccess:
+    def put(i: usize) -> void can[SourceAccess]
+handler static Output(dest: mutable view[i32]) for TargetAccess:
+    def put(i: usize) -> void can[SourceAccess]:
+        dest[i] <- SourceAccess.at(i)
+def copy() -> void can[SourceAccess, TargetAccess]:
+    TargetAccess.put(0)
+def main() -> i32:
+    source: i32[1] = [2]
+    target: mutable i32[1] = []
+    can SourceAccess with Input(source[:]):
+        can TargetAccess with Output(target[:]):
+            copy()
+    target[0] - 2
+`
+	analyzeTreeTestSource(t, "outer_operation.elisa", source)
+	for _, test := range []struct{ from, to, want string }{
+		{"Input(source[:])", "Input(target[:])", "mutable alias"},
+		{"can SourceAccess with Input(source[:]):", "_ =", "requires an installed handler for SourceAccess"},
+	} {
+		invalid := strings.Replace(source, test.from, test.to, 1)
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "outer_operation.elisa", invalid)
+		if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, test.want) {
+			t.Errorf("expected %q in %s", test.want, all)
+		}
+	}
+}

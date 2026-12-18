@@ -482,7 +482,11 @@ func (a *Analyzer) rewriteEffectTree(plan *effectHelperPlan, value reflect.Value
 				if plan != nil {
 					plan.bind(a, node, context)
 				}
+				before := node.Func
 				a.rewriteEffectCall(node, context)
+				if plan != nil && len(plan.clauses) > 0 && node.Func != before {
+					plan.bindClause(a, node, context)
+				}
 			}
 		}
 		a.rewriteEffectTree(plan, value.Elem(), context)

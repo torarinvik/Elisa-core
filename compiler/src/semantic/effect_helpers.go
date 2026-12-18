@@ -15,6 +15,9 @@ import (
 // One private body per helper and lexical handler selection. Capture values
 // are ordinary leading parameters, never part of the specialization key.
 type effectHelperPlan struct {
+	clauseNames      map[string]string
+	clauses          map[*ast.FuncDecl]*ast.FuncDecl
+	lifted           map[*ast.ImplDecl][]ast.Decl
 	templates        map[string]*ast.FuncDecl
 	dynamicTemplates map[string]*ast.FuncDecl
 	clones           map[string]string
@@ -45,17 +48,6 @@ type boundEffect struct {
 	effect  abstractEffect
 }
 
-func helperIdent(call *ast.CallExpr) *ast.Ident {
-	switch f := call.Func.(type) {
-	case *ast.Ident:
-		return f
-	case *ast.SpecializeExpr:
-		id, _ := f.Operand.(*ast.Ident)
-		return id
-	}
-	return nil
-}
-
 // Only specialize helpers which actually depend on an abstract operation.
 // Permission annotations alone do not imply an installed handler.
 func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (*ast.File, []scopedDecl) {
@@ -73,9 +65,10 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 		bodies:           map[string]*ast.FuncDecl{},
 		beside:           map[*ast.FuncDecl][]ast.Decl{},
 	}
+	plan.collectClauseCandidates(a, decls)
 	callers := map[string][]*ast.FuncDecl{}
 	var work []*ast.FuncDecl
-	for _, s := range decls {
+	for _, s := range plan.withClauses(decls, true) {
 		fn, ok := s.Decl.(*ast.FuncDecl)
 		if !ok {
 			continue
@@ -140,6 +133,7 @@ func (a *Analyzer) specializeEffectHelpers(file *ast.File, decls []scopedDecl) (
 	if len(plan.templates) == 0 && len(plan.dynamicTemplates) == 0 {
 		return nil, nil
 	}
+	decls = plan.withClauses(decls, false)
 	rewrite := func(s scopedDecl, fn *ast.FuncDecl) {
 		a.withResolutionContext(s.Namespace, s.Usings, func() {
 			plan.current, plan.locals, plan.scope = fn, nil, s
@@ -454,6 +448,11 @@ func (p *effectHelperPlan) replaceTemplates(decls []ast.Decl) []ast.Decl {
 	var out []ast.Decl
 	for _, d := range decls {
 		switch n := d.(type) {
+		case *ast.ImplDecl:
+			if lifted := p.lifted[n]; lifted != nil {
+				out = append(out, p.replaceTemplates(lifted)...)
+				continue
+			}
 		case *ast.FuncDecl:
 			if clones := p.used[n]; clones != nil {
 				for _, clone := range clones {
