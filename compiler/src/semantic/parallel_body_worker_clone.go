@@ -286,7 +286,9 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 			settable(cloned.FieldByIndex(schema.Index)).Set(reflect.Zero(field.Type()))
 			continue
 		}
-		if useMemoOverlays && (name == "smtSolver" || name == "smtStats") {
+		if useMemoOverlays && (name == "smtSolver" || name == "smtStats" || name == "smtHistory" || name == "smtHistoryFor") {
+			// Switching bodies clears the previous query history in place.
+			// Even a capacity-limited subslice would still alias its entries.
 			// A parent's live solver serializes all checks behind its mutex.
 			// Workers own lazy solver sessions and account only their own work.
 			settable(cloned.FieldByIndex(schema.Index)).Set(reflect.Zero(field.Type()))
@@ -315,6 +317,12 @@ func cloneAnalyzerValueForParallelPolicy(a *Analyzer, useMemoOverlays, ownedFunc
 		}
 		if useMemoOverlays && parallelBodyMemoMap(name) {
 			settable(cloned.FieldByIndex(schema.Index)).Set(reflect.Zero(field.Type()))
+			continue
+		}
+		if ownedFunctionAnalyses && name == "declVisibility" {
+			// copyDecl installs visibility for private syntax. Canonical
+			// declarations remain readable through declIsPrivate.
+			settable(cloned.FieldByIndex(schema.Index)).Set(reflect.MakeMap(field.Type()))
 			continue
 		}
 		if shareDeclarationMaps && field.Kind() == reflect.Map && !field.IsNil() && parallelDeclarationMapIsReadOnly(name) {

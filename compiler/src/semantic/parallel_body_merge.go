@@ -295,7 +295,7 @@ func mergeValue(dst, w, base reflect.Value, p *parallelWorkerState) {
 			}
 			if p != nil {
 				name := field.Name
-				if name == "exprTypeOverlay" || name == "exprFactsOverlay" || name == "iterBinderElementOverlay" || name == "noStorageOverlay" || name == "optimizationSymbolIdentityOverlay" || name == "storeScanBinderOverlay" || name == "storeScanParamFactsOverlay" || parallelBodyWorkerLocalOnlyMap(name) || name == "smtSolver" || name == "smtStats" || name == "smtUnavailable" {
+				if name == "exprTypeOverlay" || name == "exprFactsOverlay" || name == "iterBinderElementOverlay" || name == "noStorageOverlay" || name == "optimizationSymbolIdentityOverlay" || name == "storeScanBinderOverlay" || name == "storeScanParamFactsOverlay" || parallelBodyWorkerLocalOnlyMap(name) || name == "smtSolver" || name == "smtStats" || name == "smtUnavailable" || name == "smtHistory" || name == "smtHistoryFor" {
 					continue
 				}
 			}

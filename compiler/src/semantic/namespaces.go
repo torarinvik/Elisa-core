@@ -84,7 +84,11 @@ func (a *Analyzer) declIsPrivate(decl ast.Decl, inheritedPrivate bool) bool {
 	// `public:` section inside a `private module` re-exports its members. Unmarked
 	// decls inherit the module default (private module => private members).
 	if a.declVisibility != nil {
-		switch a.declVisibility[decl] {
+		visibility, known := a.declVisibility[decl]
+		if !known && a.parallel != nil && a.parallel.specialization != nil {
+			visibility = a.parallel.specialization.base.analyzer.declVisibility[decl]
+		}
+		switch visibility {
 		case "private":
 			return true
 		case "public":
