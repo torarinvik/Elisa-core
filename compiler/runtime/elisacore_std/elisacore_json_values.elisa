@@ -36,7 +36,7 @@ extend Json:
                 in a:
                     out: mutable darray[u8] = []
                     for index in 0..<text.len:
-                        out.push(string_view_index(text, index).u8())
+                        out.push(text[index].u8())
                     length: i64 = out.count.i64()
                     out.push(0)
                     return JsonValue.String(data_bits: (&out[0]).cast[u8&].cast[uintptr], len: length)
@@ -47,7 +47,7 @@ extend Json:
                 in a:
                     out: mutable darray[u8] = []
                     for index in 0..<key.len:
-                        out.push(string_view_index(key, index).u8())
+                        out.push(key[index].u8())
                     length: i64 = out.count.i64()
                     out.push(0)
                     return JsonMember{key_bits: (&out[0]).cast[u8&].cast[uintptr], key_len: length, value: value}

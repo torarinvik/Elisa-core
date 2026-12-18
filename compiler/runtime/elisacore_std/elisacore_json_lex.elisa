@@ -20,13 +20,11 @@ extend Json:
         # The byte at the cursor, or -1 at end of input. -1 (never 0) marks EOF so a
         # literal NUL inside the input stays distinguishable from running out of it.
         def json_peek(p: JsonParser&) -> i64:
-            can Unsafe.UncheckedIndex:
-                return -1 if p.pos >= p.text.len else string_view_index(p.text, p.pos)
+            return -1 if p.pos >= p.text.len else p.text[p.pos].i64()
 
         def json_peek_at(p: JsonParser&, offset: i64) -> i64:
-            can Unsafe.UncheckedIndex:
-                index: i64 = p.pos + offset
-                return -1 if index >= p.text.len else string_view_index(p.text, index)
+            index: i64 = p.pos + offset
+            return -1 if index >= p.text.len else p.text[index].i64()
 
         def json_bump(p: mutable JsonParser&):
             p.pos <- p.pos + 1 if p.pos < p.text.len
@@ -60,12 +58,11 @@ extend Json:
         # Consume `literal` if the input matches it exactly; leave the cursor put
         # otherwise.
         def json_match_literal(p: mutable JsonParser&, literal: sview) -> bool:
-            can Unsafe.UncheckedIndex:
-                return false if p.pos + literal.len > p.text.len
-                for index in 0..<literal.len:
-                    return false if string_view_index(p.text, p.pos + index) != string_view_index(literal, index)
-                p.pos <- p.pos + literal.len
-                return true
+            return false if p.pos + literal.len > p.text.len
+            for index in 0..<literal.len:
+                return false if p.text[p.pos + index] != literal[index]
+            p.pos <- p.pos + literal.len
+            return true
 
         # ------------------------------------------------------------
         # UTF-8 encoding
@@ -202,7 +199,7 @@ extend Json:
                 cursor <- start
                 has_escape <- false
                 while cursor < p.text.len:
-                    ch: i64 = string_view_index(p.text, cursor)
+                    ch: i64 = p.text[cursor].i64()
                     if ch == JSON_CH_DQUOTE:
                         stop <- cursor
                         return true
@@ -223,7 +220,7 @@ extend Json:
                 in_string: mutable bool = false
                 escaped: mutable bool = false
                 while cursor < p.text.len:
-                    ch: i64 = string_view_index(p.text, cursor)
+                    ch: i64 = p.text[cursor].i64()
                     if in_string:
                         if escaped:
                             escaped <- false

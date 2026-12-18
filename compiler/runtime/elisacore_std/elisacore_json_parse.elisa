@@ -12,7 +12,7 @@ extend Json:
                 scanned: bool = json_string_scan(p, content_start, raw_stop, has_escape)
                 if scanned and not has_escape:
                     p.pos <- raw_stop + 1
-                    raw: sview = string_view_slice(p.text, content_start, raw_stop)
+                    raw: sview = p.text[content_start:raw_stop]
                     return JsonStringRef{data_bits: raw.data.cast[u8&].cast[uintptr], len: raw.len}
                 in a:
                     out: mutable darray[u8] = []
@@ -96,13 +96,13 @@ extend Json:
                 if length < JSON_NUMBER_SCRATCH:
                     scratch: mutable u8[512]
                     for index in 0..<length:
-                        scratch[index.usize()] <- string_view_index(text, start + index).u8()
+                        scratch[index.usize()] <- text[start + index].u8()
                     scratch[length.usize()] <- 0
                     return json_strtod(&scratch[0], null)
                 in a:
                     digits: mutable darray[u8] = []
                     for index in 0..<length:
-                        digits.push(string_view_index(text, start + index).u8())
+                        digits.push(text[start + index].u8())
                     digits.push(0)
                     return json_strtod(&digits[0], null)
 

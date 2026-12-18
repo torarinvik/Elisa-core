@@ -95,7 +95,7 @@ extend Json:
         def json_emit_text(out: mutable darray[u8]&, text: sview):
             can Abort.Panic, Memory.Allocate, Unsafe.UncheckedIndex:
                 for index in 0..<text.len:
-                    out.push(string_view_index(text, index).u8())
+                    out.push(text[index].u8())
 
         def json_hex_digit(value: i64) -> u8:
             return (JSON_CH_0 + value).u8() if value < 10
@@ -110,7 +110,7 @@ extend Json:
             can Abort.Panic, Memory.Allocate, Unsafe.UncheckedIndex:
                 out.push(JSON_CH_DQUOTE.u8())
                 for index in 0..<text.len:
-                    ch: i64 = string_view_index(text, index)
+                    ch: i64 = text[index].i64()
                     if ch == JSON_CH_DQUOTE or ch == JSON_CH_BSLASH:
                         out.push(JSON_CH_BSLASH.u8())
                         out.push(ch.u8())
