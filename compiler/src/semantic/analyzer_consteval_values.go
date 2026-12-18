@@ -211,6 +211,9 @@ func (a *Analyzer) appendDiagnostic(diagnostic Diagnostic) {
 		return
 	}
 	a.reportedDiagnostics[key] = true
+	if diagnostic.Severity == DiagnosticSeverityError && isStoreRefusal(diagnostic.Message) {
+		a.dropProvenanceStoreEscapes(diagnostic.Pos)
+	}
 	a.diagnostics = append(a.diagnostics, diagnostic)
 }
 

@@ -165,6 +165,7 @@ var specializationOpaqueMapFields = [...]string{
 	"progressSummaries",
 	"projectedFieldResolveInProgress",
 	"protocolLeakReported",
+	"provenanceStoreEscapes",
 	"reassignTargets",
 	"reassignedParamCache",
 	"recursiveCallCertificatesInFlight",

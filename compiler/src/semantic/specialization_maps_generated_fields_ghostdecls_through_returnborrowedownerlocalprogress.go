@@ -182,6 +182,9 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 	case "protocolLeakReported":
 		dst.protocolLeakReported = maps.Clone(src.protocolLeakReported)
 		return true
+	case "provenanceStoreEscapes":
+		dst.provenanceStoreEscapes = maps.Clone(src.provenanceStoreEscapes)
+		return true
 	case "reassignTargets":
 		dst.reassignTargets = maps.Clone(src.reassignTargets)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 		return true
 	case "returnBorrowedOwnerLocalProgress":
 		dst.returnBorrowedOwnerLocalProgress = maps.Clone(src.returnBorrowedOwnerLocalProgress)
-		return true
-	case "returnBorrowedOwnerRefInProgress":
-		dst.returnBorrowedOwnerRefInProgress = maps.Clone(src.returnBorrowedOwnerRefInProgress)
 		return true
 	default:
 		return false

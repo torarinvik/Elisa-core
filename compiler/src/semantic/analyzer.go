@@ -309,10 +309,13 @@ type Analyzer struct {
 	funcDeclSymbols       map[*ast.FuncDecl]*Symbol
 	declVisibility        map[ast.Decl]string
 	reportedDiagnostics   map[diagnosticIdentity]bool
-	privateTypeNames      map[string]bool
-	privateModules        map[string]bool
-	castHooksByName       map[string]map[castHookSignature]*Symbol
-	initHooksByName       map[string]map[initHookSignature]*Symbol
+	// provenanceStoreEscapes holds the positions of store escapes found only through a value's
+	// provenance; a store refusal at the same position replaces them.
+	provenanceStoreEscapes map[lexer.Pos]bool
+	privateTypeNames       map[string]bool
+	privateModules         map[string]bool
+	castHooksByName        map[string]map[castHookSignature]*Symbol
+	initHooksByName        map[string]map[initHookSignature]*Symbol
 	// dropHooks maps a qualified struct type name to its `__drop__` destructor
 	// (docs/126 D1). Populated by collectDropHooks BEFORE body analysis, because
 	// declaring a destructor INDUCES affinity on the type and every downstream

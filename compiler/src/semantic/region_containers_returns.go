@@ -2,8 +2,10 @@ package semantic
 
 import (
 	"reflect"
+	"strings"
 
 	"elisacore/src/ast"
+	"elisacore/src/lexer"
 )
 
 // checkTupleReturnRegionEscapes checks tuple literals field-by-field. Contextual
@@ -438,12 +440,19 @@ func (a *Analyzer) checkRegionContainerEscape(valueExpr ast.Expr, valueType Type
 		// in particular, a slice borrows the region of its underlying cstr/sview/view.
 		region = a.returnBorrowedRegion(valueExpr)
 	}
+	fromProvenance := false
 	if region == "" && typeCarriesRegionStorage(valueType) {
 		// A value whose type names no region, such as a name bound to part of another value by
 		// a pattern, a narrowing test or a destructuring: its provenance says where the storage
 		// it holds or borrows lives.
 		if state, ok := a.regionRefStateForExpr(valueExpr); ok {
 			region = a.innermostTrackedRegion(state)
+		}
+		fromProvenance = region != "" && via != "return"
+		if fromProvenance && a.storeRefusedAt(valueExpr.Pos()) {
+			// The store of this value into a longer-lived region is already refused here;
+			// its provenance says nothing more.
+			return
 		}
 	}
 	if region == "" {
@@ -499,10 +508,50 @@ func (a *Analyzer) checkRegionContainerEscape(valueExpr ast.Expr, valueType Type
 				return
 			}
 			a.errorf(valueExpr.Pos(), "value escapes its inferred region via %s; the region is freed at scope exit. Give it an explicit lifetime — copy it into a caller-provided region param (def f[@r] ... -> ... @r) or a longer-lived region", via)
+			if fromProvenance {
+				if a.provenanceStoreEscapes == nil {
+					a.provenanceStoreEscapes = map[lexer.Pos]bool{}
+				}
+				a.provenanceStoreEscapes[valueExpr.Pos()] = true
+			}
 		} else {
 			a.errorf(valueExpr.Pos(), "value allocated in region %q escapes via %s; the region is freed at scope exit. Copy it into a caller-provided region param (def f[@r] ... -> ... @r) or a longer-lived region first", region, via)
 		}
 	}
+}
+
+// isStoreRefusal reports whether message refuses a store into a longer-lived region.
+func isStoreRefusal(message string) bool {
+	return strings.HasPrefix(message, "value in region ")
+}
+
+// dropProvenanceStoreEscapes removes the store escapes found only through provenance at pos,
+// which a store refusal at the same position restates.
+func (a *Analyzer) dropProvenanceStoreEscapes(pos lexer.Pos) {
+	if !a.provenanceStoreEscapes[pos] {
+		return
+	}
+	delete(a.provenanceStoreEscapes, pos)
+	kept := a.diagnostics[:0]
+	for _, diagnostic := range a.diagnostics {
+		if diagnostic.Pos == pos && strings.HasPrefix(diagnostic.Message, "value escapes its inferred region via store") {
+			delete(a.reportedDiagnostics, diagnosticIdentity{Pos: diagnostic.Pos, Severity: diagnostic.Severity, Message: diagnostic.Message})
+			continue
+		}
+		kept = append(kept, diagnostic)
+	}
+	a.diagnostics = kept
+}
+
+// storeRefusedAt reports whether a store refusal ("value in region ... is stored into
+// longer-lived region ...") is already recorded at pos.
+func (a *Analyzer) storeRefusedAt(pos lexer.Pos) bool {
+	for _, diagnostic := range a.diagnostics {
+		if diagnostic.Severity == DiagnosticSeverityError && diagnostic.Pos == pos && isStoreRefusal(diagnostic.Message) {
+			return true
+		}
+	}
+	return false
 }
 
 func isRegionBorrowedStringOrViewType(t Type) bool {

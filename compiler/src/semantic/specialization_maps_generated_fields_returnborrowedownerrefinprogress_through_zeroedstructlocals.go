@@ -5,6 +5,9 @@ import "maps"
 
 func cloneSpecializationOpaqueMapPart2(dst, src *Analyzer, name string) bool {
 	switch name {
+	case "returnBorrowedOwnerRefInProgress":
+		dst.returnBorrowedOwnerRefInProgress = maps.Clone(src.returnBorrowedOwnerRefInProgress)
+		return true
 	case "returnElementStmtStates":
 		dst.returnElementStmtStates = maps.Clone(src.returnElementStmtStates)
 		return true
