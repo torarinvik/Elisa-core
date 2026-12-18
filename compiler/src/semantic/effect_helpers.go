@@ -262,6 +262,7 @@ func (p *effectHelperPlan) bind(a *Analyzer, call *ast.CallExpr, ctx effectRewri
 	var args []ast.Expr
 	for _, c := range selected {
 		if c.context.installation == nil {
+			c.context.recordInheritedCall(call.Func)
 			args = append(args, c.context.args...)
 		}
 	}
@@ -548,4 +549,47 @@ func (p *effectHelperPlan) placeAnswers(a *Analyzer, position lexer.Pos) {
 		scoped.Decl = clone
 		p.generated = append(p.generated, scoped)
 	}
+}
+
+// handlerOfClause finds the handler whose operation clause has the given symbol. What
+// comes before the last dot of such a symbol is not the handler's module.
+func (a *Analyzer) handlerOfClause(symbol string) *EffectHandler {
+	if !strings.HasPrefix(symbol, "__handler__") {
+		return nil
+	}
+	for _, handler := range a.effectHandlers {
+		for _, clause := range handler.MethodSymbols {
+			if clause == symbol {
+				return handler
+			}
+		}
+	}
+	return nil
+}
+
+// A helper is checked outside the lexical installation that specialized it.
+// Preserve that installation's grants on the generated callee alone, never
+// on the arguments or other expressions in the helper body.
+func (c *effectRewriteContext) recordInheritedCall(callee ast.Expr) {
+	if !c.inherited {
+		return
+	}
+	if c.handler.inheritedCalls == nil {
+		c.handler.inheritedCalls = make(map[ast.Expr]bool)
+	}
+	c.handler.inheritedCalls[callee] = true
+}
+
+func (a *Analyzer) inheritedCallGrants(fnExpr ast.Expr, fnType *FuncType, granted map[string]bool) map[string]bool {
+	if len(a.effectHandlers) == 0 {
+		return granted
+	}
+	if strings.HasPrefix(fnType.Name, "__handler__") || strings.Contains(fnType.Name, "__effect_helper$") {
+		for _, handler := range a.effectHandlers {
+			if handler.inheritedCalls[fnExpr] {
+				granted = a.extendGrantedPermissionRefs(granted, handler.ConcreteRefs)
+			}
+		}
+	}
+	return granted
 }

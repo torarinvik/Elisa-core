@@ -234,3 +234,37 @@ def main() -> i64:
 		})
 	}
 }
+
+func TestStaticHandlerGrantsFollowOnlyForwardedOperations(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "inherited_handler.elisa", `
+permission Output:
+    Write
+
+effect Writer:
+    def write() -> void
+
+handler Sink() for Writer:
+    def write() -> void can[Output.Write]:
+        can Output.Write:
+            pass
+
+def unrelated() -> void can[Output.Write]:
+    can Output.Write:
+        pass
+
+def inner() -> void can[Writer]:
+    Writer.write()
+    unrelated()
+
+def outer() -> void can[Writer]:
+    inner()
+
+def main() -> void:
+    can Writer with Sink():
+        outer()
+`)
+	warnings := strings.Join(result.Warnings(), "\n")
+	if strings.Count(warnings, "no explicit local effect grant") != 1 || !strings.Contains(warnings, `call to "unrelated"`) {
+		t.Fatalf("expected only the unrelated call to need a local grant, got:\n%s", warnings)
+	}
+}

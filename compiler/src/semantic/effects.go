@@ -13,12 +13,13 @@ import (
 // abstract effect. Its operation methods are ordinary hidden functions. The
 // handler itself is never represented as a runtime value.
 type EffectHandler struct {
-	Name          string
-	EffectName    string
-	Decl          *ast.ImplDecl
-	MethodSymbols map[string]string
-	ConcreteRefs  []ast.PermissionRef
-	Static        bool
+	Name           string
+	EffectName     string
+	Decl           *ast.ImplDecl
+	MethodSymbols  map[string]string
+	ConcreteRefs   []ast.PermissionRef
+	inheritedCalls map[ast.Expr]bool
+	Static         bool
 	// EffectArgs are the effect's type arguments as the handler writes them, qualified.
 	EffectArgs []ast.TypeExpr
 	// Namespace and Usings are where the handler is declared.
@@ -302,22 +303,6 @@ func (m *StaticInterfaceMethod) SignatureValid() bool {
 	return m != nil && m.Signature != nil
 }
 
-// handlerOfClause finds the handler whose operation clause has the given symbol. What
-// comes before the last dot of such a symbol is not the handler's module.
-func (a *Analyzer) handlerOfClause(symbol string) *EffectHandler {
-	if !strings.HasPrefix(symbol, "__handler__") {
-		return nil
-	}
-	for _, handler := range a.effectHandlers {
-		for _, clause := range handler.MethodSymbols {
-			if clause == symbol {
-				return handler
-			}
-		}
-	}
-	return nil
-}
-
 func (a *Analyzer) lookupVisibleEffectHandler(name string) (*EffectHandler, string, bool) {
 	for _, candidate := range a.visibleNameCandidates(name) {
 		if handler, ok := a.effectHandlers[candidate]; ok {
@@ -599,6 +584,7 @@ func (a *Analyzer) rewriteEffectCall(call *ast.CallExpr, context effectRewriteCo
 	call.Args = append(call.Args, selected.args...)
 	call.Args = append(call.Args, originalArgs...)
 	call.Func = selected.clauseCallee(field.Field, field.Position)
+	selected.recordInheritedCall(call.Func)
 	// The handler capture arguments are positional and the rewrite invalidates
 	// every parser/analyzer argument-order cache attached to the old callee.
 	call.ArgNames = nil

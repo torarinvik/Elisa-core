@@ -314,6 +314,7 @@ func (a *Analyzer) validateCallPermissions(pos lexer.Pos, fnExpr ast.Expr, grant
 	if !safeConcurrencySugar {
 		a.warnOnLegacyRawConcurrencyCall(pos, fnType)
 	}
+	granted = a.inheritedCallGrants(fnExpr, fnType, granted)
 	a.validateRequiredPermissions(pos, calleeDisplayName(fnExpr, fnType), fnType, granted)
 }
 
