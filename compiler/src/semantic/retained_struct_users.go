@@ -50,7 +50,7 @@ func (r *RetainedAnalysis) retainedStructUsers(a *Analyzer, structPairs [][2]*as
 			// the old header would check it against the old parameter list.
 			spliced[fn] = true
 		}
-		memo := map[Type]bool{}
+		memo, copyMemo := map[Type]bool{}, map[Type]bool{}
 		var stores map[string]bool
 		if additive {
 			stores = a.retainedPackedStoresReaching(targets, memo)
@@ -68,7 +68,9 @@ func (r *RetainedAnalysis) retainedStructUsers(a *Analyzer, structPairs [][2]*as
 			if !namedInSource && !a.retainedUsesTypes(fn, targets, names, memo) {
 				continue
 			}
-			if additive && newText == oldText && !a.retainedObservesFieldSet(fn, targets, stores, memo) {
+			// The in-place edit of the field table reaches every expression typed with the target
+			// itself, but not one typed with a per-binding copy of it.
+			if additive && newText == oldText && !a.retainedObservesFieldSet(fn, targets, stores, memo) && !a.retainedHoldsTargetCopy(fn, targets, copyMemo) {
 				r.LastStats.StructUnobserved++
 				continue
 			}

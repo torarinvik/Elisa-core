@@ -174,3 +174,56 @@ func TestDiskStateUpdateGeneratesFreshIR(t *testing.T) {
 		})
 	}
 }
+
+// An assignment through a field path gives each struct on the path a flow-specialized copy of
+// its type. Adding a scalar field before a later one moves that field's index in the copies
+// too, so a function that reaches the struct through a copy is re-analyzed even when its text
+// and the field set it observes are unchanged.
+const retainedCopyCodegenBase = `
+global region source
+
+module Lib:
+    public:
+        struct Bindings:
+            depth: mutable usize = 0
+            names: mutable darray[sview @source] = []
+            shadows: mutable darray[i64] = []
+
+        struct Table:
+            head: mutable i64 = 0
+            label: mutable sview @source = ""
+            bindings: mutable Bindings = Bindings{}
+
+        def record[@table_region](table: mutable Table& @table_region, value: i64) -> void can[Memory.Allocate]:
+            table.bindings.shadows <- []
+            table.bindings.shadows.push(value)
+
+        def found(table: Table&, value: i64) -> i64:
+            for shadow in table.bindings.shadows |value|:
+                if shadow == value:
+                    return 1
+            return 0
+
+def main() -> i64:
+    can Memory{Allocate,Release}:
+        table: mutable Lib::Table = Lib::Table{}
+        Lib::record(table, 5)
+        Lib::found(table, 5)
+`
+
+func TestRetainedUpdateRefreshesPerBindingStructCopies(t *testing.T) {
+	edited := strings.Replace(retainedCopyCodegenBase, "            depth: mutable usize = 0\n", "            depth: mutable usize = 0\n            floor: mutable usize = 0\n", 1)
+	if edited == retainedCopyCodegenBase {
+		t.Fatal("fixture: edit did not apply")
+	}
+	_, retained := semantic.AnalyzeRetained(retainedCodegenParse(t, retainedCopyCodegenBase), retainedCodegenParse(t, retainedCopyCodegenBase), []byte(retainedCopyCodegenBase), semantic.AnalyzeOptions{})
+	updated, err := retained.Update(retainedCodegenParse(t, edited), retainedCodegenParse(t, edited), []byte(edited))
+	if err != nil {
+		t.Fatalf("update fell back: %v", err)
+	}
+	got := retainedIR(t, updated)
+	want := retainedIR(t, semantic.AnalyzeWithOptions(retainedCodegenParse(t, edited), semantic.AnalyzeOptions{}))
+	if got != want {
+		t.Fatalf("IR differs\n%s", firstLineDiff(got, want))
+	}
+}

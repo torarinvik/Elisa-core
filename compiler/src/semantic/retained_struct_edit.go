@@ -200,6 +200,23 @@ func (a *Analyzer) retainedUsesTypes(fn *ast.FuncDecl, targets map[Type]bool, na
 // A struct with region-annotated fields is analyzed through per-binding copies of its type, so
 // a struct type also matches a target of the same qualified name.
 func retainedTypeReaches(t Type, targets map[Type]bool, memo map[Type]bool) bool {
+	return retainedTypeReachesStruct(t, targets, memo, func(n *StructType, targetNames map[string]bool) bool {
+		return targets[n] || targetNames[n.Name]
+	})
+}
+
+// retainedTypeReachesCopy: t is built from a per-binding copy of a struct target, a struct type
+// of a target's qualified name that is not the target itself. An edit rewrites the field table
+// of the target alone, so a copy keeps the field indices it had before the edit.
+func retainedTypeReachesCopy(t Type, targets map[Type]bool, memo map[Type]bool) bool {
+	return retainedTypeReachesStruct(t, targets, memo, func(n *StructType, targetNames map[string]bool) bool {
+		return !targets[n] && targetNames[n.Name]
+	})
+}
+
+// retainedTypeReachesStruct walks t as retainedTypeReaches does, deciding struct types with
+// matches. Each matches needs its own memo.
+func retainedTypeReachesStruct(t Type, targets map[Type]bool, memo map[Type]bool, matches func(*StructType, map[string]bool) bool) bool {
 	if t == nil {
 		return false
 	}
@@ -224,7 +241,7 @@ func retainedTypeReaches(t Type, targets map[Type]bool, memo map[Type]bool) bool
 			seen[v.Pointer()] = true
 			switch n := v.Interface().(type) {
 			case *StructType:
-				return targets[n] || targetNames[n.Name]
+				return matches(n, targetNames)
 			case *EnumType:
 				return targets[n]
 			case *ConstEnumType:

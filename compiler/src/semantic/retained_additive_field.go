@@ -182,3 +182,25 @@ func (a *Analyzer) retainedObservesFieldSet(fn *ast.FuncDecl, targets map[Type]b
 	}
 	return hit
 }
+
+// retainedHoldsTargetCopy: an expression of fn is typed with a per-binding copy of an edited
+// struct (retainedTypeReachesCopy). Such a function keeps the old field indices until it is
+// re-analyzed, even when it does not observe the struct's field set.
+func (a *Analyzer) retainedHoldsTargetCopy(fn *ast.FuncDecl, targets map[Type]bool, memo map[Type]bool) bool {
+	hit := false
+	visit := func(node any) {
+		if hit {
+			return
+		}
+		if e, ok := node.(ast.Expr); ok {
+			if t, ok := a.lookupExprType(e); ok && retainedTypeReachesCopy(t, targets, memo) {
+				hit = true
+			}
+		}
+	}
+	walkStoreScanNodes(funcScanStmts(fn), visit)
+	if !hit {
+		walkStoreScanNodes(funcDefaultArgStmts(fn), visit)
+	}
+	return hit
+}
