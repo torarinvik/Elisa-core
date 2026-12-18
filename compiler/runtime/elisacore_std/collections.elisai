@@ -270,5 +270,7 @@ extern arena_trim(a: mutable Arena&)
 
 extern arena_adopt(parent: mutable Arena&, child: mutable Arena&) can[Atomics.Load]
 
+extern arena_adopt_shared(parent: mutable Arena&, child: mutable Arena&) can[Atomics.Load]
+
 include "./collections_interface_deque.elisai"
 include "./collections_interface_containers.elisai"

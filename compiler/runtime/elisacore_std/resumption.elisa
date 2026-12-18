@@ -1,0 +1,237 @@
+# Control metadata for a compiler-owned, thread-local continuation. A header
+# alone conveys no authority. The owner keeps the frames pinned and commits
+# the next header before executing user code, including deferred actions.
+module Resumption:
+    public:
+        struct ParkedFrame[Frame, Reply, Answer, Context]:
+            private:
+                saved: Frame
+                next: fn(Frame, Reply, mutable Context&) -> Answer
+                unwind: fn(Frame, mutable Context&) -> void
+
+        # Explicitly consumed local suspension for plain saved values. The
+        # consumer lends its context only for the duration of the callback.
+        # No context pointer is kept in the frame. A normal return and a
+        # cancellation each select one exit path and consume the owner first.
+        linear struct Suspension[Frame, Reply, Answer, Context]:
+            private:
+                record: ParkedFrame[Frame, Reply, Answer, Context]
+
+        def suspended[Frame, Reply, Answer, Context](saved: Frame, next: fn(Frame, Reply, mutable Context&) -> Answer, unwind: fn(Frame, mutable Context&) -> void) -> Suspension[Frame, Reply, Answer, Context]:
+            Suspension[Frame, Reply, Answer, Context]{record: ParkedFrame[Frame, Reply, Answer, Context]{saved: saved, next: next, unwind: unwind}}
+
+        def resume[Frame, Reply, Answer, Context](pending: Suspension[Frame, Reply, Answer, Context], reply: Reply, context: mutable Context&) -> Answer:
+            saved: Frame = pending.record.saved
+            next: fn(Frame, Reply, mutable Context&) -> Answer = pending.record.next
+            _ = move pending
+            next(saved, reply, context)
+
+        def cancel[Frame, Reply, Answer, Context](pending: Suspension[Frame, Reply, Answer, Context], context: mutable Context&) -> void:
+            saved: Frame = pending.record.saved
+            unwind: fn(Frame, mutable Context&) -> void = pending.record.unwind
+            _ = move pending
+            unwind(saved, context)
+
+        # The consumer reads the request from the shared context. It never
+        # receives the owner. Arm cancellation before invoking it, then hand
+        # cleanup to the continuation only when a reply is available.
+        def respond[Frame, Reply, Answer, Context, errorset Failure](pending: Suspension[Frame, Reply, Answer, Context], consumer: fn(mutable Context&) -> Reply? error[Failure], context: mutable Context&) -> Answer? error[Failure]:
+            saved: Frame = pending.record.saved
+            next: fn(Frame, Reply, mutable Context&) -> Answer = pending.record.next
+            unwind: fn(Frame, mutable Context&) -> void = pending.record.unwind
+            _ = move pending
+            waiting: mutable bool = true
+            defer block:
+                if waiting:
+                    unwind(saved, context)
+            decision: Reply? = try consumer(context)
+            reply: Reply = get decision else return null
+            waiting <- false
+            next(saved, reply, context)
+
+        # A statically bounded pair of frames. Inner can itself be a Chain.
+        # Only the enclosing linear suspension owns these callback records.
+        struct Chain[Inner, Outer, Reply, Value, Answer, Context]:
+            private:
+                child: Inner
+                caller: Outer
+                finish: fn(Inner, Reply, mutable Context&) -> Value
+                continue_with: fn(Outer, Value, mutable Context&) -> Answer
+                cancel_child: fn(Inner, mutable Context&) -> void
+                cancel_caller: fn(Outer, mutable Context&) -> void
+
+        def chain[Inner, Outer, Reply, Value, Answer, Context](child: Suspension[Inner, Reply, Value, Context], caller: Suspension[Outer, Value, Answer, Context]) -> Suspension[Chain[Inner, Outer, Reply, Value, Answer, Context], Reply, Answer, Context]:
+            saved: Chain[Inner, Outer, Reply, Value, Answer, Context] = Chain[Inner, Outer, Reply, Value, Answer, Context]{child: child.record.saved, caller: caller.record.saved, finish: child.record.next, continue_with: caller.record.next, cancel_child: child.record.unwind, cancel_caller: caller.record.unwind}
+            _ = move child
+            _ = move caller
+            suspended[Chain[Inner, Outer, Reply, Value, Answer, Context], Reply, Answer, Context](saved, finish_chain[Inner, Outer, Reply, Value, Answer, Context], cancel_chain[Inner, Outer, Reply, Value, Answer, Context])
+
+    private:
+        def finish_chain[Inner, Outer, Reply, Value, Answer, Context](saved: Chain[Inner, Outer, Reply, Value, Answer, Context], reply: Reply, context: mutable Context&) -> Answer:
+            finish: fn(Inner, Reply, mutable Context&) -> Value = saved.finish
+            continue_with: fn(Outer, Value, mutable Context&) -> Answer = saved.continue_with
+            value: Value = finish(saved.child, reply, context)
+            continue_with(saved.caller, value, context)
+
+        def cancel_chain[Inner, Outer, Reply, Value, Answer, Context](saved: Chain[Inner, Outer, Reply, Value, Answer, Context], context: mutable Context&) -> void:
+            cancel_child: fn(Inner, mutable Context&) -> void = saved.cancel_child
+            cancel_caller: fn(Outer, mutable Context&) -> void = saved.cancel_caller
+            cancel_child(saved.child, context)
+            cancel_caller(saved.caller, context)
+
+    public:
+        enum Phase:
+            Running
+            Suspended
+            Closed
+
+        struct Header:
+            phase: Phase
+            generation: u64
+            captured: usize
+
+        def start() -> Header:
+            Header{phase: Phase.Running, generation: 0, captured: 0}
+
+        # Innermost handler first. Include the matching frame so a deep
+        # resumption restores the same delimiter. No stack copy is needed.
+        def suspend(current: Header, effects: view[u64], operation: u64) -> Header? can[Abort.Panic]:
+            return null if current.phase != Phase.Running or current.generation == 0xffffffffffffffff
+            for index, effect in effects.enumerate():
+                if effect == operation:
+                    return Header{phase: Phase.Suspended, generation: current.generation, captured: index + 1}
+            null
+
+        def resumed(current: Header, ticket: u64) -> Header?:
+            return null if not claimable(current, ticket)
+            Header{phase: Phase.Running, generation: ticket + 1, captured: 0}
+
+        # The closed header records exactly how many frames to unwind.
+        # Leave the outer suffix with the enclosing computation.
+        def cancelled(current: Header, ticket: u64) -> Header?:
+            return null if not claimable(current, ticket)
+            Header{phase: Phase.Closed, generation: ticket + 1, captured: current.captured}
+
+    private:
+        def claimable(current: Header, ticket: u64) -> bool:
+            current.phase == Phase.Suspended and current.generation == ticket and ticket != 0xffffffffffffffff
+
+extend Resumption:
+    public:
+        error FrameError:
+            Exhausted
+
+        # A caller can zero-initialize vacant slots. Only the active prefix
+        # belongs to this descent, and each entry is cleared before dispatch.
+        struct Slot[Frame, Value, Context]:
+            active: ParkedFrame[Frame, Value, Value, Context]?
+
+        # A homogeneous recursive computation. Each invocation of enter
+        # suspends once. A child input descends another level. The leaf asks
+        # the consumer once and the answers flow back through the saved tails.
+        def descend[Input, Frame, Value, Context](storage: mutable view[Slot[Frame, Value, Context]], initial: Input, enter: fn(Input, mutable Context&) -> Suspension[Frame, Value, Value, Context], child: fn(Frame) -> Input?, consumer: fn(mutable Context&) -> Value?, context: mutable Context&) -> Value? error[FrameError] can[Abort.Panic]:
+            count: mutable usize = 0
+            exhausted: mutable bool = false
+            input: mutable Input = initial
+            while true |count, input, storage, context, exhausted|:
+                if count == storage.len:
+                    exhausted <- true
+                    break
+                held: Suspension[Frame, Value, Value, Context] = enter(input, context)
+                slot: ParkedFrame[Frame, Value, Value, Context] = held.record
+                _ = move held
+                storage[count] <- Slot[Frame, Value, Context]{active: slot}
+                count <- count + 1
+                input <- get child(slot.saved) else break
+            answer: mutable Value? = null if exhausted else consumer(context)
+            while count > 0 |count, answer, context, storage|:
+                count <- count - 1
+                current: Slot[Frame, Value, Context] = storage[count]
+                storage[count] <- Slot[Frame, Value, Context]{active: null}
+                if current.active is slot:
+                    if answer is value:
+                        next: fn(Frame, Value, mutable Context&) -> Value = slot.next
+                        answer <- next(slot.saved, value, context)
+                    else:
+                        unwind: fn(Frame, mutable Context&) -> void = slot.unwind
+                        unwind(slot.saved, context)
+                else:
+                    can Abort.Panic:
+                        panic("missing active frame")
+            raise FrameError.Exhausted if exhausted
+            answer
+
+
+extend Resumption:
+    public:
+        def exchange[State, Item, Frame, Reply, Context, errorset Failure](initial: State, produce: fn(State, mutable Context&) -> Item? error[Failure], pause: fn(Item, mutable Context&) -> Suspension[Frame, Reply, State, Context], consume: fn(Item, mutable Context&) -> Reply? error[Failure], close: fn(mutable Context&) -> void, context: mutable Context&) -> State? error[Failure]:
+            defer block:
+                close(context)
+            state: mutable State = initial
+            while true |state, context|:
+                offered: Item? = try produce(state, context)
+                item: Item = get offered else return state
+                pending: Suspension[Frame, Reply, State, Context] = pause(item, context)
+                advanced: State? = try respond_to(move pending, item, consume, context)
+                state <- get advanced else return null
+            state
+
+    private:
+        def respond_to[State, Item, Frame, Reply, Context, errorset Failure](pending: Suspension[Frame, Reply, State, Context], item: Item, consume: fn(Item, mutable Context&) -> Reply? error[Failure], context: mutable Context&) -> State? error[Failure]:
+            saved: Frame = pending.record.saved
+            next: fn(Frame, Reply, mutable Context&) -> State = pending.record.next
+            unwind: fn(Frame, mutable Context&) -> void = pending.record.unwind
+            _ = move pending
+            waiting: mutable bool = true
+            defer block:
+                if waiting:
+                    unwind(saved, context)
+            decision: Reply? = try consume(item, context)
+            reply: Reply = get decision else return null
+            waiting <- false
+            next(saved, reply, context)
+
+extend Resumption:
+    public:
+        # One caller-owned slot. Tickets identify a generation within this
+        # cell only. Claim the frame before dispatch, including on disposal.
+        linear struct ResumptionCell[Frame, Reply, Answer, Context]:
+            private:
+                generation: mutable u64
+                active: mutable ParkedFrame[Frame, Reply, Answer, Context]?
+
+        def vacant[Frame, Reply, Answer, Context]() -> ResumptionCell[Frame, Reply, Answer, Context]:
+            ResumptionCell[Frame, Reply, Answer, Context]{generation: 0, active: null}
+
+        # On rejection the incoming owner is cancelled. Never replace an
+        # outstanding frame or reuse a generation after counter exhaustion.
+        def park[Frame, Reply, Answer, Context](cell: mutable ResumptionCell[Frame, Reply, Answer, Context]&, owner: Suspension[Frame, Reply, Answer, Context], context: mutable Context&) -> u64?:
+            if cell.active != null or cell.generation == 0xffffffffffffffff:
+                Resumption::cancel(move owner, context)
+                return null
+            cell.generation <- cell.generation + 1
+            cell.active <- owner.record
+            _ = move owner
+            cell.generation
+
+        def deliver[Frame, Reply, Answer, Context](cell: mutable ResumptionCell[Frame, Reply, Answer, Context]&, ticket: u64, reply: Reply, context: mutable Context&) -> Answer?:
+            return null if ticket != cell.generation
+            pending: ParkedFrame[Frame, Reply, Answer, Context] = get cell.active else return null
+            cell.active <- null
+            next: fn(Frame, Reply, mutable Context&) -> Answer = pending.next
+            next(pending.saved, reply, context)
+
+        def withdraw[Frame, Reply, Answer, Context](cell: mutable ResumptionCell[Frame, Reply, Answer, Context]&, ticket: u64, context: mutable Context&) -> bool:
+            return false if ticket != cell.generation
+            pending: ParkedFrame[Frame, Reply, Answer, Context] = get cell.active else return false
+            cell.active <- null
+            unwind: fn(Frame, mutable Context&) -> void = pending.unwind
+            unwind(pending.saved, context)
+            true
+
+        def dispose[Frame, Reply, Answer, Context](cell: ResumptionCell[Frame, Reply, Answer, Context], context: mutable Context&) -> void:
+            remaining: ParkedFrame[Frame, Reply, Answer, Context]? = cell.active
+            _ = move cell
+            if remaining is pending:
+                unwind: fn(Frame, mutable Context&) -> void = pending.unwind
+                unwind(pending.saved, context)

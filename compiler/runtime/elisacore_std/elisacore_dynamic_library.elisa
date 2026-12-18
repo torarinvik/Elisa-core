@@ -1,0 +1,90 @@
+# ============================================================
+# Elisa core Runtime - shared libraries opened while a program runs
+# ============================================================
+# A program opens a shared library by path and takes the functions it exports as Elisa
+# function values of the types the program names: plug-ins, experts and other code chosen
+# at run time, called directly with no host language in between. Exists on macOS, Linux,
+# FreeBSD (dlopen) and Windows (LoadLibrary). Opening a library runs its initialisers and
+# brings new code into the process: the SharedLibrary.Load effect, which callers see.
+
+# Bringing code from a shared library into the running program.
+permission SharedLibrary:
+	Load
+
+error LibraryError:
+	# The library could not be opened: no such file, or not a library for this machine.
+	NotOpened
+	# The library exports no symbol of that name.
+	MissingSymbol
+
+static if ELISA_TARGET_OS_WINDOWS:
+	@callconv(winapi)
+	@link_name("LoadLibraryA")
+	extern shared_library_open_raw(path: cstr) -> mutable heap void&? can[SharedLibrary.Load]
+
+	@callconv(winapi)
+	@link_name("GetProcAddress")
+	extern shared_library_symbol_raw(handle: void&, name: cstr) -> uintptr
+
+	@callconv(winapi)
+	@link_name("FreeLibrary")
+	extern shared_library_close_raw(handle: heap void&) -> i32
+
+	def shared_library_open_handle(path: cstr) -> mutable heap void&? can[SharedLibrary.Load]:
+		shared_library_open_raw(path)
+
+	# FreeLibrary reports success as nonzero; dlclose as zero.
+	def shared_library_closed(status: i32) -> bool:
+		status != 0
+
+static elif ELISA_TARGET_OS_MACOS or ELISA_TARGET_OS_LINUX or ELISA_TARGET_OS_FREEBSD:
+	@link_name("dlopen")
+	extern shared_library_open_raw(path: cstr, mode: i32) -> mutable heap void&? can[SharedLibrary.Load]
+
+	@link_name("dlsym")
+	extern shared_library_symbol_raw(handle: void&, name: cstr) -> uintptr
+
+	@link_name("dlclose")
+	extern shared_library_close_raw(handle: heap void&) -> i32
+
+	# RTLD_NOW | RTLD_LOCAL: resolve every symbol when the library opens, so a missing
+	# dependency fails here and not at a later call, and keep its symbols to itself.
+	static if ELISA_TARGET_OS_MACOS:
+		const SHARED_LIBRARY_MODE: i32 = 6
+	static else:
+		const SHARED_LIBRARY_MODE: i32 = 2
+
+	def shared_library_open_handle(path: cstr) -> mutable heap void&? can[SharedLibrary.Load]:
+		shared_library_open_raw(path, SHARED_LIBRARY_MODE)
+
+	def shared_library_closed(status: i32) -> bool:
+		status == 0
+
+# An open shared library. `SharedLibraries::close` gives it back; functions taken from it
+# must not be called after that.
+struct SharedLibraryHandle:
+	handle: mutable heap void&
+
+module SharedLibraries:
+	public:
+		# Open the shared library at `path`.
+		def open(path: cstr) -> SharedLibraryHandle error[LibraryError] can[SharedLibrary.Load]:
+			handle: mutable heap void&? = shared_library_open_handle(path)
+			SharedLibraryHandle{handle: get handle else raise LibraryError.NotOpened}
+
+		# The address of the symbol `name` in `library`.
+		def address(library: SharedLibraryHandle&, name: cstr) -> uintptr error[LibraryError]:
+			found: uintptr = shared_library_symbol_raw(library.handle, name)
+			raise LibraryError.MissingSymbol if found == 0.uintptr()
+			found
+
+		# The function `name` exports, as a value of the function type `F` the caller names,
+		# as in `SharedLibraries::function[fn(i64) -> i64](library, "step")`. The library's
+		# definition must have that type: as in C, nothing checks it, so a mismatch is
+		# undefined behaviour.
+		def function[F](library: SharedLibraryHandle&, name: cstr) -> F error[LibraryError] can[Unsafe.PointerCast]:
+			(try address(library, name)).cast[F]
+
+		# Give the library back. False when the system refused.
+		def close(library: SharedLibraryHandle) -> bool:
+			shared_library_closed(shared_library_close_raw(library.handle))

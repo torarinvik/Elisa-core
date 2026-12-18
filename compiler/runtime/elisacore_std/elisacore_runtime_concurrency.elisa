@@ -489,11 +489,11 @@ def task_group_wait_all(group: mutable TaskGroup&):
 			ctx_task_group_release_all(group)
 
 # ------------------------------------------------------------
-# perf_cores: the default nursery worker count — number of performance cores.
-# On Apple Silicon it queries hw.perflevel0.physicalcpu (P-cores only) so the
-# default pool size matches the fast-core count. Intel Macs and the Linux/FreeBSD
-# paths report all logical CPUs (the closest portable equivalent). Windows uses
-# GetActiveProcessorCount(ALL_PROCESSOR_GROUPS). If the OS query fails the
+# perf_cores: the default nursery worker count — every logical CPU the process can run on.
+# On Apple Silicon that includes the efficiency cores: parallel work split into bands
+# finishes sooner using them too (fannkuch-redux 12 on 4 P + 6 E cores: 5.2 s with the
+# P-cores alone, 2.7 s with all ten). Linux and FreeBSD report all online CPUs, and
+# Windows uses GetActiveProcessorCount(ALL_PROCESSOR_GROUPS). If the OS query fails the
 # fallback is 1 (conservative: run sequentially rather than guess a core count).
 # ------------------------------------------------------------
 
@@ -503,11 +503,6 @@ static if ELISA_TARGET_OS_MACOS:
 	def perf_cores() -> i64:
 		val: mutable i32 = 0
 		sz: mutable usize = 4
-		key_p: u8& = "hw.perflevel0.physicalcpu"
-		trusted Unsafe.PointerCast:
-			return val.i64() if sysctlbyname(key_p, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0
-		sz <- 4
-		val <- 0
 		key_l: u8& = "hw.logicalcpu"
 		trusted Unsafe.PointerCast:
 			return val.i64() if sysctlbyname(key_l, (&val).cast[void&?], &sz, null, 0) == 0 and val > 0

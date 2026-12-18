@@ -100,10 +100,10 @@ def arena_dict_new[K, T](a: mutable Arena&, initial_capacity: usize) -> dict[K, 
 def arena_dict_reserve[K, T](a: mutable Arena&, m: mutable dict[K, T]&, min_capacity: usize) -> void error[RuntimeError]:
     can Abort.Panic, Atomics{Exchange,Load,Store}, Memory.Allocate, Unsafe{Alias,PointerCast,RawExtern,UncheckedIndex}:
         target_capacity: usize = arena_dict_next_capacity(min_capacity)
-        return if:
-            target_capacity == 0
-
-            target_capacity <= m.capacity
+        # A same-size reservation can reclaim tombstones once they occupy
+        # a quarter of the table. Smaller requests never shrink the table.
+        return if target_capacity == 0 or target_capacity < m.capacity
+        return if target_capacity == m.capacity and m.used - m.count < m.capacity / 4.usize()
 
         # A table this module placed sits at its stack's data base and is handed back so
         # the stack becomes the new table's spare. A const dict's static buckets have no
@@ -233,7 +233,13 @@ def arena_dict_put[K, T](a: mutable Arena&, m: mutable dict[K, T]&, key: K, valu
                     tombstone_items[growth_probe.index].state <- COLLECTION_BUCKET_OCCUPIED
                     m.count <- m.count + 1.usize()
                     return &tombstone_items[growth_probe.index].value
-            target_capacity: usize = arena_checked_mul_usize(m.capacity, 2)
+            # At most a quarter live means tombstones took at least a quarter
+            # of the table. Recover that space without growing on bounded churn.
+            target_capacity: usize =
+                if m.count <= m.capacity / 4.usize():
+                    m.capacity
+                else:
+                    arena_checked_mul_usize(m.capacity, 2)
             try (arena_dict_reserve(owner, m, target_capacity) can Global{Read,Write}, Atomics.Load)
 
         assert m.items != null

@@ -239,6 +239,15 @@ protocol Index:
     type Elem
     def __index__(self: Self&, key: Key) -> Elem&
 
+# ------------------------------------------------------------
+# Sequence protocols
+# ------------------------------------------------------------
+# What a `for` loop, a comprehension, a fold and a query can read
+# (docs/language/types_and_control_flow/sequence-protocols.md). The built-in
+# collections satisfy them without an impl. A user type joins `Seq[T]` by
+# giving its length and the value at a position, or `Iterable[T]` by giving a
+# cursor: a small value, passed and returned by value, that marks where a walk
+# stands. The compiler lowers a loop over either to direct calls of the impl.
 protocol Iterable[T]:
     type Cursor
     def __start__(self: Self&) -> Cursor
@@ -254,6 +263,10 @@ protocol ScopedIterable[T]:
     def __item__(self: Self&, cursor: Cursor) -> T
     def __advance__(self: Self&, cursor: Cursor) -> Cursor
     def __close_cursor__(self: Self&, cursor: Cursor) -> void
+
+protocol Seq[T]:
+    def __len__(self: Self&) -> usize
+    def __at__(self: Self&, position: usize) -> T
 
 # Primitive formatting implementations use retained runtime scratch buffers.
 # Expose that state authority in the protocol instead of hiding the access.

@@ -283,6 +283,61 @@ def arena_adopt(parent: mutable Arena&, child: mutable Arena&):
             parent.end_index
         ) can Global{Read,Write}, Atomics{Exchange,Load,Store}
 
+# Serialises arena_adopt_shared; parallel workers adopt into one parent at once.
+global mutable __elisa_arena_adopt_lock_cell: AtomicCell[i32] = zeroed
+
+def arena_adopt_lock_acquire():
+    static if ELISA_TARGET_OS_POSIX or ELISA_TARGET_OS_WINDOWS:
+        trusted Unsafe.MutableGlobal:
+            can Global{Read,Write}:
+                can Atomics.Exchange:
+                    while atomic_exchange_acqrel(&__elisa_arena_adopt_lock_cell, 1) != 0:
+                        pass
+
+def arena_adopt_lock_release():
+    static if ELISA_TARGET_OS_POSIX or ELISA_TARGET_OS_WINDOWS:
+        trusted Unsafe.MutableGlobal:
+            can Global{Read,Write}:
+                can Atomics.Store:
+                    atomic_store_release(&__elisa_arena_adopt_lock_cell, 0)
+
+# arena_adopt for many threads adopting into one parent while its owner waits for them:
+# a `by par` comprehension's workers hand the region holding each result to the region
+# that holds the comprehension. The child's chain goes right after the parent's first
+# block rather than at its end, so each adoption costs the child's length, not the
+# parent's. A child whose blocks come from a different source than the parent's is left
+# alone, because the parent's free could not release them.
+def arena_adopt_shared(parent: mutable Arena&, child: mutable Arena&):
+    can Atomics{Exchange,Load,Store}, Unsafe{PointerCast,RawExtern,UncheckedIndex}, Unsafe{Alias,PointerCast,UncheckedIndex}:
+        return if child.begin == null or child.strategy != parent.strategy
+        (arena_adopt_lock_acquire() can Global{Read,Write})
+        child_free_hint: mutable heap Region&? = (arena_free_hint_get(child.cast[uintptr]) can Global{Read,Write}, Atomics.Load)
+        adopted: mutable usize = 0
+        last_adopted: mutable heap Region&? = null
+        c: mutable heap Region&? = child.begin
+        trusted Unsafe.AssumeProgress:
+            while c != null:
+                (collection_stack_memo_forget(c) can Global{Read,Write}) if c.owner_tag == ARENA_OWNER_TAG_COLLECTION.uintptr()
+                c.owner_tag <- 1.uintptr()
+                last_adopted <- c
+                adopted <- adopted + 1
+                c <- c.next
+        if parent.begin == null:
+            parent.begin <- child.begin
+            parent.end <- child.begin
+            parent.end_index <- 0
+        else:
+            first: mutable heap Region&? = parent.begin
+            if first != null:
+                last_adopted.next <- first.next if last_adopted != null
+                first.next as & <- child.begin
+            parent.end_index <- parent.end_index + adopted if parent.end != parent.begin
+        child.begin as ! <- null
+        child.end as ! <- null
+        child.end_index <- 0
+        (arena_free_hint_transfer(child.cast[uintptr], parent.cast[uintptr], child_free_hint) can Global{Read,Write})
+        (arena_adopt_lock_release() can Global{Read,Write})
+
 # ------------------------------------------------------------
 # Collection stacks
 # ------------------------------------------------------------

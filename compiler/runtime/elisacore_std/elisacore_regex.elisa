@@ -350,5 +350,7 @@ def regex_parse_either(re: mutable Regex&, parser: mutable RegexParser&, pattern
 # ------------------------------------------------------------
 
 
+# The DFA interning hashes with the runtime's ctx_hash_u64, so the regex needs the runtime.
+include "./elisacore_runtime.elisa"
 include "./elisacore_regex_automaton.elisa"
 include "./elisacore_regex_search.elisa"

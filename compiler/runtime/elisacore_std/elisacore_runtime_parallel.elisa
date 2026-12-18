@@ -134,6 +134,52 @@ def par_map_collect[T, U](src: ReadView[T], transform: fn(T) -> U, w: usize = 0.
 		par_map(src, slice(&out), transform, w)
 		return out
 
+# `[f(i) for i in first..<last by par]`: the index-range twin of par_map_collect. The
+# output is cut into PAR_RANGE_BANDS_PER_WORKER bands per worker and worker t fills bands
+# t, t + workers, t + 2 * workers, ..., so work that is heavier in one part of the range
+# (the middle rows of an image, say) still spreads over every worker. Each index is
+# written by exactly one worker.
+const PAR_RANGE_BANDS_PER_WORKER: usize = 8
+
+struct ParRangeMapArg[U]:
+	first: usize
+	dst: Slice[U]
+	transform: fn(usize) -> U
+	worker: usize
+	workers: usize
+	band: usize
+
+def par_range_map_worker[U](a: ParRangeMapArg[U]) -> i64:
+	count: usize = a.dst.len()
+	band_index: mutable usize = a.worker
+	while band_index * a.band < count:
+		low: usize = band_index * a.band
+		high: usize = (low + a.band if low + a.band < count else count)
+		for i in low..<high:
+			trusted Unsafe.UncheckedIndex:
+				a.dst.set_unchecked(i, a.transform(a.first + i))
+		band_index <- band_index + a.workers
+	return 0
+
+# Fills DST, whose length is the range's, with transform(first + i) in parallel.
+def par_range_map[U](first: usize, dst: Slice[U], transform: fn(usize) -> U, w: usize = 0.usize()) -> void:
+	can Parallel:
+		nw: usize = w if w != 0.usize() else default_workers_for(dst.len())
+		bands: usize = nw * PAR_RANGE_BANDS_PER_WORKER
+		# An empty range still needs a nonzero band for the workers' loop bound.
+		band: usize = (dst.len() + bands - 1.usize()) / bands if dst.len() > 0.usize() else 1.usize()
+		nursery workers(nw):
+			for t in 0..<nw:
+				submit par_range_map_worker[U](ParRangeMapArg[U] { first: first, dst: dst, transform: transform, worker: t, workers: nw, band: band })
+
+# Builds and returns transform(i) for every i in [first, last), computed in parallel.
+def par_range_map_collect[U](first: usize, last: usize, transform: fn(usize) -> U, w: usize = 0.usize()) -> darray[U]:
+	can Parallel, Memory.Allocate, Memory.Release, Abort.Panic:
+		out: mutable darray[U] = []
+		_ = out.resize(last - first if last > first else 0.usize())
+		par_range_map(first, slice(&out), transform, w)
+		return out
+
 struct ReduceArg[T]:
 	band: Slice[T]
 	partials: Slice[T]

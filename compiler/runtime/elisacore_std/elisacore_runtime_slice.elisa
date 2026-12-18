@@ -28,6 +28,8 @@ struct Slice[T]:
 
 # Borrow a darray's full backing as a Slice. The one unsafe view, encapsulated here.
 def slice[T](da: mutable darray[T]&) -> Slice[T]:
+	# An empty darray has no first element to point at; its Slice is empty too.
+	return Slice[T] { base: 0, count: 0.usize() } if da.count == 0.usize()
 	trusted Unsafe.PointerCast:
 		return Slice[T] { base: (&da[0.usize()]).cast[uintptr], count: da.count }
 
@@ -36,6 +38,8 @@ def slice[T](da: mutable darray[T]&) -> Slice[T]:
 # so it can index the source through a thread-shareable, all-scalar Slice -- reading element `idx` on
 # its band's worker is race-free because each global index is visited exactly once.
 def as_slice[T](da: mutable darray[T]&) -> Slice[T]:
+	# An empty darray has no first element to point at; its Slice is empty too.
+	return Slice[T] { base: 0, count: 0.usize() } if da.count == 0.usize()
 	trusted Unsafe.PointerCast:
 		return Slice[T] { base: (&da[0.usize()]).cast[uintptr], count: da.count }
 
@@ -73,29 +77,25 @@ def get[T](s: Slice[T], i: usize) -> T:
 	can Abort.Panic:
 		panic("Slice index out of bounds") if i >= s.count
 		trusted Unsafe.PointerCast:
-			p: T& = s.base.cast[T&]
-			return p[i]
+			return (s.base.cast[T&])[i]
 
 # Bounds-checked write (panics on out-of-range): the safe default. `s.set(i, v)`.
 def set[T](s: Slice[T], i: usize, v: T) -> void:
 	can Abort.Panic:
 		panic("Slice index out of bounds") if i >= s.count
 		trusted Unsafe.PointerCast:
-			p: mutable T& = s.base.cast[mutable T&]
-			p[i] <- v
+			(s.base.cast[mutable T&])[i] <- v
 
 # Unchecked variants for hot loops where the index is provably in range (e.g. a
 # `for i in 0..<s.len()`): no per-access bounds branch. Skipping the check is the
 # caller's promise, so a caller grants Unsafe.UncheckedIndex.
 def get_unchecked[T](s: Slice[T], i: usize) -> T can[Unsafe.UncheckedIndex]:
 	trusted Unsafe.PointerCast:
-		p: T& = s.base.cast[T&]
-		return p[i]
+		return (s.base.cast[T&])[i]
 
 def set_unchecked[T](s: Slice[T], i: usize, v: T) -> void can[Unsafe.UncheckedIndex]:
 	trusted Unsafe.PointerCast:
-		p: mutable T& = s.base.cast[mutable T&]
-		p[i] <- v
+		(s.base.cast[mutable T&])[i] <- v
 
 # ============================================================
 # ReadView[T]: a borrowed, read-only view over a contiguous T buffer.
@@ -130,6 +130,7 @@ struct ReadView[T]:
 # Borrow a darray's full backing as a read-only view. The one unsafe pointer
 # view, encapsulated here; no writes are possible through the returned value.
 def read_view[T](da: darray[T]&) -> ReadView[T]:
+	return ReadView[T] { base: 0, count: 0.usize() } if da.count == 0.usize()
 	trusted Unsafe.PointerCast:
 		return ReadView[T] { base: (&da[0.usize()]).cast[uintptr], count: da.count }
 
