@@ -180,7 +180,7 @@ func lentReferent(param ast.ParamDecl, arg ast.Expr) ast.Expr {
 // Explicit integer arguments bind names in requires clauses just like ordinary
 // arguments. Recover their declaration order before specialization erases the
 // generic parameter list. Leave symbolic arguments to the caller's proof context.
-func (a *Analyzer) bindRequiresValueArgs(call *ast.CallExpr, subst map[string]ast.Expr) {
+func (a *Analyzer) bindRequiresValueArgs(call *ast.CallExpr, subst map[string]ast.Expr) (forwarded map[string]string) {
 	if call == nil {
 		return
 	}
@@ -207,6 +207,12 @@ func (a *Analyzer) bindRequiresValueArgs(call *ast.CallExpr, subst map[string]as
 		arg := spec.TypeArgs[i]
 		if named, ok := arg.(*ast.NamedType); ok {
 			if _, symbolic := a.lookupConstParam(named.Name); symbolic {
+				if a.forwardsIntegerParameter(param, named.Name) {
+					if forwarded == nil {
+						forwarded = make(map[string]string)
+					}
+					forwarded[param.Name] = named.Name
+				}
 				continue
 			}
 		}
@@ -214,6 +220,11 @@ func (a *Analyzer) bindRequiresValueArgs(call *ast.CallExpr, subst map[string]as
 			subst[param.Name] = &ast.IntLit{Position: arg.Pos(), Value: strconv.FormatInt(v.Int, 10)}
 		}
 	}
+	// A missing argument must never be mistaken for a same-named constant.
+	if len(forwarded) != len(fn.GenericParams) || privateOwnerNamespace(sym.Name) != a.currentNamespace {
+		return nil
+	}
+	return forwarded
 }
 
 // checkCalleeRequires discharges/checks a callee's precondition clauses against the caller's
@@ -233,7 +244,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		}
 		subst[param.Name] = lentReferent(param, args[i])
 	}
-	a.bindRequiresValueArgs(call, subst)
+	forwarded := a.bindRequiresValueArgs(call, subst)
 	a.qualifyCalleeClauseConsts(call, requires, subst)
 	// Calls inside a guarded specification only need their contract on paths where the
 	// expression is evaluated. Preserve that logical path for the SMT fallback (for example,
@@ -248,7 +259,11 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		// A field the clause reads from a literal argument is that literal's element
 		// (analyzer_requires_literal_fields.go).
 		clause, clauseSubst := a.projectLiteralArgumentFields(req, subst)
-		switch a.proveRequiresClause(clause, clauseSubst) {
+		verdict := a.proveRequiresClause(clause, clauseSubst)
+		if verdict == requiresUnknown && len(forwarded) != 0 && len(params) == len(args) && a.forwardedRequirement(req, forwarded, subst) {
+			verdict = requiresProven
+		}
+		switch verdict {
 		case requiresProven:
 			a.recordProof(call.Pos(), subject, clauseName, ProofProvenLinear)
 			a.recordRequiresReport(declName, req, call.Pos(), true)
