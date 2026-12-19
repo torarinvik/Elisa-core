@@ -297,6 +297,10 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 			}
 		}
 	}
+	lowered := r.loweredTree()
+	if err := lowered.accepts(removedLive, added); err != nil {
+		return fail("%s", err)
+	}
 	permissionBefore, permissionBeforeTypes, permissionKnownTypes := r.retainedPermissionSnapshot(a, len(added) != 0 || len(removed) != 0)
 	var retirePlainGlobalFacts func() error
 	var plainCoordinates *plainCoordinatePlan
@@ -387,12 +391,17 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	}
 	if len(removedLive) != 0 {
 		r.removeLiveFunctions(removedLive)
+		lowered.removeFunctions(removedLive)
 	}
 	additions, additionsErr := r.retainedDeclareAdditions(a, file, scratch, pre, paired, added, newDeclIndex, topLevel, memberOf, namespaceOf, valuePlan, appendedInto, appendedTop, plainManaged)
 	if additionsErr != nil {
 		return fail("%s", additionsErr)
 	}
 	addedScoped, addedConstScoped, appendedTop := additions.functions, additions.values, additions.appendedTop
+	if !lowered.addFunctions(a.file, addedScoped) {
+		r.a = nil // the lowered tree is half-updated
+		return fail("block of an added function has no lowered copy")
+	}
 	// Past this point the edit is accepted; mutate the retained state.
 	r.bodyUses = nil
 	r.applyUsingChanges(usingChanges, scoped)
