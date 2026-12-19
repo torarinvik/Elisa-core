@@ -161,9 +161,24 @@ func (a *Analyzer) assignRegionStacks(region *ast.RegionStmt, paramNames map[str
 	fixedStruct := map[string]bool{} // new[auto] structs: fixed-footprint, shared stack 0
 	// Only the first declaration of a name counts: the back end ties the stack to it.
 	declarations := regionframesyntax.RegionContainerDeclarations(region.Body)
+	// A bare `region NAME(size)` declared in this body is the ambient region until `destroy
+	// NAME`: a container declared meanwhile lives in it, not on one of this region's stacks.
+	ambient := ""
 	for _, stmt := range flattenRegionTopLevel(region.Body) {
+		switch n := stmt.(type) {
+		case *ast.RegionStmt:
+			if len(n.Body) == 0 && n.OwnerName == "" {
+				ambient = n.Name
+			}
+			continue
+		case *ast.DestroyStmt:
+			if n.Name == ambient {
+				ambient = ""
+			}
+			continue
+		}
 		vd, ok := stmt.(*ast.VarDeclStmt)
-		if !ok || vd != declarations[vd.Name] {
+		if !ok || vd != declarations[vd.Name] || ambient != "" {
 			continue
 		}
 		if a.isFreshRegionAllocation(vd) {

@@ -10,6 +10,15 @@ import (
 // from the arguments and, for a call through a closure, anything the closure captured.
 func (a *Analyzer) regionRefStateForCall(n *ast.CallExpr) (regionRefState, bool) {
 	state, ok := a.regionRefStateForCallee(n)
+	// A region-polymorphic call builds its result in the local region it is handed; the result
+	// dies with that region, whatever type it has.
+	if built, found := a.regionPolyCallBuiltState(n); found {
+		if !ok || !hasRegionProvenance(state) {
+			state, ok = built, true
+		} else {
+			state, ok = mergeRegionRefStates(state, built)
+		}
+	}
 	captured, capturedOK := a.closureCaptureState(n)
 	if !capturedOK {
 		return state, ok
@@ -87,6 +96,7 @@ func (a *Analyzer) regionRefStateForCallee(n *ast.CallExpr) (regionRefState, boo
 			return regionRefStateFromDependency(owner, state.Generation), true
 		}
 	}
+
 	// `old(expr)` in an `ensure` clause is a pseudo-call (the entry-time value of expr), not a real
 	// callee — its provenance is that of the captured expression. Resolve it directly so we never
 	// analyze the `old` identifier as a function (which has no binding → "undefined identifier old").
@@ -215,4 +225,42 @@ func (a *Analyzer) regionRefStateForCallee(n *ast.CallExpr) (regionRefState, boo
 		}
 	}
 	return regionRefState{}, false
+}
+
+// regionPolyCallBuiltState is the dependency of a region-polymorphic call's result on the live
+// local region the call was handed to build it in.
+func (a *Analyzer) regionPolyCallBuiltState(n *ast.CallExpr) (regionRefState, bool) {
+	if region := a.regionPolyCallLocalRegion(n); region != "" {
+		owner, state := a.lookupRegionState(region)
+		if owner == nil || state.Destroyed {
+			return regionRefState{}, false
+		}
+		if _, declaredHere := owner.Node.(*ast.RegionStmt); declaredHere {
+			return regionRefStateFromDependency(owner, state.Generation), true
+		}
+	}
+	return regionRefState{}, false
+}
+
+// regionPolyCallLocalRegion names the region a region-polymorphic call that returns region
+// storage was handed for its result, or "".
+func (a *Analyzer) regionPolyCallLocalRegion(n *ast.CallExpr) string {
+	ft := a.regionPolyCalleeFuncType(n)
+	resultType := a.exprType(n)
+	// A result whose type names its region lives there, not in the region the call is handed.
+	if ft == nil || !ft.RegionPolymorphic || !a.regionPolyReturnsCallerArena[ft] || !typeCarriesRegionStorage(resultType) || containerOrEntryRegion(resultType) != "" {
+		return ""
+	}
+	if len(n.ResolvedImplicitArgs) != len(ft.ImplicitParamNames) {
+		return ""
+	}
+	for index, name := range ft.ImplicitParamNames {
+		if name != regionPolymorphicImplicitParamName {
+			continue
+		}
+		if region, ok := stripParenExpr(n.ResolvedImplicitArgs[index]).(*ast.Ident); ok && region != nil {
+			return region.Name
+		}
+	}
+	return ""
 }
