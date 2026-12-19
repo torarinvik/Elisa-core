@@ -91,6 +91,17 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		if !ok {
 			return fmt.Errorf("unknown region %q during LLVM lowering", n.Name)
 		}
+		if semantic.HasSynthesizedDrop(binding.typ) {
+			// A holder of regions: run its drop now; the drop disarms the scope-exit one.
+			holder, found, err := s.scopedMovePlace(&ast.Ident{Name: n.Name})
+			if err != nil {
+				return err
+			}
+			if !found {
+				return fmt.Errorf("region holder %q has no drop during LLVM lowering", n.Name)
+			}
+			return s.emitConditionalDrop(holder)
+		}
 		return s.emitArenaFree(binding.ptr, binding.typ)
 	case *ast.AdoptStmt:
 		childBinding, ok := s.lookupBinding(n.Child)

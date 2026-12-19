@@ -151,6 +151,9 @@ type functionState struct {
 	// single key per arena.
 	scopedArenaOwnerAlias map[string]string
 	treeAllocOwner        treeAllocOwnerBinding
+	// buildingTiedField is set while a struct literal builds a field tied to a sibling owned
+	// region: treeAllocOwner then names that region, and it wins over a same-named one.
+	buildingTiedField bool
 	// regionPolyOwner is the region threaded into a region-polymorphic function via the hidden
 	// `__region_auto` Arena& param (docs/75). The function's synthesized `__auto_*` region adopts it
 	// rather than creating a fresh, locally-freed arena, so `new[auto]` allocates into the caller's

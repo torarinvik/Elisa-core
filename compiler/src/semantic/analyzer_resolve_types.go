@@ -57,6 +57,14 @@ func (a *Analyzer) resolveType(expr ast.TypeExpr) Type {
 			return &CStrType{Shape: &WildcardShape{}, SurfaceName: "cstr", Region: a.knownStringRegion(n)}
 		case "sview":
 			return &SViewType{Region: a.knownStringRegion(n)}
+		case ast.RegionTypeName:
+			// A region held as a value. Its representation is the standard library's internal
+			// Arena, which user code cannot name.
+			if arena, ok := a.namedTypes["Arena"]; ok {
+				return arena
+			}
+			a.errorf(n.Pos(), "missing builtin Arena type for region values")
+			return invalidType
 		case "dstr":
 			// dstr is an owned dynamic string: the u8 specialization of darray
 			// (docs/26). It shares darray's {ptr, count, capacity} representation

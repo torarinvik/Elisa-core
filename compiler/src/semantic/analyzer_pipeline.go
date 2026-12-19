@@ -329,6 +329,7 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	// Must run after value symbols (each hook needs its resolved FuncType) and before
 	// any body analysis, so the induced move-only discipline governs every use.
 	a.collectDropHooks(activeDecls)
+	a.induceSynthesizedDrops(activeDecls)
 	a.checkResourceDrops()
 	a.rejectDropTypedGlobals(activeDecls)
 	a.validateAliasRefinements()

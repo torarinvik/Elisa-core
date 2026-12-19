@@ -99,6 +99,13 @@ func (a *Analyzer) resolveImplicitCallArgs(expr *ast.CallExpr, ft *FuncType, bin
 				}
 			}
 		}
+		// A value built for a tied field allocates in that field's region.
+		if name == regionPolymorphicImplicitParamName && a.tiedFieldRegion != "" {
+			regionArg := &ast.Ident{Position: expr.Pos(), Name: a.tiedFieldRegion}
+			a.exprTypes[regionArg] = expectedType
+			resolved = append(resolved, regionArg)
+			continue
+		}
 		// Destination-driven allocation: a call that yields the value of a place in a region the
 		// function does not own allocates its result directly there (see destinationCalls).
 		if name == regionPolymorphicImplicitParamName && a.allocatesInDestination(expr, ft) {

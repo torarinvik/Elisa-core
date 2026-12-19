@@ -87,12 +87,16 @@ func (a *Analyzer) dropHookFor(t Type) (*dropHook, bool) {
 	if st, ok := t.(*StructType); ok && st != nil && st.Dynamic != nil && st.Dynamic.Owned {
 		return &dropHook{TypeName: st.Name, Sym: &Symbol{Name: st.DropHook}, Struct: st}, true
 	}
-	if a == nil || len(a.dropHooks) == 0 || t == nil {
+	if a == nil || t == nil {
 		return nil, false
 	}
 	base, _, _, ok := structLiteralBaseAndBindings(t)
 	if !ok || base == nil {
 		return nil, false
+	}
+	if base.SynthesizedDrop {
+		// No destructor of its own: the backend drops the fields (docs/126 D3).
+		return &dropHook{TypeName: base.Name, Sym: &Symbol{}, Struct: base}, true
 	}
 	hook, ok := a.dropHooks[base.Name]
 	return hook, ok
@@ -213,6 +217,13 @@ func DropHookSymbol(t Type) string {
 		return ""
 	}
 	return base.DropHook
+}
+
+// HasSynthesizedDrop reports whether t is a struct whose death drops its fields although it
+// declares no `__drop__` of its own (docs/126 D3).
+func HasSynthesizedDrop(t Type) bool {
+	base, _, _, ok := structLiteralBaseAndBindings(t)
+	return ok && base != nil && base.SynthesizedDrop
 }
 
 // dropLocalBinding is one live drop-typed stack local inside the function being
@@ -345,12 +356,42 @@ func (a *Analyzer) implicitDropPermissionRefs(owner ast.Node) []ast.PermissionRe
 			continue
 		}
 		seen[site.TypeName] = true
-		if hook, ok := a.dropHooks[site.TypeName]; ok && hook.FnType != nil {
+		for _, hook := range a.destructorsRunBy(site.TypeName) {
 			a.observePermissionFunction(hook.FnType)
 			refs = append(refs, hook.FnType.PermissionRefs...)
 		}
 	}
 	return refs
+}
+
+// destructorsRunBy lists the `__drop__` destructors that dropping a value of the named type
+// runs: its own, or, for a struct with a synthesized drop, those of the fields it drops,
+// however deeply nested. Freeing an owned region needs no effect, so it adds nothing.
+func (a *Analyzer) destructorsRunBy(typeName string) []*dropHook {
+	var hooks []*dropHook
+	visited := map[string]bool{}
+	var visit func(string)
+	visit = func(name string) {
+		if visited[name] {
+			return
+		}
+		visited[name] = true
+		if hook, ok := a.dropHooks[name]; ok && hook != nil && hook.FnType != nil {
+			hooks = append(hooks, hook)
+			return
+		}
+		structType, ok := a.namedTypes[name].(*StructType)
+		if !ok || structType == nil || !structType.SynthesizedDrop {
+			return
+		}
+		for _, field := range structType.Fields {
+			if base, _, _, ok := structLiteralBaseAndBindings(field.Type); ok && base != nil {
+				visit(base.Name)
+			}
+		}
+	}
+	visit(typeName)
+	return hooks
 }
 
 // validateImplicitDropGrants is the docs/126 §3 effect check, run from the permission
@@ -366,11 +407,13 @@ func (a *Analyzer) validateImplicitDropGrants(owner ast.Node, granted map[string
 		return
 	}
 	for _, site := range sites {
-		hook, ok := a.dropHooks[site.TypeName]
-		if !ok || hook == nil || hook.FnType == nil {
+		var refs []ast.PermissionRef
+		for _, hook := range a.destructorsRunBy(site.TypeName) {
+			refs = append(refs, a.permissionRefsRequiringLocalGrant(hook.FnType)...)
+		}
+		if len(refs) == 0 {
 			continue
 		}
-		refs := a.permissionRefsRequiringLocalGrant(hook.FnType)
 		missing := missingGrantedPermissionFamilies(refs, granted)
 		if len(missing) == 0 {
 			continue
@@ -409,7 +452,7 @@ func (a *Analyzer) rewriteExplicitDropCall(expr *ast.CallExpr, fieldExpr *ast.Fi
 		return false
 	}
 	hook, ok := a.dropHookFor(receiverType)
-	if !ok || hook.Sym == nil {
+	if !ok || hook.Sym == nil || hook.Sym.Name == "" {
 		return false
 	}
 	expr.Func = &ast.Ident{Position: fieldExpr.Position, Name: hook.Sym.Name}

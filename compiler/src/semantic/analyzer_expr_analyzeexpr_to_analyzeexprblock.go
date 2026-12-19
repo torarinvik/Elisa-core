@@ -420,6 +420,12 @@ func (a *Analyzer) analyzeExpr(expr ast.Expr) (result Type) {
 				region = containerRegion(a.exprType(field.Object))
 			}
 		}
+		// A reference to a value inside a tied field carries the region it lives in, so a
+		// callee that grows its containers grows them there. A container carries its region
+		// on itself already.
+		if region == "" && containerRegion(inner) == "" {
+			region = a.tiedPlaceRegion(n.Operand)
+		}
 		result = &RefType{Elem: inner, Mutable: a.exprCanYieldWritableRef(n.Operand), State: RefStateNonNull, Storage: a.inferAddrOfStorage(n.Operand), Region: region, ExplicitStorage: true}
 		return
 	case *ast.SpecializeExpr:

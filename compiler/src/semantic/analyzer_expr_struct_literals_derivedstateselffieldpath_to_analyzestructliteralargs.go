@@ -132,6 +132,14 @@ func (a *Analyzer) analyzeStructLiteralArgs(expr *ast.StructLitExpr, base *Struc
 		}
 		seen := map[int]lexer.Pos{}
 		ok := true
+		var movedRegions []*Symbol
+		// The holder owns each moved region from here on. Hand them over only once every
+		// field is analyzed, so a sibling field built in the region stays readable.
+		defer func() {
+			for _, region := range movedRegions {
+				a.transferRegionOwnerOut(region, "moved into struct literal "+strconv.Quote(expr.Name))
+			}
+		}()
 		for i := range expr.Args {
 			name := expr.ArgName(i)
 			index, exists := fieldIndexes[name]
@@ -152,12 +160,28 @@ func (a *Analyzer) analyzeStructLiteralArgs(expr *ast.StructLitExpr, base *Struc
 			if len(bindings) > 0 || len(regionBindings) > 0 {
 				expected = a.substituteType(expected, bindings, nil, regionBindings, nil)
 			}
+			// A field tied to a sibling owned region is built in the region moved into it.
+			savedAllocExpr, savedTiedRegion := a.currentAllocExpr, a.tiedFieldRegion
+			tiedRegion := TiedFieldAllocationRegion(base, expr, fieldDecl.Name)
+			var moved movedLocalRegion
+			if tiedRegion != "" {
+				moved = a.movedLocalRegionOf(expr.Args[i])
+				a.currentAllocExpr = &ast.Ident{Position: expr.Args[i].Pos(), Name: tiedRegion}
+				a.tiedFieldRegion = tiedRegion
+			}
 			arg, actual := a.analyzeCallLikeValueExpr(expr.Args[i], expected)
+			a.currentAllocExpr, a.tiedFieldRegion = savedAllocExpr, savedTiedRegion
 			expr.Args[i] = arg
+			if tiedRegion != "" {
+				a.checkTiedFieldValueRegion(arg, fieldDecl.Name, tiedRegion, moved)
+			}
 			if !AssignableTo(expected, actual) {
 				a.errorf(expr.Args[i].Pos(), "struct literal field %q expects %s, got %s", fieldDecl.Name, expected, actual)
 			}
 			a.consumeAffineValueExpr(expr.Args[i], expected, "move into struct literal field "+strconv.Quote(fieldDecl.Name))
+			if field.OwnsRegion {
+				movedRegions = a.noteRegionMovedIntoField(movedRegions, expr.Args[i], fieldDecl.Name)
+			}
 			a.checkStructLiteralFieldRegion(base, expr.Args[i], expected, actual)
 			a.dischargeStructFieldRefinement(fieldDecl, expr.Args[i])
 			if prev, exists := seen[index]; exists {
@@ -406,4 +430,18 @@ func (a *Analyzer) checkStructLiteralFieldRegion(base *StructType, arg ast.Expr,
 		}
 	}
 	a.checkNestedRegionStoreEscape(arg, arg, expected, actual)
+}
+
+// noteRegionMovedIntoField checks the value given for an `owned region` field. It must be a
+// live region moved with `move`: a copy would leave two owners of one region, each freeing it.
+func (a *Analyzer) noteRegionMovedIntoField(moved []*Symbol, arg ast.Expr, fieldName string) []*Symbol {
+	if owner, ok := a.returnedRegionOwner(arg); ok {
+		return append(moved, owner)
+	}
+	if owner, ok := a.regionOwnerIdent(arg); ok {
+		a.errorf(arg.Pos(), "region %q is move-only: write `move %s` to give it to the owned region field %q", owner.Name, owner.Name, fieldName)
+		return moved
+	}
+	a.errorf(arg.Pos(), "owned region field %q takes a region moved from a local region (`move NAME`)", fieldName)
+	return moved
 }

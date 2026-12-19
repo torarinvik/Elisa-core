@@ -67,6 +67,13 @@ func (g *llvmGenerator) ownsDynamicProtocolValue(typ semantic.Type) bool {
 	return semantic.OwnsDynamicProtocolValue(typ, g.result.StaticImpls)
 }
 
+// needsAggregateDrop reports whether a value of typ, having no destructor of its own, still
+// owns something its death must release: an owned dynamic protocol value, or the fields of
+// a struct with a synthesized drop (docs/126 D3).
+func (g *llvmGenerator) needsAggregateDrop(typ semantic.Type) bool {
+	return g.ownsDynamicProtocolValue(typ) || semantic.HasSynthesizedDrop(typ)
+}
+
 func (s *functionState) protocolAggregateMovePlace(base ast.Expr, index int64, fieldName string) (scopedCleanupBinding, bool, error) {
 	binding, found, err := s.scopedMovePlace(base)
 	if err != nil || !found || binding.kind != scopedCleanupDrop {
@@ -116,11 +123,24 @@ func (s *functionState) emitProtocolAggregateDrop(address llvm.ValueRef, typ sem
 		}
 		for index := len(fields) - 1; index >= 0; index-- {
 			field := fields[index]
-			if s.g.ownsDynamicProtocolValue(field.Type) {
-				fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(field.Index), cStringFree("protocol.aggregate.field"))
-				if err := s.emitProtocolAggregateDrop(fieldAddress, field.Type); err != nil {
-					return err
-				}
+			ownsRegion := ast.IsOwnedRegionType(field.Decl.Type)
+			hook := semantic.DropHookSymbol(field.Type)
+			if !ownsRegion && hook == "" && !s.g.needsAggregateDrop(field.Type) {
+				continue
+			}
+			fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(field.Index), cStringFree("aggregate.drop.field"))
+			var err error
+			switch {
+			case ownsRegion:
+				// Freeing a zeroed region does nothing, so a region already moved out is safe.
+				err = s.emitArenaFree(fieldAddress, field.Type)
+			case hook != "":
+				err = s.emitFieldDropHook(fieldAddress, field.Type, hook)
+			default:
+				err = s.emitProtocolAggregateDrop(fieldAddress, field.Type)
+			}
+			if err != nil {
+				return err
 			}
 		}
 		return nil
@@ -191,4 +211,20 @@ func (s *functionState) emitProtocolDrainTail(drain *protocolDrainCleanup) error
 	llvm.AddIncoming(cursor, &next, &latch, 1)
 	llvm.PositionBuilderAtEnd(s.builder, done)
 	return nil
+}
+
+// emitFieldDropHook runs a field's own `__drop__` on the value stored at address. The field
+// is bound to a private name so the call goes through the ordinary call emitter, exactly as
+// a dropped local does; the move zeroes the field, so the drop cannot run twice.
+func (s *functionState) emitFieldDropHook(address llvm.ValueRef, typ semantic.Type, hook string) error {
+	s.pushScope()
+	defer s.popScope()
+	name := "aggregate.drop.value"
+	s.defineBinding(name, valueBinding{ptr: address, typ: typ})
+	call := &ast.CallExpr{
+		Func: &ast.Ident{Name: hook},
+		Args: []ast.Expr{&ast.MoveExpr{Operand: &ast.Ident{Name: name}}},
+	}
+	_, _, err := s.emitExpr(call, nil)
+	return err
 }

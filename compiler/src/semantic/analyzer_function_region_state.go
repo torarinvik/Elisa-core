@@ -188,6 +188,9 @@ type analyzerFunctionRegionState struct {
 	currentRewriteDefault             *rewriteDefaultContext
 	currentSequenceRewrite            *sequenceRewriteContext
 	currentAllocExpr                  ast.Expr
+	// tiedFieldRegion names the local region a struct literal is building a tied field in;
+	// a region-polymorphic call there allocates in it.
+	tiedFieldRegion string
 	// localArenaEscapeLocals tracks local collection variables whose backing
 	// buffer was grown while a function-local Arena value was the active
 	// allocation owner. Such a buffer is freed when the local arena goes out of

@@ -6,6 +6,7 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/backend/llvm"
 	"elisacore/src/semantic"
+	"strings"
 )
 
 func regionTypeArgumentName(t semantic.Type) string {
@@ -161,4 +162,38 @@ func (s *functionState) regionArenaPointer(region string) llvm.ValueRef {
 		return binding.ptr
 	}
 	return nil
+}
+
+// placeRegionArena returns the address of the region a place region names, `holder.memory`:
+// an `owned region` field reached from a local or parameter through fields, following each
+// reference on the way. It returns nil for a region name that is not such a place.
+func (s *functionState) placeRegionArena(region string) llvm.ValueRef {
+	path := strings.Split(region, ".")
+	if len(path) < 2 {
+		return nil
+	}
+	binding, ok := s.lookupBinding(path[0])
+	if !ok {
+		return nil
+	}
+	address, typ := binding.ptr, binding.typ
+	for _, field := range path[1:] {
+		fieldType, index, containerType, pointerLike, err := s.g.fieldInfo(typ, field)
+		if err != nil {
+			return nil
+		}
+		if pointerLike {
+			address = llvm.BuildLoad2(s.builder, llvm.PointerTypeInContext(s.g.context, 0), address, cStringFree("region.place.base"))
+		}
+		layout, err := s.g.lowerType(containerType)
+		if err != nil {
+			return nil
+		}
+		address = llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(index), cStringFree("region.place."+field))
+		typ = fieldType
+	}
+	if !semantic.IsArenaValueOrRefType(typ) {
+		return nil
+	}
+	return address
 }

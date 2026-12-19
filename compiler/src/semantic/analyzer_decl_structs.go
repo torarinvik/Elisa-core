@@ -57,6 +57,7 @@ func (a *Analyzer) populateStructFields(decls []scopedDecl) {
 			a.analyzeStructAnnotations(stDecl, st)
 			a.withGenericParams(st.GenericParams, nil, func() {
 				a.withRegionParams(stDecl.RegionParams, func() {
+					a.recordFieldRegionTies(stDecl, st)
 					concreteFields := stDecl.Fields[:0:0]
 					for _, field := range stDecl.Fields {
 						if field.Ghost {
@@ -104,10 +105,11 @@ func (a *Analyzer) populateStructFields(decls []scopedDecl) {
 							fieldType = &RefType{Elem: fieldType, State: RefStateNonNull, Storage: RefStorageAny}
 						}
 						st.Fields[field.Name] = Field{
-							Name:    field.Name,
-							Type:    fieldType,
-							Mutable: field.Mutable,
-							IsTail:  field.IsTail,
+							Name:       field.Name,
+							Type:       fieldType,
+							Mutable:    field.Mutable,
+							IsTail:     field.IsTail,
+							OwnsRegion: ast.IsOwnedRegionType(field.Type),
 						}
 						a.checkDeclaredLiteralFieldDefault(st, field, fieldType)
 						a.analyzeStructFieldWhereRefinement(field, fieldType, concreteFields[:len(concreteFields)-1])

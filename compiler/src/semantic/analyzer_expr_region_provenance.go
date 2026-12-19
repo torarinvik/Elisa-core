@@ -35,6 +35,11 @@ unwrapped:
 		if state, ok := a.regionRefStateForBufferAddress(n.Operand); ok {
 			return state, true
 		}
+		// A borrow of a local that owns regions reaches into them: what a callee returns
+		// through it is valid while the holder is.
+		if holder := a.localRegionHolder(n.Operand); holder != nil {
+			return regionRefStateFromDependency(holder, 0), true
+		}
 		// The address of a program-lived-typed local or field is still function-local
 		// storage: the docs/128 program-lived shortcuts below do not apply under `&`.
 		a.provenanceAddrOfDepth++
@@ -287,6 +292,10 @@ unwrapped:
 		}
 		return withPackedStoreProvenanceSummary(merged), true
 	case *ast.FieldExpr:
+		// A value in a tied field lives in its holder's region: it is valid while the holder is.
+		if state, ok := a.tiedPlaceProvenance(n); ok {
+			return state, true
+		}
 		if enumType, variant, ok := a.enumConstructorInfoFromFieldExpr(n); ok && enumType != nil && variant != nil && enumType.Packed && len(variant.Payload) == 0 {
 			if state, ok := a.activePackedStoreRegionState(enumType); ok {
 				return state, true

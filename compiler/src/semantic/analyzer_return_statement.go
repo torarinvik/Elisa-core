@@ -178,6 +178,7 @@ func (a *Analyzer) analyzeReturnStatement(n *ast.ReturnStmt, knownValueType Type
 		a.reportShapeMismatchNotes(n.Pos(), expectedReturn, valueType)
 	}
 	a.validateCurrentFuncPoststatesForReturnValue(n.Value)
+	a.rejectReturnFromLocalHolder(n.Value)
 	a.consumeAffineValueExpr(n.Value, expectedReturn, "return")
 	// docs/126 §2: an early `return` is an exit edge like any other — every drop
 	// local still holding a value dies here. Recorded AFTER the return value's own

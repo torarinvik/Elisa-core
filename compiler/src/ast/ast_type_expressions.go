@@ -6,6 +6,79 @@ type TypeExpr interface {
 	Node
 	typeExprTag()
 }
+
+// RegionTypeName is the type name the `region` keyword parses to in a type position: a region
+// held as a value, such as an `owned region` struct field.
+const RegionTypeName = "region"
+
+// TakeTypeRegion splits a type written with a region qualifier, `T @r`, into r and a copy of
+// the type without it. ok is false when the type carries no qualifier of its own.
+func TakeTypeRegion(typ TypeExpr) (string, TypeExpr, bool) {
+	switch t := typ.(type) {
+	case *NamedType:
+		if t != nil && t.Region != "" {
+			stripped := *t
+			stripped.Region = ""
+			return t.Region, &stripped, true
+		}
+	case *GenericType:
+		if t != nil && t.Region != "" {
+			stripped := *t
+			stripped.Region = ""
+			return t.Region, &stripped, true
+		}
+	case *BuiltinTypeExpr:
+		if t != nil && t.Region != "" {
+			stripped := *t
+			stripped.Region = ""
+			return t.Region, &stripped, true
+		}
+	case *TupleTypeExpr:
+		if t != nil && t.Region != "" {
+			stripped := *t
+			stripped.Region = ""
+			return t.Region, &stripped, true
+		}
+	case *MutableType:
+		if t != nil {
+			if region, elem, ok := TakeTypeRegion(t.Elem); ok {
+				stripped := *t
+				stripped.Elem = elem
+				return region, &stripped, true
+			}
+		}
+	}
+	return "", typ, false
+}
+
+// PlacePath spells a place expression made of a name and field accesses, `owner.state`,
+// the way a region place names it. ok is false for any other expression.
+func PlacePath(expr Expr) (string, bool) {
+	switch e := expr.(type) {
+	case *Ident:
+		return e.Name, e != nil && e.Name != ""
+	case *ParenExpr:
+		return PlacePath(e.Inner)
+	case *FieldExpr:
+		if e == nil || e.Safe {
+			return "", false
+		}
+		object, ok := PlacePath(e.Object)
+		return object + "." + e.Field, ok
+	}
+	return "", false
+}
+
+// IsOwnedRegionType reports whether typ is written `owned region`.
+func IsOwnedRegionType(typ TypeExpr) bool {
+	owned, ok := typ.(*OwnedType)
+	if !ok || owned == nil {
+		return false
+	}
+	named, ok := owned.Elem.(*NamedType)
+	return ok && named != nil && named.Name == RegionTypeName
+}
+
 type NamedType struct {
 	Position lexer.Pos
 	Name     string

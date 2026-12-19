@@ -68,7 +68,9 @@ func (a *Analyzer) classifyRegionPolymorphicFunctions(decls []scopedDecl) {
 				a.regionPolyCandidateFnTypes[key] = append(a.regionPolyCandidateFnTypes[key], ft)
 			}
 			// Explicit arenas exclude every route to these implicit-region facts.
-			if !funcHasArenaParam(fn) && !continuesInInstallerRegion(fn) {
+			// A function returning a holder whose storage all lives in its own regions needs no
+			// region from its caller for the result.
+			if !funcHasArenaParam(fn) && !continuesInInstallerRegion(fn) && !a.isSelfContainedHolder(ft.Return) {
 				candidates = append(candidates, regionPolyCandidate{
 					fn: fn, fnType: ft, scope: fnScope[fn],
 					localFactory: functionBuildsAndReturnsLocalContainer(fn) || functionBuildsAndReturnsLocalStruct(fn, ft),

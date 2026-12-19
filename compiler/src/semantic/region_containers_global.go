@@ -275,6 +275,9 @@ func (a *Analyzer) regionAvailableForContainer(t Type) bool {
 	if sym, state := a.lookupRegionState(region); sym != nil && !state.Destroyed {
 		return true
 	}
+	if _, ok := a.lookupPlaceRegion(region); ok {
+		return true
+	}
 	// An Arena value or Arena& ref in scope also satisfies the region requirement.
 	// This covers `darray[T] @alloc` when `alloc: mutable Arena&` is in scope.
 	if a.currentScope != nil && a.namedTypes["Arena"] != nil {

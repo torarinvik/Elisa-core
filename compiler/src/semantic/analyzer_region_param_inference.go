@@ -363,7 +363,8 @@ func (a *Analyzer) inferRegionParamsForGrownContainerParamsIn(fn *ast.FuncDecl, 
 			// The backing type matters only if the body would infer a region.
 			scoped := funcScopes[fn]
 			if a.paramStructIsProgramLivedIn(scoped, p.Type) ||
-				a.paramStructHasExplicitBackingIn(scoped, fn, p.Type) {
+				a.paramStructHasExplicitBackingIn(scoped, fn, p.Type) ||
+				a.paramStructIsSelfContainedHolderIn(scoped, p.Type) {
 				continue
 			}
 			stamp = sstamp

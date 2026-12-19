@@ -430,6 +430,9 @@ type Field struct {
 	// is not readable even in contract contexts (docs/111 S0). Used for S0 typestate state erasure.
 	Phantom       bool
 	PackedStorage PackedFieldStorageMode
+	// OwnsRegion marks a field declared `owned region`: the struct owns that region and frees
+	// it when the struct dies, unless the struct was moved away first.
+	OwnsRegion bool
 }
 
 type StructDerivedState struct {
@@ -470,7 +473,14 @@ type StructType struct {
 	// Affine+Droppable — declaring a destructor INDUCES affinity. The backend reads it
 	// off the type to emit the scope-exit call, so it travels with generic instances via
 	// their base struct.
-	DropHook        string
+	DropHook string
+	// SynthesizedDrop marks a struct with no `__drop__` of its own whose fields must be
+	// dropped: an `owned region` field, or a field whose type has a destructor (docs/126 D3).
+	// Such a struct is affine and droppable; its drop drops those fields in reverse order.
+	SynthesizedDrop bool
+	// RegionTies maps a field to the sibling `owned region` field it lives in, as written
+	// `items: darray[T] @memory`. Reached as `x.items`, the field lives in region `x.memory`.
+	RegionTies      map[string]string
 	ReprC           bool
 	Layout          ast.StructLayoutMode
 	PackedLayout    bool

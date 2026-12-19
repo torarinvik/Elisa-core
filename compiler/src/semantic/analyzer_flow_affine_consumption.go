@@ -220,6 +220,7 @@ func (a *Analyzer) recordAffineConsumption(key affineValueKey, reason string) {
 		a.currentAffineValues[existingKey] = existingState
 	}
 	a.settleTakenApartOwners(key)
+	a.invalidateTiedRegionRefs(key, reason)
 	// Match payload binders are ownership aliases, not independent values.  A
 	// binder such as `taken` may still have a local affine state created while
 	// analyzing the arm, but consuming `move taken` records the source as

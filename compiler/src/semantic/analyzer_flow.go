@@ -155,7 +155,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 	case *ast.DestroyStmt:
 		sym, state := a.lookupRegionState(n.Name)
 		if sym == nil {
-			a.errorf(n.Pos(), "undefined region %q", n.Name)
+			a.analyzeDestroyRegionHolder(n)
 			return
 		}
 		if state.Destroyed {

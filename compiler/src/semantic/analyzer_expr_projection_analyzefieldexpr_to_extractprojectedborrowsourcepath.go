@@ -103,7 +103,11 @@ func (a *Analyzer) analyzeFieldExpr(expr *ast.FieldExpr) Type {
 		// struct layout/place resolution and miscompiled nested-field growth through a threaded region
 		// (docs/91 S4 Stage 3). Only the LEAF container's region annotation is set (stampContainerRegion
 		// copies the *type descriptor*, compile-time metadata only — no runtime data copy whatsoever).
-		if region := a.fieldObjectExprRegion(expr.Object, objType); region != "" {
+		region := TiedFieldRegion(expr.Object, objType, expr.Field)
+		if region == "" {
+			region = a.fieldObjectExprRegion(expr.Object, objType)
+		}
+		if region != "" {
 			if stamped, changed := stampContainerRegion(field.Type, region); changed {
 				field.Type = stamped
 			}
@@ -132,6 +136,10 @@ func (a *Analyzer) fieldObjectExprRegion(objExpr ast.Expr, objType Type) string 
 	}
 	switch n := stripParenExpr(objExpr).(type) {
 	case *ast.FieldExpr:
+		// A field tied to a sibling owned region, and everything inside it, lives there.
+		if region := TiedFieldRegion(n.Object, a.exprType(n.Object), n.Field); region != "" {
+			return region
+		}
 		return a.fieldObjectExprRegion(n.Object, a.exprType(n.Object))
 	case *ast.IndexExpr:
 		return a.fieldObjectExprRegion(n.Object, a.exprType(n.Object))

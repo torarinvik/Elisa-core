@@ -322,6 +322,10 @@ func (s *functionState) regionArenaOwner(region string) (treeAllocOwnerBinding, 
 	if binding, ok, err := s.programRegionArena(region); ok && err == nil {
 		return treeAllocOwnerBinding{arenaRef: binding.ptr}, true
 	}
+	// A field tied to a sibling owned region grows in that field, `holder.memory`.
+	if arena := s.placeRegionArena(region); arena != nil {
+		return treeAllocOwnerBinding{arenaRef: arena}, true
+	}
 	return treeAllocOwnerBinding{}, false
 }
 
@@ -404,6 +408,13 @@ func (s *functionState) resolveRegionArenaArgs(expr *ast.CallExpr, fn *semantic.
 				}
 			}
 			break
+		}
+		// A value built for a tied field is built in that field's region, whatever region a
+		// same-named binding in the caller would otherwise supply.
+		if arena == nil && s.buildingTiedField {
+			if tied, _ := s.treeOwnerArenaRefValue(s.treeAllocOwner, regionParam); tied != nil {
+				arena = tied
+			}
 		}
 		// No-argument binding path: the region appears in neither an argument nor the
 		// return type, but the call site is inside an in-scope region of the same name

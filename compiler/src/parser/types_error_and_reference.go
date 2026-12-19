@@ -344,7 +344,14 @@ func canApplyAggregateState(typ ast.TypeExpr) bool {
 }
 func (p *Parser) parseBaseType(storage ast.RefStorage, explicit bool, label string, region string) ast.TypeExpr {
 	pos := p.cur().Pos
-	name := p.expect(lexer.TOKEN_IDENT).Text
+	// `region` in a type position names a region as a value: `memory: owned region` keeps one in a
+	// struct field. The keyword cannot name a user type, so the name is unambiguous.
+	var name string
+	if p.match(lexer.TOKEN_REGION) {
+		name = ast.RegionTypeName
+	} else {
+		name = p.expect(lexer.TOKEN_IDENT).Text
+	}
 	if name == "dyn" && p.peek() == lexer.TOKEN_IDENT && !isPostReturnClauseKeyword(p.cur().Text) {
 		name = ast.DynamicProtocolName(p.advance().Text)
 	}

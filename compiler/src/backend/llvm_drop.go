@@ -45,7 +45,7 @@ func (s *functionState) isOwnDropReceiver(paramType semantic.Type) bool {
 // the caller's code path is byte-for-byte what it was before this feature.
 func (s *functionState) registerDropCleanup(name string, alloca llvm.ValueRef, declType semantic.Type) (bool, error) {
 	hook := semantic.DropHookSymbol(declType)
-	if hook == "" && !s.g.ownsDynamicProtocolValue(declType) {
+	if hook == "" && !s.g.needsAggregateDrop(declType) {
 		return false, nil
 	}
 	boolType := s.g.namedType("bool")

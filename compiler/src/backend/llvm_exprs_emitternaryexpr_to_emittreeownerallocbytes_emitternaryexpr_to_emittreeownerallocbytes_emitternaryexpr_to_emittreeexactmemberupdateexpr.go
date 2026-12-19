@@ -266,7 +266,7 @@ func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvm.ValueRe
 		value = spreadValue
 	}
 	args := expr.LoweredArgs()
-	for _, i := range structLitEvalOrder(expr, args) {
+	for _, i := range regionFieldsLast(structType, fields, structLitEvalOrder(expr, args)) {
 		arg := args[i]
 		if i >= len(fields) {
 			continue
@@ -277,7 +277,7 @@ func (s *functionState) emitStructLitExpr(expr *ast.StructLitExpr) (llvm.ValueRe
 			}
 			return nil, nil, fmt.Errorf("struct literal field %d was not resolved", i)
 		}
-		fieldValue, _, err := s.emitExpr(arg, fields[i].Type)
+		fieldValue, err := s.emitStructLitFieldValue(expr, structType, fields[i], arg)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -327,7 +327,7 @@ func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, struc
 		}
 	}
 	args := expr.LoweredArgs()
-	for _, i := range structLitEvalOrder(expr, args) {
+	for _, i := range regionFieldsLast(structType, fields, structLitEvalOrder(expr, args)) {
 		arg := args[i]
 		if i >= len(fields) {
 			continue
@@ -340,7 +340,7 @@ func (s *functionState) emitStructLitExprInMemory(expr *ast.StructLitExpr, struc
 			}
 			return nil, nil, fmt.Errorf("struct literal field %d was not resolved", i)
 		}
-		fieldValue, _, err := s.emitExpr(arg, fields[i].Type)
+		fieldValue, err := s.emitStructLitFieldValue(expr, structType, fields[i], arg)
 		if err != nil {
 			return nil, nil, err
 		}

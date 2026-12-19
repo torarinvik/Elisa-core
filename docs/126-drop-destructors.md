@@ -66,6 +66,12 @@ def __drop__(self: consume File) can[Io.Close]:
   affine-drop; its synthesized `__drop__` drops fields in reverse declaration
   order (after the user body, if both exist). Containers of drop types
   (`darray[File]`) drop elements on death. `T?` drops the payload if present.
+- **Owned regions:** an `owned region` field is a drop field whose drop frees
+  the region. Its holder takes the region by `move`, and `destroy holder` runs
+  the holder's drop early and consumes it. A field typed `T @memory`, where
+  `memory` is a sibling `owned region` field, lives in that region: values
+  built in the holder's literal are allocated there, the holder needs no region
+  from its caller, and every value read out of it dies with the holder.
 
 ## 3. Restrictions on `__drop__` bodies
 
@@ -148,7 +154,7 @@ syntax tax:
 |---|---|
 | D1 | Semantics in stage0: `__drop__` declaration checking, affinity induction, scope-exit/`try`-edge insertion for stack values, effect propagation, diagnostics. No region registration yet (drop types restricted to stack/parameter positions). |
 | D2 | Region registration: per-region/segment drop lists; `destroy`/`reset`/`restore`/scope-exit hooks; `adopt` splicing; `leak` interaction. Runtime support in `arena.elisa`. |
-| D3 | Synthesized drops for aggregates and containers; `darray[T]`/`dict` element drops. |
+| D3 | Synthesized drops for aggregates and containers; `darray[T]`/`dict` element drops. Stage0 synthesizes struct drops, including `owned region` fields; container element drops are not done. |
 | D4 | Stage1 port + parity smokes; differential corpus additions; `Own[T]` + `File` in the std as proving consumers. |
 | D5 | docs/91 integration (cohort death lists) when that RFC lands. |
 
