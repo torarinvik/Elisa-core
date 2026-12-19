@@ -112,6 +112,39 @@ def apply(source: view[i64]) -> usize can[Abort.Panic, Memory.Allocate]:
 	}
 }
 
+func TestSMTResizeEstablishesOwnerCount(t *testing.T) {
+	for _, tc := range []struct {
+		name, statements string
+		valid            bool
+	}{
+		{"manifest", "    values <- values.resize(source.len)\n", true},
+		{"statement", "    values.resize(source.len)\n", true},
+		{"discard", "    _ = values.resize(source.len)\n", true},
+		{"unrelated", "    values <- values.resize(other.len)\n", false},
+		{"cleared", "    values <- values.resize(source.len)\n    values <- values.clear()\n", false},
+		{"mutated_through_borrow", "    values <- values.resize(source.len)\n    clear(&values)\n", false},
+		{"branch", "    if condition:\n        values <- values.resize(source.len)\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", fixedArraySliceRequires+`
+def clear(values: mutable darray[i64]&) -> void:
+    values.clear()
+
+def apply(source: view[i64], other: view[i64], condition: bool) -> usize can[Abort.Panic, Memory.Allocate]:
+    values: mutable darray[i64] = []
+`+tc.statements+"    exact(values[0:values.count], source.len)\n")
+			errors := result.Errors()
+			if tc.valid {
+				if len(errors) != 0 {
+					t.Fatal(errors)
+				}
+			} else if len(errors) != 1 || preconditionFailures(errors) != 1 {
+				t.Fatalf("expected missing size proof: %v", errors)
+			}
+		})
+	}
+}
+
 func TestSMTViewLengthsWithOpaqueGuard(t *testing.T) {
 	for _, op := range []string{"or", "and"} {
 		src := fixedArraySliceRequires + `

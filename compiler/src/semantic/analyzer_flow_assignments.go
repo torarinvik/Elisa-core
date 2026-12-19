@@ -168,6 +168,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		}
 		if a.isPlaceMutatingBuiltinManifest(n.Target, n.Value) {
 			n.ArgManifest = true
+			a.recordDArrayResizeLength(n.Value)
 			return
 		}
 		if !AssignableTo(targetType, valueType) {

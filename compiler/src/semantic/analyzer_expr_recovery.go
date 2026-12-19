@@ -80,6 +80,7 @@ func (a *Analyzer) analyzeDiscard(n *ast.DiscardStmt) {
 		return
 	}
 	valueType := a.analyzeExpr(n.Value)
+	a.recordDArrayResizeLength(n.Value)
 	// `_ = f()` discards the value; for an error union that swallows the error (and
 	// any owned payload). The correct discard is `_ = try f() else …` (handle first,
 	// then drop the ok value).

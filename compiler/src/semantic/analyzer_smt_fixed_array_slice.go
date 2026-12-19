@@ -91,6 +91,52 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 	return "(ite (< " + hi + " " + lo + ") 0 (- " + hi + " " + lo + "))", true
 }
 
+// A completed resize sets the owner header's count to the requested length.
+// Record the equality only after a top-level evaluation, and only when the
+// length expression still denotes the value evaluated before resizing.
+func (a *Analyzer) recordDArrayResizeLength(expr ast.Expr) {
+	if !a.smtEnabled || a.currentScope == nil {
+		return
+	}
+	call, ok := unwrapToCall(expr)
+	if !ok || len(call.Args) != 1 {
+		return
+	}
+	method, ok := a.exprType(call.Func).(*FuncType)
+	if !ok || method.Name != "darray.resize" {
+		return
+	}
+	field, ok := stripParenExpr(call.Func).(*ast.FieldExpr)
+	if !ok {
+		return
+	}
+	receiver, ok := stripParenExpr(field.Object).(*ast.Ident)
+	if !ok {
+		return
+	}
+	owner, ok := a.currentScope.Lookup(receiver.Name)
+	if !ok || owner.Kind != SymbolLocal {
+		return
+	}
+	if _, ok := owner.Type.(*DArrayType); !ok {
+		return
+	}
+	length := call.Args[0]
+	if !a.forRangeBoundStable(length, 0) || !SameType(a.exprType(length), a.namedTypes["usize"]) {
+		return
+	}
+	for _, name := range exprIdentNames(length) {
+		if symbol, found := a.currentScope.Lookup(name); found {
+			switch symbol.Type.(type) {
+			case *DArrayType, *RefType:
+				return
+			}
+		}
+	}
+	count := &ast.FieldExpr{Position: receiver.Pos(), Object: receiver, Field: "count"}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: call.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
+}
+
 // An unfiltered map over a built-in view appends once per element. Record
 // this at the declaration so normal flow invalidation drops it on mutation.
 func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol) {
