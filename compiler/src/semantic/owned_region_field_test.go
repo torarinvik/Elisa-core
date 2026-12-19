@@ -101,3 +101,31 @@ def open() -> Holder:
 		})
 	}
 }
+
+// A holder drops each of its fields when it dies, so a field whose drop cannot be disarmed
+// cannot be moved out of it alone.
+func TestMoveOutOfDroppedFieldIsRejected(t *testing.T) {
+	source := `struct Handle:
+    code: i32
+
+def __drop__(self: Handle) -> void:
+    pass
+
+struct Pair:
+    left: Handle
+    right: Handle
+
+def keep(handle: Handle) -> i32:
+    code: i32 = handle.code
+    handle.drop()
+    code
+
+def main() -> i64:
+    pair: Pair = Pair{left: Handle{code: 1}, right: Handle{code: 2}}
+    keep(move pair.left).i64()
+`
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "move_out_of_dropped_field.elisa", source, AnalyzeOptions{})
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, `cannot move field "left" out of "pair"`) {
+		t.Fatalf("expected the partial move to be rejected, got:\n%s", errors)
+	}
+}

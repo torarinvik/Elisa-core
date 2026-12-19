@@ -129,6 +129,9 @@ func (a *Analyzer) consumeAffineValueExpr(expr ast.Expr, expected Type, reason s
 			a.errorf(expr.Pos(), "linear value %q is already scheduled for deferred consumption by a `defer function` body; it must not be consumed again inline", affineValueDisplayName(moved))
 			return
 		}
+		if a.rejectMoveOutOfDroppedField(moved) {
+			return
+		}
 		a.recordAffineConsumption(key, reason)
 		return
 	}

@@ -455,3 +455,25 @@ func (a *Analyzer) paramStructIsSelfContainedHolderIn(scoped scopedDecl, typ ast
 	})
 	return result
 }
+
+// rejectMoveOutOfDroppedField reports a `move` of one field out of a value that drops its fields
+// when it dies, where the field's own drop cannot be disarmed: a field with a destructor, or an
+// owned region. The holder would drop the field again. A field holding an owned dynamic value is
+// emptied by the move, so the holder's drop skips it.
+func (a *Analyzer) rejectMoveOutOfDroppedField(moved ast.Expr) bool {
+	field, ok := stripParenExpr(moved).(*ast.FieldExpr)
+	if !ok || field == nil || field.Object == nil {
+		return false
+	}
+	holderType := peelRefTypes(a.exprType(field.Object))
+	base := StructBase(holderType)
+	if base == nil || !HasSynthesizedDrop(holderType) && DropHookSymbol(holderType) == "" {
+		return false
+	}
+	declared, found := base.Fields[field.Field]
+	if !found || !declared.OwnsRegion && DropHookSymbol(declared.Type) == "" && !HasSynthesizedDrop(declared.Type) {
+		return false
+	}
+	a.errorf(moved.Pos(), "cannot move field %q out of %q, which drops its fields when it dies; move the whole value, or destroy it", field.Field, affineValueDisplayName(field.Object))
+	return true
+}
