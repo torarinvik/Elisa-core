@@ -235,7 +235,8 @@ func (a *Analyzer) regionPolyCallBuiltState(n *ast.CallExpr) (regionRefState, bo
 		if owner == nil || state.Destroyed {
 			return regionRefState{}, false
 		}
-		if _, declaredHere := owner.Node.(*ast.RegionStmt); declaredHere {
+		// Only a region the user declared here: an inferred region may adopt the caller's.
+		if declared, ok := owner.Node.(*ast.RegionStmt); ok && declared != nil && !declared.Lazy && !a.isCompilerGeneratedAutoRegion(region) {
 			return regionRefStateFromDependency(owner, state.Generation), true
 		}
 	}
