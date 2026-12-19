@@ -161,6 +161,13 @@ func (a *Analyzer) destinationPlaceRegion(target ast.Expr, targetType Type) stri
 		return ""
 	}
 	sym, ok := a.currentScope.Lookup(root.Name)
+	if ok && sym != nil && sym.Kind == SymbolLocal {
+		// Only the whole local: a field or element of it may be typed with a region of its own.
+		if _, whole := stripParenExpr(target).(*ast.Ident); !whole {
+			return ""
+		}
+		return a.outerLocalHomeRegion(sym)
+	}
 	if !ok || sym == nil || sym.Kind != SymbolParam {
 		return ""
 	}
@@ -526,4 +533,35 @@ func argumentStorePointees(t Type) regionPointees {
 	p := argumentRegionPointees(t)
 	collectRegionPointees(t, &p, map[Type]bool{})
 	return p
+}
+
+// outerLocalHomeRegion returns the region a struct local's buffers live in when that region
+// is not the one allocations currently land in: the local was declared before the innermost
+// `region NAME(...):` block was entered. A value assigned to it there must be built in the
+// local's region, since the block's region is freed first. "" otherwise.
+func (a *Analyzer) outerLocalHomeRegion(sym *Symbol) string {
+	home := sym.HomeRegion
+	if home == "" || home == a.activeContainerRegionName() {
+		return ""
+	}
+	if _, known := a.currentScope.Lookup(home); !known {
+		return ""
+	}
+	return home
+}
+
+// writesDestinationAllocatedValue reports whether value is a call that the destination rule
+// bound to the home region of the struct local target is rooted at.
+func (a *Analyzer) writesDestinationAllocatedValue(target, value ast.Expr) bool {
+	root := rootIdentExpr(target)
+	if a == nil || a.currentScope == nil || root == nil {
+		return false
+	}
+	sym, ok := a.currentScope.Lookup(root.Name)
+	if !ok || sym == nil || sym.HomeRegion == "" || !a.destinationAllocatedInto(value, sym.HomeRegion) {
+		return false
+	}
+	// A result that also borrows from a live local region still installs that borrow.
+	state, known := a.regionRefStateForExpr(value)
+	return !known || liveLocalRegionDependencyName(state) == ""
 }

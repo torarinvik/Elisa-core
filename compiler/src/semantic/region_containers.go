@@ -343,6 +343,15 @@ func (a *Analyzer) checkRegionParamReturnEscape(valueExpr ast.Expr, valueType Ty
 	if region == "" && (isBorrowLikeType(valueType) || isRegionBorrowedStringOrViewType(valueType) || isRegionBorrowedAggregateType(valueType)) {
 		region = a.returnBorrowedRegion(valueExpr)
 	}
+	// An aggregate that owns its buffers promises they live in the caller's own region. A
+	// buffer of a region parameter placed inside it (`Event{value: parsed.digits}`) breaks
+	// that promise just as returning the buffer itself would.
+	if region == "" && !isBorrowLikeType(valueType) && argCarriesRegionlessBacking(valueType) && argCarriesRegionlessBacking(a.currentReturn) {
+		region = a.valueInteriorRegion(valueExpr)
+		if region == "" {
+			region = a.structInteriorTaintRegion(valueExpr)
+		}
+	}
 	declaredReturnRegion := regionParamReturnTypeRegion(a.currentReturn)
 	if a.currentFuncType != nil && a.currentFuncType.ReturnRegion != "" {
 		declaredReturnRegion = a.currentFuncType.ReturnRegion

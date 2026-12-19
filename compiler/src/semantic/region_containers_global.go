@@ -85,6 +85,13 @@ func (a *Analyzer) valueInteriorRegion(expr ast.Expr) string {
 		return ""
 	}
 	stripped := stripParenExpr(expr)
+	// A call the destination rule bound to a local's own region built its result there. A
+	// call bound to a caller's region parameter keeps the reading its type and provenance give.
+	if call, isCall := storeScanUnwrap(expr).(*ast.CallExpr); isCall && call != nil {
+		if region := a.destinationAllocated[call]; region != "" && !a.lookupRegionParam(region) {
+			return region
+		}
+	}
 	switch n := stripped.(type) {
 	case *ast.ListLitExpr:
 		r := ""
