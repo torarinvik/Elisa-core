@@ -113,7 +113,8 @@ func (a *Analyzer) recordFalseHeaderArm(scope *Scope, arm ast.Expr, pins map[str
 }
 
 // Element writes leave the header intact. This recognizes comparisons of
-// lengths, never comparisons that read elements of an aliased container.
+// lengths with each other or with compile-time integer constants, never
+// comparisons that read elements of an aliased container.
 func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool) bool {
 	b, ok := stripOptimizationParens(expr).(*ast.BinaryExpr)
 	if !ok || b.LoweredCall != nil || !isNumericComparisonOperator(b.Op) {
@@ -122,7 +123,7 @@ func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immu
 	hasHeader := false
 	for _, side := range []ast.Expr{b.Left, b.Right} {
 		side = stripOptimizationParens(side)
-		if _, literal := side.(*ast.IntLit); literal {
+		if a.constantIntegerOperand(side) {
 			continue
 		}
 		hasHeader = true
@@ -148,6 +149,19 @@ func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immu
 		}
 	}
 	return hasHeader
+}
+
+// A literal or a named compile-time integer constant: no write can change it,
+// so a comparison with it stays true wherever the other side does.
+func (a *Analyzer) constantIntegerOperand(expr ast.Expr) bool {
+	if _, literal := expr.(*ast.IntLit); literal {
+		return true
+	}
+	if _, named := expr.(*ast.Ident); !named {
+		return false
+	}
+	value, ok := a.evalConstExpr(expr)
+	return ok && value.Kind == ConstInt
 }
 
 func (f assertHypothesisFact) deps() map[string]bool { return f.fact.Deps }
