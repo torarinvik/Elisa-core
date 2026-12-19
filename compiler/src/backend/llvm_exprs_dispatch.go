@@ -325,7 +325,49 @@ func (s *functionState) emitMovedValue(operand ast.Expr, expected semantic.Type)
 		}
 		return value, binding.typ, nil
 	}
+	if region, ok := s.ownedRegionPlace(operand); ok {
+		return s.emitMovedRegion(region)
+	}
 	return s.emitExpr(operand, expected)
+}
+
+// ownedRegionPlace finds the region a `move NAME` names, when this frame owns it.
+func (s *functionState) ownedRegionPlace(operand ast.Expr) (regionBinding, bool) {
+	if paren, ok := operand.(*ast.ParenExpr); ok {
+		return s.ownedRegionPlace(paren.Inner)
+	}
+	ident, ok := operand.(*ast.Ident)
+	if !ok {
+		return regionBinding{}, false
+	}
+	binding, ok := s.lookupBinding(ident.Name)
+	if !ok {
+		return regionBinding{}, false
+	}
+	for i := len(s.regions) - 1; i >= 0; i-- {
+		if s.regions[i].ptr == binding.ptr {
+			return s.regions[i], true
+		}
+	}
+	return regionBinding{}, false
+}
+
+// emitMovedRegion hands a region to its new owner: a caller, through `return move r`, or an
+// `owned region` field. The local's header is zeroed after the load, so the free this frame
+// still runs at its exit finds an empty region and releases nothing that left with the move.
+func (s *functionState) emitMovedRegion(region regionBinding) (llvm.ValueRef, semantic.Type, error) {
+	value, err := s.loadValue(region.ptr, region.typ, region.name)
+	if err != nil {
+		return nil, nil, err
+	}
+	zero, err := s.zeroValue(region.typ)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.storeValue(region.ptr, zero, region.typ, region.name+".move.zero"); err != nil {
+		return nil, nil, err
+	}
+	return value, region.typ, nil
 }
 func (s *functionState) scopedMovePlace(expr ast.Expr) (scopedCleanupBinding, bool, error) {
 	switch n := expr.(type) {
