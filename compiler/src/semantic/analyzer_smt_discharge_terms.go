@@ -441,6 +441,21 @@ func (tr *smtTranslator) termEnv(expr ast.Expr, env map[string]string) (string, 
 			// dividend is provably non-negative (true of unsigned `%`/`/`). That is sound — it
 			// states nothing false — so the result is just opaque, never a fabricated proof.
 			if !tr.a.provablyNonZero(n.Right) {
+				// A non-negative remainder or quotient whose divisor is non-zero only by a fact of the
+				// goal itself, such as `d > 0 and x % d == 0`, stays exact where the divisor is
+				// non-zero and opaque where it is zero, so SMT can use that fact without the
+				// total `mod`/`div` at zero ever deciding the proof.
+				if tr.a.provablyNonNeg(n.Left) && tr.a.provablyNonNeg(n.Right) {
+					if l, ok := tr.termEnv(n.Left, env); ok {
+						if r, ok := tr.termEnv(n.Right, env); ok {
+							exact := smtDivTerm(l, r)
+							if n.Op == lexer.TOKEN_PERCENT {
+								exact = smtModTerm(l, r)
+							}
+							return smtIteTerm("(= "+r+" 0)", tr.freshAux(true), exact), true
+						}
+					}
+				}
 				return tr.freshAux(tr.a.provablyNonNeg(n.Left)), true
 			}
 			l, ok := tr.termEnv(n.Left, env)
