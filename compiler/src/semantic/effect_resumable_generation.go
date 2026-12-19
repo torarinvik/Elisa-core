@@ -72,8 +72,13 @@ func (a *Analyzer) parseGeneratedBody(pos lexer.Pos, body string, expressions ma
 	return statements
 }
 
+// generatedArenaName stands for Arena while generated code is parsed: its tokens carry the
+// position of the user's source, where the parser refuses the name itself.
+const generatedArenaName = "__effect_arena"
+
 func parseGeneratedStatements(pos lexer.Pos, body string) ([]ast.Stmt, error) {
 	const name = "<resumable-effect>"
+	body = strings.ReplaceAll(body, "mutable Arena&", "mutable "+generatedArenaName+"&")
 	source := "def generated() -> void:\n    " + strings.ReplaceAll(strings.TrimSpace(body), "\n", "\n    ") + "\n"
 	l := lexer.New(name, []byte(source))
 	defer lexer.DropParitySource(name)
@@ -86,7 +91,13 @@ func parseGeneratedStatements(pos lexer.Pos, body string) ([]ast.Stmt, error) {
 	if len(l.Errors()) != 0 || len(p.Errors()) != 0 || len(file.Decls) != 1 {
 		return nil, errors.New(strings.Join(p.Errors(), "; "))
 	}
-	return file.Decls[0].(*ast.FuncDecl).Body, nil
+	statements := file.Decls[0].(*ast.FuncDecl).Body
+	walkSyntax(reflect.ValueOf(statements), func(node any) {
+		if named, ok := node.(*ast.NamedType); ok && named.Name == generatedArenaName {
+			named.Name = "Arena"
+		}
+	})
+	return statements, nil
 }
 
 // forwarded is the argument list that hands every parameter on.

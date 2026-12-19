@@ -96,6 +96,18 @@ func TestLargeResumableAnswersWithBoundsChecks(t *testing.T) {
 	}
 }
 
+// The code the compiler writes for a resumable installation places replies and answers
+// through Arena, which a user's source may not name.
+func TestResumableEffectsInUserSource(t *testing.T) {
+	t.Setenv("ELISACORE_STD_INTERNALS", "")
+	for _, name := range []string{"borrowed_reply", "generator", "fallible_production", "large_replies"} {
+		path := filepath.Join(repoRootFromMainTest(t), "compiler", "test", "fixtures", "resumable_effects", name+".elisa")
+		if diagnostics, accepted := analyzeResumableFixture(t, path, nil); !accepted {
+			t.Fatalf("%s refused:\n%s", name, diagnostics)
+		}
+	}
+}
+
 // analyzeResumableFixture checks a program and, when run is given, requires that it
 // returns zero at that level.
 func analyzeResumableFixture(t *testing.T, path string, run *backend.OptimizationLevel) (string, bool) {
