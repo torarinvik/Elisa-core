@@ -90,6 +90,7 @@ def open() -> Holder:
 		{"destroy_through_reference", "def close(holder: mutable Holder&) -> void:\n    destroy holder\n    holder.values.push(1)\n\ndef main() -> i64:\n    holder: mutable Holder = open()\n    close(&holder)\n    holder.values[0]\n", ""},
 		{"destroy_through_readonly_reference", "def close(holder: Holder&) -> void:\n    destroy holder\n\ndef main() -> i64:\n    holder: mutable Holder = open()\n    close(&holder)\n    0\n", "must be a mutable reference"},
 		{"read_after_destroy_through_reference", "def close(holder: mutable Holder&) -> i64:\n    kept: darray[i64] = holder.values\n    destroy holder\n    kept[0]\n\ndef main() -> i64:\n    holder: mutable Holder = open()\n    close(&holder)\n", "invalidated by destroy of \"holder\""},
+		{"scalar_read_returned_from_local_holder", "def main() -> i64:\n    holder: Holder = open()\n    holder.values.count.i64()\n", ""},
 		{"read_after_destroy", "def main() -> i64:\n    holder: mutable Holder = open()\n    kept: darray[i64] = holder.values\n    destroy holder\n    kept[0]\n", "invalidated by destroy of \"holder\""},
 		{"kept_through_borrow", "struct Keeper:\n    values: darray[i64]\n\ndef keep(holder: Holder&) -> Keeper:\n    Keeper{values: holder.values}\n\ndef main() -> i64:\n    holder: mutable Holder = open()\n    keeper: Keeper = keep(&holder)\n    destroy holder\n    keeper.values[0]\n", "invalidated by destroy of \"holder\""},
 	} {
