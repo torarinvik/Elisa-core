@@ -80,7 +80,7 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 		a.recordLocalContainerElementPush(fieldExpr.Object, expr.Args[0], true)
 		// A bulk source that is itself a FRESH producer (`xs.push([v])`) hides its interior region
 		// behind its own (the container's) region; descend into it.
-		a.checkFreshProducerElementEscape(fieldExpr.Object, darrayType, expr.Args[0])
+		a.checkPushedProducerEscape(fieldExpr.Object, darrayType, expr.Args[0])
 	} else {
 		// Nested-region escape: pushing an inner-@r value into a darray whose element
 		// region outlives it would leave the longer-lived buffer holding a dangling
@@ -90,7 +90,7 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 		// A pushed FRESH producer (`ol.push([v])`, a ternary, a struct literal) hides its interior
 		// region behind its own (the container's) region, so the element check above misses it; check
 		// the pushed value's interior region against the container's lifetime.
-		a.checkFreshProducerElementEscape(fieldExpr.Object, darrayType, expr.Args[0])
+		a.checkPushedProducerEscape(fieldExpr.Object, darrayType, expr.Args[0])
 		// A by-VALUE copy of a region-less struct/local whose interior field was grown into a
 		// shorter-lived region (interior taint) dangles when that region dies but the container
 		// outlives it. The element/fresh checks above miss it (the arg's TYPE carries no region and it
@@ -316,17 +316,48 @@ func (a *Analyzer) analyzeBuiltinDarrayExtendCall(expr *ast.CallExpr) (Type, boo
 // is the value's destination, so what the value allocates lands in that region, as a value
 // stored into a binding or a field takes its destination's region.
 func (a *Analyzer) analyzePushedValue(value ast.Expr, expected Type, container *DArrayType) Type {
+	defer a.enterPushDestination(value, container)()
+	return a.analyzeValueExpr(value, expected)
+}
+
+// enterPushDestination makes a named region that holds container the allocation destination
+// and returns the call that restores the previous one. The escape checks of the pushed value
+// run under it too, so what a nested producer or call built is read in the region it was
+// built in.
+func (a *Analyzer) enterPushDestination(value ast.Expr, container *DArrayType) func() {
 	region := containerRegion(container)
 	// A packed enum element lives in its own store, not in the container's region.
 	if region == "" || !typeCarriesRegionStorage(container.Elem) {
-		return a.analyzeValueExpr(value, expected)
+		return func() {}
 	}
 	if _, known := a.currentScope.Lookup(region); !known {
-		return a.analyzeValueExpr(value, expected)
+		return func() {}
 	}
 	saved := a.currentAllocExpr
 	a.currentAllocExpr = &ast.Ident{Position: value.Pos(), Name: region}
-	valueType := a.analyzeValueExpr(value, expected)
-	a.currentAllocExpr = saved
-	return valueType
+	return func() { a.currentAllocExpr = saved }
+}
+
+// checkPushedProducerEscape checks a pushed fresh producer's interior against the container
+// it is pushed onto, reading that interior in the region the push built it in.
+func (a *Analyzer) checkPushedProducerEscape(receiver ast.Expr, container *DArrayType, value ast.Expr) {
+	// Only a declared region is a destination the generated code builds in; a container whose
+	// region is inferred keeps the reading of the frame it is pushed from.
+	if a.isDeclaredLiveRegion(containerRegion(container)) {
+		defer a.enterPushDestination(value, container)()
+	}
+	a.checkFreshProducerElementEscape(receiver, container, value)
+}
+
+// isDeclaredLiveRegion reports whether region is one the source names, a region parameter of
+// the current function or a region block, and is still open.
+func (a *Analyzer) isDeclaredLiveRegion(region string) bool {
+	if !userWrittenRegionName(region) {
+		return false
+	}
+	if a.lookupRegionParam(region) {
+		return true
+	}
+	sym, state := a.lookupRegionState(region)
+	return sym != nil && !state.Destroyed
 }
