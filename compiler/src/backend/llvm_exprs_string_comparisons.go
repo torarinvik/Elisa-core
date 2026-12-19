@@ -257,6 +257,9 @@ func (s *functionState) staticCStringLiteral(expr ast.Expr) (string, bool) {
 	}
 }
 func (s *functionState) emitLogicalExpr(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
+	if expr.Op == lexer.TOKEN_AND && s.conditionTestsPattern(expr.Left) {
+		return s.emitPatternAndValue(expr)
+	}
 	left, _, err := s.emitExpr(expr.Left, s.g.namedType("bool"))
 	if err != nil {
 		return nil, nil, err
@@ -296,6 +299,38 @@ func (s *functionState) emitLogicalExpr(expr *ast.BinaryExpr) (llvm.ValueRef, se
 	llvm.AddIncoming(phi, llvmValueSlicePtr(values), llvmBlockSlicePtr(blocks), llvm.Unsigned(len(values)))
 	return phi, s.g.namedType("bool"), nil
 }
+
+// emitPatternAndValue lowers `left and right` as a value where left tests a pattern: the right
+// operand runs only where the pattern matched, in a scope that holds what it bound. The pattern
+// test may leave through several blocks, so the result goes through a slot.
+func (s *functionState) emitPatternAndValue(expr *ast.BinaryExpr) (llvm.ValueRef, semantic.Type, error) {
+	boolType := s.g.namedType("bool")
+	result, err := s.createEntryAlloca("logic.result", boolType)
+	if err != nil {
+		return nil, nil, err
+	}
+	llvm.BuildStore(s.builder, llvm.ConstInt(llvm.Int1TypeInContext(s.g.context), 0, 0), result)
+	rhsBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("logic.matched"))
+	mergeBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("logic.end"))
+	s.pushScope()
+	if err := s.emitConditionBranchWithBindings(expr.Left, rhsBB, mergeBB, ast.BranchHintNone); err != nil {
+		s.popScope()
+		return nil, nil, err
+	}
+	llvm.PositionBuilderAtEnd(s.builder, rhsBB)
+	right, _, err := s.emitExpr(expr.Right, boolType)
+	s.popScope()
+	if err != nil {
+		return nil, nil, err
+	}
+	llvm.BuildStore(s.builder, right, result)
+	if llvm.GetBasicBlockTerminator(llvm.GetInsertBlock(s.builder)) == nil {
+		llvm.BuildBr(s.builder, mergeBB)
+	}
+	llvm.PositionBuilderAtEnd(s.builder, mergeBB)
+	return llvm.BuildLoad2(s.builder, llvm.Int1TypeInContext(s.g.context), result, cStringFree("logic.value")), boolType, nil
+}
+
 func (s *functionState) emitUnaryExpr(expr *ast.UnaryExpr) (llvm.ValueRef, semantic.Type, error) {
 	if expr == nil || expr.Operand == nil {
 		pos := lexer.Pos{}

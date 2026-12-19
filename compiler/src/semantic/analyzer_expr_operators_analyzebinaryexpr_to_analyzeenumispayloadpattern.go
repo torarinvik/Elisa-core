@@ -278,6 +278,11 @@ func (a *Analyzer) analyzeShortCircuitChain(expr *ast.BinaryExpr) Type {
 			// `not (0 <= k and k < n) or P` of a bounded quantifier.
 			a.applyIndexBoundsFactsForCondition(previous, expr.Op == lexer.TOKEN_AND)
 		}
+		if expr.Op == lexer.TOKEN_AND {
+			// The right operand runs only where the left one held, so what an `is` pattern
+			// on the left binds is in scope there: `shape is Shape.Circle(radius) and radius > 2`.
+			a.bindConditionPatternLocals(scope, previous, true)
+		}
 		right := valueContextOperandType(a.analyzeExprInScope(node.Right, scope))
 		if !IsBoolType(left) || !IsBoolType(right) {
 			a.errorf(node.Pos(), "logical operator requires bool operands")

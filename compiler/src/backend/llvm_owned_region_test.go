@@ -146,3 +146,29 @@ def main() -> i64:
 		t.Fatalf("close must empty the learner, free the region, then empty it, and keep closed:\n%s", body)
 	}
 }
+
+// An `and` that stands as a value, with a pattern on its left, runs its right operand only
+// where the pattern matched, reading what it bound.
+func TestPatternAndValueReadsItsBinding(t *testing.T) {
+	src := `enum Shape:
+    Circle(radius: i64)
+    Square(side: i64)
+
+def large(shapes: darray[Shape]&) -> darray[bool]:
+    [shape is Shape.Circle(radius) and radius > 2 for shape in shapes]
+
+def main() -> i64:
+    shapes: darray[Shape] = [Shape.Square(side: 3), Shape.Circle(radius: 4)]
+    found: darray[bool] = large(&shapes)
+    1 if found[1] else 0
+`
+	result := parseAndAnalyzeBackendTest(t, "pattern_and_value.elisa", src)
+	output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+	if err != nil {
+		t.Fatalf("lower: %v", err)
+	}
+	body := functionBody(t, output, "large")
+	if !strings.Contains(body, "logic.matched") || !strings.Contains(body, "logic.result") {
+		t.Fatalf("the right operand must run in the matched block and the result go through a slot:\n%s", body)
+	}
+}
