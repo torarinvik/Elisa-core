@@ -93,7 +93,7 @@ func (a *Analyzer) proveLoopInvariants(stmt *ast.WhileStmt) (proven []*ast.Contr
 			// Such a GUARDED invariant does not hold at loop exit (no exit facts).
 			guardScope := NewScope(establishScope)
 			a.applyConditionRefinements(guardScope, stmt.Cond, true)
-			a.recordSMTAssertFactInScope(guardScope, smtFactExprForCondition(stmt.Cond, true))
+			a.recordSMTGuardFacts(guardScope, stmt.Cond, true)
 			if established, viaSMT = a.proveLoopClause(inv.Cond, nil, guardScope); established {
 				guarded[inv] = true
 			}

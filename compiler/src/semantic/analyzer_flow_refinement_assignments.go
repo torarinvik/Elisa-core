@@ -15,11 +15,11 @@ func (a *Analyzer) applyPostIfFallthroughRefinement(stmt *ast.IfStmt) {
 		// `p != null`). Without recording it, the only condition fact was the truthy one from the branch,
 		// so an SMT guard proof had to rely on a stale/contradictory leak (now fixed).
 		a.applyConditionRefinements(a.currentScope, stmt.Cond, false)
-		a.recordSMTAssertFact(smtFactExprForCondition(stmt.Cond, false))
+		a.recordSMTGuardFacts(a.currentScope, stmt.Cond, false)
 	}
 	if len(stmt.Else) > 0 && blockDefinitelyExits(stmt.Else) {
 		a.applyConditionRefinements(a.currentScope, stmt.Cond, true)
-		a.recordSMTAssertFact(smtFactExprForCondition(stmt.Cond, true))
+		a.recordSMTGuardFacts(a.currentScope, stmt.Cond, true)
 	}
 }
 

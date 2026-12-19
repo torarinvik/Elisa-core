@@ -214,18 +214,18 @@ func (a *Analyzer) analyzeBlockWithConditionAffineClone(stmts []ast.Stmt, parent
 		a.trackAffineBinders(scope)
 		a.applyConditionRefinementsInternal(scope, cond, truthy, true)
 		a.settleAbsentOwners(cond, truthy)
-		a.applyIndexBoundsFactsForCondition(cond, truthy)
-		a.applyViewStaticLenForCondition(cond, truthy)
-		// docs/107 increment 4: a truthy `if base.size[mem] >= N:` guard establishes a size
-		// lower-bound that discharges `requires size >= N` overlay accesses in this branch body.
-		if truthy {
-			a.applyOverlaySizeGuardForCondition(cond)
-		}
+		a.forCurrentGuardFacts(cond, truthy, func(current ast.Expr, outcome bool) {
+			a.applyIndexBoundsFactsForCondition(current, outcome)
+			a.applyViewStaticLenForCondition(current, outcome)
+			if outcome {
+				a.applyOverlaySizeGuardForCondition(current)
+			}
+		})
 		// Record the branch-condition fact into the BRANCH scope, not the current (parent) scope —
 		// currentScope is not switched to `scope` until the body is analyzed below, so using it here would
 		// leak the condition past the branch (a then-branch `x > 10` reaching the fall-through, where it
 		// contradicts the applied negation `x <= 10` and proves any postcondition).
-		a.recordSMTAssertFactInScope(scope, smtFactExprForCondition(cond, truthy))
+		a.recordSMTGuardFacts(scope, cond, truthy)
 	})
 	restoreScopeRangeFacts(savedRangeFacts)
 	a.overlaySizeGuards = a.overlaySizeGuards[:savedSizeGuards]

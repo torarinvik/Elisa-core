@@ -159,6 +159,92 @@ def apply(xs: view[i64], ys: view[i64]) -> usize can[Abort.Panic]:
 	}
 }
 
+func TestSMTGroupedHeaderFactSurvivesElementWrites(t *testing.T) {
+	result := analyzeContractStrict(t, "grouped_header_loop.elisa", `
+struct Choice:
+    shares: mutable view[f32]
+    kept: usize
+
+def fits(scores: usize, experts: usize) -> bool:
+    return false if experts == 0
+    scores % experts == 0
+
+def aligned(worth: view[f32], shares: view[f32]) -> bool:
+    requires worth.len == shares.len
+    true
+
+def route(worth: view[f32], choice: Choice, scores: mutable view[f32], experts: usize, finished: bool) -> bool:
+    return false if:
+        worth.len != choice.shares.len
+        not fits(scores.len, experts)
+        finished
+    for row in 0..<scores.len / experts:
+        start = row * choice.kept
+        stop = start + choice.kept
+        good = aligned(worth[start:stop], choice.shares[start:stop])
+        scores[row] <- 1.0 if good else 0.0
+    true
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected the header fact to survive the loop: %v", errors)
+	}
+}
+
+func TestSMTGroupedGuardDoesNotAssumeChangedFacts(t *testing.T) {
+	result := analyzeContractStrict(t, "grouped_header_invalid.elisa", fixedArraySliceRequires+`
+def clear_and_decline(values: mutable darray[i64]&) -> bool:
+    values.clear()
+    false
+
+def replace_and_decline(values: mutable view[i64]) -> bool:
+    values[0] <- 1
+    false
+
+def read_zero(values: view[i64]) -> i64 can[Abort.Panic]:
+    requires values.len > 0 and values[0] == 0
+    values[0]
+
+def changed_header(count: usize) -> usize can[Memory.Allocate, Abort.Panic]:
+    values: mutable darray[i64] = []
+    values <- values.resize(count)
+    return 0 if values.count != count or clear_and_decline(&values)
+    exact(values[0:values.count], count)
+
+def changed_header_in_then(count: usize) -> usize can[Memory.Allocate, Abort.Panic]:
+    values: mutable darray[i64] = []
+    values <- values.resize(count)
+    if values.count == count and not clear_and_decline(&values):
+        return exact(values[0:values.count], count)
+    0
+
+def changed_element(values: mutable view[i64]) -> i64 can[Abort.Panic]:
+    return 0 if values.len == 0
+    return 0 if values[0] != 0 or replace_and_decline(values)
+    read_zero(values)
+
+def accepted_for_another_reason(values: view[i64], count: usize, bypass: bool) -> usize:
+    if values.len == count or bypass:
+        return exact(values, count)
+    0
+
+def small(value: i64) -> i64:
+    requires value < 10
+    value
+
+def raise_and_decline(value: mutable i64&) -> bool:
+    value <- 42
+    false
+
+def changed_scalar(start: i64) -> i64:
+    value: mutable i64 = start
+    return 0 if value >= 10 or raise_and_decline(&value)
+    small(value)
+`)
+	if errors := result.Errors(); len(errors) != 5 || preconditionFailures(errors) != 5 {
+		t.Fatalf("expected stale guards and a true OR to be rejected: %v", errors)
+	}
+}
+
 func TestSMTTryBoundResultPostconditions(t *testing.T) {
 	const prefix = `
 error Invalid:

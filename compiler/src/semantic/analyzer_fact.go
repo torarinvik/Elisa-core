@@ -77,26 +77,77 @@ func (f assertHypothesisFact) hypotheses(tr *smtTranslator) []string {
 	if h, ok := tr.boolTerm(f.fact.Expr, nil); ok {
 		return []string{"(assert " + h + ")\n"}
 	}
-	// A failed disjunction establishes that each arm was false. Even
-	// when an arm contains an opaque query, a comparison of immutable
-	// by-value view lengths still holds after evaluating the other arm.
-	neg, ok := stripOptimizationParens(f.fact.Expr).(*ast.UnaryExpr)
+	return nil
+}
+
+// A false disjunction establishes that every arm evaluated to false. Store
+// comparisons of immutable view lengths independently, so writes to roots
+// used by other arms cannot discard these facts. Other comparisons may
+// depend on data an opaque arm changed while evaluating the guard.
+func (a *Analyzer) recordFalseGuardHeaderFacts(scope *Scope, expr ast.Expr, pins map[string]*Symbol) {
+	neg, ok := stripOptimizationParens(expr).(*ast.UnaryExpr)
 	if !ok || neg.Op != lexer.TOKEN_NOT || neg.LoweredCall != nil {
-		return nil
+		return
 	}
 	disjunction, ok := stripOptimizationParens(neg.Operand).(*ast.BinaryExpr)
 	if !ok || disjunction.Op != lexer.TOKEN_OR || disjunction.LoweredCall != nil {
-		return nil
+		return
 	}
-	var facts []string
-	for _, arm := range []ast.Expr{disjunction.Left, disjunction.Right} {
-		if headerComparison(arm, f.fact.Pins, true) {
-			if h, ok := tr.boolTerm(arm, nil); ok {
-				facts = append(facts, "(assert (not "+h+"))\n")
+	a.recordFalseHeaderArm(scope, disjunction, pins)
+}
+
+func (a *Analyzer) recordFalseHeaderArm(scope *Scope, arm ast.Expr, pins map[string]*Symbol) {
+	arm = stripOptimizationParens(arm)
+	if clause, ok := arm.(*ast.BinaryExpr); ok && clause.Op == lexer.TOKEN_OR && clause.LoweredCall == nil {
+		a.recordFalseHeaderArm(scope, clause.Left, pins)
+		a.recordFalseHeaderArm(scope, clause.Right, pins)
+		return
+	}
+	comparison := arm
+	if neg, ok := arm.(*ast.UnaryExpr); ok && neg.Op == lexer.TOKEN_NOT && neg.LoweredCall == nil {
+		comparison = neg.Operand
+	}
+	if a.headerComparison(comparison, pins, true) {
+		a.appendSMTFact(scope, smtFactExprForCondition(arm, false))
+	}
+}
+
+// Element writes leave the header intact. This recognizes comparisons of
+// lengths, never comparisons that read elements of an aliased container.
+func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool) bool {
+	b, ok := stripOptimizationParens(expr).(*ast.BinaryExpr)
+	if !ok || b.LoweredCall != nil || !isNumericComparisonOperator(b.Op) {
+		return false
+	}
+	hasHeader := false
+	for _, side := range []ast.Expr{b.Left, b.Right} {
+		side = stripOptimizationParens(side)
+		if _, literal := side.(*ast.IntLit); literal {
+			continue
+		}
+		hasHeader = true
+		field, ok := side.(*ast.FieldExpr)
+		if !ok || field.Safe || (field.Field != "len" && field.Field != "count") {
+			return false
+		}
+		if immutableOnly {
+			typ := a.immutableHeaderPathType(field.Object, func(name string) *Symbol { return pins[name] })
+			if _, view := typ.(*ViewType); !view {
+				return false
 			}
+			continue
+		}
+		id, ok := field.Object.(*ast.Ident)
+		if !ok || pins[id.Name] == nil {
+			return false
+		}
+		switch pins[id.Name].Type.(type) {
+		case *ViewType, *DArrayType:
+		default:
+			return false
 		}
 	}
-	return facts
+	return hasHeader
 }
 
 func (f assertHypothesisFact) deps() map[string]bool { return f.fact.Deps }

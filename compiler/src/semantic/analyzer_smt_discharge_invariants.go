@@ -165,7 +165,9 @@ func (a *Analyzer) appendSMTConjunctionFacts(scope *Scope, expr ast.Expr) {
 
 func (a *Analyzer) appendSMTFact(scope *Scope, expr ast.Expr) {
 	deps := smtFactDeps(expr)
-	scope.smtAssertFacts = append(scope.smtAssertFacts, smtFact{Expr: expr, Deps: deps, Pins: a.smtFactPinsWithDeps(scope, expr, deps)})
+	pins := a.smtFactPinsWithDeps(scope, expr, deps)
+	scope.smtAssertFacts = append(scope.smtAssertFacts, smtFact{Expr: expr, Deps: deps, Pins: pins})
+	a.recordFalseGuardHeaderFacts(scope, expr, pins)
 }
 
 func smtFactExprForCondition(expr ast.Expr, truthy bool) ast.Expr {
@@ -234,41 +236,6 @@ func pointerNullnessFact(expr ast.Expr, name string) bool {
 	return ok && id.Name == name
 }
 
-// Element writes leave the header intact. Preserve only comparisons of
-// lengths, never facts about the elements or any other aliased root.
-func headerComparison(expr ast.Expr, pins map[string]*Symbol, immutableOnly bool) bool {
-	b, ok := stripOptimizationParens(expr).(*ast.BinaryExpr)
-	if !ok || b.LoweredCall != nil || !isNumericComparisonOperator(b.Op) {
-		return false
-	}
-	hasHeader := false
-	for _, side := range []ast.Expr{b.Left, b.Right} {
-		side = stripOptimizationParens(side)
-		if _, literal := side.(*ast.IntLit); literal {
-			continue
-		}
-		hasHeader = true
-		field, ok := side.(*ast.FieldExpr)
-		if !ok || field.Safe || (field.Field != "len" && field.Field != "count") {
-			return false
-		}
-		id, ok := field.Object.(*ast.Ident)
-		if !ok || pins[id.Name] == nil || (immutableOnly && symbolRootMutable(pins[id.Name])) {
-			return false
-		}
-		switch pins[id.Name].Type.(type) {
-		case *ViewType:
-		case *DArrayType:
-			if immutableOnly {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return hasHeader
-}
-
 func (a *Analyzer) invalidateTargetFacts(target ast.Expr, preserve, element string) {
 	// Drop facts depending on the target's structural root OR any place it aliases (a borrow local
 	// mutated through writes the underlying place — audit cluster C). No identifiable root ⇒ clear all.
@@ -289,7 +256,7 @@ func (a *Analyzer) invalidateTargetFacts(target ast.Expr, preserve, element stri
 			continue
 		}
 		sc.smtAssertFacts = dropSMTFactsCopyOnWrite(sc.smtAssertFacts, func(fact smtFact) bool {
-			if onlyElements && headerComparison(fact.Expr, fact.Pins, false) {
+			if onlyElements && a.headerComparison(fact.Expr, fact.Pins, false) {
 				return false
 			}
 			if preserve != "" && pointerNullnessFact(fact.Expr, preserve) {

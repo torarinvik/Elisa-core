@@ -186,26 +186,36 @@ func (tr *smtTranslator) immutableTypedViewField(field *ast.FieldExpr, env map[s
 	if tr.calleeBodyDepth != 0 || tr.envBindsRoot(field, env) || tr.a.currentScope == nil {
 		return false
 	}
-	for {
-		if field.Safe {
-			return false
+	_, view := tr.a.immutableHeaderPathType(field, func(name string) *Symbol {
+		symbol, _ := tr.a.currentScope.Lookup(name)
+		return symbol
+	}).(*ViewType)
+	return view
+}
+
+// immutableHeaderPathType follows only by-value bindings and fields. A
+// reference in the path can allow another expression to replace a header.
+func (a *Analyzer) immutableHeaderPathType(expr ast.Expr, lookup func(string) *Symbol) Type {
+	switch path := stripOptimizationParens(expr).(type) {
+	case *ast.Ident:
+		root := lookup(path.Name)
+		if root != nil && !symbolRootMutable(root) &&
+			(root.Kind == SymbolLocal || (root.Kind == SymbolParam && root.Node == a.currentFuncDecl)) {
+			return root.Type
 		}
-		object := stripOptimizationParens(field.Object)
-		switch tr.placeStaticType(object).(type) {
+	case *ast.FieldExpr:
+		if path.Safe {
+			return nil
+		}
+		base := a.immutableHeaderPathType(path.Object, lookup)
+		switch base.(type) {
 		case nil, *RefType:
-			return false
+			return nil
 		}
-		switch base := object.(type) {
-		case *ast.FieldExpr:
-			field = base
-		case *ast.Ident:
-			root, found := tr.a.currentScope.Lookup(base.Name)
-			return found && root != nil && !symbolRootMutable(root) &&
-				(root.Kind == SymbolLocal || (root.Kind == SymbolParam && root.Node == tr.a.currentFuncDecl))
-		default:
-			return false
-		}
+		typ, _ := a.lookupResolvedFieldType(base, path.Field)
+		return typ
 	}
+	return nil
 }
 
 // smtSViewLengthSymbol creates a stable SMT symbol for an immutable view's length.

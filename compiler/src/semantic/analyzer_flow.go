@@ -365,7 +365,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 		a.joinIfSMTFacts(entryFacts, survivorBranches, factBranches, true)
 		a.applyPostIfFallthroughRefinement(n)
 		if len(n.Elifs) == 0 && len(n.Else) == 0 && blockDefinitelyExits(n.Then) {
-			a.applyIndexBoundsFactsForCondition(n.Cond, false)
+			a.forCurrentGuardFacts(n.Cond, false, a.applyIndexBoundsFactsForCondition)
 		}
 	case *ast.MatchStmt:
 		a.analyzeMatchStmt(n)

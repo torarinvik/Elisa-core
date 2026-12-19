@@ -152,6 +152,12 @@ SMT tier: 200 obligations, 200 proven, 0 declined; solver 16.3ms (spawn 0.7ms, s
    ```
    A false array claim (`forall i: self[i] == self[0]`) is soundly declined. (Note: law bodies are
    single-line today — the multi-line form above is illustrative.)
+
+   Branch proofs use facts that still hold after the guard has run.
+   In a short-circuit guard, a later call can invalidate observations
+   from an earlier arm. A false grouped guard records comparisons of
+   immutable view lengths individually, so an unrelated write in a loop
+   leaves those comparisons available.
 6. **90-6 — interprocedural quantified contracts (assume `requires`). [LANDED]** The practical
    payoff: a function may **assume its `requires` clauses** as SMT hypotheses when discharging
    obligations in its body. Quantifiers are now parsed in `requires`/`ensure` clauses (the
