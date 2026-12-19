@@ -153,7 +153,14 @@ func (tr *smtTranslator) arrayLenSymForAnyElem(expr ast.Expr, env map[string]str
 				t = resolved
 			}
 		}
-		if isAnyArrayLike(t) {
+		// A typed view field is a by-value header. Name only rooted field
+		// paths so repeated reads can share a symbol without reevaluating
+		// a call or another value-producing expression.
+		_, view := t.(*ViewType)
+		if view && !tr.immutableTypedViewField(n, env) {
+			return "", false
+		}
+		if view || isAnyArrayLike(t) {
 			if env != nil {
 				if bound, ok := env[smtProjectionName(n)]; ok {
 					return smtArrayLenOf(bound), true
@@ -170,6 +177,35 @@ func (tr *smtTranslator) arrayLenSymForAnyElem(expr ast.Expr, env map[string]str
 		}
 	}
 	return "", false
+}
+
+// A slice can use a field's current extent only when sibling argument
+// evaluation cannot replace the header. Do not treat an immutable outer
+// binding as freezing a record reached through a reference.
+func (tr *smtTranslator) immutableTypedViewField(field *ast.FieldExpr, env map[string]string) bool {
+	if tr.calleeBodyDepth != 0 || tr.envBindsRoot(field, env) || tr.a.currentScope == nil {
+		return false
+	}
+	for {
+		if field.Safe {
+			return false
+		}
+		object := stripOptimizationParens(field.Object)
+		switch tr.placeStaticType(object).(type) {
+		case nil, *RefType:
+			return false
+		}
+		switch base := object.(type) {
+		case *ast.FieldExpr:
+			field = base
+		case *ast.Ident:
+			root, found := tr.a.currentScope.Lookup(base.Name)
+			return found && root != nil && !symbolRootMutable(root) &&
+				(root.Kind == SymbolLocal || (root.Kind == SymbolParam && root.Node == tr.a.currentFuncDecl))
+		default:
+			return false
+		}
+	}
 }
 
 // smtSViewLengthSymbol creates a stable SMT symbol for an immutable view's length.

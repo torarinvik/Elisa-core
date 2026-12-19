@@ -2,7 +2,10 @@
 
 package semantic
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const fixedArraySliceRequires = `
 def exact(v: view[i64], n: usize) -> usize:
@@ -121,6 +124,68 @@ def apply(total: mutable view[f32], added: view[f32], lo: usize, hi: usize) -> v
 `)
 	if preconditionFailures(result.Errors()) != 1 {
 		t.Fatalf("identical bounds can clamp to different lengths: %v", result.Errors())
+	}
+}
+
+const projectedViewSlices = fixedArraySliceRequires + `
+struct Window:
+    data: view[i64]
+`
+
+func TestSMTOpenAndProjectedViewSliceLengths(t *testing.T) {
+	result := analyzeContractStrict(t, "open_projected_lengths.elisa", projectedViewSlices+`
+def whole(data: view[i64]) -> usize:
+    exact(data[:], data.len)
+
+def fixed() -> usize:
+    data: i64[8] = zeroed
+    span: view[i64] = data[:]
+    exact(span, 8.usize())
+
+def prefix(window: Window, take: usize) -> usize:
+    return 0 if take > window.data.len
+    exact(window.data[:take], take)
+
+def suffix(window: Window, start: usize) -> usize:
+    return 0 if start > window.data.len
+    exact(window.data[start:], window.data.len - start)
+
+def nested(window: Window, start: usize, stop: usize) -> usize:
+    return 0 if start > stop or stop > window.data.len
+    exact(window.data[:stop][start:], stop - start)
+`)
+	if errors := result.Errors(); len(errors) != 0 {
+		t.Fatalf("expected the exact clamped lengths: %v", errors)
+	}
+}
+
+func TestSMTOpenAndProjectedViewSlicesRejectUnprovenLengths(t *testing.T) {
+	result := analyzeContractStrict(t, "open_projected_invalid.elisa", projectedViewSlices+`
+def wrong_window(window: Window, other: Window, take: usize) -> usize:
+    return 0 if take > other.data.len
+    exact(window.data[:take], take)
+
+def reversed(window: Window, start: usize) -> usize:
+    requires start > window.data.len
+    exact(window.data[start:], 1.usize())
+
+def changed_bound(data: view[i64]) -> usize:
+    end: mutable usize = 0
+    span: view[i64] = data[:end]
+    end <- 1
+    exact(span, end)
+
+def captures_old_view(first: Window, second: Window) -> usize:
+    requires first.data.len != second.data.len
+    window: mutable Window = first
+    span: view[i64] = window.data[:]
+    window <- second
+    exact(span, second.data.len)
+`)
+	errors := result.Errors()
+	if len(errors) != 5 || preconditionFailures(errors) != 4 ||
+		!strings.Contains(strings.Join(errors, "\n"), "storage dependency facts were invalidated by reassignment of window") {
+		t.Fatalf("expected four unproven lengths and a stale-view diagnostic: %v", errors)
 	}
 }
 

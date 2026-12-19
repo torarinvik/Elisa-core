@@ -622,6 +622,12 @@ return (left == right) if rhs is Value.Int(right) else false
 
 A plain string slice (`sview`, `cstr`, `str[N]`) never traps: it clamps like the runtime `string_view_slice`. A negative start means 0, a negative end means the length, both bounds are clamped to the length, and an inverted range such as `text[3:1]` gives an empty view. Compiled code, `-emit interpret` and the SMT view-length model all use this rule. To branch on whether the bounds are valid, use the checked `is` or `get` forms below.
 
+For typed array and view slices, an omitted start defaults to zero and
+an omitted end defaults to the source length. The Stage0 prover models
+the clamped length for contracts on full, open-ended and nested slices,
+including views in records whose headers cannot be replaced. Use bounds
+that fit the source when a callee requires the requested width.
+
 Slice operands also work with `is` binds. In that form, the slice acts as a checked view construction: the branch runs only when the slice bounds are valid, and the bound name has the resulting bounded view type inside the branch.
 
 ```elisa

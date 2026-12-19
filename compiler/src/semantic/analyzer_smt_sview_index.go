@@ -245,7 +245,7 @@ func (a *Analyzer) immutableLocalSliceInit(id *ast.Ident, fixedArrayView bool) (
 		return nil, false
 	}
 	slice, ok := stripOptimizationParens(decl.Value).(*ast.SliceExpr)
-	if !ok || slice == nil || slice.Start == nil || slice.End == nil {
+	if !ok || slice == nil || (!fixedArrayView && (slice.Start == nil || slice.End == nil)) {
 		return nil, false
 	}
 	declPos := decl.Position
@@ -308,7 +308,9 @@ func (a *Analyzer) immutableLocalSliceInit(id *ast.Ident, fixedArrayView bool) (
 		case *ast.FieldExpr:
 			return n != nil && !n.Safe && (n.Field == "len" || n.Field == "count") && stable(n.Object, depth+1)
 		case *ast.SliceExpr:
-			return n != nil && stable(n.Object, depth+1) && stable(n.Start, depth+1) && stable(n.End, depth+1)
+			return n != nil && stable(n.Object, depth+1) &&
+				((fixedArrayView && n.Start == nil) || stable(n.Start, depth+1)) &&
+				((fixedArrayView && n.End == nil) || stable(n.End, depth+1))
 		}
 		return false
 	}
@@ -318,7 +320,7 @@ func (a *Analyzer) immutableLocalSliceInit(id *ast.Ident, fixedArrayView bool) (
 	if fixedArrayView {
 		if array, ok := stripRefForBounds(a.exprType(slice.Object)).(*ArrayType); ok && array.HasConstSize {
 			if field, ok := stripOptimizationParens(slice.Object).(*ast.FieldExpr); ok && !field.Safe &&
-				stable(slice.Start, 1) && stable(slice.End, 1) {
+				(slice.Start == nil || stable(slice.Start, 1)) && (slice.End == nil || stable(slice.End, 1)) {
 				return slice, true
 			}
 		}

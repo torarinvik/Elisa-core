@@ -26,7 +26,10 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 		expr = init
 	}
 	slice, ok := expr.(*ast.SliceExpr)
-	if !ok || slice == nil || slice.Start == nil || slice.End == nil {
+	if !ok || slice == nil {
+		return "", false
+	}
+	if _, ok := stripRefForBounds(tr.a.exprType(slice)).(*ViewType); !ok {
 		return "", false
 	}
 	var length string
@@ -37,33 +40,42 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 		}
 		length = smtInt(source.ConstSize)
 	case *DArrayType, *ViewType:
-		base, named := stripOptimizationParens(slice.Object).(*ast.Ident)
-		if !named {
-			return "", false
-		}
+		base := stripOptimizationParens(slice.Object)
 		switch tr.a.exprType(base).(type) {
 		case *DArrayType:
 			// A captured view need not have the current length of its source.
-			if original != slice || tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) {
+			if _, named := base.(*ast.Ident); !named || original != slice ||
+				tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) {
 				return "", false
 			}
 		case *ViewType:
-			// The view carries a by-value header.
+			// Only replay a captured slice from a named view. A projected
+			// header can be replaced after the local captured its old length.
+			if _, named := base.(*ast.Ident); !named && original != slice {
+				return "", false
+			}
 		default:
 			return "", false
 		}
-		length, ok = tr.arrayLenSymForAnyElem(base, env)
-		if !ok {
-			return "", false
+		if inner, nested := base.(*ast.SliceExpr); nested {
+			length, ok = tr.typedSliceLengthTerm(inner, env)
+			if !ok {
+				return "", false
+			}
+		} else {
+			length, ok = tr.arrayLenSymForAnyElem(base, env)
+			if !ok {
+				return "", false
+			}
+			tr.lenDecls[length] = true
 		}
-		tr.lenDecls[length] = true
 	default:
 		return "", false
 	}
-	if _, ok := stripRefForBounds(tr.a.exprType(slice)).(*ViewType); !ok {
-		return "", false
-	}
 	boundTerm := func(bound ast.Expr) (string, bool) {
+		if !sideEffectFreeExpr(bound, 0) {
+			return "", false
+		}
 		signed, bits, known := smtIntWidthSign(tr.a.exprType(bound))
 		if !known || bits != 64 {
 			return "", false
@@ -76,19 +88,33 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 		}
 		return value, ok
 	}
-	start, ok := boundTerm(slice.Start)
-	if !ok {
-		return "", false
+	if slice.Start == nil && slice.End == nil {
+		return length, true
 	}
-	end, ok := boundTerm(slice.End)
-	if !ok {
-		return "", false
+	var start, end string
+	if slice.Start != nil {
+		start, ok = boundTerm(slice.Start)
+		if !ok {
+			return "", false
+		}
 	}
-	clamp := func(bound string) string {
-		return "(ite (> " + bound + " " + length + ") " + length + " " + bound + ")"
+	if slice.End != nil {
+		end, ok = boundTerm(slice.End)
+		if !ok {
+			return "", false
+		}
 	}
-	lo, hi := clamp(start), clamp(end)
-	return "(ite (< " + hi + " " + lo + ") 0 (- " + hi + " " + lo + "))", true
+	// Bind the input extent once. In a nested slice the extent may itself
+	// be a slice term, so repeating it would grow the formula at each level.
+	if slice.Start == nil {
+		return "(let ((n " + length + ") (e " + end + ")) (ite (> e n) n e))", true
+	}
+	if slice.End == nil {
+		return "(let ((n " + length + ") (s " + start + ")) (ite (> s n) 0 (- n s)))", true
+	}
+	return "(let ((n " + length + ") (s " + start + ") (e " + end + ")) " +
+		"(let ((lo (ite (> s n) n s)) (hi (ite (> e n) n e))) " +
+		"(ite (< hi lo) 0 (- hi lo))))", true
 }
 
 // A completed resize sets the owner header's count to the requested length.
