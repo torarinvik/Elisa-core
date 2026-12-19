@@ -152,7 +152,7 @@
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },
     "llvm_stmt_dispatch.go": {
-      "sha256": "15aedf85baecc936d9be69bd8d5ea6ffc1a06c9e3d4dbd6b410eca6bff12a87a",
+      "sha256": "c8b5658796bdfa25ee114346993e819b296f329ff60e176080ffbc2526a9bb84",
       "selectors": 4,
       "classification": "reviewed-statement-lambda-or-declaration-branch"
     },

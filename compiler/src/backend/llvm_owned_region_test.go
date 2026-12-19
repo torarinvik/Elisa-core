@@ -111,3 +111,38 @@ def main() -> i64:
 		t.Fatalf("reassigning a local must drop the old value while it is live:\n%s", main)
 	}
 }
+
+// `destroy` through a mutable reference frees the holder's region and resets it and the
+// fields that live in it to zero, leaving the holder's other fields as they were.
+func TestDestroyThroughReferenceResetsHolder(t *testing.T) {
+	src := `struct Learner:
+    seen: mutable darray[i64]
+
+struct Capsule:
+    memory: owned region
+    learner: mutable Learner @memory
+    closed: mutable bool
+
+def close(owner: mutable Capsule&) -> void:
+    destroy owner
+    owner.closed <- true
+
+def main() -> i64:
+    region memory(4096)
+    capsule: mutable Capsule = Capsule{memory: move memory, learner: Learner{seen: [1]}, closed: false}
+    close(&capsule)
+    0
+`
+	result := parseAndAnalyzeBackendTest(t, "destroy_through_reference.elisa", src)
+	output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+	if err != nil {
+		t.Fatalf("lower: %v", err)
+	}
+	body := functionBody(t, output, "close")
+	learner := strings.Index(body, "store %Learner zeroinitializer")
+	free := strings.Index(body, "call void @arena_free(ptr %holder.reset.field")
+	region := strings.Index(body, "store %Arena zeroinitializer")
+	if learner < 0 || free < learner || region < free || strings.Contains(body, "store i1 false") {
+		t.Fatalf("close must empty the learner, free the region, then empty it, and keep closed:\n%s", body)
+	}
+}

@@ -91,6 +91,14 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 		if !ok {
 			return fmt.Errorf("unknown region %q during LLVM lowering", n.Name)
 		}
+		if ref, isRef := binding.typ.(*semantic.RefType); isRef && ref != nil && semantic.HasSynthesizedDrop(ref.Elem) {
+			// Through a reference: free the holder's regions and reset what they held.
+			target, err := s.loadValue(binding.ptr, binding.typ, "holder.target")
+			if err != nil {
+				return err
+			}
+			return s.emitRegionHolderReset(target, ref.Elem)
+		}
 		if semantic.HasSynthesizedDrop(binding.typ) {
 			// A holder of regions: run its drop now; the drop disarms the scope-exit one.
 			holder, found, err := s.scopedMovePlace(&ast.Ident{Name: n.Name})

@@ -163,6 +163,52 @@ func (s *functionState) emitProtocolAggregateDrop(address llvm.ValueRef, typ sem
 	return nil
 }
 
+// emitRegionHolderReset frees the regions of the holder at address and resets them, the
+// fields that live in them and nested holders' such fields to zero, last field first, so the
+// holder owns nothing and reaches no freed storage. Its other fields keep their values.
+func (s *functionState) emitRegionHolderReset(address llvm.ValueRef, typ semantic.Type) error {
+	aggregate := semantic.StripAggregateStateType(typ)
+	structType, ok := aggregate.(*semantic.StructType)
+	if !ok || structType == nil {
+		return fmt.Errorf("region holder of type %s has no struct layout during LLVM lowering", typ)
+	}
+	layout, err := s.g.lowerType(typ)
+	if err != nil {
+		return err
+	}
+	fields, err := s.g.structLiteralFields(aggregate)
+	if err != nil {
+		return err
+	}
+	for index := len(fields) - 1; index >= 0; index-- {
+		field := fields[index]
+		ownsRegion := ast.IsOwnedRegionType(field.Decl.Type)
+		_, tied := structType.RegionTies[field.Decl.Name]
+		nested := !ownsRegion && !tied && semantic.HasSynthesizedDrop(field.Type)
+		if !ownsRegion && !tied && !nested {
+			continue
+		}
+		fieldAddress := llvm.BuildStructGEP2(s.builder, layout, address, llvm.Unsigned(field.Index), cStringFree("holder.reset.field"))
+		if nested {
+			if err := s.emitRegionHolderReset(fieldAddress, field.Type); err != nil {
+				return err
+			}
+			continue
+		}
+		if ownsRegion {
+			if err := s.emitArenaFree(fieldAddress, field.Type); err != nil {
+				return err
+			}
+		}
+		fieldLayout, err := s.g.lowerType(field.Type)
+		if err != nil {
+			return err
+		}
+		llvm.BuildStore(s.builder, llvm.ConstNull(fieldLayout), fieldAddress)
+	}
+	return nil
+}
+
 // The cursor names the current element, which is owned by the iteration
 // binder. An early exit drops only the tail still owned by the drain.
 type protocolDrainCleanup struct {

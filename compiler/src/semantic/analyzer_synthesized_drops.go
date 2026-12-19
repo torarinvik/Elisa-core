@@ -69,6 +69,10 @@ func (a *Analyzer) analyzeDestroyRegionHolder(n *ast.DestroyStmt) {
 		a.errorf(n.Pos(), "undefined region %q", n.Name)
 		return
 	}
+	if ref, isRef := sym.Type.(*RefType); isRef && ref != nil {
+		a.analyzeDestroyHolderThroughReference(n, sym, ref)
+		return
+	}
 	if !HasSynthesizedDrop(sym.Type) || !a.ownsRegionTransitively(sym.Type) {
 		a.errorf(n.Pos(), "`destroy` takes a region or a value that owns one; %q has type %s", n.Name, sym.Type)
 		return
@@ -77,6 +81,98 @@ func (a *Analyzer) analyzeDestroyRegionHolder(n *ast.DestroyStmt) {
 	// Reading the holder first reports a holder that was already destroyed or moved away.
 	a.analyzeExpr(holder)
 	a.consumeAffineValueExpr(&ast.MoveExpr{Position: n.Pos(), Operand: holder}, sym.Type, "destroy of "+strconv.Quote(n.Name))
+}
+
+// analyzeDestroyHolderThroughReference checks `destroy owner`, where owner is a mutable
+// reference to a holder: it frees the holder's regions now and resets what they held, the
+// `owned region` fields and the fields that live in them, to zero, so the holder stays a
+// valid value of its type that owns nothing. Its other fields keep their values. What was
+// read out of the regions before is invalidated, as it is by destroying the holder itself.
+func (a *Analyzer) analyzeDestroyHolderThroughReference(n *ast.DestroyStmt, sym *Symbol, ref *RefType) {
+	if !HasSynthesizedDrop(ref.Elem) || !a.ownsRegionTransitively(ref.Elem) {
+		a.errorf(n.Pos(), "`destroy` takes a region or a value that owns one; %q has type %s", n.Name, sym.Type)
+		return
+	}
+	if !ref.Mutable {
+		a.errorf(n.Pos(), "`destroy` through a reference resets the holder it points at, so %q must be a mutable reference; it has type %s", n.Name, sym.Type)
+		return
+	}
+	if field, ok := a.regionResetFieldWithoutZero(ref.Elem, 0); ok {
+		a.errorf(n.Pos(), "`destroy` through a reference resets the fields that live in the holder's regions to zero, and field %q has no valid zero value", field)
+		return
+	}
+	a.analyzeExpr(&ast.Ident{Position: n.Pos(), Name: n.Name})
+	reason := "destroy of " + strconv.Quote(n.Name)
+	a.invalidateTiedRegionRefs(affineValueKey{Root: sym}, reason)
+	if sym.Kind == SymbolParam {
+		a.invalidateParamHolderRefs(sym, reason)
+	}
+}
+
+// invalidateParamHolderRefs ends every value read out of the regions of the holder that
+// parameter holder reaches: such a value depends on the parameter by index (see
+// tiedPlaceProvenance), so it is given a dependency on the holder that is no longer valid.
+func (a *Analyzer) invalidateParamHolderRefs(holder *Symbol, reason string) {
+	for sym, state := range a.currentRegionRefs {
+		// The reference itself stays valid: it points at the reset holder.
+		if sym == holder {
+			continue
+		}
+		if next, changed := invalidateParamDependencyInState(state, holder, reason); changed {
+			a.setCurrentRegionRefState(sym, next)
+		}
+	}
+}
+
+func invalidateParamDependencyInState(state regionRefState, holder *Symbol, reason string) (regionRefState, bool) {
+	changed := false
+	if state.ParamDeps.Contains(holder.ParamIndex) || (state.HasDirectParamDep && state.DirectParamDep == holder.ParamIndex) {
+		state.Deps = cloneRegionDependencyStates(state.Deps)
+		if state.Deps == nil {
+			state.Deps = map[*Symbol]regionDependencyState{}
+		}
+		state.Deps[holder] = regionDependencyState{Valid: false, InvalidatedBy: reason}
+		changed = true
+	}
+	if len(state.Fields) != 0 {
+		fields := cloneRegionRefFields(state.Fields)
+		for name, field := range fields {
+			if next, fieldChanged := invalidateParamDependencyInState(field, holder, reason); fieldChanged {
+				fields[name] = next
+				changed = true
+			}
+		}
+		if changed {
+			state.Fields = fields
+		}
+	}
+	return state, changed
+}
+
+// regionResetFieldWithoutZero names the first field that resetting a holder of type t would
+// zero, an `owned region` field aside, whose zero is not a valid value of its type.
+func (a *Analyzer) regionResetFieldWithoutZero(t Type, depth int) (string, bool) {
+	base, _, _, ok := structLiteralBaseAndBindings(t)
+	if !ok || base == nil || depth > 32 {
+		return "", false
+	}
+	for _, field := range base.Fields {
+		if field.Ghost || field.Phantom || field.OwnsRegion {
+			continue
+		}
+		if _, tied := base.RegionTies[field.Name]; tied {
+			if a.zeroedContainsProtocolState(field.Type, 0) || a.zeroedTypeContainsSView(field.Type) || a.zeroedTypeHasInvalidRepresentation(field.Type) {
+				return field.Name, true
+			}
+			continue
+		}
+		if a.ownsRegionTransitively(field.Type) {
+			if nested, found := a.regionResetFieldWithoutZero(field.Type, depth+1); found {
+				return field.Name + "." + nested, true
+			}
+		}
+	}
+	return "", false
 }
 
 // ownsRegionTransitively reports whether a value of t owns a region, directly in an
@@ -222,7 +318,7 @@ func (a *Analyzer) tiedPlaceProvenance(expr *ast.FieldExpr) (regionRefState, boo
 // Destroying the holder frees those regions; moving it hands them to a new holder, which a
 // value read through the old name no longer follows.
 func (a *Analyzer) invalidateTiedRegionRefs(key affineValueKey, reason string) {
-	if key.Root == nil || key.Path != "" || !a.ownsRegionTransitively(key.Root.Type) {
+	if key.Root == nil || key.Path != "" || !a.ownsRegionTransitively(peelRefTypes(key.Root.Type)) {
 		return
 	}
 	a.invalidateRegionRefs(key.Root, func(regionDependencyState) bool { return true }, reason)
