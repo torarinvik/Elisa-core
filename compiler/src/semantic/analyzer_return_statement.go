@@ -138,7 +138,8 @@ func (a *Analyzer) analyzeReturnStatement(n *ast.ReturnStmt, knownValueType Type
 			// function is not using inferred __auto_* region polymorphism. `new[r]`
 			// returns are safe here because the caller supplies the arena; named
 			// block-local regions still fail closed above.
-			if (!regionPoly && !a.lookupRegionParam(region.Name)) || escapesLocalRegionBlock {
+			// A scalar read out of the region takes nothing of the region with it.
+			if !isScalarValueType(valueType) && ((!regionPoly && !a.lookupRegionParam(region.Name)) || escapesLocalRegionBlock) {
 				if _, isRef := valueType.(*RefType); isRef {
 					a.errorf(n.Pos(), localRegionEscapeMessage("reference", region.Name))
 				} else {
