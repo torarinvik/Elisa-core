@@ -93,6 +93,13 @@ func scopedArenaOwnerDecl(pos lexer.Pos, regionName string, ownerName string) *a
 	}
 }
 
+// inStoreWrittenInSource tells an `in OWNER:` block the parser read from one the analyzer
+// built for a region block: a written owner starts after the `in` keyword, while a built
+// one carries its statement's own position.
+func inStoreWrittenInSource(stmt *ast.InStoreStmt) bool {
+	return stmt.Store != nil && stmt.Store.Pos() != stmt.Position
+}
+
 func scopedArenaInStoreStmt(stmt *ast.RegionStmt) *ast.InStoreStmt {
 	body := make([]ast.Stmt, 0, len(stmt.Body)+1)
 	if stmt.OwnerName != "" {
@@ -403,6 +410,9 @@ func (a *Analyzer) analyzeInStoreStmt(stmt *ast.InStoreStmt) {
 			}
 		}
 		if isArena {
+			if inStoreWrittenInSource(stmt) && ast.RejectsStdInternals(stmt.Position.File) {
+				a.errorf(stmt.Position, "`in OWNER:` over a region is internal to the standard library; give the value a destination in the region instead: annotate its binding `@NAME` or call `f[NAME](...)`")
+			}
 			a.currentAllocExpr = stmt.Store
 			a.analyzeBlockWithRegionClone(stmt.Body, NewScope(a.currentScope))
 			a.currentAllocExpr = savedAllocExpr

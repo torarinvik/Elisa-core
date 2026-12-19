@@ -377,6 +377,9 @@ func (p *Parser) parseBaseType(storage ast.RefStorage, explicit bool, label stri
 	// Always recorded for a multi-segment name: an empty Spelling means "not parsed from
 	// source separators" (a synthesized node), and the analyzer must not guess for those.
 	named := &ast.NamedType{Position: pos, Name: name}
+	if name == "Arena" && ast.RejectsStdInternals(pos.File) {
+		p.errorAt(pos, "`Arena` is internal to the standard library; place memory with a region instead: a `region NAME(BYTES):` block, an `owned region` field, or a region parameter `[@r]`")
+	}
 	if parts > 1 {
 		named.Spelling = spelling
 	}
