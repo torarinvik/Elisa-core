@@ -391,6 +391,11 @@ func (a *Analyzer) returnBorrowFlowForExprInner(expr ast.Expr, aliases map[strin
 		if storage, known := a.borrowProvenanceStorage(n); known {
 			return returnBorrowFlow{Local: storage == RefStorageStack}
 		}
+		// A projection through a reference field borrows its referent. A
+		// reference with inferred storage retains the field's stored borrow.
+		if reference := a.returnBorrowProjectionReference(n.Operand); reference != nil {
+			return a.returnBorrowFlowForExpr(reference, aliases, active, localBindings)
+		}
 		return returnBorrowFlow{}
 	case *ast.StructLitExpr:
 		flow := returnBorrowFlow{}
@@ -500,4 +505,23 @@ func (a *Analyzer) returnBorrowFlowForExprInner(expr ast.Expr, aliases map[strin
 		return a.returnBorrowConservativeFlow(expr, nil)
 	}
 	return returnBorrowFlow{}
+}
+
+// returnBorrowProjectionReference finds the reference whose pointee supplies the place.
+func (a *Analyzer) returnBorrowProjectionReference(place ast.Expr) ast.Expr {
+	for {
+		var receiver ast.Expr
+		switch projection := returnBorrowStripParens(place).(type) {
+		case *ast.FieldExpr:
+			receiver = projection.Object
+		case *ast.IndexExpr:
+			receiver = projection.Object
+		default:
+			return nil
+		}
+		if _, isReference := a.exprType(receiver).(*RefType); isReference {
+			return receiver
+		}
+		place = receiver
+	}
 }

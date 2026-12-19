@@ -5,6 +5,38 @@ import (
 	"testing"
 )
 
+func TestEnumReferenceReturnThroughNestedReference(t *testing.T) {
+	const declarations = `struct Cell:
+    value: i64
+
+struct Holder:
+    cell: Cell
+
+struct Lens:
+    holder: Holder&
+
+enum Record:
+    Link(value: Cell&)
+
+`
+	t.Run("local referent", func(t *testing.T) {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "enum_nested_local_borrow.elisa", declarations+`def escape() -> Record:
+    local = Holder{cell: Cell{value: 42}}
+    lens: Lens = Lens{holder: &local}
+    Record.Link(lens.holder.cell)
+`)
+		if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, "reference into function-local storage") {
+			t.Fatalf("expected local referent to be rejected; got:\n%s", errors)
+		}
+	})
+	t.Run("caller referent", func(t *testing.T) {
+		analyzeTreeTestSource(t, "enum_nested_caller_borrow.elisa", declarations+`def retain(input: Holder&) -> Record:
+    lens: Lens = Lens{holder: input}
+    Record.Link(lens.holder.cell)
+`)
+	})
+}
+
 func TestAggregateReferenceReturnRejectsBlockLocalHelperEscape(t *testing.T) {
 	source := `struct BorrowedBox:
     value: i64&
