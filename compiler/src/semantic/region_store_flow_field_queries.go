@@ -105,10 +105,22 @@ func (a *Analyzer) storeFlowCollectMentionsWithQueryInto(root reflect.Value, sel
 			}
 			if storeFlowSimpleFieldQueryFast {
 				if field, ok := node.(*ast.FieldExpr); ok {
+					// A pointer-free value read from a plain place (`rows.len`, `member.rows`) is a
+					// copied number: it keeps nothing of the place it is read from.
+					copied := false
+					if _, isChain := storeFlowChainRoots(field); isChain && collectNames && condDepth == 0 {
+						copied = a.storeFlowPointerFreeValue(field)
+					}
+					if copied {
+						condDepth++
+					}
 					if !storeFlowPositionFast || (collectNames && condDepth == 0 && (!callsOnly || callDepth > 0)) {
 						walk(reflect.ValueOf(&field.Position).Elem())
 					}
 					walk(reflect.ValueOf(field.Object))
+					if copied {
+						condDepth--
+					}
 					return
 				}
 			}
@@ -510,6 +522,16 @@ func (a *Analyzer) storeFlowCallee(call *ast.CallExpr) *ast.FuncDecl {
 	// Locals are a function-wide conservative set. A possible local callable
 	// must not borrow a same-named global function's precise store summary.
 	if !ok || ident == nil || a.storeFlowParams[ident.Name] || a.storeFlowLocals[ident.Name] {
+		return nil
+	}
+	// A handler's operation clause is called by its generated symbol, which names the
+	// handler rather than a declaration: resolve it through that symbol.
+	if a.handlerOfClause(ident.Name) != nil && a.globalScope != nil {
+		if symbol, found := a.globalScope.Lookup(ident.Name); found && symbol != nil && symbol.Kind == SymbolFunc {
+			if decl, isDecl := symbol.Node.(*ast.FuncDecl); isDecl && decl != nil && storeFlowCallFitsParams(decl, call) {
+				return decl
+			}
+		}
 		return nil
 	}
 	// The resolver may have qualified the callee (`Module.name`): match by last segment, and

@@ -24,6 +24,19 @@ func storeFlowPointerFreeReturn(t Type, active map[Type]bool) bool {
 		return tt != nil
 	case *OptionalType:
 		return tt != nil && storeFlowPointerFreeReturn(tt.Value, active)
+	case *ErrorUnionType:
+		// `T error[E]` holds either a T or an error tag with its payloads; `void` holds nothing.
+		if tt == nil || tt.Errors == nil || tt.Errors.HasParams() || !(isVoidType(tt.Value) || storeFlowPointerFreeReturn(tt.Value, active)) {
+			return false
+		}
+		for _, payloads := range tt.Errors.Payloads {
+			for _, payload := range payloads {
+				if !storeFlowPointerFreeReturn(payload, active) {
+					return false
+				}
+			}
+		}
+		return true
 	case *TupleType:
 		if tt == nil {
 			return false

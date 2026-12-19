@@ -194,12 +194,58 @@ func (a *Analyzer) storeFlowPointerFreePlace(expr ast.Expr) bool {
 }
 
 // storeFlowPointerFreeValue is storeFlowPointerFreePlace, plus the length of a certain builtin
-// darray (`xs.count`), whose type is known even before the chain is type-checked.
+// darray (`xs.count`) or sequence (`rows.len`), whose type is known even before the chain is
+// type-checked.
 func (a *Analyzer) storeFlowPointerFreeValue(expr ast.Expr) bool {
-	if fe, ok := returnBorrowStripParens(expr).(*ast.FieldExpr); ok && fe != nil && fe.Field == "count" && a.storeFlowDarrayPlace(fe.Object) {
-		return true
+	if fe, ok := returnBorrowStripParens(expr).(*ast.FieldExpr); ok && fe != nil {
+		if fe.Field == "count" && a.storeFlowDarrayPlace(fe.Object) || fe.Field == "len" && a.storeFlowLengthPlace(fe.Object) {
+			return true
+		}
 	}
 	return a.storeFlowPointerFreePlace(expr)
+}
+
+// storeFlowLengthPlace reports that a place is a builtin sequence whose `len` is an integer:
+// a view, sview, fixed array or darray, by its type or by every typed binding of its name.
+func (a *Analyzer) storeFlowLengthPlace(expr ast.Expr) bool {
+	t := a.storeFlowPlaceType(expr)
+	if ref, ok := t.(*RefType); ok && ref != nil {
+		t = ref.Elem
+	}
+	switch t.(type) {
+	case *ViewType, *SViewType, *ArrayType, *DArrayType:
+		return true
+	}
+	id, ok := returnBorrowStripParens(expr).(*ast.Ident)
+	if !ok || id == nil || a.storeFlowCurrentDecl == nil {
+		return false
+	}
+	bindings := a.storeFlowBinderIndexFor(a.storeFlowCurrentDecl).typedBindings(id.Name)
+	for _, binding := range bindings {
+		if !storeFlowSequenceTypeExpr(binding.t) {
+			return false
+		}
+	}
+	return len(bindings) != 0
+}
+
+// storeFlowSequenceTypeExpr reports a declared view, sview, fixed array or darray type.
+func storeFlowSequenceTypeExpr(t ast.TypeExpr) bool {
+	for t != nil {
+		switch tt := t.(type) {
+		case *ast.MutableType:
+			t = tt.Elem
+		case *ast.RefType:
+			t = tt.Elem
+		case *ast.ArrayType:
+			return true
+		case *ast.BuiltinTypeExpr:
+			return tt.Name == "view" || tt.Name == "sview" || tt.Name == "darray"
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) storeFlowPointerFreeIndexedElement(base ast.Expr) bool {
@@ -422,8 +468,21 @@ func (a *Analyzer) storeFlowScalarDecl(stmt reflect.Value) bool {
 }
 
 func (a *Analyzer) storeFlowCondOnly(stmt reflect.Value) bool {
-	switch stmt.Interface().(type) {
+	switch node := stmt.Interface().(type) {
 	case *ast.IfStmt, *ast.WhileStmt:
+		return true
+	case *ast.CanStmt:
+		// A lowered handler installation binds each capture at the head of its block and
+		// hands it to every operation clause and helper the body calls as an argument, where
+		// those calls' summaries place it. Installing the handler stores nothing itself.
+		if node == nil || node.HandlerName == "" || len(node.HandlerArgs) == 0 {
+			return false
+		}
+		for _, argument := range node.HandlerArgs {
+			if !captureAlreadyNormalized(node, argument) {
+				return false
+			}
+		}
 		return true
 	}
 	return false
