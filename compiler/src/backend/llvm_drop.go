@@ -145,3 +145,52 @@ func (s *functionState) emitConditionalDrop(binding scopedCleanupBinding) error 
 	llvm.PositionBuilderAtEnd(s.builder, contBB)
 	return nil
 }
+
+// overwrittenValue is the value an assignment replaces. A local's destructor runs only while
+// its live flag is set, and the store makes the local live again; a value reached through a
+// reference or a field is always live.
+type overwrittenValue struct {
+	local    scopedCleanupBinding
+	hasLocal bool
+}
+
+// dropOverwrittenValue runs the destructor of the value at address before an assignment
+// replaces it (docs/126 §2): the old value dies at the store, as it would at scope exit.
+// Call it after the new value is computed, which may still read or move the old one. A nil
+// target is a store through a reference.
+func (s *functionState) dropOverwrittenValue(target ast.Expr, address llvm.ValueRef, typ semantic.Type) (overwrittenValue, error) {
+	hook := semantic.DropHookSymbol(typ)
+	if hook == "" && !s.g.needsAggregateDrop(typ) {
+		return overwrittenValue{}, nil
+	}
+	place := target
+	for paren, ok := place.(*ast.ParenExpr); ok; paren, ok = place.(*ast.ParenExpr) {
+		place = paren.Inner
+	}
+	if _, isLocal := place.(*ast.Ident); isLocal {
+		binding, found, err := s.scopedMovePlace(target)
+		if err != nil || !found || binding.kind != scopedCleanupDrop || binding.flagPtr == nil {
+			return overwrittenValue{}, err
+		}
+		return overwrittenValue{local: binding, hasLocal: true}, s.emitConditionalDrop(binding)
+	}
+	if hook != "" {
+		if _, dynamic := semantic.DynamicProtocolOf(typ); !dynamic {
+			return overwrittenValue{}, s.emitFieldDropHook(address, typ, hook)
+		}
+	}
+	return overwrittenValue{}, s.emitProtocolAggregateDrop(address, typ)
+}
+
+// rearm marks a local live again once the assignment has stored its new value.
+func (s *functionState) rearm(old overwrittenValue) error {
+	if !old.hasLocal {
+		return nil
+	}
+	llvmBool, err := s.g.lowerType(s.g.namedType("bool"))
+	if err != nil {
+		return err
+	}
+	llvm.BuildStore(s.builder, llvm.ConstInt(llvmBool, 1, 0), old.local.flagPtr)
+	return nil
+}

@@ -195,6 +195,9 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 					if err != nil {
 						return err
 					}
+					if _, err := s.dropOverwrittenValue(nil, slotPtr, storeType); err != nil {
+						return err
+					}
 					if err := s.storeValue(slotPtr, value, storeType, identTarget.Name+".ref.assign"); err != nil {
 						return fmt.Errorf("while emitting %s ref assignment at source line %d target %q (rhs %T has semantic type %v): %w", s.decl.Name, n.Pos().Line, identTarget.Name, n.Value, s.exprType(n.Value), err)
 					}
@@ -249,7 +252,14 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 				return err
 			}
 		}
+		overwritten, err := s.dropOverwrittenValue(n.Target, ptr, targetType)
+		if err != nil {
+			return err
+		}
 		if err := s.storeValue(ptr, value, targetType, "assign"); err != nil {
+			return err
+		}
+		if err := s.rearm(overwritten); err != nil {
 			return err
 		}
 		// Struct field invariants (debug builds): after `obj.field <- v`, re-check obj's invariants.

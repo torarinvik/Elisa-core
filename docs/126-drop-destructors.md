@@ -62,6 +62,10 @@ def __drop__(self: consume File) can[Io.Close]:
   obligation; the affine tracker already models this.
 - **Explicit early release:** `value.drop()` is an ordinary consuming call —
   legal anywhere a move is; the scope-exit drop is then statically elided.
+- **Overwrite drops the old value:** `x <- v` runs the drop of the value it
+  replaces, after `v` is computed (which may still read or move the old value).
+  A local drops it only while it still owns one; a place reached through a
+  reference or a field always holds one.
 - **Synthesized drops:** a struct containing affine-drop fields is itself
   affine-drop; its synthesized `__drop__` drops fields in reverse declaration
   order (after the user body, if both exist). Containers of drop types

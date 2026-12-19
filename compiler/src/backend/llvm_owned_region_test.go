@@ -78,3 +78,36 @@ def main() -> i64:
 		t.Fatalf("the tied field's value must be built in the holder's region:\n%s", body)
 	}
 }
+
+// Assigning over a value with a destructor runs it on the old value, through a reference too.
+func TestOverwriteDropsTheOldValue(t *testing.T) {
+	src := `struct Handle:
+    code: i32
+
+def __drop__(self: Handle) -> void:
+    pass
+
+def replace(slot: mutable Handle&) -> void:
+    slot <- Handle{code: 2}
+
+def main() -> i64:
+    handle: mutable Handle = Handle{code: 1}
+    replace(&handle)
+    handle <- Handle{code: 3}
+    0
+`
+	result := parseAndAnalyzeBackendTest(t, "overwrite_drops.elisa", src)
+	output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+	if err != nil {
+		t.Fatalf("lower: %v", err)
+	}
+	body := functionBody(t, output, "replace")
+	destructor := strings.Index(body, "__drop__")
+	store := strings.LastIndex(body, "store %Handle")
+	if destructor < 0 || store < destructor {
+		t.Fatalf("a store through a reference must drop the old value first:\n%s", body)
+	}
+	if main := functionBody(t, output, "main"); strings.Count(main, "drop.run") < 2 {
+		t.Fatalf("reassigning a local must drop the old value while it is live:\n%s", main)
+	}
+}
