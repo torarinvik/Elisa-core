@@ -42,6 +42,37 @@ func (a *Analyzer) builtValueMayOwnStorage(value ast.Expr) bool {
 	return argCarriesRegionlessBacking(callee.Return)
 }
 
+// structLiteralDefaultsOwnStorage reports whether literal leaves to its default a field of
+// its struct that can own storage, such as an array that starts empty.
+func (a *Analyzer) structLiteralDefaultsOwnStorage(literal *ast.StructLitExpr) bool {
+	if a == nil || literal == nil || literal.CopyBase != nil || len(literal.Spreads) != 0 {
+		return false
+	}
+	named, _, visible := a.lookupVisibleType(literal.Name)
+	if !visible {
+		return false
+	}
+	structType, ok := StripAggregateStateType(named).(*StructType)
+	if !ok || structType == nil || structType.Decl == nil {
+		return false
+	}
+	written := make(map[string]bool, len(literal.Args))
+	for index := range literal.Args {
+		if index < len(literal.ArgNames) && literal.ArgNames[index] != "" {
+			written[literal.ArgNames[index]] = true
+		} else if index < len(structType.Decl.Fields) {
+			written[structType.Decl.Fields[index].Name] = true
+		}
+	}
+	for _, declared := range structType.Decl.Fields {
+		field, found := structType.Fields[declared.Name]
+		if found && !written[declared.Name] && a.typeMayOwnArenaStorage(field.Type, map[string]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
 // keptParameters answers which parameters a function stores in which of its container
 // parameters, for one run of the region parameter inference. Bodies do not change during it.
 type keptParameters struct {

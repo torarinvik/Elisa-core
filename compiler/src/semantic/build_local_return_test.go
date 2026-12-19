@@ -243,3 +243,64 @@ def unchanged(buffer: Buffer) -> Buffer error[Failure]:
 		t.Fatal("a forwarded buffer needs no new arena")
 	}
 }
+
+// A struct local whose array fields start at their defaults grows in the function's own
+// region. Returned inside a tuple it must be built in the caller's region, as it is when
+// returned alone; a function that returns only a number from it keeps its own region.
+func TestDefaultedStructLocalReturnedInTupleUsesCallerRegion(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "defaulted_struct_in_tuple.elisa", `struct Columns:
+    pool: mutable darray[i64] = []
+
+def grow(capacity: usize, columns: mutable Columns&) -> i64 can[Memory.Allocate, Abort.Panic]:
+    columns.pool.resize(capacity)
+    capacity.i64()
+
+def grown_here(capacity: usize) -> (size: i64, columns: Columns) can[Memory.Allocate, Abort.Panic]:
+    columns: mutable Columns = Columns{}
+    columns.pool.resize(capacity)
+    (capacity.i64(), columns)
+
+def grown_by_callee(capacity: usize) -> (size: i64, columns: Columns) can[Memory.Allocate, Abort.Panic]:
+    columns: mutable Columns = Columns{}
+    size: i64 = grow(capacity, &columns)
+    (size, columns)
+
+def measured(capacity: usize) -> i64 can[Memory.Allocate, Abort.Panic]:
+    columns: mutable Columns = Columns{}
+    grow(capacity, &columns)
+`)
+	for _, name := range []string{"grown_here", "grown_by_callee"} {
+		if !regionPolymorphicFuncType(t, result, name).RegionPolymorphic {
+			t.Fatalf("%s returns columns that must outlive its own region", name)
+		}
+	}
+	if regionPolymorphicFuncType(t, result, "measured").RegionPolymorphic {
+		t.Fatal("a function that returns only a number needs no caller region")
+	}
+}
+
+// The same holds when the struct and the function are declared inside a module.
+func TestDefaultedModuleStructLocalReturnedInTupleUsesCallerRegion(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "defaulted_module_struct_in_tuple.elisa", `module Joined:
+    public:
+        struct Columns:
+            pool: mutable darray[i64] = []
+
+        def grown(capacity: usize) -> (size: i64, columns: Columns) can[Memory.Allocate, Abort.Panic]:
+            columns: mutable Columns = Columns{}
+            columns.pool.resize(capacity)
+            (capacity.i64(), columns)
+`)
+	found := false
+	for name, member := range result.GlobalScope.Symbols {
+		if fnType, isFunc := member.Type.(*FuncType); isFunc && strings.HasSuffix(name, "grown") {
+			found = true
+			if !fnType.RegionPolymorphic {
+				t.Fatalf("%s returns columns that must outlive its own region", name)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("function grown not found")
+	}
+}

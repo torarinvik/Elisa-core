@@ -144,6 +144,13 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 			if callSharesRegionLocal(nil, e.Args) {
 				return true
 			}
+			// A field left to its default (`columns: mutable Columns = Columns{}`) starts
+			// empty and grows in the region its local lives in, so the literal carries that
+			// region wherever the local is returned: alone, or inside a tuple or another
+			// literal.
+			if retCarriesRegionStorage && a.structLiteralDefaultsOwnStorage(e) {
+				return true
+			}
 			for _, arg := range e.Args {
 				if arg == nil {
 					continue
