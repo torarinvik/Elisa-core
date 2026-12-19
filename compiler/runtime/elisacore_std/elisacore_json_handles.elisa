@@ -233,6 +233,10 @@ extend Json:
     public:
         # Checked parsing with variant-style errors. The returned handle keeps the
         # backing arena's region in its type, including all decoded strings and children.
+        def json_parse[@r](text: sview) -> JsonValueHandle[r] error[JsonError]:
+            can Abort.Panic, Atomics{Exchange,Store}, Global{Read,Write}, Memory.Allocate, Unsafe{Alias,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
+                json_parse(r, text)
+
         def json_parse[@r](a: mutable Arena& @r, text: sview) -> JsonValueHandle[r] error[JsonError]:
             can Abort.Panic, Atomics{Exchange,Store}, Global{Read,Write}, Memory.Allocate, Unsafe{Alias,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
                 outcome: JsonParseResult[r] = json_parse_checked(a, text)

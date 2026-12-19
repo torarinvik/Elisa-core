@@ -1,5 +1,11 @@
 extend Json:
     public:
+        # Parses into the region the caller names, `json_parse_checked[scratch](text)`;
+        # every decoded string and child lives in that region.
+        def json_parse_checked[@r](text: sview) -> JsonParseResult[r]:
+            can Abort.Panic, Atomics{Exchange,Store}, Global{Read,Write}, Memory.Allocate, Unsafe{Alias,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
+                json_parse_checked(r, text)
+
         def json_parse_checked[@r](a: mutable Arena& @r, text: sview) -> JsonParseResult[r]:
             can Abort.Panic, Atomics{Exchange,Store}, Global{Read,Write}, Memory.Allocate, Unsafe{Alias,PointerArithmetic,PointerCast,RawExtern,UncheckedIndex}:
                 p: mutable JsonParser = JsonParser{text: text, pos: 0, depth: 0, error_code: JsonErrorCode.OK, error_pos: 0}
