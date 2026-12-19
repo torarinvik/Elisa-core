@@ -67,7 +67,14 @@ func (s *functionState) emitBuiltinDArrayPushCall(expr *ast.CallExpr) (llvm.Valu
 	if err != nil {
 		return nil, nil, true, err
 	}
+	// A value pushed onto a container in a named region is built in that region, as a
+	// value stored into a binding or field takes its destination's region.
+	savedTreeOwner := s.treeAllocOwner
+	if darrayType.Region != "" {
+		s.treeAllocOwner = owner
+	}
 	itemValue, _, err := s.emitExpr(expr.Args[0], darrayType.Elem)
+	s.treeAllocOwner = savedTreeOwner
 	if err != nil {
 		return nil, nil, true, err
 	}

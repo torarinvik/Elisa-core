@@ -54,7 +54,7 @@ func (a *Analyzer) analyzeBuiltinDarrayPushCall(expr *ast.CallExpr) (Type, bool)
 		pushArgType = &ArrayType{Elem: darrayType.Elem, Size: strconv.FormatInt(int64(len(list.Elems)), 10), HasConstSize: true, ConstSize: int64(len(list.Elems))}
 		bulkPush = true
 	}
-	argType := a.analyzeValueExpr(expr.Args[0], pushArgType)
+	argType := a.analyzePushedValue(expr.Args[0], pushArgType, darrayType)
 	a.retainDynamicElements(expr, fieldExpr.Object, darrayType.Elem)
 	a.checkRetainedBorrowEscapesLocal(fieldExpr.Object, expr.Args[0], pushArgType, "darray push")
 	if !bulkPush {
@@ -310,4 +310,22 @@ func (a *Analyzer) analyzeBuiltinDarrayExtendCall(expr *ast.CallExpr) (Type, boo
 	a.invalidateStorageViewsForSource(fieldExpr.Object, storageViewMutationReason(fieldExpr.Object, "darray extend"))
 	a.invalidateIndexBoundsForContainer(fieldExpr.Object)
 	return resultType, true
+}
+
+// analyzePushedValue analyzes a value pushed onto a container. A container in a named region
+// is the value's destination, so what the value allocates lands in that region, as a value
+// stored into a binding or a field takes its destination's region.
+func (a *Analyzer) analyzePushedValue(value ast.Expr, expected Type, container *DArrayType) Type {
+	region := containerRegion(container)
+	if region == "" {
+		return a.analyzeValueExpr(value, expected)
+	}
+	if _, known := a.currentScope.Lookup(region); !known {
+		return a.analyzeValueExpr(value, expected)
+	}
+	saved := a.currentAllocExpr
+	a.currentAllocExpr = &ast.Ident{Position: value.Pos(), Name: region}
+	valueType := a.analyzeValueExpr(value, expected)
+	a.currentAllocExpr = saved
+	return valueType
 }
