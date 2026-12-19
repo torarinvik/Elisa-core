@@ -68,9 +68,10 @@ func (s *functionState) emitBuiltinDArrayPushCall(expr *ast.CallExpr) (llvm.Valu
 		return nil, nil, true, err
 	}
 	// A value pushed onto a container in a named region is built in that region, as a
-	// value stored into a binding or field takes its destination's region.
+	// value stored into a binding or field takes its destination's region. A packed enum
+	// element lives in its own store, which the ambient owner keeps choosing.
 	savedTreeOwner := s.treeAllocOwner
-	if darrayType.Region != "" {
+	if darrayType.Region != "" && backendTypeCarriesRegionStorage(darrayType.Elem) {
 		s.treeAllocOwner = owner
 	}
 	itemValue, _, err := s.emitExpr(expr.Args[0], darrayType.Elem)

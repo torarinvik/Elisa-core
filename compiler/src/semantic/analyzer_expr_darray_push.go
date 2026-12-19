@@ -317,7 +317,8 @@ func (a *Analyzer) analyzeBuiltinDarrayExtendCall(expr *ast.CallExpr) (Type, boo
 // stored into a binding or a field takes its destination's region.
 func (a *Analyzer) analyzePushedValue(value ast.Expr, expected Type, container *DArrayType) Type {
 	region := containerRegion(container)
-	if region == "" {
+	// A packed enum element lives in its own store, not in the container's region.
+	if region == "" || !typeCarriesRegionStorage(container.Elem) {
 		return a.analyzeValueExpr(value, expected)
 	}
 	if _, known := a.currentScope.Lookup(region); !known {
