@@ -381,6 +381,42 @@ extern puts(text: u8&) -> u64
 	}
 }
 
+func TestExternRejectsConflictingDeclarationsOfOneNativeName(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "extern_native_name_conflict.elisa", `
+extern abs(value: i32) -> i32
+extern abs(value: i64) -> i64
+`)
+
+	allErrors := strings.Join(result.Errors(), "\n")
+	if !strings.Contains(allErrors, "extern link_name \"abs\"") || !strings.Contains(allErrors, "avoid native symbol splitting") {
+		t.Fatalf("expected two signatures for the native symbol abs to be refused, got:\n%s", allErrors)
+	}
+}
+
+func TestExternAcceptsDeclarationsThatCrossTheBoundaryAlike(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "extern_native_name_alike.elisa", `
+const enum Descriptor of i32:
+    Output = 1
+
+@link_name(write)
+extern console_write(fd: Descriptor, buf: void&, count: usize) -> isize can[Console]
+
+extern write(fd: i32, buf: void&, count: usize) -> isize
+
+extern abs(value: i32) -> i32
+extern abs(value: i32) -> i32
+
+extern Handle
+extern take(value: Handle) -> Handle
+@link_name(take)
+extern take_or_null(value: void&) -> void&?
+`)
+
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatalf("expected declarations differing only in enum spelling, pointer spelling and effects to be accepted, got:\n%s", strings.Join(errs, "\n"))
+	}
+}
+
 func TestNativeExternOverloadKeepsCLinkNameAfterSourceMangle(t *testing.T) {
 	result := analyzeFunctionAnalysisTestSource(t, "native_extern_overload_link_name.elisa", `
 extern bridge(value: u8&) -> int

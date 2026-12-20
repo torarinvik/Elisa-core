@@ -270,7 +270,13 @@ func (a *Analyzer) collectValueSymbols(decls []scopedDecl) {
 				}
 				a.functionTypes[qualifiedName] = fnType
 				linkName, _ := externLinkNameFromAnnotations(n.Annotations)
-				a.validateExternLinkNameSignature(qualifiedName, linkName, fnType, n.Pos())
+				// A top-level extern without @link_name binds the C symbol of its own name, so two
+				// such declarations of one name must agree on the signature, like two link names.
+				symbolLinkName := linkName
+				if symbolLinkName == "" && scoped.Namespace == "" {
+					symbolLinkName = n.Name
+				}
+				a.validateExternLinkNameSignature(qualifiedName, symbolLinkName, fnType, n.Pos())
 				sym := &Symbol{Name: qualifiedName, Kind: SymbolExternFunc, Type: fnType, Node: n, LinkName: linkName, Mutable: false, Private: scoped.Private}
 				if !a.defineExternImplementationGlobal(qualifiedName, sym, n.Pos()) {
 					a.defineReceiverOverloadGlobal(qualifiedName, sym, n.Pos())
@@ -330,11 +336,26 @@ func (a *Analyzer) validateExternLinkNameSignatureString(symbolName string, link
 	a.externLinkNames[linkName] = externLinkNameSignature{SymbolName: symbolName, Signature: signature, Pos: pos}
 }
 
+// externLinkNameSignatureString is the signature one native symbol is called with: its
+// parameter and return types as the native side receives them, and how it is called. A const
+// enum crosses the boundary as its storage type, and effects and contracts never cross it, so
+// declarations that differ only there bind the symbol alike.
 func externLinkNameSignatureString(fnType *FuncType) string {
 	if fnType == nil {
 		return "<invalid>"
 	}
-	parts := []string{fnType.String()}
+	explicitCount := funcTypeExplicitParamCount(fnType)
+	if explicitCount > len(fnType.Params) {
+		explicitCount = len(fnType.Params)
+	}
+	params := make([]string, 0, explicitCount+1)
+	for _, param := range fnType.Params[:explicitCount] {
+		params = append(params, externNativeTypeString(param))
+	}
+	if fnType.Variadic {
+		params = append(params, "...")
+	}
+	parts := []string{"fn(" + strings.Join(params, ", ") + ") -> " + externNativeTypeString(fnType.Return)}
 	if fnType.CallConv != "" {
 		parts = append(parts, "callconv="+fnType.CallConv)
 	}
@@ -573,4 +594,25 @@ func tokenSetBareMemberQualifierName(elemType ast.TypeExpr) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// externNativeTypeString spells a type as a native declaration receives it: every reference,
+// cstr and opaque extern type is one native pointer, and stays one when optional, since null is
+// its absent value; a const enum is its storage type.
+func externNativeTypeString(t Type) string {
+	switch typed := t.(type) {
+	case nil:
+		return "void"
+	case *RefType, *CStrType, *OpaqueType:
+		return "pointer"
+	case *OptionalType:
+		if inner := externNativeTypeString(typed.Value); inner == "pointer" {
+			return inner
+		}
+	case *ConstEnumType:
+		if typed.Storage != nil {
+			return externNativeTypeString(typed.Storage)
+		}
+	}
+	return t.String()
 }
