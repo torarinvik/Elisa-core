@@ -552,3 +552,31 @@ func TestRunCLIEmitsSourceDependenciesJSONForBareInclude(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIIncludeSearch(t *testing.T) {
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "entry.elisa")
+	first, second := t.TempDir(), t.TempDir()
+	write := func(file, text string) {
+		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(entry, "include \"public.elisa\"\n")
+	write(filepath.Join(first, "public.elisa"), "include \"detail.elisa\"\n")
+	write(filepath.Join(second, "public.elisa"), "include \"unreachable.elisa\"\n")
+	write(filepath.Join(second, "detail.elisa"), "def detail() -> i32 = 2\n")
+	args := []string{"-I", first, "-I", second, "-emit", "deps", entry}
+	check := func(expected string) {
+		var out, messages bytes.Buffer
+		if runCLI(args, &out, &messages) != 0 || !strings.Contains(out.String(), expected) {
+			t.Fatalf("wanted %s, got %s (%s)", expected, out.String(), messages.String())
+		}
+	}
+	check(filepath.Join(second, "detail.elisa"))
+	write(filepath.Join(dir, "public.elisa"), "def local() -> i32 = 1\n")
+	check(filepath.Join(dir, "public.elisa"))
+	if _, err := parseArgs([]string{entry, "-I"}); err == nil {
+		t.Fatal("accepted -I without a directory")
+	}
+}

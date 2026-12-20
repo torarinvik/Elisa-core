@@ -48,6 +48,7 @@ type cliOptions struct {
 	output              string
 	addr                string
 	filter              string
+	includeDirs         []string
 	testSources         []string
 	unsafeBudget        string
 	foreignFiles        []string
@@ -448,6 +449,12 @@ func parseArgs(args []string) (cliOptions, error) {
 			return cliOptions{}, fmt.Errorf("-packed-abi has been removed; use canonical packed lowering or enum-level @packed_profile(...) instead")
 		case strings.HasPrefix(arg, "-o="):
 			options.output = strings.TrimSpace(strings.TrimPrefix(arg, "-o="))
+		case arg == "-I":
+			i++
+			if i >= len(args) || args[i] == "" {
+				return cliOptions{}, fmt.Errorf("missing directory after -I")
+			}
+			options.includeDirs = append(options.includeDirs, args[i])
 		case arg == "-o":
 			i++
 			if i >= len(args) {

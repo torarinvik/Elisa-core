@@ -124,6 +124,7 @@ In addition to the core `llvm`, `header`, `iface`, and project commands, the CLI
 - `-emit ast` prints the parsed AST
 - `-emit fmt` prints canonical formatted source and normalizes local grants into surface `can Name` / `can Name.Member` form, conservatively inlining simple one-statement `can ...:` blocks when safe
 - `-emit doc` emits reference docs for the current file
+- `-I <directory>` adds an Elisa source search directory. Each relative include searches beside the including file first, then the directories in command-line order. Repeat `-I` for additional directories.
 - `-emit deps` prints the expanded source dependency list
 - `-emit deps-json` emits the same dependency information as JSON with `root` and `files` fields
 - `-emit ir` emits the frontend IR bundle form

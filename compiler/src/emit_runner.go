@@ -150,7 +150,7 @@ func runLoadedProgramWithOptions(options cliOptions, program *loadedProgram, std
 		}
 		return 0
 	case emitDeps, emitDepsJSON:
-		report, err := buildSourceDependencyReport(program.filename, sourceExpandOptions{})
+		report, err := buildSourceDependencyReport(program.filename, sourceExpandOptions{includeDirs: options.includeDirs})
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %s\n", err)
 			return 1

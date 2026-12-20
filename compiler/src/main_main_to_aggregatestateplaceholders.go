@@ -112,7 +112,7 @@ func runWithProgramOptions(options cliOptions, stdout io.Writer, stderr io.Write
 	// Content-addressed build cache (docs/117): serve an identical `-emit obj`
 	// result without reparsing/recompiling. On a miss it builds and publishes,
 	// so it owns the whole build for that path.
-	load := loadedProgramLoader(preloaded, loadProgramInput)
+	load := loadedProgramLoader(preloaded, options.loadProgramInput)
 	if code, handled := tryBuildObjectCacheWith(options, stdout, stderr, load, runLoadedProgramWithOptions); handled {
 		return code
 	}

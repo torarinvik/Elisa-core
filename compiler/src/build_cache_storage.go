@@ -91,7 +91,7 @@ func debugBuildCache(stderr io.Writer, status string, artifact buildCacheArtifac
 // exitCode immediately; when false the caller proceeds with a normal build.
 // On a miss it performs the build itself so it can publish the result.
 func tryBuildObjectCache(options cliOptions, stdout io.Writer, stderr io.Writer) (int, bool) {
-	return tryBuildObjectCacheWith(options, stdout, stderr, loadProgramInput, runLoadedProgramWithOptions)
+	return tryBuildObjectCacheWith(options, stdout, stderr, options.loadProgramInput, runLoadedProgramWithOptions)
 }
 
 // The callbacks make snapshot ownership testable without running a native tool.
@@ -295,7 +295,7 @@ func tryBuildObjectCacheHit(args []string, stdout, stderr io.Writer) (int, bool)
 // A cache miss hands its exact loaded source snapshot to the local build. The
 // snapshot belongs only to this invocation; successful forwarding discards it.
 func tryBuildObjectCacheHitWithProgram(args []string, stdout, stderr io.Writer) (int, bool, *loadedProgram) {
-	return tryBuildObjectCacheHitUsing(args, stdout, stderr, loadProgramInput)
+	return tryBuildObjectCacheHitUsing(args, stdout, stderr, nil)
 }
 
 func tryBuildObjectCacheHitUsing(args []string, stdout, stderr io.Writer, load func(string, io.Writer) (*loadedProgram, bool)) (int, bool, *loadedProgram) {
@@ -314,6 +314,9 @@ func tryBuildObjectCacheHitUsing(args []string, stdout, stderr io.Writer, load f
 	// handles errors. Join the workers even when loading or cache-key
 	// construction fails.
 	defer prewarmNativeCacheIdentities()()
+	if load == nil {
+		load = options.loadProgramInput
+	}
 	program, loaded := load(options.filename, io.Discard)
 	if !loaded {
 		return 0, false, nil

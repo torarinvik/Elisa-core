@@ -99,7 +99,7 @@ func buildCacheOptionsIdentity(options cliOptions) string {
 // ok=false (no error surfaced) means "not cacheable" — e.g. the source could not
 // be expanded — and callers transparently fall back to a normal build.
 func buildCacheObjectArtifactFor(options cliOptions) (buildCacheArtifact, bool) {
-	program, ok := loadProgramInput(options.filename, io.Discard)
+	program, ok := options.loadProgramInput(options.filename, io.Discard)
 	if !ok {
 		return buildCacheArtifact{}, false
 	}

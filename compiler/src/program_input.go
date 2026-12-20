@@ -58,6 +58,10 @@ func loadedProgramLoader(preloaded *loadedProgram, load func(string, io.Writer) 
 }
 
 func loadProgramInput(filename string, stderr io.Writer) (*loadedProgram, bool) {
+	return cliOptions{}.loadProgramInput(filename, stderr)
+}
+
+func (options cliOptions) loadProgramInput(filename string, stderr io.Writer) (*loadedProgram, bool) {
 	if strings.EqualFold(filepath.Ext(filename), frontendIRExtension) {
 		data, err := os.ReadFile(filename)
 		if err != nil {
@@ -80,7 +84,13 @@ func loadProgramInput(filename string, stderr io.Writer) (*loadedProgram, bool) 
 		}, true
 	}
 	seen := map[string]bool{}
-	src, err := readSourceWithIncludes(filename, seen)
+	var src []byte
+	var err error
+	if len(options.includeDirs) == 0 {
+		src, err = readSourceWithIncludes(filename, seen)
+	} else {
+		src, err = readSourceWithIncludesWithOptions(filename, seen, sourceExpandOptions{includeDirs: options.includeDirs})
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %s\n", err)
 		return nil, false
