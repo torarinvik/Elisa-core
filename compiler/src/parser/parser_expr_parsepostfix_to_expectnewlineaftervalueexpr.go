@@ -267,6 +267,10 @@ func (p *Parser) parsePostfix() ast.Expr {
 				callFunc = &ast.FieldExpr{Position: fieldExpr.Position, Object: fieldExpr.Object, Field: fieldExpr.Field}
 				safe = true
 			}
+			// `Kind.from_value(raw)` names the checked conversion synthesized for a const enum.
+			if !safe {
+				callFunc = p.enumValueConversionCallee(callFunc)
+			}
 			expr = p.newCall(ast.CallExpr{
 				Position:      pos,
 				Func:          callFunc,

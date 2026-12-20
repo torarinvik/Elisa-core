@@ -285,6 +285,9 @@ Once views cross, `requires` gains its vocabulary for free:
   before D9 it was enforced on a premise nothing established, and the same
   program returned 12 from stage0, trapped in stage1, and produced a third
   answer at -O2.
+  Any const enum, foreign or not, also has `Kind.from_value(raw) -> Kind?`, the
+  same synthesized member comparison returning null for a value that names no
+  member; it is the form for values read back from storage or another process.
 - Returned lengths that describe returned pointers are declared together:
   `-> view[u8]` under §3.3 (pointer then length as two C return channels, or an
   out-parameter bound with `@bounds`).

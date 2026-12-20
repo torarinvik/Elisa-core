@@ -60,6 +60,7 @@ func (p *Parser) parseExternEnumDecl(pos lexer.Pos, annotations []ast.Annotation
 		}
 	}
 	decl := &ast.ConstEnumDecl{Position: pos, Name: name, Storage: storage, Members: members, Foreign: true, Open: open}
+	p.recordConstEnum(decl, p.currentModule)
 	if !open && len(members) > 0 {
 		p.pendingDecls = append(p.pendingDecls, p.synthesizeForeignEnumValidator(decl, storage)...)
 	}

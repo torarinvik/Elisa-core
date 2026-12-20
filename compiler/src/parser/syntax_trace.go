@@ -72,7 +72,7 @@ func (t *SyntaxTrace) ReusablePrefix(matchingTokens, tokenCount int) (PrefixChec
 	return best, found
 }
 func (p *Parser) syntaxBoundary() bool {
-	return p.exprBlockDepth == 0 && p.nestDepth == 0 && len(p.poolScopes) == 0 && len(p.nurseryGroupByPool) == 0 && p.allowInMembership && p.allowTernary && p.allowWhereExpr && !p.allowQuantifiers && p.conditionalGuardStart == 0 && !p.disallowIsComparison && p.staticFunctionDepth == 0 && len(p.pendingStmts) == 0 && len(p.pendingDecls) == 0 && len(p.pendingStateDecls) == 0 && !p.stmtGuardArmed && p.stmtGuardCond == nil && !p.stmtGuardBlockEnd && len(p.loopBreakTargets) == 0
+	return p.exprBlockDepth == 0 && p.nestDepth == 0 && len(p.poolScopes) == 0 && len(p.nurseryGroupByPool) == 0 && p.allowInMembership && p.allowTernary && p.allowWhereExpr && !p.allowQuantifiers && p.conditionalGuardStart == 0 && !p.disallowIsComparison && p.staticFunctionDepth == 0 && len(p.pendingStmts) == 0 && len(p.pendingDecls) == 0 && len(p.pendingStateDecls) == 0 && !p.stmtGuardArmed && p.stmtGuardCond == nil && !p.stmtGuardBlockEnd && len(p.loopBreakTargets) == 0 && p.currentModule == ""
 }
 func (p *Parser) recordSyntaxBoundary(file *ast.File) {
 	if p.trace == nil || p.trace.invalid || len(p.errors) > 0 || len(p.notices) > 0 || !p.syntaxBoundary() || len(p.trace.checkpoints) >= maxSyntaxCheckpoints {
@@ -106,6 +106,7 @@ func (p *Parser) ParseFileFromPrefix(filename string, prefix *ast.File, previous
 	p.contentNames = cp.contentNames
 	p.foreignEnumErrorSetEmitted = cp.foreignEnumErrorSetEmitted
 	p.currentVisibility = cp.visibility
+	p.restoreEnumConversionState(prefix.Decls, "")
 	p.declVisibility = prefix.DeclVisibility
 	if p.declVisibility == nil {
 		p.declVisibility = map[ast.Decl]string{}

@@ -140,7 +140,10 @@ func (p *Parser) parseNamespaceDecl() *ast.NamespaceDecl {
 	name := p.parseModulePathName()
 	p.expect(lexer.TOKEN_COLON)
 	p.expectNewline()
+	savedModule := p.currentModule
+	p.currentModule = name
 	decls := p.parseModuleBody(p.parseDeclBlock)
+	p.currentModule = savedModule
 	return &ast.NamespaceDecl{Position: pos, Name: name, Decls: decls, Module: true}
 }
 
@@ -154,7 +157,10 @@ func (p *Parser) parseExtendDecl() *ast.NamespaceDecl {
 	name := p.parseModulePathName()
 	p.expect(lexer.TOKEN_COLON)
 	p.expectNewline()
+	savedModule := p.currentModule
+	p.currentModule = name
 	decls := p.parseModuleBody(p.parseDeclBlock)
+	p.currentModule = savedModule
 	return &ast.NamespaceDecl{Position: pos, Name: name, Decls: decls, Module: true, Extend: true}
 }
 func (p *Parser) parseConstModuleDecl() *ast.NamespaceDecl {

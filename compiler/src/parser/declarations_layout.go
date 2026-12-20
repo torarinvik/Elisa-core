@@ -133,7 +133,9 @@ func (p *Parser) parseConstEnumDecl() *ast.ConstEnumDecl {
 		storage = p.parseTypeExpr()
 	}
 	members := p.parseConstEnumMemberBlock()
-	return &ast.ConstEnumDecl{Position: pos, Name: name, Storage: storage, Members: members}
+	decl := &ast.ConstEnumDecl{Position: pos, Name: name, Storage: storage, Members: members}
+	p.recordConstEnum(decl, p.currentModule)
+	return decl
 }
 
 // parseConstEnumMemberBlock parses the `:` NEWLINE INDENT members DEDENT block shared by

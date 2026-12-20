@@ -51,6 +51,13 @@ type Parser struct {
 	// to a state-bearing struct PLUS one free function per transition). ParseFile drains this buffer
 	// after each parseDecl so the synthesized decls land flat at file scope.
 	pendingDecls []ast.Decl
+	// currentModule is the path of the module whose body is being parsed, "." separated,
+	// and "" at file scope. constEnums records the const enums parsed so far, and
+	// valueConversions the `Kind.from_value` conversions synthesized so far, keyed by
+	// module and function name (see parser_enum_from_value.go).
+	currentModule    string
+	constEnums       []constEnumRecord
+	valueConversions map[string]bool
 	// foreignEnumErrorSetEmitted records that this file already carries the synthesized
 	// `error ForeignEnum` set, so several `extern enum` declarations share one (docs/127 D9).
 	foreignEnumErrorSetEmitted bool
