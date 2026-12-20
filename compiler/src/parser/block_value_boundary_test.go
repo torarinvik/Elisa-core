@@ -103,3 +103,34 @@ func TestValueBlockNegationAfterLoopExpressionIsItsLastValue(t *testing.T) {
 		t.Fatalf("negation operand is %#v, want the identifier whole", negation.Operand)
 	}
 }
+
+func TestCompoundAssignmentValueBlock(t *testing.T) {
+	for _, operator := range []string{"+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<=", ">>="} {
+		source := "def update(keep: bool) -> i32:\n" +
+			"    value: mutable i32 = 1\n" +
+			"    value " + operator + "\n" +
+			"        delta = 2\n" +
+			"        delta if keep else 1\n" +
+			"    value += 1 if keep\n" +
+			"    value\n"
+		file, errs := parseSourceFile(t, source)
+		if len(errs) != 0 {
+			t.Fatalf("%s: %v", operator, errs)
+		}
+		body := file.Decls[0].(*ast.FuncDecl).Body
+		if len(body) != 4 {
+			t.Fatalf("%s swallowed a following statement: %d statements", operator, len(body))
+		}
+		assignment := body[1].(*ast.AugAssignStmt)
+		if _, ok := assignment.Value.(*ast.ExprBlock); !ok {
+			t.Fatalf("%s: expected a value block, got %T", operator, assignment.Value)
+		}
+	}
+}
+
+func TestCompoundAssignmentRequiresBlockValue(t *testing.T) {
+	_, errs := parseSourceFile(t, "def bad() -> i32:\n    n: mutable i32 = 0\n    n +=\n        x = 1\n    n\n")
+	if len(errs) == 0 {
+		t.Fatal("accepted a block ending in a declaration")
+	}
+}

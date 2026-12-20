@@ -243,11 +243,12 @@ func (p *Parser) parseExprOrAssignStmt() ast.Stmt {
 		lexer.TOKEN_CARETEQ, lexer.TOKEN_PIPEEQ, lexer.TOKEN_AMPEQ,
 		lexer.TOKEN_LSHIFTEQ, lexer.TOKEN_RSHIFTEQ:
 		op := p.advance()
-		// docs/125 §6b: compound assignment admits a postfix statement guard too
-		// (`total += i if keep(i)`).
-		p.stmtGuardArmed = true
-		value := p.parseExpr()
-		p.stmtGuardArmed = false
+		value, block := p.parseValueBlockRHS(pos)
+		if !block {
+			p.stmtGuardArmed = true
+			value = p.parseExpr()
+			p.stmtGuardArmed = false
+		}
 		p.expectNewlineAfterValueExpr(value)
 		return p.takeStmtGuard(&ast.AugAssignStmt{Position: pos, Op: op.Kind, Target: expr, Value: value})
 
@@ -260,8 +261,7 @@ func (p *Parser) parseExprOrAssignStmt() ast.Stmt {
 			asKind = "!"
 		}
 		p.expect(lexer.TOKEN_LARROW)
-		// docs/125 §6b: the reinterpret-assign RHS admits a postfix statement guard too —
-		// `x as & <- v if cond` is do-or-skip (a ternary still spells its `else`).
+		// As with inline compound assignments, admit a postfix guard (docs/125 §6b).
 		p.stmtGuardArmed = true
 		value := p.parseValueExprAllowTuple()
 		p.stmtGuardArmed = false

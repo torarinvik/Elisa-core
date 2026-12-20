@@ -58,7 +58,17 @@ a == b_returns_void()      # ERROR E3: void in operand position
 
 ### 1.2 Assignment and mutation yield `void`
 
-`=`, `<-`, and every compound assignment (`+=`, `-=`, …) have type `void`. Container
+`=`, `<-`, and every compound assignment (`+=`, `-=`, …) have type `void`.
+A compound assignment accepts an indented value block on the right. Its final
+expression supplies the operand, as in the following example.
+
+```elisa
+total +=
+    delta = observed - expected
+    delta * delta
+```
+
+Container
 mutators (`push`, `extend`, insert-by-index, …) keep their current types (`void` today).
 
 ```elisa
