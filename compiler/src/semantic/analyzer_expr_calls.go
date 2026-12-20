@@ -330,6 +330,10 @@ func (a *Analyzer) analyzeCallExprWithExpected(expr *ast.CallExpr, expected Type
 		}
 	}
 	a.rewriteFreeCallReceiverOverload(expr)
+	// Resolve bare module calls before receiver syntax is lowered to a
+	// helper call. A module's enumerate(a, b) and values.enumerate()
+	// can then coexist without changing the collection operation.
+	a.rewriteEnclosingNamespaceCallee(expr)
 	switch a.rewriteExtensionMethodCall(expr) {
 	case extensionMethodCallRewriteInvalid:
 		return invalidType
@@ -363,7 +367,6 @@ func (a *Analyzer) analyzeCallExprWithExpected(expr *ast.CallExpr, expected Type
 		a.recordBuiltinHelperFuncType(expr, callIdentName(expr), helperType)
 		return helperType
 	}
-	a.rewriteEnclosingNamespaceCallee(expr)
 	a.rewriteQualifiedFunctionCallee(expr)
 	if enumType, variant, ok := a.enumConstructorCall(expr); ok {
 		if variant == nil {

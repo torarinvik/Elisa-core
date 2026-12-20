@@ -144,3 +144,18 @@ def neither_matches() -> i64:
 		t.Fatalf("expected one privacy diagnostic, got %v", result.Diagnostics)
 	}
 }
+
+func TestModuleFunctionAndViewHelperShareName(t *testing.T) {
+	src := `module Counts:
+    def enumerate(first: i64, last: i64) -> i64:
+        last - first
+
+    def total(values: view[i64]) -> i64 can[Abort.Panic]:
+        for index, value in values.enumerate() |answer: mutable i64 = enumerate(1, 3)| -> answer:
+            answer += value + index.i64()
+`
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "module_helper.elisa", src, AnalyzeOptions{})
+	if len(result.Errors()) != 0 {
+		t.Fatalf("module call and view helper must resolve independently: %v", result.Errors())
+	}
+}
