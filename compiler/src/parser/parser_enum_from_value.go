@@ -30,6 +30,7 @@ const enumValueConversionField = "from_value"
 
 // constEnumRecord is what the conversion needs of a const enum parsed so far.
 type constEnumRecord struct {
+	at      lexer.Pos // the declaration, with no width: where its conversion is placed
 	name    string
 	owner   string // the enclosing module's path, "." separated; "" at file scope
 	storage string // the `of` type's name; "" when the enum declares none
@@ -45,7 +46,9 @@ func (p *Parser) recordConstEnum(decl *ast.ConstEnumDecl, owner string) {
 	for index, member := range decl.Members {
 		members[index] = member.Name
 	}
-	p.constEnums = append(p.constEnums, constEnumRecord{name: decl.Name, owner: owner, storage: storage, members: members})
+	at := decl.Position
+	at.EndLine, at.EndCol, at.EndOffset = at.Line, at.Col, at.Offset
+	p.constEnums = append(p.constEnums, constEnumRecord{at: at, name: decl.Name, owner: owner, storage: storage, members: members})
 }
 
 func sameConstEnumShape(first, second constEnumRecord) bool {
@@ -134,10 +137,10 @@ func (p *Parser) enumValueConversionCallee(callee ast.Expr) ast.Expr {
 			p.valueConversions = map[string]bool{}
 		}
 		p.valueConversions[key] = true
-		// The synthesized nodes sit at the call, but with no width, so no analysis that keys
-		// a node by its span mistakes one of them for the call's own nodes.
-		here := lexer.Pos{File: pos.File, Line: pos.Line, Col: pos.Col, Offset: pos.Offset, EndLine: pos.Line, EndCol: pos.Col, EndOffset: pos.Offset}
-		p.pendingDecls = append(p.pendingDecls, synthesizeEnumValueConversion(here, functionName, head.Name, record.members, storage))
+		// The synthesized nodes sit where the enum is declared, with no width: at the call
+		// they would lie inside the calling function, and an analysis that keys a node by
+		// its span would take one of them for the call's own nodes.
+		p.pendingDecls = append(p.pendingDecls, synthesizeEnumValueConversion(record.at, functionName, head.Name, record.members, storage))
 	}
 	return &ast.Ident{Position: pos, Name: functionName}
 }
