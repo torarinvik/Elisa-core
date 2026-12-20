@@ -192,3 +192,63 @@ def caller(a: Record, b: mutable Record, replacement: Record) -> i64 can[Abort.P
 		})
 	}
 }
+
+func TestRequiresGuardedLengths(t *testing.T) {
+	const prefix = `
+def consume(a: view[f32], b: view[f32], c: mutable view[f32]) -> bool:
+    requires a.len == 2 * b.len and c.len == a.len
+    true
+
+def caller(values: view[f32], targets: view[f32], signals: mutable view[f32]) -> bool:
+`
+	for _, tc := range []struct {
+		name, guard string
+		want        bool
+	}{
+		{"equal", "values.len != 2 * targets.len or signals.len != values.len", true},
+		{"wrong_factor", "values.len != 3 * targets.len or signals.len != values.len", false},
+		{"wrong_column", "values.len != 2 * targets.len or signals.len != targets.len", false},
+		{"disjunction", "values.len != 2 * targets.len and signals.len != values.len", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeTreeTestSource(t, "guarded.elisa", prefix+"    return false if "+tc.guard+"\n    consume(values, targets, signals)\n")
+			if errs := result.Errors(); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			for _, fact := range result.ProofReport {
+				if strings.Contains(fact.Subject, "precondition of consume") {
+					if (fact.Outcome == ProofProvenLinear) != tc.want {
+						t.Fatalf("unexpected discharge: %+v", fact)
+					}
+					return
+				}
+			}
+			t.Fatal("missing proof report")
+		})
+	}
+}
+
+func TestRequiresGuardedLengthsRejectShadow(t *testing.T) {
+	const src = `
+def use_pair(a: view[f32], b: view[f32]) -> bool:
+    requires a.len == b.len
+    true
+
+def caller(a: view[f32], b: view[f32], replacement: view[f32]) -> bool:
+    return false if a.len != b.len
+    if replacement.len > 0:
+        b: view[f32] = replacement
+        return use_pair(a, b)
+    false
+`
+	result := analyzeTreeTestSource(t, "shadow.elisa", src)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	for _, fact := range result.ProofReport {
+		if strings.Contains(fact.Subject, "precondition of use_pair") && fact.Outcome == ProofRuntime {
+			return
+		}
+	}
+	t.Fatalf("unrelated binding inherited the length guard: %+v", result.ProofReport)
+}

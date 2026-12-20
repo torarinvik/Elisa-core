@@ -484,3 +484,46 @@ func collectClauseIdents(expr ast.Expr, visit func(*ast.Ident)) {
 		}
 	}
 }
+
+// A rejected shape mismatch establishes exactly the corresponding equality.
+// Match the expression tree without reassociation or division: arithmetic on
+// lengths can wrap. The caller checks the fact's scope and binding pins.
+func (a *Analyzer) guardedLengthEquality(goal *ast.BinaryExpr, assertion ast.Expr) bool {
+	if goal == nil || goal.Op != lexer.TOKEN_EQEQ || goal.LoweredCall != nil {
+		return false
+	}
+	negation, ok := assertion.(*ast.UnaryExpr)
+	if !ok || negation.Op != lexer.TOKEN_NOT || negation.LoweredCall != nil {
+		return false
+	}
+	test, ok := stripOptimizationParens(negation.Operand).(*ast.BinaryExpr)
+	if !ok || test.Op != lexer.TOKEN_BANGEQ || test.LoweredCall != nil {
+		return false
+	}
+	return a.sameGuardedLength(goal.Left, test.Left) && a.sameGuardedLength(goal.Right, test.Right)
+}
+
+func (a *Analyzer) sameGuardedLength(goal, guard ast.Expr) bool {
+	goal = stripOptimizationParens(goal)
+	switch fact := stripOptimizationParens(guard).(type) {
+	case *ast.FieldExpr:
+		field, ok := goal.(*ast.FieldExpr)
+		if !ok || field.Safe || fact.Safe || field.Field != "len" || fact.Field != "len" {
+			return false
+		}
+		_, view := a.exprType(fact.Object).(*ViewType)
+		_, named := fact.Object.(*ast.Ident)
+		return named && view && returnBorrowSamePlace(field.Object, fact.Object)
+	case *ast.BinaryExpr:
+		product, ok := goal.(*ast.BinaryExpr)
+		if !ok || product.Op != lexer.TOKEN_STAR || fact.Op != lexer.TOKEN_STAR ||
+			product.LoweredCall != nil || fact.LoweredCall != nil {
+			return false
+		}
+		scale, ok := stripOptimizationParens(product.Left).(*ast.IntLit)
+		actual, literal := stripOptimizationParens(fact.Left).(*ast.IntLit)
+		return ok && literal && scale.Suffix == "" && actual.Suffix == "" &&
+			scale.Value == actual.Value && scale.IsHex == actual.IsHex && a.sameGuardedLength(product.Right, fact.Right)
+	}
+	return false
+}

@@ -498,7 +498,7 @@ func (a *Analyzer) proveRequiresClause(expr ast.Expr, subst map[string]ast.Expr)
 			for _, fact := range sc.smtAssertFacts {
 				assertion := stripOptimizationParens(fact.Expr)
 				key := optimizationExprString(assertion)
-				if key != goalKey && !a.reversedIntegerEquality(goal, assertion) {
+				if key != goalKey && !a.reversedIntegerEquality(goal, assertion) && !a.guardedLengthEquality(goal, assertion) {
 					continue
 				}
 				if a.hypothesisFactBindingsCurrent(sc, assertHypothesisFact{fact: fact}) {
