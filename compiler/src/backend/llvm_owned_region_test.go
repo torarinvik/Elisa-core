@@ -172,3 +172,38 @@ def main() -> i64:
 		t.Fatalf("the right operand must run in the matched block and the result go through a slot:\n%s", body)
 	}
 }
+
+func TestCatchOwnedRegion(t *testing.T) {
+	for _, action := range []string{"destroy storage", "pass"} {
+		t.Run(action, func(t *testing.T) {
+			src := `error Failure:
+    Empty
+
+struct Storage:
+    memory: owned region
+
+def open(fail: bool) -> Storage error[Failure]:
+    raise Failure.Empty if fail
+    region memory(4096)
+    Storage{memory: move memory}
+
+def main() -> i64:
+    catch open(false):
+        storage:
+            ` + action + `
+            0
+        error failure:
+            1
+`
+			result := parseAndAnalyzeBackendTest(t, "catch_owned.elisa", src)
+			output, err := generateLLVMIRWithDefaultPackedLoweringForTest(result)
+			if err != nil {
+				t.Fatalf("lower: %v", err)
+			}
+			body := functionBody(t, output, "main")
+			if !strings.Contains(body, "call void @arena_free(") {
+				t.Fatalf("missing successful payload cleanup:\n%s", body)
+			}
+		})
+	}
+}

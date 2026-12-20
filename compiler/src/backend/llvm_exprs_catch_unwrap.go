@@ -69,6 +69,12 @@ func (s *functionState) emitCatchExpr(expr *ast.CatchExpr) (llvm.ValueRef, seman
 			return nil, nil, err
 		}
 		s.defineBinding(expr.Success.Name, valueBinding{ptr: successPtr, typ: unionType.Value, mutable: false})
+		// The successful arm owns its payload. A move or explicit destroy
+		// disarms this cleanup just as it does for an ordinary local.
+		if _, err := s.registerDropCleanup(expr.Success.Name, successPtr, unionType.Value); err != nil {
+			s.popScope()
+			return nil, nil, err
+		}
 	}
 	armValue, reachable, err := s.emitMatchExprArmBody(expr.Success.Body, resultType)
 	if err != nil {
