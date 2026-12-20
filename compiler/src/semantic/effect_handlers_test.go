@@ -268,3 +268,36 @@ def main() -> void:
 		t.Fatalf("expected only the unrelated call to need a local grant, got:\n%s", warnings)
 	}
 }
+
+func TestModuleEffectForwarding(t *testing.T) {
+	analyzeFunctionAnalysisTestSource(t, "module_effect_forwarding.elisa", `
+struct Reply:
+    unrelated: bool
+
+module Queue:
+    public:
+        struct Ticket:
+            number: u64
+
+        struct Reply:
+            accepted: bool
+
+        effect Delivery:
+            def accept(ticket: Ticket) -> Reply
+
+        def report(ticket: Ticket) -> bool can Delivery:
+            reply = Delivery.accept(ticket)
+            reply.accepted
+
+        def deliver(ticket: Ticket) -> bool can Delivery:
+            report(ticket) can Delivery
+
+handler static Receiver() for Queue::Delivery:
+    def accept(ticket: Queue::Ticket) -> Queue::Reply:
+        Queue::Reply{accepted: ticket.number == 1}
+
+def main() -> i32:
+    can Queue::Delivery with Receiver():
+        return 0 if Queue::report(Queue::Ticket{number: 1}) else 1
+`)
+}

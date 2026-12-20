@@ -515,7 +515,7 @@ func (p *effectHelperPlan) checkUnused(a *Analyzer, decls []scopedDecl) {
 					if !ok {
 						continue
 					}
-					signature := *op
+					signature := a.abstractOperationSignature(effect.name, op)
 					signature.Name = h.Name + "$" + op.Name
 					h.MethodSymbols[op.Name] = signature.Name
 					p.generated = append(p.generated, scopedDecl{Decl: &signature, Private: true})

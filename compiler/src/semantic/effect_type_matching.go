@@ -311,3 +311,24 @@ func (a *Analyzer) permissionRefMatchesHandler(ref ast.PermissionRef, handler *E
 	_, ok = handler.typeBindings(effect)
 	return ok
 }
+
+// Unused helpers are checked against a synthetic root-level operation.
+// Keep the operation's own type bindings, even if the root declares
+// unrelated types with the same names.
+func (a *Analyzer) abstractOperationSignature(effect string, op *ast.ExternFuncDecl) ast.ExternFuncDecl {
+	signature := *op
+	if iface := a.staticInterfaces[effect]; iface != nil {
+		a.withResolutionContext(iface.Namespace, iface.Usings, func() {
+			variables := make(map[string]bool, len(op.GenericParams))
+			for _, param := range op.GenericParams {
+				variables[param.Name] = true
+			}
+			signature.Params = append([]ast.ParamDecl(nil), op.Params...)
+			for i, param := range op.Params {
+				signature.Params[i].Type = a.qualifiedTypeExpr(param.Type, variables)
+			}
+			signature.ReturnType = a.qualifiedTypeExpr(op.ReturnType, variables)
+		})
+	}
+	return signature
+}
