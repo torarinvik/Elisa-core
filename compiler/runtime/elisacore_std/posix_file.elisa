@@ -18,6 +18,22 @@ extern posix_close(descriptor: i32) -> i32 can[Blocking.IO]
 @link_name("link")
 extern posix_link(source: cstr, destination: cstr) -> i32 can[Blocking.IO]
 
+# Darwin's fsync hands a file's data to the drive, whose own cache may still lose it when power
+# fails; F_FULLFSYNC also makes the drive write that cache. A filesystem that does not support
+# it refuses it, and fsync is then the most it offers.
+static if ELISA_TARGET_OS_MACOS:
+    @link_name("fcntl")
+    extern posix_control(descriptor: i32, command: i32, ...) -> i32 can[Blocking.IO]
+
+    # Darwin's F_FULLFSYNC command to fcntl.
+    const POSIX_FULL_SYNCHRONIZE: i32 = 51
+
+    def posix_persist(descriptor: i32) -> bool can[Blocking.IO]:
+        posix_control(descriptor, POSIX_FULL_SYNCHRONIZE, 0) == 0 or fsync(descriptor) == 0
+static else:
+    def posix_persist(descriptor: i32) -> bool can[Blocking.IO]:
+        fsync(descriptor) == 0
+
 module PosixFile:
     public:
         def lock_shared(stream: void&) -> bool can[Blocking.IO]:
@@ -26,10 +42,10 @@ module PosixFile:
         def lock_exclusive(stream: void&) -> bool can[Blocking.IO]:
             flock(fileno(stream), Exclusive) == 0
 
-        # Drain stdio before asking the filesystem to persist the file. A
+        # Drain stdio, then return only once the file's contents are on stable storage. A
         # directory entry requires separate synchronization by the creator.
         def synchronize(stream: void&) -> bool can[Blocking.IO]:
-            fflush(stream) == 0 and fsync(fileno(stream)) == 0
+            fflush(stream) == 0 and posix_persist(fileno(stream))
 
         # mkstemp replaces the six trailing X bytes in place. Keep the
         # resulting path alive until the stream is closed and unlinked.
@@ -68,7 +84,7 @@ module PosixFile:
                     directory.push(0)
                     posix_open((&directory[0]).cast[cstr], 0)
             return false if descriptor < 0
-            synchronized: bool = fsync(descriptor) == 0
+            synchronized: bool = posix_persist(descriptor)
             posix_close(descriptor) == 0 and synchronized
 
     private:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -95,6 +96,42 @@ def main() -> i64 can[Blocking.IO, Memory.Allocate, Memory.Release, Abort.Panic,
     return 6 if not PosixFile::synchronize_parent(destination)
     unlink(destination.cast[u8&]).i64()
 `, filepath.Join(t.TempDir(), "published")))
+}
+
+// TestStandardLibrarySynchronizeReachesStableStorage checks that PosixFile's synchronization
+// asks Darwin for F_FULLFSYNC (51): its fsync leaves the data in the drive's cache, where a power
+// failure can still lose it. Other POSIX targets have only fsync.
+func TestStandardLibrarySynchronizeReachesStableStorage(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires POSIX file descriptors")
+	}
+	path := filepath.Join(t.TempDir(), "synchronize.elisa")
+	source := `include "std:posix_file.elisa"
+
+def kept(stream: void&) -> bool can[Blocking.IO]:
+    PosixFile::synchronize(stream)
+
+def named(path: cstr) -> bool can[Blocking.IO, Memory.Allocate, Abort.Panic, Unsafe.PointerCast]:
+    PosixFile::synchronize_parent(path)
+`
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if exitCode := runCLI([]string{"-emit", "llvm", path}, &stdout, &stderr); exitCode != 0 {
+		t.Fatalf("expected the program to compile, stderr:\n%s", stderr.String())
+	}
+	output := stdout.String()
+	full := strings.Contains(output, "@fcntl(i32 %") && strings.Contains(output, "i32 51")
+	if runtime.GOOS == "darwin" && !full {
+		t.Fatalf("expected Darwin synchronization to call fcntl with F_FULLFSYNC, got:\n%s", output)
+	}
+	if runtime.GOOS != "darwin" && strings.Contains(output, "@fcntl(") {
+		t.Fatalf("expected synchronization off Darwin to use fsync alone, got:\n%s", output)
+	}
+	if !strings.Contains(output, "@fsync(") {
+		t.Fatalf("expected synchronization to fall back to fsync, got:\n%s", output)
+	}
 }
 
 func TestStandardLibraryDirectoryEntries(t *testing.T) {
