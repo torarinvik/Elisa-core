@@ -134,3 +134,30 @@ def main() -> i64:
 		t.Fatalf("expected the partial move to be rejected, got:\n%s", errors)
 	}
 }
+
+func TestCaughtOwnerCannotBeDestroyedTwice(t *testing.T) {
+	const source = `error Failure:
+    Empty
+
+struct Storage:
+    memory: owned region
+
+def open(fail: bool) -> Storage error[Failure]:
+    raise Failure.Empty if fail
+    region memory(4096)
+    Storage{memory: move memory}
+
+def main() -> i64:
+    catch open(false):
+        storage:
+            destroy storage
+            destroy storage
+            0
+        error failure:
+            1
+`
+	result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "catch_double_destroy.elisa", source, AnalyzeOptions{})
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, `usage facts were consumed by destroy of "storage"`) {
+		t.Fatalf("expected a consumed catch payload diagnostic, got:\n%s", errors)
+	}
+}
