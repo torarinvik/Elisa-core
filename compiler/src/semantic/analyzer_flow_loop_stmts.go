@@ -316,6 +316,7 @@ func (a *Analyzer) analyzeForStmt(stmt *ast.ForStmt) {
 	loopScope := NewScope(a.currentScope)
 	loopSym := &Symbol{Name: stmt.Name, Kind: SymbolLocal, Type: loopType, Node: stmt, Mutable: false}
 	a.defineLocalInScope(loopScope, loopSym, stmt.Pos())
+	a.recordCountedUpperBound(loopScope, stmt, loopType)
 
 	// Seed a numRange fact for the loop variable in the loop body scope so that
 	// refinement proofs (law constraints, where-predicates) over the loop variable
@@ -445,4 +446,60 @@ type iterLoopSourceInfo struct {
 	AllowMutableRef bool
 	ItemFacts       OptimizationFacts
 	HasItemFacts    bool
+}
+
+// A range evaluates its stop once. Only replay a bound in the loop body
+// when its inputs cannot change, even across earlier iterations. Keep the
+// actual comparison so slice proofs still use the runtime clamp semantics.
+func (a *Analyzer) recordCountedUpperBound(scope *Scope, stmt *ast.ForStmt, typ Type) {
+	if stmt.Reverse || stmt.Step != nil || stmt.Op != lexer.TOKEN_RANGE_LT ||
+		!SameType(typ, builtinUsizeType()) || !SameType(a.exprType(stmt.End), typ) {
+		return
+	}
+	lookup := func(name string) *Symbol {
+		if name == stmt.Name {
+			return nil
+		}
+		sym, _ := a.currentScope.Lookup(name)
+		return sym
+	}
+	stable := func(expr ast.Expr) bool {
+		switch x := stripOptimizationParens(expr).(type) {
+		case *ast.Ident:
+			sym := lookup(x.Name)
+			return sym != nil && (sym.Kind == SymbolParam || sym.Kind == SymbolLocal) && !symbolRootMutable(sym) && SameType(sym.Type, typ)
+		case *ast.FieldExpr:
+			if x.Safe || x.Field != "len" {
+				return false
+			}
+			if _, ok := a.immutableHeaderPathType(x.Object, lookup).(*ViewType); ok {
+				return true
+			}
+			// A mutable view parameter may grant element writes. Only use
+			// its length when the function never rebinds or lends its header.
+			id, ok := stripOptimizationParens(x.Object).(*ast.Ident)
+			if !ok || a.currentFuncDecl == nil {
+				return false
+			}
+			sym := lookup(id.Name)
+			if sym == nil || sym.Kind != SymbolParam || sym.Node != a.currentFuncDecl {
+				return false
+			}
+			_, view := sym.Type.(*ViewType)
+			return view && !loopWrittenRoots(a.currentFuncDecl.Body)[id.Name]
+		}
+		return false
+	}
+	if div, ok := stripOptimizationParens(stmt.End).(*ast.BinaryExpr); ok {
+		if div.Op != lexer.TOKEN_SLASH || div.LoweredCall != nil || !stable(div.Left) || !stable(div.Right) {
+			return
+		}
+	} else if !stable(stmt.End) {
+		return
+	}
+	index := &ast.Ident{Position: stmt.Pos(), Name: stmt.Name}
+	upper := &ast.BinaryExpr{Position: stmt.Pos(), Op: lexer.TOKEN_LT, Left: index, Right: stmt.End}
+	a.exprTypes[index] = typ
+	a.exprTypes[upper] = &BuiltinType{Name: "bool"}
+	a.recordSMTAssertFactInScope(scope, upper)
 }

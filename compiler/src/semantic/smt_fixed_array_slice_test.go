@@ -328,3 +328,61 @@ def stale(window: mutable Window&) -> usize:
 		t.Fatalf("expected both invalid lengths to fail: %v", result.Errors())
 	}
 }
+
+func TestSMTCountedViewRows(t *testing.T) {
+	src := fixedArraySliceRequires + `
+def nonempty(n: usize) -> usize:
+    requires n > 0
+    return n
+
+def by_length(values: view[i64]) -> void:
+    for i in 0..<values.len:
+        _ = nonempty(values.len)
+
+def rows(source: view[i64], dest: mutable view[i64]) -> void:
+    requires source.len > 0
+    for i in 0..<dest.len / source.len:
+        _ = exact(dest[i * source.len:(i + 1) * source.len], source.len)
+`
+	if errs := analyzeContractStrict(t, "complete_rows.elisa", src).Errors(); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+}
+
+func TestSMTCountedViewRejectsStaleBounds(t *testing.T) {
+	for name, body := range map[string]string{
+		"shadow": `    for i in 0..<values.len:
+        if i == 0:
+            values: view[i64] = []
+            _ = exact(values[i:i + 1], 1.usize())`,
+		"changed": `    width: mutable usize = 1
+    for i in 0..<values.len / width:
+        width <- 2
+        _ = exact(values[i * width:(i + 1) * width], width)`,
+		"short": `    for i in 0..<values.len:
+        _ = exact(values[i:i + 2], 2.usize())`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := fixedArraySliceRequires + "\ndef check(values: view[i64]) -> void:\n" + body + "\n"
+			errs := analyzeContractStrict(t, name+".elisa", src).Errors()
+			if !strings.Contains(strings.Join(errs, "\n"), "could not be proven statically") {
+				t.Fatalf("expected an unproved slice length, got %v", errs)
+			}
+		})
+	}
+}
+
+func TestSMTCountedViewDoesNotReplayReboundHeader(t *testing.T) {
+	// The first iteration can shorten the view without changing the captured
+	// stop. A later iteration can then yield an empty (clamped) slice.
+	src := fixedArraySliceRequires + `
+def check(values: mutable view[i64]) -> void:
+    for i in 0..<values.len:
+        _ = exact(values[i:i + 1], 1.usize())
+        values <- values[0:0]
+`
+	errs := analyzeContractStrict(t, "rebound_header.elisa", src).Errors()
+	if !strings.Contains(strings.Join(errs, "\n"), "could not be proven statically") {
+		t.Fatalf("a later iteration may see a shorter view, got %v", errs)
+	}
+}
