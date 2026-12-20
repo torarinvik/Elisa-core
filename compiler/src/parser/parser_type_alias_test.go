@@ -188,3 +188,24 @@ def main() -> i32:
 		t.Fatalf("expected normalized call target Ports.Launch.exit_code, got %q", ident.Name)
 	}
 }
+
+func TestStringViewArrayAndBounds(t *testing.T) {
+	file, errs := parseSourceFile(t, "type Labels = sview[2]\ntype Names = sview[COUNT]\ntype Window = sview[0, 2]\n")
+	if len(errs) != 0 || len(file.Decls) != 3 {
+		t.Fatalf("expected three aliases, got %d: %v", len(file.Decls), errs)
+	}
+	for _, decl := range file.Decls[:2] {
+		target := decl.(*ast.TypeAliasDecl).Target
+		array, ok := target.(*ast.ArrayType)
+		if !ok {
+			t.Fatalf("expected a fixed array, got %T", target)
+		}
+		if elem, ok := array.Elem.(*ast.NamedType); !ok || elem.Name != "sview" {
+			t.Fatalf("expected string views, got %#v", array.Elem)
+		}
+	}
+	target := file.Decls[2].(*ast.TypeAliasDecl).Target
+	if bounded, ok := target.(*ast.BuiltinTypeExpr); !ok || bounded.Name != "sview" || len(bounded.ValueArgs) != 2 {
+		t.Fatalf("expected a bounded string view, got %#v", target)
+	}
+}

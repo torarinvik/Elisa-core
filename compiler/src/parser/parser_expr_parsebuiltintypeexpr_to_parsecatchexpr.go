@@ -84,6 +84,11 @@ func (p *Parser) parseBuiltinTypeExpr(pos lexer.Pos, name string) ast.TypeExpr {
 	case "sview":
 		p.advance()
 		begin := p.parseExpr()
+		// A single extent forms an array of string views. Only a pair
+		// of bounds selects the bounded view type.
+		if p.match(lexer.TOKEN_RBRACKET) {
+			return &ast.ArrayType{Position: pos, Elem: &ast.NamedType{Position: pos, Name: name}, Size: begin}
+		}
 		p.expect(lexer.TOKEN_COMMA)
 		end := p.parseExpr()
 		p.expect(lexer.TOKEN_RBRACKET)
