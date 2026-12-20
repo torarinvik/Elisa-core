@@ -298,7 +298,11 @@ func (c *permissionEffectCollector) collectStmt(stmt ast.Stmt) {
 		// nothing ever REQUIRES them, so they must not join the function's inferred
 		// effect row (they would otherwise cascade `can[ComplexFlow]` obligations up
 		// every caller chain — see registerBuiltinPermission's contract for both).
-		c.addRefs(withoutAcknowledgmentRefs(c.analyzer.resolvePermissionRefs(n.Permissions, false)))
+		// The installed effect is answered here. Keep unrelated grants,
+		// and infer concrete requirements from the rewritten calls below.
+		refs := c.analyzer.resolvePermissionRefs(n.Permissions, false)
+		_, exposed := c.analyzer.handlerInstallationGrants(n, refs)
+		c.addRefs(withoutAcknowledgmentRefs(exposed))
 		c.collectStmts(n.Body)
 	case *ast.SignalStmt:
 		c.addRefs(c.analyzer.resolvePermissionRefs(n.Permissions, false))

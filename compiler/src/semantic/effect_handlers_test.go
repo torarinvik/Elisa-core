@@ -26,8 +26,8 @@ def main() -> void:
 	if !ok {
 		t.Fatalf("expected main function type, got %T", mainSymbol.Type)
 	}
-	if got := PermissionRefsString(mainType.PermissionRefs); got != " can[Tick]" {
-		t.Fatalf("expected abstract Tick to remain in the inferred effect row, got %q", got)
+	if got := PermissionRefsString(mainType.PermissionRefs); got != "" {
+		t.Fatalf("expected the local no-op handler to leave an empty residual row, got %q", got)
 	}
 	if _, ok := result.GlobalScope.Lookup(EffectHandlerMethodSymbolName("Noop", "ping")); !ok {
 		t.Fatal("expected hidden direct handler operation symbol")
@@ -300,4 +300,46 @@ def main() -> i32:
     can Queue::Delivery with Receiver():
         return 0 if Queue::report(Queue::Ticket{number: 1}) else 1
 `)
+}
+
+func TestLocalHandlerKeepsConcreteRequirements(t *testing.T) {
+	result := analyzeFunctionAnalysisTestSource(t, "local_handler.elisa", `
+permission Output:
+    Write
+
+effect Step:
+    def proceed() -> void
+
+handler static Continue() for Step:
+    def proceed() -> void:
+        pass
+
+effect Send:
+    def emit() -> void
+
+handler static Sink() for Send:
+    def emit() -> void can[Output.Write]:
+        can Output.Write:
+            pass
+
+def controlled() -> void can[Step, Send]:
+    Step.proceed()
+    Send.emit()
+
+def ordinary() -> void can[Send]:
+    can Step with Continue():
+        controlled()
+
+def caller() -> void:
+    can Send with Sink():
+        ordinary()
+
+def main() -> void:
+    caller()
+`)
+	warnings := strings.Join(result.Warnings(), "\n")
+	if strings.Count(warnings, "no explicit local effect grant") != 1 ||
+		!strings.Contains(warnings, `call to "caller"`) || !strings.Contains(warnings, "add can Output.Write") {
+		t.Fatalf("only the concrete output permission should escape the installations:\n%s", warnings)
+	}
 }
