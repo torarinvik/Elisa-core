@@ -303,7 +303,7 @@ func (a *Analyzer) bindSMTEnvArg(tr *smtTranslator, env map[string]string, name 
 			return tr.bindSMTLengthOnlyArg(env, name, argExpr, argEnv) || !requireBinding
 		}
 	}
-	if a.smtEquationStructType(a.exprType(argExpr)) {
+	if a.smtScalarRecordType(a.exprType(argExpr), true) {
 		return a.bindSMTStructEnvArg(tr, env, name, argExpr, argEnv, requireBinding)
 	}
 	if token, ok := tr.stableRecordRootToken(argExpr, argEnv); ok {
@@ -380,7 +380,7 @@ func (a *Analyzer) bindSMTStructEnvArg(tr *smtTranslator, env map[string]string,
 	if !ok || st == nil {
 		return !requireBinding
 	}
-	leaves, ok := tr.scalarStructArgLeaves(argExpr, st, argEnv)
+	leaves, ok := tr.structArgLeaves(argExpr, st, argEnv, true)
 	if !ok {
 		return false
 	}

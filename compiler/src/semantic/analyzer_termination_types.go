@@ -44,13 +44,20 @@ func (a *Analyzer) smtEquationContainerRecordType(t Type) bool {
 }
 
 func (a *Analyzer) smtEquationStructType(t Type) bool {
+	return a.smtScalarRecordType(t, false)
+}
+
+// smtScalarRecordType reports a record whose fields are integers, Booleans or plain records
+// of the same. With floats, a float field is admitted as well: the record then has integer
+// leaves worth binding, but its leaves no longer determine it.
+func (a *Analyzer) smtScalarRecordType(t Type, floats bool) bool {
 	st, ok := stripRefForBounds(t).(*StructType)
 	if !ok || st == nil || len(st.Fields) == 0 {
 		return false
 	}
 	for _, field := range st.Fields {
 		ft := stripRefForBounds(field.Type)
-		if (IsNumericType(ft) && !IsFloatType(ft)) || IsBoolType(ft) {
+		if (IsNumericType(ft) && (floats || !IsFloatType(ft))) || IsBoolType(ft) {
 			continue
 		}
 		if !plainFrameRecordType(field.Type, map[*StructType]bool{}) {

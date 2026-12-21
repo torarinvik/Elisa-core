@@ -444,3 +444,37 @@ def pack(output: mutable view[u8]) -> void:
 		})
 	}
 }
+
+// A record argument that holds a float still hands its integer fields to the callee's
+// contract; a clause about the float field itself stays unproved.
+func TestSMTRecordArgumentWithFloatField(t *testing.T) {
+	for _, tc := range []struct {
+		name, clause, guard string
+		failures            int
+	}{
+		{"integer_field", "episode.capacity > 0 and count <= 100 / episode.capacity", "capacity <= 0 or count > 100 / capacity", 0},
+		{"unguarded", "episode.capacity > 0", "count > 100", 1},
+		{"float_field", "episode.confidence >= 0.0", "capacity <= 0", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `
+struct Episode:
+    capacity: i64
+    confidence: f64
+
+def mapped(episode: Episode, count: i64) -> i64:
+    requires ` + tc.clause + `
+    return episode.capacity
+
+def apply(capacity: i64, count: i64, confidence: f64) -> i64:
+    return 0 if ` + tc.guard + `
+    episode: Episode = Episode{capacity: capacity, confidence: confidence}
+    return mapped(episode, count)
+`
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
+	}
+}

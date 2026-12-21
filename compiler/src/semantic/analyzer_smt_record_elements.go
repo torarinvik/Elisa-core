@@ -17,6 +17,13 @@ type smtStructArgLeaf struct {
 // A nested value such as BindingId.owner.value must not revert to an opaque
 // token merely because its scalar component is one record deeper.
 func (tr *smtTranslator) scalarStructArgLeaves(arg ast.Expr, st *StructType, env map[string]string) ([]smtStructArgLeaf, bool) {
+	return tr.structArgLeaves(arg, st, env, false)
+}
+
+// structArgLeaves collects the integer and Boolean leaves of a record argument. With
+// partial, a float field or a field without a term contributes no leaf: a contract that
+// reads it finds no binding and stays unproved, while the record's other fields remain known.
+func (tr *smtTranslator) structArgLeaves(arg ast.Expr, st *StructType, env map[string]string, partial bool) ([]smtStructArgLeaf, bool) {
 	var leaves []smtStructArgLeaf
 	var walk func(ast.Expr, *StructType, string) bool
 	walk = func(object ast.Expr, record *StructType, prefix string) bool {
@@ -37,6 +44,9 @@ func (tr *smtTranslator) scalarStructArgLeaves(arg ast.Expr, st *StructType, env
 				term, ok = tr.boolTerm(expr, env)
 			} else if IsNumericType(typ) && !IsFloatType(typ) {
 				term, ok = tr.termEnv(expr, env)
+			}
+			if !ok && partial {
+				continue
 			}
 			if !ok {
 				return false
