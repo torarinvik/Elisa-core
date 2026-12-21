@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -140,4 +141,40 @@ def call() -> void can[Global.Write]:
 		})
 	}
 	analyzeTreeTestSource(t, "measured_view.elisa", source+"measure(local[0:1]) can Global.Write\n")
+}
+
+// A field of a global is typed by the global's declaration: copying bytes into its byte
+// array and pushing a scalar keep nothing of the caller's storage, while pushing the view
+// itself does.
+func TestGlobalContainerFieldRetentionFollowsElementType(t *testing.T) {
+	const source = `
+extern open_library(path: cstr, mode: i32) -> void&?
+
+struct Table:
+    names: mutable darray[%s]
+    handles: mutable darray[u64]
+
+global mutable table: Table = zeroed
+
+def opened(path: cstr) -> void&? can[Abort.Panic, Memory.Allocate, Global.Read, Global.Write]:
+    can Global{Read,Write}:
+        name: sview = path[:]
+        if open_library(path, 2) is handle:
+            %s
+            table.handles.push((handle.cast[usize] can Unsafe.PointerCast).u64())
+            handle
+        else:
+            null
+
+def call() -> bool can[Abort.Panic, Memory.Allocate, Global.Read, Global.Write, Unsafe.PointerCast, Unsafe.PointerArithmetic]:
+    local: mutable darray[u8] = [0 for _ in 0..<16]
+    path: cstr = (&local[0]).cast[cstr]
+    return (opened(path) can Global{Read,Write}) is not null
+`
+	const retained = "call may retain a reference to function-local storage in a global"
+	analyzeTreeTestSource(t, "copied_bytes.elisa", fmt.Sprintf(source, "u8", "table.names.extend(name[:])"))
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "kept_view.elisa", fmt.Sprintf(source, "sview", "table.names.push(name)"))
+	if all := strings.Join(result.Errors(), "\n"); !strings.Contains(all, retained) {
+		t.Fatalf("expected global retention diagnostic, got:\n%s", all)
+	}
 }

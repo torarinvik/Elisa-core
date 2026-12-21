@@ -412,6 +412,14 @@ func (a *Analyzer) storeFlowPlaceType(expr ast.Expr) Type {
 		}
 		nt, ok := a.storeFlowNamedTypes[e.Name]
 		if !ok {
+			// A name the function binds nowhere is a global, whose declared type is its
+			// one meaning.
+			if a.storeFlowParams[e.Name] || a.storeFlowLocals[e.Name] || a.storeFlowEnv[e.Name] != "" {
+				return nil
+			}
+			if symbol, _, found := a.lookupVisibleGlobal(e.Name); found && isGlobalStorageSymbol(symbol) {
+				return symbol.Type
+			}
 			return nil
 		}
 		return a.storeFlowStructNamed(nt)
