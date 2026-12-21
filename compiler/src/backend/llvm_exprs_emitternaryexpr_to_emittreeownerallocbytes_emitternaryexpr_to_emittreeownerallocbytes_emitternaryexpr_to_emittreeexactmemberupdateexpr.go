@@ -89,6 +89,20 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvm.ValueRef, s
 	return phi, resultType, nil
 }
 func (s *functionState) emitAddrOfExpr(expr *ast.AddrOfExpr) (llvm.ValueRef, semantic.Type, error) {
+	// The checker creates this borrow only for a nonescaping call.
+	// One entry slot per argument also bounds stack use inside loops.
+	if literal, ok := expr.Operand.(*ast.StructLitExpr); ok {
+		value, typ, err := s.emitExpr(literal, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		slot, err := s.createEntryAlloca("record.argument", typ)
+		if err != nil {
+			return nil, nil, err
+		}
+		llvm.BuildStore(s.builder, value, slot)
+		return slot, &semantic.RefType{Elem: typ, State: semantic.RefStateNonNull}, nil
+	}
 	if slot, refType, ok := s.referenceBindingSlot(expr); ok {
 		return slot, &semantic.RefType{Elem: refType, State: semantic.RefStateNonNull}, nil
 	}

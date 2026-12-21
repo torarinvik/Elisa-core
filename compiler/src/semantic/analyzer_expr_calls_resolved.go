@@ -105,6 +105,12 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 					a.exprTypes[orderedArgs[i]] = argType
 				}
 			}
+			if literal, ok := orderedArgs[i].(*ast.StructLitExpr); ok {
+				if borrow, typ := a.borrowRecordLiteral(expr, ft, literal, expectedType, argType); borrow != nil {
+					orderedArgs[i], argType = borrow, typ
+					a.recordAnalyzedExprType(borrow, typ)
+				}
+			}
 			if specializedType, ok := a.specializeFunctionValueType(expectedType, argType); ok {
 				expectedType = specializedType
 				specializedParamTypes[i] = specializedType
@@ -543,4 +549,22 @@ func (a *Analyzer) uninferredRegionParameterMessage(ft *FuncType, name string) s
 		return "cannot choose an allocation region"
 	}
 	return "cannot infer region parameter " + strconv.Quote(name)
+}
+
+// Only a resolved Elisa body can borrow a temporary. Keep explicit & and
+// addressable places on the usual path. No region can outlive the call.
+func (a *Analyzer) borrowRecordLiteral(call *ast.CallExpr, callee *FuncType, literal *ast.StructLitExpr, expected, actual Type) (*ast.AddrOfExpr, Type) {
+	target, ok := expected.(*RefType)
+	if !ok || target.Mutable || target.Linear || target.State != RefStateNonNull || target.Region != "" || target.Storage != RefStorageAny {
+		return nil, nil
+	}
+	record, ok := actual.(*StructType)
+	if !ok || !SameType(target.Elem, record) || a.containsAffineHandleValues(record, map[string]bool{}) || a.isDropType(actual) || HasSynthesizedDrop(actual) {
+		return nil, nil
+	}
+	decl, ok := a.resolveDirectCallFuncDecl(call)
+	if !ok || decl == nil || len(decl.Body) == 0 || !a.permitsShortRecordBorrow(callee) {
+		return nil, nil
+	}
+	return &ast.AddrOfExpr{Position: literal.Pos(), Operand: literal}, target
 }

@@ -243,6 +243,13 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 		}
 		return i.castValue(value, n.Target)
 	case *ast.AddrOfExpr:
+		if literal, ok := n.Operand.(*ast.StructLitExpr); ok {
+			value, err := i.evalExpr(frame, literal)
+			if err != nil {
+				return VoidValue(), err
+			}
+			return RefValue(&valueSlot{get: func() Value { return value }, set: func(Value) error { return fmt.Errorf("cannot mutate a borrowed record literal") }}), nil
+		}
 		slot, err := i.resolveSlot(frame, n.Operand)
 		if err != nil {
 			return VoidValue(), err

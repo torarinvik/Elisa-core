@@ -454,30 +454,7 @@ func (a *Analyzer) recordParameterBorrowFrame(arg ast.Expr, callee *FuncType) st
 	if _, record := sym.Type.(*StructType); !record {
 		return ""
 	}
-	// A short borrow cannot be relayed to another destination, even
-	// if the call returns void. Exclude writable paths, opaque callbacks
-	// and effects that can publish a reference outside the call.
-	if len(callee.PermissionParams) != 0 || len(callee.TypeParams) != 0 {
-		return ""
-	}
-	for _, ref := range functionPermissionRefs(callee) {
-		if ref.Name != "Abort" && ref.Name != "Memory" {
-			return ""
-		}
-	}
-	for _, param := range callee.Params[:funcTypeExplicitParamCount(callee)] {
-		if _, callback := param.(*FuncType); callback || a.hasMutableBorrowCapability(param) {
-			return ""
-		}
-	}
-	result := callee.Return
-	if union, ok := result.(*ErrorUnionType); ok {
-		if union.Errors.HasPayloads() {
-			return ""
-		}
-		result = union.Value
-	}
-	if callee.ReturnRegion != "" || a.typeCarriesBorrowedStorage(result, map[Type]bool{}) {
+	if !a.permitsShortRecordBorrow(callee) {
 		return ""
 	}
 	if a.currentFuncType.RegionPolymorphic {
@@ -488,4 +465,38 @@ func (a *Analyzer) recordParameterBorrowFrame(arg ast.Expr, callee *FuncType) st
 		return ""
 	}
 	return frame
+}
+
+func (a *Analyzer) permitsShortRecordBorrow(callee *FuncType) bool {
+	// A short borrow cannot be relayed to another destination, even
+	// if the call returns void. Exclude writable paths, opaque callbacks
+	// and effects that can publish a reference outside the call.
+	if len(callee.PermissionParams) != 0 || len(callee.TypeParams) != 0 {
+		return false
+	}
+	for _, ref := range functionPermissionRefs(callee) {
+		if ref.Name != "Abort" && ref.Name != "Memory" {
+			return false
+		}
+	}
+	for _, param := range callee.Params[:funcTypeExplicitParamCount(callee)] {
+		// A view of numbers can receive results but cannot store a borrow.
+		if view, ok := param.(*ViewType); ok && isScalarValueType(view.Elem) {
+			continue
+		}
+		if _, callback := param.(*FuncType); callback || a.hasMutableBorrowCapability(param) {
+			return false
+		}
+	}
+	result := callee.Return
+	if union, ok := result.(*ErrorUnionType); ok {
+		if union.Errors.HasPayloads() {
+			return false
+		}
+		result = union.Value
+	}
+	if callee.ReturnRegion != "" || a.typeCarriesBorrowedStorage(result, map[Type]bool{}) {
+		return false
+	}
+	return true
 }

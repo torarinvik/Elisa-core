@@ -74,3 +74,31 @@ def main() -> i32 can[Memory.Allocate, Abort.Panic]:
 		t.Fatalf("expected cleanup for the arena allocated through relay: %s", output)
 	}
 }
+
+func TestLLVMRecordArgumentsUseDistinctStackSlots(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "record_literals.elisa", `struct Pair:
+    left: i64
+    right: i64
+
+def total(a: Pair&, b: Pair&) -> i64:
+    a.left + a.right + b.left + b.right
+
+def use(x: i64) -> i64:
+    total(Pair{left: x, right: 1}, Pair{left: 2, right: x})
+
+export fn total_value(x: i64) -> i64 = use
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := 0
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, "record.argument") && strings.Contains(line, "alloca ") {
+			slots++
+		}
+	}
+	if slots != 2 {
+		t.Fatalf("expected two temporary stack slots, found %d: %s", slots, output)
+	}
+}

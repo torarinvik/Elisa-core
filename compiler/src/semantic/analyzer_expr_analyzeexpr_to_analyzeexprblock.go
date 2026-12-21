@@ -385,6 +385,10 @@ func (a *Analyzer) analyzeExpr(expr ast.Expr) (result Type) {
 		result = a.analyzeValueTypeExpr(expr)
 		return
 	case *ast.AddrOfExpr:
+		if _, temporary := stripParenExpr(n.Operand).(*ast.StructLitExpr); temporary {
+			a.errorf(n.Pos(), "cannot take the address of a record literal; pass it directly to a read-only parameter or bind it first")
+			return invalidType
+		}
 		// Taking a (mutable) address of a `zeroed`-uninitialized local may
 		// initialize it through the pointer; clear the state and don't treat the
 		// operand as a value read.

@@ -3440,6 +3440,18 @@ Current rules:
 - nullable ref parameters are not implicit autoref targets
 - the compiler does not silently perform broader storage-changing or state-changing coercions beyond that conservative borrow/upcast surface; use explicit `&` and `as` when the intended conversion is not obvious from the lvalue itself
 
+Stage0 can also pass a record literal directly to a read-only parameter,
+for example `sum(Pair{left: x, right: 4})` when `sum` takes a `Pair&`.
+The compiler evaluates each literal once and gives each argument its own
+stack slot for the call. Taking a standalone address such as `&Pair{...}`
+is invalid.
+
+This form requires a resolved Elisa function body and a non-affine record
+with no drop obligation. The signature must exclude escaping borrows,
+callbacks, and effects beyond memory and abort. A writable view of scalar
+results is compatible with this rule because it cannot store the reference.
+Bind the record first when the caller needs a longer lifetime.
+
 A helper can borrow an immutable record parameter by value for the duration of
 a read. For example, a helper that reads a field through a region-bound view
 can infer its own reference lifetime. Both `count(rows)` and `count(&rows)`

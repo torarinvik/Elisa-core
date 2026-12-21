@@ -469,3 +469,63 @@ def forward(rows: Rows) -> void can[Memory.Allocate, Abort.Panic]:
 		}
 	}
 }
+
+func TestCallScopedRecordLiteral(t *testing.T) {
+	analyzeTreeTestSource(t, "record_literal.elisa", `struct Pair:
+    left: i64
+    right: i64
+
+def sum(pair: Pair&) -> i64:
+    pair.left + pair.right
+
+def use(value: i64) -> i64:
+    sum(Pair{left: value, right: 4})
+
+def write(pair: Pair&, values: mutable view[i64]) -> void can[Abort.Panic]:
+    values[0] <- pair.left
+
+def scalar_output(values: mutable view[i64]) -> void can[Abort.Panic]:
+    write(Pair{left: 1, right: 2}, values) can Abort.Panic
+`)
+}
+
+func TestCallScopedRecordLiteralRefusesEscape(t *testing.T) {
+	for name, body := range map[string]string{
+		"external": `extern read_pair(pair: Pair&) -> i64
+def use() -> i64:
+    read_pair(Pair{left: 1})`,
+		"global": `def read_pair(pair: Pair&) -> i64 can[Global.Write]:
+    pair.left
+def use() -> i64 can[Global.Write]:
+    read_pair(Pair{left: 1}) can Global.Write`,
+		"mutable": `def change(pair: mutable Pair&) -> void:
+    pair.left <- 3
+def use() -> void:
+    change(Pair{left: 1})`,
+		"return": `def identity(pair: Pair&) -> Pair&:
+    pair
+def use() -> Pair&:
+    identity(Pair{left: 1})`,
+		"callback": `def use(read: fn(Pair&) -> i64) -> i64:
+    read(Pair{left: 1})`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := analyzeTreeTestSourceWithSemanticErrors(t, name+".elisa", "struct Pair:\n    left: mutable i64\n\n"+body+"\n")
+			if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, "expects") || !strings.Contains(errors, "Pair&") {
+				t.Fatalf("expected rejected temporary borrow, got %s", errors)
+			}
+		})
+	}
+}
+
+func TestNoAddressOfRecordLiteral(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "address.elisa", `struct Pair:
+    left: i64
+
+def escape() -> Pair&:
+    &Pair{left: 1}
+`)
+	if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, "cannot take the address of a record literal") {
+		t.Fatal(errors)
+	}
+}
