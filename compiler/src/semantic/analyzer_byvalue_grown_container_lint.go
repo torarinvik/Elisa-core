@@ -116,14 +116,15 @@ func (a *Analyzer) byValueReturnedGrownContainerParam(fn *ast.FuncDecl, funcByNa
 		if _, ok := regionframesyntax.RegionlessReturnContainer(fn, kind); !ok {
 			continue
 		}
-		threads := func(value ast.Expr) bool {
-			return regionframesyntax.ThreadsReturnedContainer(value, p.Name, funcByName)
+		threads := func(value ast.Expr, name string) bool {
+			return regionframesyntax.ThreadsReturnedContainer(value, name, funcByName)
 		}
 		if !regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name, threads) {
 			continue
 		}
 		if !regionframesyntax.ParamContainerGrownNeedingRegion(fn.Body, p, permRoots, containerGrowthMethods, storeRegionRootName) &&
-			!a.forwardTargetsRequireRegion(forwarding.direct[p.Name]) {
+			!a.forwardTargetsRequireRegion(forwarding.direct[p.Name]) &&
+			!regionframesyntax.CarrierThreadsParam(fn.Body, p.Name, threads) {
 			continue
 		}
 		if found != "" {

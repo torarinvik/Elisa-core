@@ -50,10 +50,12 @@ func RegionlessReturnContainer(fn *ast.FuncDecl, kind string) (*string, bool) {
 // named parameter, bare or as the value of a block expression: the build-and-return idiom
 // `def add(xs: mutable darray[T]) -> darray[T]: xs.push(..); xs`. Every path then hands the grown
 // header back, so the result lives exactly where the parameter's backing lives. A return may also
-// yield a call that THREADS accepts: one that hands the parameter to a callee which returns it
-// again, as in `def add(xs: mutable darray[T]) -> darray[T]: push_twice(xs)`. That result lives
-// where the parameter's backing lives too.
-func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(ast.Expr) bool) bool {
+// yield a call that THREADS accepts for the parameter: one that hands it to a callee which returns
+// it again, as in `def add(xs: mutable darray[T]) -> darray[T]: push_twice(xs)`. That result lives
+// where the parameter's backing lives too, and so does a local that only ever holds such a
+// result: `out: mutable darray[T] = push_twice(xs)` followed by `out <- push_twice(out)`.
+func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(value ast.Expr, name string) bool) bool {
+	carriers := carriersOf(stmts, name, threads)
 	returns := 0
 	other := false
 	astprunedscan.WalkPruned(stmts, func(node any) bool {
@@ -65,16 +67,147 @@ func ReturnsOnlyParam(stmts []ast.Stmt, name string, threads func(ast.Expr) bool
 			return true
 		}
 		returns++
-		value := UnwrapRegionValue(ret.Value)
-		if yieldsParam(value, name) {
-			return true
-		}
-		if threads == nil || !threads(value) {
+		if !carries(UnwrapRegionValue(ret.Value), name, carriers, threads) {
 			other = true
 		}
 		return true
 	})
 	return returns > 0 && !other
+}
+
+// carries reports whether VALUE is the parameter, a local that carries it, or a call that
+// threads one of them.
+func carries(value ast.Expr, name string, carriers map[string]bool, threads func(ast.Expr, string) bool) bool {
+	if yieldsParam(value, name) {
+		return true
+	}
+	for carrier := range carriers {
+		if yieldsLocal(value, carrier) {
+			return true
+		}
+	}
+	if threads == nil {
+		return false
+	}
+	if threads(value, name) {
+		return true
+	}
+	for carrier := range carriers {
+		if threads(value, carrier) {
+			return true
+		}
+	}
+	return false
+}
+
+// carriersOf names the locals that hold the parameter's storage wherever they are defined:
+// every declaration and every assignment of such a local takes the parameter, another carrier
+// or a call that threads one. A name with any other definition is left out, as is one that is
+// declared without a value.
+func carriersOf(stmts []ast.Stmt, name string, threads func(ast.Expr, string) bool) map[string]bool {
+	definitions := map[string][]ast.Expr{}
+	astprunedscan.WalkPruned(stmts, func(node any) bool {
+		switch stmt := node.(type) {
+		case *ast.VarDeclStmt:
+			if stmt != nil {
+				definitions[stmt.Name] = append(definitions[stmt.Name], stmt.Value)
+			}
+		case *ast.AssignStmt:
+			if stmt == nil {
+				break
+			}
+			if target, ok := stmt.Target.(*ast.Ident); ok && target != nil {
+				definitions[target.Name] = append(definitions[target.Name], stmt.Value)
+			}
+		}
+		return true
+	})
+	// The parameter itself may be reassigned to something else; then nothing carries it.
+	if values, reassigned := definitions[name]; reassigned {
+		for _, value := range values {
+			if value == nil || !carries(UnwrapRegionValue(value), name, nil, threads) {
+				return nil
+			}
+		}
+	}
+	delete(definitions, name)
+	carriers := map[string]bool{}
+	for grown := true; grown; {
+		grown = false
+		for local, values := range definitions {
+			if carriers[local] {
+				continue
+			}
+			candidate := map[string]bool{local: true}
+			for carrier := range carriers {
+				candidate[carrier] = true
+			}
+			all := true
+			for _, value := range values {
+				if value == nil || !carries(UnwrapRegionValue(value), name, candidate, threads) {
+					all = false
+					break
+				}
+			}
+			// A local defined only from itself carries nothing.
+			if all && definedBeyondItself(values, name, local, carriers, threads) {
+				carriers[local] = true
+				grown = true
+			}
+		}
+	}
+	return carriers
+}
+
+// CarrierThreadsParam reports whether a local that carries the parameter is handed to a
+// callee that returns it in the region of its own parameter. The parameter then needs a
+// region even where the body never passes it to such a callee under its own name.
+func CarrierThreadsParam(stmts []ast.Stmt, name string, threads func(value ast.Expr, name string) bool) bool {
+	if threads == nil {
+		return false
+	}
+	carriers := carriersOf(stmts, name, threads)
+	if len(carriers) == 0 {
+		return false
+	}
+	found := false
+	astprunedscan.WalkPruned(stmts, func(node any) bool {
+		if found {
+			return false
+		}
+		var value ast.Expr
+		switch stmt := node.(type) {
+		case *ast.VarDeclStmt:
+			if stmt != nil && carriers[stmt.Name] {
+				value = stmt.Value
+			}
+		case *ast.AssignStmt:
+			if target, ok := stmt.Target.(*ast.Ident); ok && target != nil && carriers[target.Name] {
+				value = stmt.Value
+			}
+		}
+		if value == nil {
+			return true
+		}
+		for carrier := range carriers {
+			if threads(UnwrapRegionValue(value), carrier) {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// definedBeyondItself reports whether one of the definitions reaches the parameter or an
+// established carrier without going through LOCAL.
+func definedBeyondItself(values []ast.Expr, name, local string, carriers map[string]bool, threads func(ast.Expr, string) bool) bool {
+	for _, value := range values {
+		if carries(UnwrapRegionValue(value), name, carriers, threads) {
+			return true
+		}
+	}
+	return false
 }
 
 // yieldsParam reports whether VALUE is the parameter NAME itself, or a block expression that ends
@@ -95,6 +228,19 @@ func yieldsParam(value ast.Expr, name string) bool {
 			}
 		}
 		return yieldsParam(e.Value, name)
+	}
+	return false
+}
+
+// yieldsLocal reports whether VALUE is the local NAME, or a block expression that ends in it.
+// The block may declare the local itself, as a loop expression declares its accumulator
+// (`for x in xs |out: mutable darray[T] = start| -> out:`).
+func yieldsLocal(value ast.Expr, name string) bool {
+	switch e := UnwrapRegionValue(value).(type) {
+	case *ast.Ident:
+		return e != nil && e.Name == name
+	case *ast.ExprBlock:
+		return e != nil && yieldsLocal(e.Value, name)
 	}
 	return false
 }
