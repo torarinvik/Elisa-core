@@ -481,7 +481,7 @@ func (a *Analyzer) permitsShortRecordBorrow(callee *FuncType) bool {
 	}
 	for _, param := range callee.Params[:funcTypeExplicitParamCount(callee)] {
 		// A view of numbers can receive results but cannot store a borrow.
-		if view, ok := param.(*ViewType); ok && isScalarValueType(view.Elem) {
+		if scalarViewOutput(param) {
 			continue
 		}
 		if _, callback := param.(*FuncType); callback || a.hasMutableBorrowCapability(param) {
@@ -497,6 +497,30 @@ func (a *Analyzer) permitsShortRecordBorrow(callee *FuncType) bool {
 	}
 	if callee.ReturnRegion != "" || a.typeCarriesBorrowedStorage(result, map[Type]bool{}) {
 		return false
+	}
+	return true
+}
+
+// A read-only record of fixed scalar views has the same escape properties
+// as its component views. Element writes cannot retain a reference and
+// the callee cannot replace a view descriptor.
+func scalarViewOutput(param Type) bool {
+	if view, ok := param.(*ViewType); ok {
+		return isScalarValueType(view.Elem)
+	}
+	ref, ok := param.(*RefType)
+	if !ok || ref.Mutable || ref.Linear {
+		return false
+	}
+	record, ok := ref.Elem.(*StructType)
+	if !ok || record.Dynamic != nil || len(record.Fields) == 0 {
+		return false
+	}
+	for _, field := range record.Fields {
+		view, ok := field.Type.(*ViewType)
+		if field.Mutable || !ok || !isScalarValueType(view.Elem) {
+			return false
+		}
 	}
 	return true
 }

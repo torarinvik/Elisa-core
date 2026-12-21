@@ -71,6 +71,11 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			// into the nested call's arguments can pin its region before inference
 			// and reject a sound call (e.g. parsing into `arena`, then passing the
 			// resulting region-indexed handle to another generic function).
+			// A speculative pass can leave checked arguments in ResolvedArgs.
+			// Revalidate the original value against this pass's callee.
+			if borrowed, ok := orderedArgs[i].(*ast.AddrOfExpr); ok && borrowed.CallTemporary {
+				orderedArgs[i] = borrowed.Operand
+			}
 			argumentExpected := expectedType
 			if callHasUnresolvedRegionContext(orderedArgs[i], expectedType, regionParams, bindings, regionBindings) {
 				argumentExpected = nil
@@ -105,8 +110,8 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 					a.exprTypes[orderedArgs[i]] = argType
 				}
 			}
-			if literal, ok := orderedArgs[i].(*ast.StructLitExpr); ok {
-				if borrow, typ := a.borrowRecordLiteral(expr, ft, literal, expectedType, argType); borrow != nil {
+			if ast.IsRecordTemporarySource(orderedArgs[i]) {
+				if borrow, typ := a.borrowTemporaryRecord(expr, ft, orderedArgs[i], expectedType, argType); borrow != nil {
 					orderedArgs[i], argType = borrow, typ
 					a.recordAnalyzedExprType(borrow, typ)
 				}
@@ -553,7 +558,7 @@ func (a *Analyzer) uninferredRegionParameterMessage(ft *FuncType, name string) s
 
 // Only a resolved Elisa body can borrow a temporary. Keep explicit & and
 // addressable places on the usual path. No region can outlive the call.
-func (a *Analyzer) borrowRecordLiteral(call *ast.CallExpr, callee *FuncType, literal *ast.StructLitExpr, expected, actual Type) (*ast.AddrOfExpr, Type) {
+func (a *Analyzer) borrowTemporaryRecord(call *ast.CallExpr, callee *FuncType, source ast.Expr, expected, actual Type) (*ast.AddrOfExpr, Type) {
 	target, ok := expected.(*RefType)
 	if !ok || target.Mutable || target.Linear || target.State != RefStateNonNull || target.Region != "" || target.Storage != RefStorageAny {
 		return nil, nil
@@ -566,5 +571,5 @@ func (a *Analyzer) borrowRecordLiteral(call *ast.CallExpr, callee *FuncType, lit
 	if !ok || decl == nil || len(decl.Body) == 0 || !a.permitsShortRecordBorrow(callee) {
 		return nil, nil
 	}
-	return &ast.AddrOfExpr{Position: literal.Pos(), Operand: literal}, target
+	return &ast.AddrOfExpr{Position: source.Pos(), Operand: source, CallTemporary: true}, target
 }

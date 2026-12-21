@@ -152,7 +152,7 @@ func CloneExpr(expr Expr) Expr {
 		if n.Operand != nil && operand == nil {
 			return nil
 		}
-		return &AddrOfExpr{Position: n.Position, Operand: operand}
+		return &AddrOfExpr{Position: n.Position, Operand: operand, CallTemporary: n.CallTemporary}
 	case *SpecializeExpr:
 		operand := CloneExpr(n.Operand)
 		if n.Operand != nil && operand == nil {
@@ -223,7 +223,7 @@ func CloneExprSubst(expr Expr, subst map[string]Expr) Expr {
 		if n.Operand != nil && operand == nil {
 			return nil
 		}
-		return &AddrOfExpr{Position: n.Position, Operand: operand}
+		return &AddrOfExpr{Position: n.Position, Operand: operand, CallTemporary: n.CallTemporary}
 	case *CastExpr:
 		operand := CloneExprSubst(n.Operand, subst)
 		if n.Operand != nil && operand == nil {

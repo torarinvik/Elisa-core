@@ -83,8 +83,11 @@ func TestLLVMRecordArgumentsUseDistinctStackSlots(t *testing.T) {
 def total(a: Pair&, b: Pair&) -> i64:
     a.left + a.right + b.left + b.right
 
+def second(x: i64) -> Pair:
+    Pair{left: 2, right: x}
+
 def use(x: i64) -> i64:
-    total(Pair{left: x, right: 1}, Pair{left: 2, right: x})
+    total(Pair{left: x, right: 1}, second(x))
 
 export fn total_value(x: i64) -> i64 = use
 `)

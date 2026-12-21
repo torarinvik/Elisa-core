@@ -91,8 +91,8 @@ func (s *functionState) emitTernaryExpr(expr *ast.TernaryExpr) (llvm.ValueRef, s
 func (s *functionState) emitAddrOfExpr(expr *ast.AddrOfExpr) (llvm.ValueRef, semantic.Type, error) {
 	// The checker creates this borrow only for a nonescaping call.
 	// One entry slot per argument also bounds stack use inside loops.
-	if literal, ok := expr.Operand.(*ast.StructLitExpr); ok {
-		value, typ, err := s.emitExpr(literal, nil)
+	if expr.CallTemporary {
+		value, typ, err := s.emitExpr(expr.Operand, nil)
 		if err != nil {
 			return nil, nil, err
 		}

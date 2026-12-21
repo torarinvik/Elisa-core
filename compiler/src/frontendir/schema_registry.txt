@@ -10,6 +10,7 @@
 T 1 AddrOfExpr
 F AddrOfExpr 1 Operand
 F AddrOfExpr 2 Position
+F AddrOfExpr 3 CallTemporary
 
 T 2 AdoptStmt
 F AdoptStmt 1 Child

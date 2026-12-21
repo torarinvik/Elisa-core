@@ -219,7 +219,7 @@ func (c *syntaxFastCopier) syntaxCapture372(in []*GrammarBindTerm) []*GrammarBin
 func captureSyntaxFile(c *syntaxFastCopier, file *File) *File { return c.syntaxCapture1(file) }
 
 var syntaxFastTypes = map[reflect.Type][]string{
-	reflect.TypeOf(AddrOfExpr{}):                {"Position:lexer.Pos", "Operand:ast.Expr"},
+	reflect.TypeOf(AddrOfExpr{}):                {"CallTemporary:bool", "Position:lexer.Pos", "Operand:ast.Expr"},
 	reflect.TypeOf(AdoptStmt{}):                 {"Position:lexer.Pos", "Child:string", "Parent:string"},
 	reflect.TypeOf(AggregateStateTypeExpr{}):    {"Position:lexer.Pos", "Base:ast.TypeExpr", "State:ast.RefState", "States:[]ast.RefState"},
 	reflect.TypeOf(AliasDecl{}):                 {"Position:lexer.Pos", "Name:string", "Refs:[]ast.PermissionRef"},

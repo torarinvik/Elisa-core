@@ -529,3 +529,69 @@ def escape() -> Pair&:
 		t.Fatal(errors)
 	}
 }
+
+func TestCallScopedRecordResult(t *testing.T) {
+	const source = `struct Row:
+    value: i64
+
+def make_row(x: i64) -> Row:
+    Row{value: x}
+
+def read_row(row: Row&) -> i64:
+    row.value
+
+def use() -> i64:
+    read_row((make_row(1)))
+`
+	result := analyzeTreeTestSource(t, "result.elisa", source)
+	if errors := Analyze(result.File).Errors(); len(errors) != 0 {
+		t.Fatalf("rechecking the call treated the implicit borrow as an explicit address: %v", errors)
+	}
+	for name, bad := range map[string]string{
+		"address": "def loan() -> Row&:\n    &make_row(1)",
+		"mutable": "def update(row: mutable Row&) -> i64:\n    row.value\ndef invalid() -> i64:\n    update(make_row(1))",
+		"return":  "def borrow(row: Row&) -> Row&:\n    row\ndef invalid() -> Row&:\n    borrow(make_row(1))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := analyzeTreeTestSourceWithSemanticErrors(t, name+".elisa", source+"\n"+bad+"\n")
+			expected := "expects"
+			if name == "address" {
+				expected = "cannot take the address"
+			}
+			if errors := strings.Join(result.Errors(), "\n"); !strings.Contains(errors, expected) {
+				t.Fatalf("expected %s, got %s", expected, errors)
+			}
+		})
+	}
+}
+
+func TestCallScopedScalarViews(t *testing.T) {
+	const source = `struct Rows:
+    values: mutable view[i64]
+
+def pack(values: mutable view[i64]) -> Rows:
+    Rows{values: values}
+
+def update(rows: Rows&) -> void can[Abort.Panic]:
+    rows.values[0] <- 42
+
+def run(values: mutable view[i64]) -> void can[Abort.Panic]:
+    update(pack(values)) can Abort.Panic
+`
+	analyzeTreeTestSource(t, "view_header.elisa", source)
+	for replacement, diagnostic := range map[string]string{
+		"mutable values: mutable view[i64]": "expects Rows&",
+		"mutable values: view[i64]":         "cannot assign to read-only view",
+	} {
+		bad := strings.Replace(source, "    values: mutable view[i64]", "    "+replacement, 1)
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "rebind.elisa", bad)
+		if errs := strings.Join(result.Errors(), "\n"); !strings.Contains(errs, diagnostic) {
+			t.Fatalf("expected %s, got %s", diagnostic, errs)
+		}
+	}
+	references := &ViewType{Mutable: true, Elem: &RefType{Elem: &BuiltinType{Name: "i64"}}}
+	holder := &StructType{Fields: map[string]Field{"values": {Type: references}}}
+	if scalarViewOutput(&RefType{Elem: holder}) {
+		t.Fatal("view of references can retain the temporary")
+	}
+}

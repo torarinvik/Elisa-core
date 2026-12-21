@@ -395,7 +395,7 @@ func (a *Analyzer) borrowProvenanceStorage(expr ast.Expr) (RefStorage, bool) {
 	case *ast.ParenExpr:
 		return a.borrowProvenanceStorage(n.Inner)
 	case *ast.AddrOfExpr:
-		if _, temporary := n.Operand.(*ast.StructLitExpr); temporary {
+		if n.CallTemporary {
 			return RefStorageStack, true
 		}
 		return a.borrowProvenanceStorage(n.Operand)

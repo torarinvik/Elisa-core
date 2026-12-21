@@ -3440,16 +3440,20 @@ Current rules:
 - nullable ref parameters are not implicit autoref targets
 - the compiler does not silently perform broader storage-changing or state-changing coercions beyond that conservative borrow/upcast surface; use explicit `&` and `as` when the intended conversion is not obvious from the lvalue itself
 
-Stage0 can also pass a record literal directly to a read-only parameter,
-for example `sum(Pair{left: x, right: 4})` when `sum` takes a `Pair&`.
-The compiler evaluates each literal once and gives each argument its own
-stack slot for the call. Taking a standalone address such as `&Pair{...}`
+Stage0 can also pass a record literal or a record returned by a function
+directly to a read-only parameter. When `sum` takes a `Pair&`, both
+`sum(Pair{left: x, right: 4})` and `sum(make_pair(x))` are valid.
+The compiler evaluates each argument once and gives each temporary its own
+stack slot for the call. Taking a standalone address such as `&make_pair(x)`
 is invalid.
 
 This form requires a resolved Elisa function body and a non-affine record
 with no drop obligation. The signature must exclude escaping borrows,
 callbacks, and effects beyond memory and abort. A writable view of scalar
 results is compatible with this rule because it cannot store the reference.
+The same holds for a read-only record of fixed scalar views. A field such as
+`values: mutable view[i64]` allows writes to elements and keeps the view
+itself fixed.
 Bind the record first when the caller needs a longer lifetime.
 
 A helper can borrow an immutable record parameter by value for the duration of

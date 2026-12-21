@@ -346,9 +346,25 @@ type QuantifierExpr struct {
 	In       Expr // optional collection source for `forall x in xs: ...`
 	Body     Expr
 }
+
+// IsRecordTemporarySource recognizes the non-place expressions that can
+// supply a call-scoped record borrow. The checker verifies the record type
+// and the borrowing callee before inserting an address operation.
+func IsRecordTemporarySource(expr Expr) bool {
+	switch n := expr.(type) {
+	case *StructLitExpr, *CallExpr:
+		return true
+	case *ParenExpr:
+		return IsRecordTemporarySource(n.Inner)
+	}
+	return false
+}
+
 type AddrOfExpr struct {
-	Position lexer.Pos
-	Operand  Expr
+	// CallTemporary is set only for an implicit record borrow checked at a call.
+	CallTemporary bool
+	Position      lexer.Pos
+	Operand       Expr
 }
 type SpecializeExpr struct {
 	Position lexer.Pos
