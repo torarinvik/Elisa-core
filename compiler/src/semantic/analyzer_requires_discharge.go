@@ -260,6 +260,9 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		// (analyzer_requires_literal_fields.go).
 		clause, clauseSubst := a.projectLiteralArgumentFields(req, subst)
 		verdict := a.proveRequiresClause(clause, clauseSubst)
+		if verdict == requiresUnknown && a.reflexiveCallBound(clause, clauseSubst, args) {
+			verdict = requiresProven
+		}
 		if verdict == requiresUnknown && len(forwarded) != 0 && len(params) == len(args) && a.forwardedRequirement(req, forwarded, subst) {
 			verdict = requiresProven
 		}

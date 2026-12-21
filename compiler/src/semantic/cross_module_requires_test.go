@@ -111,3 +111,43 @@ module Caller:
 		})
 	}
 }
+
+func TestRequiresRepeatedIntegerBound(t *testing.T) {
+	// Exercise a forward declaration, before the contract's helper name
+	// has been qualified by analysis of the callee body.
+	const prefix = `module Layout:
+    struct Shape:
+        rows: usize
+        width: usize
+
+    def drive(shape: Shape&, other: Shape&) -> usize:
+        project(shape, `
+	const suffix = `)
+
+    def runs(shape: Shape&) -> usize:
+        for row in 0..<shape.rows |total: usize = 0| -> total:
+            total <- total + shape.width
+
+    def project(shape: Shape&, stop: usize) -> usize:
+        requires stop <= runs(shape)
+        stop
+`
+	for _, test := range []struct {
+		bound string
+		valid bool
+	}{
+		{"runs(shape)", true},
+		{"runs(other)", false},
+		{"runs(shape) + 1", false},
+	} {
+		t.Run(test.bound, func(t *testing.T) {
+			result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "repeated_bound.elisa", prefix+test.bound+suffix, AnalyzeOptions{EnforceStrictProofs: true})
+			if test.valid && len(result.Errors()) != 0 {
+				t.Fatal(allDiagnostics(result))
+			}
+			if !test.valid && !contains(allDiagnostics(result), `precondition of "project"`) {
+				t.Fatalf("different bound must still be checked: %s", allDiagnostics(result))
+			}
+		})
+	}
+}

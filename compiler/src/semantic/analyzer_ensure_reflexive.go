@@ -197,3 +197,67 @@ func (a *Analyzer) identMeansClauseName(name string) bool {
 	}
 	return true
 }
+
+// A bound supplied as an argument can be the very same integer call as
+// the bound in the contract. Only admit a direct, fully applied helper
+// with stable arguments. Another call among the actual arguments could
+// change what the helper reads before the callee checks its contract.
+func (a *Analyzer) reflexiveCallBound(clause ast.Expr, subst map[string]ast.Expr, args []ast.Expr) bool {
+	comparison, ok := stripOptimizationParens(clause).(*ast.BinaryExpr)
+	if !ok || comparison.LoweredCall != nil || (comparison.Op != lexer.TOKEN_LTEQ && comparison.Op != lexer.TOKEN_GTEQ) || a.shadowingActive() {
+		return false
+	}
+	left, right := comparison.Left, comparison.Right
+	if _, ok := stripOptimizationParens(left).(*ast.CallExpr); ok {
+		left, right = right, left
+	}
+	param, ok := stripOptimizationParens(left).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	actual, ok := stripOptimizationParens(subst[param.Name]).(*ast.CallExpr)
+	if !ok || actual.SafeReceiver != nil {
+		return false
+	}
+	expected, ok := stripOptimizationParens(right).(*ast.CallExpr)
+	if !ok || expected.SafeReceiver != nil || len(expected.Args) != len(actual.Args) {
+		return false
+	}
+	for _, arg := range args {
+		if stripOptimizationParens(arg) != actual && !a.isSideEffectFreeRefinementArg(arg) {
+			return false
+		}
+	}
+	id, ok := actual.Func.(*ast.Ident)
+	if !ok || a.globalScope == nil {
+		return false
+	}
+	sym, ok := a.globalScope.Lookup(id.Name)
+	if !ok || sym.Kind != SymbolFunc {
+		return false
+	}
+	decl, ok := sym.Node.(*ast.FuncDecl)
+	if !ok || !a.callResultStateIndependent(decl) {
+		return false
+	}
+	ft, ok := a.callFuncType(actual)
+	if !ok || sym.Type != ft || len(ft.GenericParams) != 0 || len(ft.Params) != len(actual.Args) ||
+		len(functionPermissionRefs(ft)) != 0 || len(ft.MutableGlobalPermissionRefs) != 0 {
+		return false
+	}
+	result, ok := ft.Return.(*BuiltinType)
+	if !ok || !IsIntegralType(result) {
+		return false
+	}
+	for i, arg := range actual.Args {
+		// A free name in the contract might resolve differently in the caller.
+		formal, ok := stripOptimizationParens(expected.Args[i]).(*ast.Ident)
+		if !ok || subst[formal.Name] == nil || !a.isSideEffectFreeRefinementArg(arg) {
+			return false
+		}
+		if ref, ok := ft.Params[i].(*RefType); ok && ref.Mutable {
+			return false
+		}
+	}
+	return a.sameExprText(actual, substituteIdents(expected, subst))
+}
