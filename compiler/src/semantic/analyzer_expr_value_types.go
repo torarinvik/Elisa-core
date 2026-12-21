@@ -288,8 +288,7 @@ func (a *Analyzer) analyzeValueTypeExpr(expr ast.Expr) (result Type) {
 		// the two branches alone. Seeding it with the entry state kept a value
 		// live when both branches consumed it, a false "must be consumed".
 		mergedBorrowedOwnerRefs := a.cloneBorrowedOwnerRefBindings()
-		left, leftSnapshot := a.analyzeExprInConditionAffineScope(n.Value, a.currentScope, n.Cond, true)
-		right, rightSnapshot := a.analyzeExprInConditionAffineScope(n.Alt, a.currentScope, n.Cond, false)
+		left, leftSnapshot, right, rightSnapshot := a.analyzeTernaryBranches(n)
 		a.recordTernaryBranchChanges(n, a.currentAffineValues, leftSnapshot.Affine, rightSnapshot.Affine)
 		mergedAffine := mergeAffineValueStates(nil, leftSnapshot.Affine)
 		mergedAffine = mergeAffineValueStates(mergedAffine, rightSnapshot.Affine)
