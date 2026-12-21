@@ -539,10 +539,30 @@ func (a *Analyzer) storeFlowCallee(call *ast.CallExpr) *ast.FuncDecl {
 	short := fillMayAdoptLastSegment(ident.Name)
 	a.callEdgesOf(nil) // builds callDeclsByName
 	candidates := a.callDeclsByName[short]
-	if len(candidates) > 1 && short != ident.Name {
+	// Before qualification, use only a direct binding in the declaring
+	// module. The caller requesting this summary can be in a different
+	// namespace. After qualification the AST declaration can still carry
+	// its short name, so match the registered symbol instead.
+	if len(candidates) > 1 && a.globalScope != nil {
+		qualified := ident.Name
+		if short == qualified {
+			owner := a.funcDeclSymbols[a.storeFlowCurrentDecl]
+			if owner == nil {
+				return nil
+			}
+			fn, ok := owner.Type.(*FuncType)
+			if !ok || fn == nil || !strings.Contains(fn.Name, ".") {
+				return nil
+			}
+			qualified = joinQualifiedName(a.declNamespace(a.storeFlowCurrentDecl), short)
+		}
+		symbol, found := a.globalScope.Lookup(qualified)
+		if !found || symbol == nil || symbol.Kind != SymbolFunc || len(a.ufcsFunctionsByName[qualified]) > 1 {
+			return nil
+		}
 		var exact []*ast.FuncDecl
 		for _, decl := range candidates {
-			if decl.Name == ident.Name {
+			if a.funcDeclSymbols[decl] == symbol && symbol.Node == decl {
 				exact = append(exact, decl)
 			}
 		}

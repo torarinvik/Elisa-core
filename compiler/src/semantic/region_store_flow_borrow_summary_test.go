@@ -506,3 +506,39 @@ func TestStoreFlowOptionalDefaultBorrow(t *testing.T) {
 		t.Fatal("an optional default referencing another argument may borrow it")
 	}
 }
+
+func TestStoreFlowModuleLocalHelperWithUnrelatedNamesake(t *testing.T) {
+	const src = `module Left:
+    public:
+        struct Table:
+            entries: mutable view[i64]
+        def apply(table: mutable Table&) -> void can[Abort.Panic]:
+            items: i64[2] = [1, 2]
+            helper(table, items[:]) can Abort.Panic
+    def helper(table: mutable Table&, items: view[i64]) -> void can[Abort.Panic]:
+        write(table, items) can Abort.Panic
+    def write(table: mutable Table&, items: view[i64]) -> void can[Abort.Panic]:
+        table.entries[0] <- items[0]
+module Right:
+    public:
+        def write(n: i64) -> i64:
+            n
+
+def main() -> i32 can[Abort.Panic]:
+    entries: mutable i64[2] = []
+    _ = |entries|
+        table: mutable Left::Table = Left::Table{entries: entries[:]}
+        Left::apply(&table) can Abort.Panic
+    0 if entries[0] == 1 and entries[1] == 0 else 1
+`
+	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "module_local_copy.elisa", src)
+	if errs := result.Errors(); len(errs) != 0 {
+		t.Fatalf("copying an element cannot retain its input view: %v", errs)
+	}
+	escape := strings.Replace(src, "entries: mutable view", "mutable entries: view", 1)
+	escape = strings.Replace(escape, "table.entries[0] <- items[0]", "table.entries <- items", 1)
+	result = analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "module_local_store.elisa", escape)
+	if !strings.Contains(strings.Join(result.Errors(), "\n"), "call may store a reference to function-local storage") {
+		t.Fatalf("storing the input view must still fail: %v", result.Errors())
+	}
+}
