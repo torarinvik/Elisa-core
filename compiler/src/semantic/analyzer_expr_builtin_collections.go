@@ -292,7 +292,7 @@ func (a *Analyzer) lvalueStorageOutlivesFunction(expr ast.Expr) bool {
 		}
 		return a.lvalueStorageOutlivesFunction(n.Object)
 	case *ast.IndexExpr:
-		if a.exprObjectIsReference(n.Object) {
+		if a.exprObjectIsReference(n.Object) || a.exprObjectIsParameterView(n.Object) {
 			return true
 		}
 		return a.lvalueStorageOutlivesFunction(n.Object)
@@ -331,4 +331,28 @@ func (a *Analyzer) exprObjectIsReference(obj ast.Expr) bool {
 	}
 	_, ok := t.(*RefType)
 	return ok
+}
+
+// exprObjectIsParameterView reports a view reached from a parameter, by value or through its
+// fields: the caller owns the elements it views, so one stored through it outlives this function.
+func (a *Analyzer) exprObjectIsParameterView(obj ast.Expr) bool {
+	if obj == nil || a.currentScope == nil {
+		return false
+	}
+	t := a.exprType(obj)
+	if t == nil {
+		t = a.analyzeExpr(obj)
+	}
+	if _, ok := t.(*ViewType); !ok {
+		return false
+	}
+	root := rootIdentExpr(obj)
+	if root == nil {
+		return false
+	}
+	sym, ok := a.currentScope.Lookup(root.Name)
+	if !ok || sym == nil {
+		return false
+	}
+	return symbolAliasRoot(sym).Kind == SymbolParam
 }
