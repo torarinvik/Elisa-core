@@ -245,6 +245,36 @@ def check(source: view[i64]) -> usize can[Memory.Allocate, Abort.Panic]:
 	}
 }
 
+// A map over a dynamic array, or over a field of a shared record, has the length of its
+// source for as long as the source cannot change.
+func TestSMTStableSourceComprehensionLength(t *testing.T) {
+	const prefix = fixedArraySliceRequires + `
+struct FrameOwner:
+    frames: darray[i64]
+
+def check(owned: darray[i64], state: FrameOwner&, growing: mutable darray[i64]&, n: usize) -> usize can[Memory.Allocate, Abort.Panic]:
+    data: mutable darray[i64] = `
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"array", "[0 for _ in owned]\n    exact(data[0:data.count], owned.count)", 0},
+		{"field", "[0 for _ in state.frames]\n    exact(data[0:data.count], state.frames.count)", 0},
+		{"reference", "[0 for _ in state.frames]\n    for index in 0..<owned.count |data|:\n        data[0] <- 1\n    exact(data[0:data.count], state.frames.count)", 0},
+		{"chosen", "[v if v > 0 else -1 for v in owned]\n    exact(data[0:data.count], owned.count)", 0},
+		{"product", "[0 for _ in 0..<2 * n]\n    exact(data[0:data.count], 2 * n)", 0},
+		{"mutable_source", "[0 for _ in growing]\n    growing.push(1)\n    exact(data[0:data.count], growing.count)", 1},
+		{"filtered", "[v for v in owned if v > 0]\n    exact(data[0:data.count], owned.count)", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := analyzeContractStrict(t, tc.name+".elisa", prefix+tc.body+"\n")
+			if errs := result.Errors(); len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatalf("expected %d missing proofs: %v", tc.failures, errs)
+			}
+		})
+	}
+}
+
 func TestSMTViewComprehensionBooleanFilter(t *testing.T) {
 	const prefix = fixedArraySliceRequires + `
 def check(source: view[bool], enabled: bool) -> usize can[Memory.Allocate, Abort.Panic]:
@@ -384,5 +414,33 @@ def check(values: mutable view[i64]) -> void:
 	errs := analyzeContractStrict(t, "rebound_header.elisa", src).Errors()
 	if !strings.Contains(strings.Join(errs, "\n"), "could not be proven statically") {
 		t.Fatalf("a later iteration may see a shorter view, got %v", errs)
+	}
+}
+
+// A length fits in i64, so an unsigned guard on `.len` also bounds `.len.i64()`.
+func TestSMTLengthGuardCoversSignedCast(t *testing.T) {
+	for _, tc := range []struct {
+		name, guard string
+		failures    int
+	}{
+		{"unsigned_guard", "output.len >= 8", 0},
+		{"signed_guard", "output.len.i64() >= 8", 0},
+		{"short", "output.len >= 7", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `
+def write_word(output: mutable view[u8], offset: i64) -> void:
+    requires offset >= 0 and offset <= output.len.i64() - 8
+    pass
+
+def pack(output: mutable view[u8]) -> void:
+    requires ` + tc.guard + `
+    write_word(output, 0)
+`
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
 	}
 }

@@ -13,6 +13,23 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 	if len(a.currentFuncDecl.EnsureValues) == 0 {
 		return
 	}
+	// A value block yields its tail, and what is known about the tail is known inside the
+	// block: a loop expression leaves its proven invariants there. Prove the clauses for the
+	// tail in the block's own scope. A compiler-made binding (a lowered quantifier) is proved
+	// from its specification by the tiers below instead.
+	if block, ok := n.Value.(*ast.ExprBlock); ok && block.Value != nil {
+		tailName, _ := block.Value.(*ast.Ident)
+		synthesized := tailName != nil && strings.HasPrefix(tailName.Name, "__")
+		if scope := a.valueBlockScopes[block]; scope != nil && !synthesized {
+			tail := *n
+			tail.Value = block.Value
+			outer := a.currentScope
+			a.currentScope = scope
+			a.dischargeEnsureBooleans(&tail)
+			a.currentScope = outer
+			return
+		}
+	}
 	// All proof records in this function are contract-ensures obligations (elision telemetry).
 	defer func(prev ProofObligationCategory) { a.currentProofCategory = prev }(a.currentProofCategory)
 	a.currentProofCategory = ProofCatContractEnsures

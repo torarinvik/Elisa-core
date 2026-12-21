@@ -138,11 +138,22 @@ func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immu
 			}
 			continue
 		}
-		id, ok := field.Object.(*ast.Ident)
-		if !ok || pins[id.Name] == nil {
+		// An element store changes no header, also not one read through a reference or
+		// held in a field of an immutable binding.
+		owner := stripOptimizationParens(field.Object)
+		id, direct := owner.(*ast.Ident)
+		for path, nested := owner.(*ast.FieldExpr); nested && !path.Safe; path, nested = owner.(*ast.FieldExpr) {
+			owner = stripOptimizationParens(path.Object)
+		}
+		root, named := owner.(*ast.Ident)
+		if !named || pins[root.Name] == nil || (!direct && symbolRootMutable(pins[root.Name])) {
 			return false
 		}
-		switch pins[id.Name].Type.(type) {
+		headerType := a.exprType(field.Object)
+		if direct {
+			headerType = pins[id.Name].Type
+		}
+		switch stripRefForBounds(headerType).(type) {
 		case *ViewType, *DArrayType:
 		default:
 			return false

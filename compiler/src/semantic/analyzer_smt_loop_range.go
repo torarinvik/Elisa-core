@@ -64,10 +64,31 @@ func (a *Analyzer) recordAscendingRangeFacts(loopScope *Scope, loopType Type, po
 	}
 }
 
+// stableStoragePath reports whether expr names storage whose length cannot change while the
+// binding is in scope: an immutable local or parameter that is no `mutable` reference, or a
+// field path below one. A shared reference keeps its referent unchanged, because a call
+// may not pass overlapping memory to a mutable parameter beside it without Unsafe.Alias.
+func (a *Analyzer) stableStoragePath(expr ast.Expr, depth int) bool {
+	if expr == nil || depth > 16 || a.currentScope == nil {
+		return false
+	}
+	switch n := stripOptimizationParens(expr).(type) {
+	case *ast.Ident:
+		sym, found := a.currentScope.Lookup(n.Name)
+		if !found || sym == nil || (sym.Kind != SymbolLocal && sym.Kind != SymbolParam) {
+			return false
+		}
+		return !symbolRootMutable(sym)
+	case *ast.FieldExpr:
+		return a.stableStoragePath(n.Object, depth+1)
+	}
+	return false
+}
+
 // forRangeBoundStable reports whether a range bound denotes the same value at every iteration:
 // integer literals and constants, immutable non-`mutable`-ref bindings, `.count`/`.len` of such a
-// binding, value-preserving casts of a stable bound, and +/- of stable bounds. Anything else
-// (calls, field reads of structs, mutable roots) is rejected.
+// binding or of a field path below one, value-preserving casts of a stable bound, and sums,
+// differences and products of stable bounds. Anything else (calls, mutable roots) is rejected.
 func (a *Analyzer) forRangeBoundStable(expr ast.Expr, depth int) bool {
 	if expr == nil || depth > 16 || a.currentScope == nil {
 		return false
@@ -93,19 +114,11 @@ func (a *Analyzer) forRangeBoundStable(expr ast.Expr, depth int) bool {
 		if n.Field != "count" && n.Field != "len" {
 			return false
 		}
-		id, ok := stripOptimizationParens(n.Object).(*ast.Ident)
-		if !ok || id == nil {
-			return false
-		}
-		sym, found := a.currentScope.Lookup(id.Name)
-		if !found || sym == nil || (sym.Kind != SymbolLocal && sym.Kind != SymbolParam) {
-			return false
-		}
-		return !symbolRootMutable(sym)
+		return a.stableStoragePath(n.Object, depth+1)
 	case *ast.CastExpr:
 		return a.forRangeBoundStable(n.Operand, depth+1)
 	case *ast.BinaryExpr:
-		if n.Op != lexer.TOKEN_PLUS && n.Op != lexer.TOKEN_MINUS {
+		if n.Op != lexer.TOKEN_PLUS && n.Op != lexer.TOKEN_MINUS && n.Op != lexer.TOKEN_STAR {
 			return false
 		}
 		return a.forRangeBoundStable(n.Left, depth+1) && a.forRangeBoundStable(n.Right, depth+1)

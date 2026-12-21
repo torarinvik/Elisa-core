@@ -39,6 +39,8 @@ func ghostInitIsErasureSafe(expr ast.Expr) bool {
 		return ghostInitIsErasureSafe(n.Object) && ghostInitIsErasureSafe(n.Index)
 	case *ast.QuantifierExpr:
 		return ghostInitIsErasureSafe(n.Body)
+	case *ast.TernaryExpr:
+		return ghostInitIsErasureSafe(n.Value) && ghostInitIsErasureSafe(n.Cond) && ghostInitIsErasureSafe(n.Alt)
 	case *ast.CallExpr:
 		// Only the contract pseudo-call `old(expr)` is allowed; it has no runtime effect (the backend
 		// snapshots its argument at entry for `ensure`, and it is itself ghost here).

@@ -214,20 +214,13 @@ func (tr *smtTranslator) factPreamble() string {
 	for _, sym := range lens {
 		b.WriteString("(declare-const " + sym + " Int)\n")
 		b.WriteString("(assert (>= " + sym + " 0))\n")
-		// A container length is a `usize`, so it is bounded above by 2^64 by construction. Asserting this
-		// (always-true) upper bound lets an UNSIGNED loop guard `i < arr.count` — lowered as a bitvector
-		// `bvult` over `(int2bv 64 …)` — bridge back to Int reasoning: without `arr.count < 2^64` the
-		// `int2bv` of an unbounded length could wrap, so z3 cannot conclude the Int relation the
-		// termination/preservation goal needs. Sound: it only ever asserts a fact the type guarantees.
-		if strings.HasPrefix(sym, "|sview_length_") {
-			// A string view's `.len` is an `i64`, not a `usize`: it can never exceed i64.max. The
-			// looser usize bound let a measure such as `v.len - i` (i64 arithmetic, modeled with
-			// two's-complement wrap) appear to wrap negative for an unreachable length >= 2^63,
-			// so `decreases v.len - i` over an immutable view could not be proven.
-			b.WriteString("(assert (< " + sym + " 9223372036854775808))\n")
-			continue
-		}
-		b.WriteString("(assert (< " + sym + " 18446744073709551616))\n")
+		// No object spans more than i64.max bytes, so no view, array or string has more than
+		// i64.max elements. The bound is what makes `xs.len.i64()` the same number as `xs.len`:
+		// with only the usize bound, a guard such as `xs.len >= 8` said nothing about
+		// `xs.len.i64() - 8`, because the cast could wrap for an unreachable length >= 2^63.
+		// It also lets an unsigned loop guard `i < xs.count`, lowered as `bvult` over
+		// `(int2bv 64 …)`, bridge back to Int reasoning.
+		b.WriteString("(assert (< " + sym + " 9223372036854775808))\n")
 	}
 	// Fresh under-constrained symbols (modulo/div with a not-provably-nonzero divisor). Emitted in
 	// mint order — deterministic because the counter is monotonic over a single translation.

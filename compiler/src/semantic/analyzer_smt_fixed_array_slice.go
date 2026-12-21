@@ -163,8 +163,8 @@ func (a *Analyzer) recordDArrayResizeLength(expr ast.Expr) {
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: call.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
 }
 
-// An unfiltered map over a built-in view appends once per element. Record
-// this at the declaration so normal flow invalidation drops it on mutation.
+// An unfiltered map over a view or dynamic array appends once per element. The source
+// must be storage whose length is fixed while its binding is in scope.
 func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol) {
 	if !a.smtEnabled || decl.Value == nil || decl.Name == "_" {
 		return
@@ -186,18 +186,19 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 		a.recordRangeComprehensionLength(decl, comp, count)
 		return
 	}
-	source, ok := comp.Source.(*ast.Ident)
-	if !ok || source.Name == decl.Name {
+	source := stripOptimizationParens(comp.Source)
+	field := "len"
+	switch stripRefForBounds(a.exprType(source)).(type) {
+	case *ViewType:
+	case *DArrayType:
+		field = "count"
+	default:
 		return
 	}
-	if _, view := a.exprType(source).(*ViewType); !view {
+	if slices.Contains(exprIdentNames(source), decl.Name) || !a.stableStoragePath(source, 0) {
 		return
 	}
-	input, found := a.currentScope.Lookup(source.Name)
-	if !found || input.Kind != SymbolParam || input.Node != a.currentFuncDecl || symbolRootMutable(input) {
-		return
-	}
-	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: "len"}
+	length := &ast.FieldExpr{Position: source.Pos(), Object: source, Field: field}
 	full := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length}
 	if comp.Filter == nil {
 		a.recordSMTAssertFact(full)

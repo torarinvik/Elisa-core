@@ -371,7 +371,11 @@ func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	}
 	entryAffine := a.cloneAffineValueStates()
 	outerScope := a.currentScope
+	// Inductive invariants, proven on the facts that hold before the loop.
+	iterInvariants, iterExitFacts := a.proveIterLoopInvariants(stmt)
 	a.havocLoopWrittenFacts(stmt.Body, nil)
+	outerInvariantBase := len(a.activeOuterLoopInvariants)
+	a.activeOuterLoopInvariants = append(a.activeOuterLoopInvariants, iterInvariants...)
 	a.pushLoopAffineFrame()
 	a.loopDepth++
 	if stmt.Filter != nil {
@@ -385,6 +389,7 @@ func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	} else {
 		bodySnapshot = a.analyzeBlockWithAffineClone(stmt.Body, loopScope)
 	}
+	a.activeOuterLoopInvariants = a.activeOuterLoopInvariants[:outerInvariantBase]
 	a.loopDepth--
 	a.checkStorageViewLoopBackEdge(bodySnapshot.StorageViewDeps, blockDefinitelyExits(stmt.Body))
 	a.joinLoopRegionRefs(bodySnapshot.RegionRefs)
@@ -413,6 +418,9 @@ func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	a.currentFunctionValues = mergedFunctionValues
 	a.currentSpecializedValueTypes = mergedSpecializedValueTypes
 	a.currentStorageViewDeps = mergedStorageViewDeps
+	for _, fact := range iterExitFacts {
+		a.recordSMTAssertFact(fact)
+	}
 	// Resolve the loop body before consulting the freshness scan, so builtin
 	// receiver calls carry their semantic identities.
 	delete(a.privateFreshDArrayCache, a.currentFuncDecl)
