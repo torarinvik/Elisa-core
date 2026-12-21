@@ -118,10 +118,15 @@ func (a *Analyzer) forRangeBoundStable(expr ast.Expr, depth int) bool {
 	case *ast.CastExpr:
 		return a.forRangeBoundStable(n.Operand, depth+1)
 	case *ast.BinaryExpr:
-		if n.Op != lexer.TOKEN_PLUS && n.Op != lexer.TOKEN_MINUS && n.Op != lexer.TOKEN_STAR {
-			return false
+		switch n.Op {
+		case lexer.TOKEN_PLUS, lexer.TOKEN_MINUS, lexer.TOKEN_STAR:
+			return a.forRangeBoundStable(n.Left, depth+1) && a.forRangeBoundStable(n.Right, depth+1)
+		case lexer.TOKEN_SLASH, lexer.TOKEN_PERCENT:
+			// A quotient or remainder by a constant other than nought cannot trap.
+			divisor, constant := a.constIntValue(n.Right)
+			return constant && divisor != 0 && a.forRangeBoundStable(n.Left, depth+1)
 		}
-		return a.forRangeBoundStable(n.Left, depth+1) && a.forRangeBoundStable(n.Right, depth+1)
+		return false
 	}
 	return false
 }

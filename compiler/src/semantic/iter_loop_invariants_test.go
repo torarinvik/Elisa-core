@@ -140,3 +140,31 @@ def run(settings: Settings&) -> usize:
 		})
 	}
 }
+
+// A range whose end is a quotient by a constant bounds its position like any other stable end.
+func TestRangeEndDividedByConstantBoundsPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name, end string
+		failures  int
+	}{
+		{"constant_divisor", "size / 2", 0},
+		{"variable_divisor", "size / parts", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `
+def sift(queue: view[i64], start: usize, size: usize) -> i64:
+    requires start < size and size <= queue.len
+    return 0
+
+def heapify(queue: view[i64], size: usize, parts: usize) -> i64 can[Abort.Panic]:
+    requires size <= queue.len and parts > 0
+    for step in 0..<(` + tc.end + `) |total: mutable i64 = 0| -> total:
+        total += sift(queue, size / 2 - 1 - step, size)
+`
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
+	}
+}
