@@ -209,8 +209,8 @@ func (a *Analyzer) bodyCallsRegionPolyOutsideRegion(stmts []ast.Stmt) bool {
 		case *ast.InStoreStmt, *ast.LambdaExpr:
 			return false
 		case *ast.CallExpr:
-			if ft := a.regionPolyCalleeFuncType(n); ft != nil && (ft.RegionPolymorphic || (len(ft.RegionParams) > 0 && callPassesFreshContainerLiteral(n))) {
-				found = true
+			if ft := a.regionPolyCalleeFuncType(n); ft != nil {
+				found = ft.RegionPolymorphic || len(ft.RegionParams) > 0 && (callPassesFreshContainerLiteral(n) || a.callBorrowsRecordParameter(n, ft))
 			}
 		case *ast.StructLitExpr:
 			// Before analysis, function calls written in constructor syntax
@@ -398,4 +398,44 @@ func (a *Analyzer) regionPolyProtocolMethodImplFuncTypes(callee *ast.FieldExpr) 
 // `static` storage (peeling mutable/optional wrappers): `static u8&`, `mutable static T&?`.
 func returnTypeIsStaticRef(typ ast.TypeExpr) bool {
 	return regionframesyntax.ReturnTypeIsStaticRef(typ)
+}
+
+// A read of an owned record may need a lexical lifetime even in a function
+// with no allocations. Only request a lazy frame here. The typed argument
+// check verifies identity, mutability and lifetime at the actual call.
+func (a *Analyzer) callBorrowsRecordParameter(call *ast.CallExpr, callee *FuncType) bool {
+	caller := a.regionPolyFn
+	if caller == nil || len(callee.InferredRegionParams) == 0 {
+		return false
+	}
+	for index, arg := range call.Args {
+		if index >= len(callee.Params) {
+			break
+		}
+		ref, ok := callee.Params[index].(*RefType)
+		if !ok || ref.Mutable || !containsString(callee.InferredRegionParams, ref.Region) {
+			continue
+		}
+		if _, ok := ref.Elem.(*StructType); !ok {
+			continue
+		}
+		name, ok := stripAddrAndParens(arg).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		for i, param := range caller.Params {
+			if param.Name != name.Name {
+				continue
+			}
+			ft := a.funcTypeForRegionPoly(caller)
+			if ft == nil || i >= len(ft.Params) {
+				break
+			}
+			if _, ok := ft.Params[i].(*StructType); ok {
+				return true
+			}
+			break
+		}
+	}
+	return false
 }

@@ -413,3 +413,59 @@ def mid(dst: mutable darray[Mod]&, v: Mod) -> void:
 		t.Fatalf("forwarding a container ref param to a region-requiring callee must infer region-poly, got: %s", errs)
 	}
 }
+
+const recordBorrowSource = `struct Rows:
+    items: darray[i64]
+
+def fields[@r](rows: Rows& @r) -> view[i64] @r:
+    rows.items[:]
+
+def count(rows: Rows&) -> i64:
+    fields(rows).len.i64()
+
+`
+
+func TestReadOnlyRecordParameterBorrow(t *testing.T) {
+	const source = recordBorrowSource + `def forward(rows: Rows) -> i64:
+    count(rows)
+
+def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    rows: Rows = Rows{items: [1, 2]}
+    0 if forward(rows) == 2 else 1`
+	for _, arg := range []string{"rows", "&rows"} {
+		analyzeTreeTestSource(t, "borrow_record.elisa", strings.Replace(source, "count(rows)", "count("+arg+")", 1))
+	}
+	analyzeTreeTestSource(t, "owned_result.elisa", recordBorrowSource+`def forward(rows: Rows) -> darray[i64] can[Memory.Allocate, Abort.Panic]:
+    [count(rows), count(&rows)]
+
+def main() -> i32 can[Memory.Allocate, Abort.Panic]:
+    rows: Rows = Rows{items: [1, 2]}
+    sizes = forward(rows) can[Memory.Allocate, Abort.Panic]
+    0 if sizes[0] == 2 and sizes[1] == 2 else 1`)
+}
+
+func TestReadOnlyRecordParameterBorrowRejectsEscape(t *testing.T) {
+	for name, body := range map[string]string{
+		"return": `def loan(rows: Rows&) -> view[i64]:
+    fields(rows)
+def escape(rows: Rows) -> view[i64]:
+    loan(rows)`,
+		"output": `def keep(rows: Rows&, out: mutable view[i64]&) -> void:
+    out <- fields(rows)
+def leak(rows: Rows, out: mutable view[i64]&) -> void:
+    keep(rows, out)`,
+		"write": `def grow(rows: mutable Rows&) -> void can[Memory.Allocate, Abort.Panic]:
+    rows.items.push(1) can[Memory.Allocate, Abort.Panic]
+def forward(rows: Rows) -> void can[Memory.Allocate, Abort.Panic]:
+    grow(rows) can[Memory.Allocate, Abort.Panic]`,
+	} {
+		source := recordBorrowSource + body
+		if name == "write" {
+			source = strings.Replace(source, "items: darray", "items: mutable darray", 1)
+		}
+		errors := analyzeTreeTestSourceWithSemanticErrors(t, name+".elisa", source).Errors()
+		if !mentionsUninferredRegion(strings.Join(errors, "\n")) {
+			t.Errorf("%s: expected rejected borrow, got %v", name, errors)
+		}
+	}
+}

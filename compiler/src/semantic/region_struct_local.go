@@ -292,7 +292,7 @@ func (a *Analyzer) taintGrownArgument(arg ast.Expr, param *RefType, region strin
 // thread it into the callee. Returns argType unchanged unless the parameter is a region-param
 // struct ref and the argument is a region-bearing struct local. The region lands on the RefType
 // wrapper, not the StructType — preserving the struct-type-region invariant.
-func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType Type, regionParams map[string]bool) (ast.Expr, Type) {
+func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType Type, regionParams map[string]bool, callee *FuncType) (ast.Expr, Type) {
 	if a == nil || len(regionParams) == 0 {
 		return arg, argType
 	}
@@ -341,6 +341,9 @@ func (a *Analyzer) attachStructLocalArgRegion(arg ast.Expr, argType, paramType T
 		return arg, argType
 	}
 	region := a.structLocalArgRegion(arg)
+	if region == "" && !pr.Mutable && containsString(callee.InferredRegionParams, pr.Region) {
+		region = a.recordParameterBorrowFrame(arg, callee)
+	}
 	// A nested struct field reached through a region-carrying reference inherits the
 	// parent's storage region. Unlike a locally constructed struct, this provenance
 	// comes from the reference itself (and therefore remains valid only for that
@@ -430,4 +433,59 @@ func (a *Analyzer) narrowStructLocalHomeRegionOnWrite(target ast.Expr) {
 	if current != "" && a.regionStoreEscapes(sym.HomeRegion, current) {
 		sym.HomeRegion = current
 	}
+}
+
+// An immutable by-value parameter is live throughout this activation.
+// A polymorphic function may use its allocation arena only when the
+// callee cannot return the borrow. Keep allocation and borrow results
+// separate even when the function returns an owned collection.
+func (a *Analyzer) recordParameterBorrowFrame(arg ast.Expr, callee *FuncType) string {
+	if a.currentFuncType == nil || a.currentScope == nil || a.currentFuncDecl == nil || a.currentFuncDecl.AmbientGrownContainerRegion != "" {
+		return ""
+	}
+	id, ok := stripAddrAndParens(arg).(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	sym, found := a.currentScope.Lookup(id.Name)
+	if !found || sym == nil || sym.Kind != SymbolParam || sym.Mutable {
+		return ""
+	}
+	if _, record := sym.Type.(*StructType); !record {
+		return ""
+	}
+	// A short borrow cannot be relayed to another destination, even
+	// if the call returns void. Exclude writable paths, opaque callbacks
+	// and effects that can publish a reference outside the call.
+	if len(callee.PermissionParams) != 0 || len(callee.TypeParams) != 0 {
+		return ""
+	}
+	for _, ref := range functionPermissionRefs(callee) {
+		if ref.Name != "Abort" && ref.Name != "Memory" {
+			return ""
+		}
+	}
+	for _, param := range callee.Params[:funcTypeExplicitParamCount(callee)] {
+		if _, callback := param.(*FuncType); callback || a.hasMutableBorrowCapability(param) {
+			return ""
+		}
+	}
+	result := callee.Return
+	if union, ok := result.(*ErrorUnionType); ok {
+		if union.Errors.HasPayloads() {
+			return ""
+		}
+		result = union.Value
+	}
+	if callee.ReturnRegion != "" || a.typeCarriesBorrowedStorage(result, map[Type]bool{}) {
+		return ""
+	}
+	if a.currentFuncType.RegionPolymorphic {
+		return regionPolymorphicImplicitParamName
+	}
+	frame := a.activeContainerRegionName()
+	if !a.isCompilerGeneratedAutoRegion(frame) {
+		return ""
+	}
+	return frame
 }

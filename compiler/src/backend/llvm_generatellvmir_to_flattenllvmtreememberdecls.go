@@ -176,6 +176,8 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 		g.dispose()
 		return nil, err
 	}
+	// Forwarded region arguments require the complete set of local definitions.
+	g.elideUnusedAutoArenas()
 	if err := g.lowerResumableEffects(); err != nil {
 		g.dispose()
 		return nil, err
@@ -198,6 +200,7 @@ func compileLLVMModuleConfigured(result *semantic.Result, optLevel OptimizationL
 }
 
 type llvmGenerator struct {
+	emptyArenaCandidates            []llvm.ValueRef
 	inputReads                      *irInputReadRecorder // optional diagnostic trace; never cache authority
 	deferPartitionCacheVerification bool
 	verifyObserver                  func() // optional test observation of verifier calls

@@ -3440,6 +3440,32 @@ Current rules:
 - nullable ref parameters are not implicit autoref targets
 - the compiler does not silently perform broader storage-changing or state-changing coercions beyond that conservative borrow/upcast surface; use explicit `&` and `as` when the intended conversion is not obvious from the lvalue itself
 
+A helper can borrow an immutable record parameter by value for the duration of
+a read. For example, a helper that reads a field through a region-bound view
+can infer its own reference lifetime. Both `count(rows)` and `count(&rows)`
+then work inside `size`:
+
+```elisa
+struct Rows:
+    items: darray[i64]
+
+def fields[@r](rows: Rows& @r) -> view[i64] @r:
+    rows.items[:]
+
+def count(rows: Rows&) -> i64:
+    fields(rows).len.i64()
+
+def size(rows: Rows) -> i64:
+    count(rows)
+```
+
+This inference applies to a read-only reference with an inferred region.
+It does not grant a lifetime for returning a view, writing into another
+argument or retaining a reference globally. Use explicit lifetime
+relationships for those transfers. Optimized builds can remove cleanup
+when every use of the temporary arena is forwarding to an unused
+parameter in a private function.
+
 ## Scoped arena shorthand
 
 Tests and parser/runtime helpers often need a scratch arena plus an active allocation owner:

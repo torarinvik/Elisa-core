@@ -277,7 +277,7 @@ func (g *llvmGenerator) defineFunctionBodyWithBindings(decl *ast.FuncDecl, fnTyp
 		}
 	}
 
-	state.elideUnusedAutoArenas()
+	g.emptyArenaCandidates = append(g.emptyArenaCandidates, state.emptyArenaCandidates...)
 	return nil
 }
 func (s *functionState) emitFunctionReturn(value llvm.ValueRef, actual semantic.Type) error {
