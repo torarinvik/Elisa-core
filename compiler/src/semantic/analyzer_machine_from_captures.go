@@ -119,7 +119,7 @@ func (a *Analyzer) machineFromCaptureRoots(expr *ast.MachineFromExpr) []string {
 				}
 			}
 		}
-		if receiver, ok := a.machineFromMutatingBuiltinReceiver(call); ok {
+		if receiver, ok := a.threadedBuiltinReceiver(call); ok {
 			addCallRoot(receiver, locals)
 		}
 		if call.LmutThreadEffect {
@@ -170,11 +170,11 @@ func (a *Analyzer) machineFromCaptureRoots(expr *ast.MachineFromExpr) []string {
 	return roots
 }
 
-// machineFromMutatingBuiltinReceiver includes the ordinary value-receiver builtins plus
+// threadedBuiltinReceiver includes the ordinary value-receiver builtins plus
 // darray.pop. pop is analyzed through a synthesized mutable-ref signature, so it is not in
 // mutatingBuiltinCollectionMethods; before arm analysis, however, that signature does not exist
 // yet and the receiver still needs to be captured.
-func (a *Analyzer) machineFromMutatingBuiltinReceiver(call *ast.CallExpr) (ast.Expr, bool) {
+func (a *Analyzer) threadedBuiltinReceiver(call *ast.CallExpr) (ast.Expr, bool) {
 	if receiver, ok := a.mutatingBuiltinMethodReceiver(call); ok {
 		return receiver, true
 	}

@@ -53,3 +53,12 @@ def use() -> i64:
 		t.Fatalf("expected a missing tuple diagnostic, got %s", errors)
 	}
 }
+
+func TestTupleCallBuiltinThread(t *testing.T) {
+	analyzeTreeTestSource(t, "builtin_thread.elisa", `def use() -> i64 can[Memory.Allocate, Abort.Panic]:
+    numbers: mutable darray[i64] = [3, 4]
+    number: mutable i64 = 0
+    numbers, number <- numbers.pop()
+    number + numbers.len.i64()
+`)
+}

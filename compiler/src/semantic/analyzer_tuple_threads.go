@@ -45,15 +45,19 @@ func (a *Analyzer) claimTupleThreads(call *ast.CallExpr, decl *ast.FuncDecl, arg
 		if i >= len(args) || !astParamIsLmut(param.Type) {
 			continue
 		}
-		root, path, ok := a.namedStateMutationTargetPath(args[i])
-		if !ok || root == nil || len(path) != 0 {
-			continue
-		}
-		for _, target := range a.tupleTargets {
-			if target.Name == root.Name {
-				call.LmutRebindClaims = append(call.LmutRebindClaims, ast.LmutRebindClaim{Position: target.Position, Name: target.Name})
-				break
-			}
+		a.claimTupleRoot(call, args[i])
+	}
+}
+
+func (a *Analyzer) claimTupleRoot(call *ast.CallExpr, argument ast.Expr) {
+	root, path, ok := a.namedStateMutationTargetPath(argument)
+	if !ok || root == nil || len(path) != 0 {
+		return
+	}
+	for _, target := range a.tupleTargets {
+		if target.Name == root.Name {
+			call.LmutRebindClaims = append(call.LmutRebindClaims, ast.LmutRebindClaim{Position: target.Position, Name: target.Name})
+			return
 		}
 	}
 }
@@ -125,6 +129,13 @@ func (a *Analyzer) analyzeTupleBind(n *ast.TupleBindStmt) {
 	savedCall, savedTargets := a.tupleCall, a.tupleTargets
 	a.tupleCall, a.tupleTargets = candidate, n.Names
 	valueType := a.analyzeValueExpr(n.Value, expectedTuple)
+	// Built-in mutators such as darray.pop have no function declaration.
+	// Check the resolved receiver type before treating it as a thread.
+	if candidate != nil && len(candidate.LmutRebindClaims) == 0 {
+		if receiver, ok := a.threadedBuiltinReceiver(candidate); ok {
+			a.claimTupleRoot(candidate, receiver)
+		}
+	}
 	a.tupleCall, a.tupleTargets = savedCall, savedTargets
 	a.reassignTargets = savedReassign
 	if candidate != nil && len(candidate.LmutRebindClaims) != 0 {
