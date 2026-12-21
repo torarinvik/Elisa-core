@@ -376,6 +376,7 @@ func (a *Analyzer) analyzeIterForStmt(stmt *ast.IterForStmt) {
 	a.havocLoopWrittenFacts(stmt.Body, nil)
 	outerInvariantBase := len(a.activeOuterLoopInvariants)
 	a.activeOuterLoopInvariants = append(a.activeOuterLoopInvariants, iterInvariants...)
+	a.recordEnumeratePositionFact(stmt, loopScope)
 	a.pushLoopAffineFrame()
 	a.loopDepth++
 	if stmt.Filter != nil {

@@ -29,7 +29,7 @@ func (a *Analyzer) literalComponentReevaluable(components []ast.Expr) []bool {
 	for i := len(components) - 1; i >= 0; i-- {
 		c := components[i]
 		out[i] = c != nil && (laterPure || a.constructorProjectionStable(c))
-		if c == nil || !sideEffectFreeExpr(c, 0) {
+		if c == nil || !a.effectFreeRead(c, 0) {
 			laterPure = false
 		}
 	}
@@ -44,7 +44,7 @@ func (a *Analyzer) literalComponentReevaluableAt(components []ast.Expr, index in
 	}
 	laterPure := true
 	for j := index + 1; laterPure && j < len(components); j++ {
-		if components[j] == nil || !sideEffectFreeExpr(components[j], 0) {
+		if components[j] == nil || !a.effectFreeRead(components[j], 0) {
 			laterPure = false
 		}
 	}

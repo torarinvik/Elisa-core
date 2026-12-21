@@ -323,7 +323,7 @@ func (a *Analyzer) analyzeConstEnumMatchStmt(stmt *ast.MatchStmt, valueType Type
 		a.analyzeMatchArmGuard(arm.Guard, scope)
 		armSnapshot := a.analyzeBlockWithAffineClone(arm.Body, scope)
 		if condition != nil && arm.Guard == nil && blockDefinitelyExits(arm.Body) {
-			a.recordSMTAssertFactInScope(a.currentScope, smtFactExprForCondition(condition, false))
+			a.recordSMTAssertFactInScope(a.currentScope, a.conditionFact(condition, false))
 		}
 		if !blockDefinitelyExits(arm.Body) {
 			if !hasFallthrough {

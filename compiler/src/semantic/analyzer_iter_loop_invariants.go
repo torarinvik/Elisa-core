@@ -68,6 +68,37 @@ func (a *Analyzer) proveIterLoopInvariants(stmt *ast.IterForStmt) (proven []*ast
 	return a.proveForRangeInvariants(counted, usize)
 }
 
+// recordEnumeratePositionFact records, for the body of `for index, item in source.enumerate()`
+// over a view or dynamic array, that the position lies below the source's length. It holds
+// on every iteration, whatever the direction or filter; a write to the source in the body
+// retires it like any other fact about the source.
+func (a *Analyzer) recordEnumeratePositionFact(stmt *ast.IterForStmt, loopScope *Scope) {
+	if a == nil || stmt == nil || loopScope == nil || !a.smtEnabled || stmt.MovedSource {
+		return
+	}
+	source, index, _, ok := iterLoopIndexedShape(stmt)
+	if !ok || index == "$position" || !sideEffectFreeExpr(source, 0) {
+		return
+	}
+	field := "len"
+	switch stripRefForBounds(a.exprType(source)).(type) {
+	case *ViewType:
+	case *DArrayType:
+		field = "count"
+	default:
+		return
+	}
+	usize := a.namedTypes["usize"]
+	pos := stmt.Pos()
+	cursor := &ast.Ident{Position: pos, Name: index}
+	a.exprTypes[cursor] = usize
+	length := &ast.FieldExpr{Position: pos, Object: source, Field: field}
+	a.exprTypes[length] = usize
+	below := &ast.BinaryExpr{Position: pos, Op: lexer.TOKEN_LT, Left: cursor, Right: length}
+	a.exprTypes[below] = a.namedTypes["bool"]
+	a.recordSMTAssertFactInScope(loopScope, below)
+}
+
 // iterLoopIndexedShape splits a loop header into its source, the name of its position and the
 // name of its element. A loop without a position binding gets a name no program can spell.
 func iterLoopIndexedShape(stmt *ast.IterForStmt) (source ast.Expr, index, item string, ok bool) {

@@ -95,6 +95,11 @@ func (tr *smtTranslator) aggregateProjectionKey(n *ast.FieldExpr, env map[string
 			return "", nil, false
 		}
 		token := strings.TrimPrefix(bound, dtTokenPrefix)
+		// A parameter bound to the caller's own immutable literal local reads that literal's
+		// components, as the caller's projection of the local would.
+		if literal, ok := tr.immutableLiteralLocal(&ast.Ident{Position: r.Position, Name: token}, nil); ok {
+			return "", rerootProjection(n, literal, tr.a), true
+		}
 		if strings.HasPrefix(token, callProjectionTokenPrefix) {
 			return token + path, nil, true
 		}

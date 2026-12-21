@@ -171,6 +171,10 @@ func (a *Analyzer) appendSMTFact(scope *Scope, expr ast.Expr) {
 }
 
 func smtFactExprForCondition(expr ast.Expr, truthy bool) ast.Expr {
+	return smtFactExprForConditionWhere(expr, truthy, func(operand ast.Expr) bool { return sideEffectFreeExpr(operand, 0) })
+}
+
+func smtFactExprForConditionWhere(expr ast.Expr, truthy bool, effectFree func(ast.Expr) bool) ast.Expr {
 	if truthy || expr == nil {
 		return expr
 	}
@@ -180,13 +184,13 @@ func smtFactExprForCondition(expr ast.Expr, truthy bool) ast.Expr {
 	// (unordered values make their apparent complements inequivalent).
 	switch n := stripOptimizationParens(expr).(type) {
 	case *ast.UnaryExpr:
-		if n.Op == lexer.TOKEN_NOT && sideEffectFreeExpr(n, 0) {
+		if n.Op == lexer.TOKEN_NOT && effectFree(n) {
 			return n.Operand
 		}
 	case *ast.BinaryExpr:
-		if n.Op == lexer.TOKEN_OR && sideEffectFreeExpr(n, 0) {
+		if n.Op == lexer.TOKEN_OR && effectFree(n) {
 			return &ast.BinaryExpr{Position: n.Pos(), Op: lexer.TOKEN_AND,
-				Left: smtFactExprForCondition(n.Left, false), Right: smtFactExprForCondition(n.Right, false)}
+				Left: smtFactExprForConditionWhere(n.Left, false, effectFree), Right: smtFactExprForConditionWhere(n.Right, false, effectFree)}
 		}
 	}
 	return &ast.UnaryExpr{Position: expr.Pos(), Op: lexer.TOKEN_NOT, Operand: expr}

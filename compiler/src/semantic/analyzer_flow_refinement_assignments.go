@@ -247,7 +247,7 @@ func (a *Analyzer) prepareTernaryArm(scope *Scope, cond ast.Expr, truthy bool) {
 	a.applyConditionRefinementsInternal(scope, cond, truthy, true)
 	a.settleAbsentOwners(cond, truthy)
 	if a.shortCircuitStablePredicate(cond) {
-		a.recordSMTAssertFactInScope(scope, smtFactExprForCondition(cond, truthy))
+		a.recordSMTAssertFactInScope(scope, a.conditionFact(cond, truthy))
 	}
 }
 
