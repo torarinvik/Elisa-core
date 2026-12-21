@@ -408,21 +408,10 @@ func scaleAffineForm(f affineForm, k int64) affineForm {
 	return out
 }
 
-// qualifyCalleeClauseConsts rewrites a callee's own module constants into the spelling the
-// CALLER can see, so a cross-module precondition can actually be discharged.
-//
-// A clause is written in the callee's namespace: `requires last >= ID_MIN` inside
-// `module Ids`. Substituting the argument gives the goal `cursor >= ID_MIN`, which is then
-// proven against the caller's facts -- and those facts name the same constant
-// `Ids::ID_MIN`, because that is how the caller had to spell it. The two terms never
-// unified, so a guard that literally IS the precondition proved nothing and every
-// cross-module call with a `requires` fell back to a runtime check plus a lint. Within one
-// module the spellings happen to agree, which is why this only ever showed up across a
-// module boundary.
-//
-// Only a name the caller cannot already resolve is rewritten, and only to a constant that
-// really exists in the callee's namespace: a caller-visible name keeps its own meaning.
-func (a *Analyzer) qualifyCalleeClauseConsts(call *ast.CallExpr, clauses []ast.Expr, subst map[string]ast.Expr) {
+// Resolve module constants and direct helper calls in the declaring namespace
+// before comparing a contract with the caller's qualified guard facts.
+// Parameter substitutions take precedence over names in the module.
+func (a *Analyzer) qualifyCalleeClauseNames(call *ast.CallExpr, clauses []ast.Expr, subst map[string]ast.Expr) {
 	if a == nil || call == nil || len(clauses) == 0 || subst == nil {
 		return
 	}
@@ -436,8 +425,17 @@ func (a *Analyzer) qualifyCalleeClauseConsts(call *ast.CallExpr, clauses []ast.E
 	}
 	namespace := ft.Name[:dot]
 	for _, clause := range clauses {
-		collectClauseIdents(clause, func(ident *ast.Ident) {
+		visitClauseNames(clause, func(ident *ast.Ident, callee bool) {
 			if ident == nil || ident.Name == "" || subst[ident.Name] != nil {
+				return
+			}
+			if callee {
+				if a.globalScope != nil {
+					qualified := namespace + "." + ident.Name
+					if sym, found := a.globalScope.Lookup(qualified); found && sym.Kind == SymbolFunc {
+						subst[ident.Name] = &ast.Ident{Position: ident.Position, Name: qualified}
+					}
+				}
 				return
 			}
 			if _, ok := a.lookupConstEvalValue(ident.Name); ok {
@@ -459,28 +457,39 @@ func (a *Analyzer) qualifyCalleeClauseConsts(call *ast.CallExpr, clauses []ast.E
 // expression forms the bounded-linear prover accepts; anything else it does not descend
 // into simply keeps the status quo, since the prover declines on those forms anyway.
 func collectClauseIdents(expr ast.Expr, visit func(*ast.Ident)) {
+	visitClauseNames(expr, func(id *ast.Ident, callee bool) {
+		if !callee {
+			visit(id)
+		}
+	})
+}
+
+func visitClauseNames(expr ast.Expr, visit func(*ast.Ident, bool)) {
 	switch n := expr.(type) {
 	case nil:
 		return
 	case *ast.Ident:
-		visit(n)
+		visit(n, false)
 	case *ast.ParenExpr:
-		collectClauseIdents(n.Inner, visit)
+		visitClauseNames(n.Inner, visit)
 	case *ast.UnaryExpr:
-		collectClauseIdents(n.Operand, visit)
+		visitClauseNames(n.Operand, visit)
 	case *ast.BinaryExpr:
-		collectClauseIdents(n.Left, visit)
-		collectClauseIdents(n.Right, visit)
+		visitClauseNames(n.Left, visit)
+		visitClauseNames(n.Right, visit)
 	case *ast.CastExpr:
-		collectClauseIdents(n.Operand, visit)
+		visitClauseNames(n.Operand, visit)
 	case *ast.FieldExpr:
-		collectClauseIdents(n.Object, visit)
+		visitClauseNames(n.Object, visit)
 	case *ast.IndexExpr:
-		collectClauseIdents(n.Object, visit)
-		collectClauseIdents(n.Index, visit)
+		visitClauseNames(n.Object, visit)
+		visitClauseNames(n.Index, visit)
 	case *ast.CallExpr:
+		if id, ok := n.Func.(*ast.Ident); ok {
+			visit(id, true)
+		}
 		for _, arg := range n.Args {
-			collectClauseIdents(arg, visit)
+			visitClauseNames(arg, visit)
 		}
 	}
 }

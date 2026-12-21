@@ -245,7 +245,7 @@ func (a *Analyzer) checkCalleeRequires(call *ast.CallExpr, declName string, requ
 		subst[param.Name] = lentReferent(param, args[i])
 	}
 	forwarded := a.bindRequiresValueArgs(call, subst)
-	a.qualifyCalleeClauseConsts(call, requires, subst)
+	a.qualifyCalleeClauseNames(call, requires, subst)
 	// Calls inside a guarded specification only need their contract on paths where the
 	// expression is evaluated. Preserve that logical path for the SMT fallback (for example,
 	// `ensure i < n implies result == recursive(i + 1)`).

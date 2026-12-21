@@ -80,3 +80,34 @@ module Caller:
 		t.Fatalf("an unguarded cross-module call must still be reported, got:\n%s", allDiagnostics(r))
 	}
 }
+
+func TestCrossModuleRequiresHelperIdentity(t *testing.T) {
+	const source = `module Layout:
+    def panels(n: usize) -> usize:
+        0 if n == 0 else 1 + (n - 1) / 16
+
+    def consume(n: usize, x: usize) -> usize:
+        requires x < panels(n)
+        x
+
+module Caller:
+    def panels(n: usize) -> usize:
+        n
+
+    def run(n: usize, x: usize) -> usize:
+        assert(x < `
+	for _, helper := range []string{"Layout::panels", "panels"} {
+		t.Run(helper, func(t *testing.T) {
+			src := source + helper + `(n))
+        Layout::consume(n, x)
+`
+			r := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "requires_helper.elisa", src, AnalyzeOptions{EnforceStrictProofs: true})
+			if helper == "Layout::panels" && len(r.Errors()) != 0 {
+				t.Fatal(allDiagnostics(r))
+			}
+			if helper == "panels" && !contains(allDiagnostics(r), `precondition of "consume"`) {
+				t.Fatalf("unrelated helper must not prove the contract: %s", allDiagnostics(r))
+			}
+		})
+	}
+}
