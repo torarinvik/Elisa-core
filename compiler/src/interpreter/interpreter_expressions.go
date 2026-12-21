@@ -232,6 +232,15 @@ func (i *Interpreter) evalExpr(frame *frame, expr ast.Expr) (Value, error) {
 		if err != nil {
 			return VoidValue(), err
 		}
+		if i.result != nil && semantic.IsErrorOrdinalConversion(i.result.ExprTypes[n.Operand], i.result.ExprTypes[n]) {
+			family := i.result.ExprTypes[n.Operand].(*semantic.ErrorSetType)
+			tag, ok := semantic.MatchErrorTag(family, value.strVal)
+			code, found := family.TagCode(tag)
+			if !ok || !found || value.kind != valueString {
+				return VoidValue(), fmt.Errorf("unknown error tag %s in %s", value.String(), family.Name)
+			}
+			value = IntValue(int64(code) - 1)
+		}
 		return i.castValue(value, n.Target)
 	case *ast.AddrOfExpr:
 		slot, err := i.resolveSlot(frame, n.Operand)

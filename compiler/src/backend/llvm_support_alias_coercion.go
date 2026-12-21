@@ -305,6 +305,11 @@ func (s *functionState) resizeUnsignedInt(value llvm.ValueRef, target llvm.TypeR
 }
 
 func (s *functionState) coerceValue(value llvm.ValueRef, actual semantic.Type, expected semantic.Type) (llvm.ValueRef, error) {
+	if semantic.IsErrorOrdinalConversion(actual, expected) {
+		one := llvm.ConstInt(llvm.TypeOf(value), 1, 0)
+		ordinal := llvm.BuildSub(s.builder, value, one, cStringFree("error.ordinal"))
+		return s.coerceNumericValue(ordinal, s.g.namedType("u32"), expected)
+	}
 	if _, text := actual.(*semantic.SViewType); text {
 		if view, ok := expected.(*semantic.ViewType); ok && semantic.AssignableTo(view, actual) {
 			// StringView and DynArrayView have distinct named LLVM types.

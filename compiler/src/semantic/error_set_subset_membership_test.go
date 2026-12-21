@@ -101,3 +101,27 @@ def g() -> i64 error[FooError{Bad1}]:
 		t.Fatalf("expected raise of out-of-set FooError.Bad2 to be rejected, got:\n%s", all)
 	}
 }
+
+// A restricted set uses its own numbering and a payload-bearing error
+// carries more than the discriminant. Neither exposes a plain ordinal.
+func TestErrorOrdinalRequiresCompleteFieldlessFamily(t *testing.T) {
+	integer := &BuiltinType{Name: "i64"}
+	plain := &ErrorSetType{Name: "Reason", Tags: []string{"Reason.First", "Reason.Second"}}
+	if !IsErrorOrdinalConversion(plain, integer) {
+		t.Fatal("named fieldless family should expose its ordinal")
+	}
+	for _, family := range []*ErrorSetType{
+		{Name: "error[Reason.Second]", Tags: []string{"Reason.Second"}},
+		{Name: "Reason", Tags: plain.Tags, Payloads: map[string][]Type{"Reason.Second": {integer}}},
+		{Name: "Reason", Tags: plain.Tags, Params: []string{"More"}},
+	} {
+		if IsErrorOrdinalConversion(family, integer) {
+			t.Errorf("unexpected ordinal for %#v", family)
+		}
+	}
+	for _, name := range []string{"f64", "char", "bool"} {
+		if IsErrorOrdinalConversion(plain, &BuiltinType{Name: name}) {
+			t.Errorf("unexpected conversion to %s", name)
+		}
+	}
+}

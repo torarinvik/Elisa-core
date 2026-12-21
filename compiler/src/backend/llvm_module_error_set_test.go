@@ -2,7 +2,11 @@
 
 package backend
 
-import "testing"
+import (
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
 
 // An error set declared in a module is spelled bare inside that module, both as a
 // whole family and as a list of its tags, in a local's declared type.
@@ -36,5 +40,42 @@ def main() -> i64:
 				t.Fatalf("module error set in a local type: %v", err)
 			}
 		})
+	}
+}
+
+func TestErrorOrdinalCast(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "error_ordinal.elisa", `error Reason:
+    First
+    Second
+    Third
+
+def decline_library() -> i64 error[Reason]:
+    raise Reason.Third
+
+def run() -> i64:
+    catch decline_library():
+        value: 99
+        error reason: reason.i64()
+
+def main() -> i32:
+    return 1 if Reason.First.i64() != 0
+    return 2 if Reason.Second.u32() != 1
+    0 if run() == 2 else 3
+`)
+	dir := t.TempDir()
+	object := filepath.Join(dir, "ordinal.o")
+	if err := WriteLLVMObjectFileWithOptions(result, object, LLVMObjectEmitOptions{Serial: true}); err != nil {
+		t.Fatal(err)
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("clang required to execute error ordinal test")
+	}
+	program := filepath.Join(dir, "ordinal")
+	if out, err := exec.Command(clang, object, "-o", program).CombinedOutput(); err != nil {
+		t.Fatalf("link: %v %s", err, out)
+	}
+	if err := exec.Command(program).Run(); err != nil {
+		t.Fatalf("wrong direct or caught error ordinal: %v", err)
 	}
 }

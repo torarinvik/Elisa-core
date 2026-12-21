@@ -4,6 +4,7 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 	"fmt"
+	"strings"
 )
 
 func (a *Analyzer) inferLiteralType(expr ast.Expr) Type {
@@ -38,11 +39,27 @@ func (a *Analyzer) inferLiteralType(expr ast.Expr) Type {
 	}
 }
 
+// IsErrorOrdinalConversion reports whether a value cast extracts the zero-based
+// declaration index. A subset or union can renumber tags, so require the complete
+// named family. The error union's internal status code stays one-based.
+func IsErrorOrdinalConversion(src, dst Type) bool {
+	family, ok := src.(*ErrorSetType)
+	if !ok || family == nil || len(family.Tags) == 0 || family.HasParams() || family.HasPayloads() ||
+		!strings.HasPrefix(family.Tags[0], family.Name+".") {
+		return false
+	}
+	target, ok := dst.(*BuiltinType)
+	return ok && target != nil && target.Name != "char" && IsIntegralType(target)
+}
+
 func (a *Analyzer) validCast(src, dst Type) bool {
 	if SameType(src, dst) || IsInvalidType(src) || IsInvalidType(dst) {
 		return true
 	}
 	if AssignableTo(dst, src) {
+		return true
+	}
+	if IsErrorOrdinalConversion(src, dst) {
 		return true
 	}
 	if _, ok := src.(*ConstEnumType); ok {
@@ -157,6 +174,9 @@ func (a *Analyzer) isValueConversion(src, dst Type) bool {
 	// even though IsNumericType reports them numeric via their storage.
 	if isStorageTagType(src) || isStorageTagType(dst) {
 		return false
+	}
+	if IsErrorOrdinalConversion(src, dst) {
+		return true
 	}
 	if _, ok := src.(*ConstEnumType); ok {
 		return IsNumericType(dst)
