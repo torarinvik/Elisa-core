@@ -596,5 +596,5 @@ func (a *Analyzer) proveRequiresComparison(n *ast.BinaryExpr, subst map[string]a
 			}
 		}
 	}
-	return requiresUnknown
+	return a.compareRequiresFloatLiterals(n, subst)
 }

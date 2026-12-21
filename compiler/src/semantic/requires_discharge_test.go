@@ -252,3 +252,56 @@ def caller(a: view[f32], b: view[f32], replacement: view[f32]) -> bool:
 	}
 	t.Fatalf("unrelated binding inherited the length guard: %+v", result.ProofReport)
 }
+
+func TestRequiresFloatLiteralInterval(t *testing.T) {
+	const source = `
+def checked(value: f64) -> f64:
+    requires value >= 1.0e-280 and value < 1.0
+    value
+
+def example() -> f64:
+    checked(ARG)
+`
+	for _, arg := range []string{"0.5", "1.0e-280", "0.9999999999999999", "0.0", "1.0", "1.00000000000000001"} {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "float_interval.elisa", strings.Replace(source, "ARG", arg, 1))
+		if arg == "0.0" || arg == "1.0" || arg == "1.00000000000000001" {
+			if !strings.Contains(strings.Join(result.Errors(), "\n"), "precondition of \"checked\" is violated") {
+				t.Errorf("%s should be refuted: %v", arg, result.Errors())
+			}
+			continue
+		}
+		if len(result.Errors()) > 0 || hasRuntimeCheck(result) {
+			t.Errorf("%s should be proven: %s", arg, allDiagnostics(result))
+		}
+	}
+}
+
+// The closest f32 to this spelling is exactly 1.0. Binary64 arithmetic
+// would incorrectly discharge the strict upper bound.
+func TestRequiresFloatLiteralRespectsContextualPrecision(t *testing.T) {
+	result := analyzeTreeTestSourceWithSemanticErrors(t, "float_precision.elisa", `
+def narrow(value: f32) -> f32:
+    requires value < 1.0
+    value
+
+def example() -> f32:
+    narrow(0.9999999999999999)
+`)
+	if len(result.Errors()) == 0 && !hasRuntimeCheck(result) {
+		t.Fatal("narrowed literal incorrectly proved below one")
+	}
+}
+
+func TestRequiresFloatLiteralEquality(t *testing.T) {
+	result := analyzeTreeTestSource(t, "float_equality.elisa", `
+def compare(first: f64, second: f64) -> f64:
+    requires first == 1.0 and second != first and second > first and 2.0 <= second
+    second
+
+def example() -> f64:
+    compare(1.00000000000000001, 2.0)
+`)
+	if hasRuntimeCheck(result) {
+		t.Fatalf("binary64 comparison did not discharge: %s", allDiagnostics(result))
+	}
+}

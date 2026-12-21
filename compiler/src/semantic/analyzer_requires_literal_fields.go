@@ -5,6 +5,7 @@ import (
 
 	"elisacore/src/ast"
 	"elisacore/src/astscan"
+	"elisacore/src/lexer"
 )
 
 // A callee's `requires` may read a field of a parameter:
@@ -80,4 +81,48 @@ func (a *Analyzer) literalArgumentFields(argument ast.Expr) map[string]ast.Expr 
 		return a.structLitFieldMap(literal)
 	}
 	return nil
+}
+
+// Compare only binary64 literals. A narrower operand can round differently
+// from its source spelling, even when converted to binary64 by the call.
+func (a *Analyzer) requiresFloatLiteral(expr ast.Expr, subst map[string]ast.Expr) (ConstValue, bool) {
+	binary64 := a.namedTypes["f64"]
+	expr = stripOptimizationParens(expr)
+	if id, ok := expr.(*ast.Ident); ok {
+		actual := subst[id.Name]
+		if actual == nil || a.exprType(id) != binary64 {
+			return ConstValue{}, false
+		}
+		expr = stripOptimizationParens(actual)
+	}
+	literal, ok := expr.(*ast.FloatLit)
+	if !ok || binary64 == nil || a.exprType(literal) != binary64 {
+		return ConstValue{}, false
+	}
+	value, valid := ParseFloatLiteral(literal)
+	return ConstValue{Kind: ConstFloat, Float: value}, valid
+}
+
+func (a *Analyzer) compareRequiresFloatLiterals(n *ast.BinaryExpr, subst map[string]ast.Expr) requiresVerdict {
+	left, ok := a.requiresFloatLiteral(n.Left, subst)
+	if !ok {
+		return requiresUnknown
+	}
+	right, ok := a.requiresFloatLiteral(n.Right, subst)
+	if !ok {
+		return requiresUnknown
+	}
+	var result ConstValue
+	if n.Op == lexer.TOKEN_EQEQ || n.Op == lexer.TOKEN_BANGEQ {
+		result, ok = a.evalConstEquality(left, right, n.Op == lexer.TOKEN_EQEQ)
+	} else {
+		result, ok = evalConstNumericBinary(n.Op, left, right)
+	}
+	if !ok || result.Kind != ConstBool {
+		return requiresUnknown
+	}
+	if result.Bool {
+		return requiresProven
+	}
+	return requiresRefuted
 }
