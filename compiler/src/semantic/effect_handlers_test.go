@@ -343,3 +343,73 @@ def main() -> void:
 		t.Fatalf("only the concrete output permission should escape the installations:\n%s", warnings)
 	}
 }
+
+// A handler block answers the effect it installs, so a function that handles an effect
+// inside itself is a plain function value. An effect the block does not install, and an
+// effect that is only granted, still belong to the function's type.
+func TestHandledEffectLeavesFunctionValueType(t *testing.T) {
+	const prelude = `
+effect Source:
+    def at(index: usize) -> i64
+
+effect Other:
+    def read() -> i64
+
+handler static Fixed() for Source:
+    def at(index: usize) -> i64:
+        7
+
+def inner(index: usize) -> i64 can[Source]:
+    Source.at(index)
+
+def other() -> i64 can[Other]:
+    Other.read()
+
+def takes(next: fn() -> i64) -> i64:
+    next()
+`
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"handled_callee", `
+def check() -> i64:
+    can Source with Fixed():
+        return inner(1)
+
+def main() -> i64:
+    takes(check)
+`, 0},
+		{"handled_operation", `
+def check() -> i64:
+    can Source with Fixed():
+        return Source.at(1)
+
+def main() -> i64:
+    takes(check)
+`, 0},
+		{"other_effect_under_handler", `
+def check() -> i64 can[Other]:
+    can Source with Fixed():
+        return inner(1) + other()
+
+def main() -> i64 can[Other]:
+    takes(check)
+`, 1},
+		{"granted_not_handled", `
+def check() -> i64 can[Source]:
+    can Source:
+        return inner(1)
+
+def main() -> i64 can[Source]:
+    takes(check)
+`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := analyzeContractStrict(t, tc.name+".elisa", prelude+tc.body).Errors()
+			if len(errs) != tc.failures {
+				t.Fatalf("want %d errors, got %d: %v", tc.failures, len(errs), errs)
+			}
+		})
+	}
+}

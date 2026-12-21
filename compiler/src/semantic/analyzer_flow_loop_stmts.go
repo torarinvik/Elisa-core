@@ -36,7 +36,7 @@ func (a *Analyzer) analyzeCanStmt(stmt *ast.CanStmt) {
 		// and must NOT surface in the function's inferred effects — nothing ever
 		// REQUIRES them, so recording them would cascade can[…] obligations up
 		// every caller chain (see registerBuiltinPermission's contract for both).
-		a.recordFunctionPermissionRefs(withoutAcknowledgmentRefs(refs))
+		a.recordFunctionPermissionRefs(withoutAcknowledgmentRefs(a.refsLeftByHandler(refs, handler)))
 		// A tracked `can Unsafe.StaleRef:` grant discharges the forwarded-ref-store
 		// check within its scope (like `trusted`), but — unlike `trusted` — the
 		// recordFunctionPermissionRefs above surfaces Unsafe.StaleRef in the function's
@@ -98,6 +98,22 @@ func (a *Analyzer) analyzeCanStmt(stmt *ast.CanStmt) {
 	a.currentTrustedAssumeProgressDepth = savedTrustedAssumeProgressDepth
 	a.currentTrustedStaleRefDepth = savedTrustedStaleRefDepth
 	a.recordFunctionPermissionRefs(remainingRefs)
+}
+
+// refsLeftByHandler returns the grants of a block that still reach the enclosing function:
+// all of them for a plain grant, and for a handler block all but the effect it installs,
+// which the block answers itself. What the handler's own operations need stays.
+func (a *Analyzer) refsLeftByHandler(refs []ast.PermissionRef, handler *EffectHandler) []ast.PermissionRef {
+	if handler == nil {
+		return refs
+	}
+	left := make([]ast.PermissionRef, 0, len(refs))
+	for _, ref := range refs {
+		if !a.permissionRefMatchesHandler(ref, handler) {
+			left = append(left, ref)
+		}
+	}
+	return left
 }
 
 // analyzeCanCastStmt handles a checked `can X as Y:` block (Phase 4). It verifies
