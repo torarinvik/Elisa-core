@@ -29,6 +29,15 @@ def encode(input: mutable darray[u8], values: view[u8]) -> darray[u8] can[Abort.
     for value in values |encoded: mutable darray[u8] = input| -> encoded:
         encoded <- word(encoded, value)
 `, 0},
+		{"built_by_a_nested_call", `
+def start(magic: u8) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
+    record: mutable darray[u8] = []
+    record.push(magic)
+    record
+
+def encode(done: u8) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
+    word(word(start(1), done), done)
+`, 0},
 		{"another_value_returned", `
 def encode(input: mutable darray[u8], spare: mutable darray[u8], swap: bool) -> darray[u8] can[Abort.Panic, Memory.Allocate]:
     encoded: mutable darray[u8] = word(input, 3)

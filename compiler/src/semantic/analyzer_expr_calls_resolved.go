@@ -76,6 +76,9 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			if borrowed, ok := orderedArgs[i].(*ast.AddrOfExpr); ok && borrowed.CallTemporary {
 				orderedArgs[i] = borrowed.Operand
 			}
+			if a.bindFreshContainerArgumentRegion(ft, expectedType, orderedArgs[i], bindings, regionBindings) {
+				expectedType = a.substituteType(ft.Params[i], bindings, shapeBindings, regionBindings, permissionBindings)
+			}
 			argumentExpected := expectedType
 			if callHasUnresolvedRegionContext(orderedArgs[i], expectedType, regionParams, bindings, regionBindings) {
 				argumentExpected = nil
