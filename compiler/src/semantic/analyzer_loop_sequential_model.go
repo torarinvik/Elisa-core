@@ -18,7 +18,8 @@ import (
 //
 // Every expression it admits is effect-free except for calls to resolved functions with no mutable
 // or linear reference parameter: such a callee cannot write any body local or parameter, so the
-// model's state is exact. Anything else (stores, method calls, address-of, `continue`, nested loops,
+// model's state is exact. An element store is passed over when nothing the proof reads can see it
+// (seqLoopStoreLeavesSpecs). Anything else (other stores, method calls, address-of, nested loops,
 // mutable lets, writes to reference-typed or non-local roots) declines the whole model.
 
 const (
@@ -122,6 +123,9 @@ func (a *Analyzer) seqLoopWalk(stmts []ast.Stmt, frontier []seqLoopFrag, depth i
 				}
 			}
 		case *ast.AssignStmt:
+			if a.seqLoopStoreLeavesSpecs(n) {
+				continue
+			}
 			target, ok := n.Target.(*ast.Ident)
 			if !ok || target == nil || n.Value == nil || !a.seqLoopWritableRoot(target.Name) {
 				return nil, false
@@ -301,7 +305,7 @@ func (a *Analyzer) seqLoopWritableRoot(name string) bool {
 // functions none of whose parameters is a mutable or linear reference.
 func (a *Analyzer) seqLoopValueAdmissible(expr ast.Expr) bool {
 	switch n := expr.(type) {
-	case *ast.IntLit, *ast.BoolLit, *ast.StringLit, *ast.CharLit:
+	case *ast.IntLit, *ast.FloatLit, *ast.BoolLit, *ast.StringLit, *ast.CharLit:
 		return true
 	case *ast.Ident:
 		return n != nil && !a.seqLoopNameIsMutableGlobal(n.Name)

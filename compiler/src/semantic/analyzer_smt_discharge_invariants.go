@@ -260,7 +260,7 @@ func (a *Analyzer) invalidateTargetFacts(target ast.Expr, preserve, element stri
 			continue
 		}
 		sc.smtAssertFacts = dropSMTFactsCopyOnWrite(sc.smtAssertFacts, func(fact smtFact) bool {
-			if onlyElements && a.headerComparison(fact.Expr, fact.Pins, false) {
+			if onlyElements && (a.headerComparison(fact.Expr, fact.Pins, false) || a.headerArithmetic(fact.Expr, fact.Pins)) {
 				return false
 			}
 			if preserve != "" && pointerNullnessFact(fact.Expr, preserve) {

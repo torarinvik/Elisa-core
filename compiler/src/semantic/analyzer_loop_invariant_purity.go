@@ -348,8 +348,10 @@ func (a *Analyzer) loopFrameFactHypotheses(body []ast.Stmt, subst map[string]ast
 		return nil
 	}
 	written := loopWrittenRoots(body)
+	elements := loopElementOnlyRoots(body)
 	for name := range subst {
 		written[name] = true
+		delete(elements, name)
 	}
 	var out []*ast.ContractStmt
 	seen := map[ast.Expr]bool{}
@@ -359,7 +361,7 @@ func (a *Analyzer) loopFrameFactHypotheses(body []ast.Stmt, subst map[string]ast
 				continue
 			}
 			seen[fact.Expr] = true
-			if a.loopFrameFact(fact.Expr, sc, written) {
+			if a.loopFrameFact(fact.Expr, sc, written) || a.loopLengthFrameFact(fact, written, elements) {
 				out = append(out, &ast.ContractStmt{Position: fact.Expr.Pos(), Kind: ast.ContractInvariant, Cond: fact.Expr})
 			}
 		}
@@ -368,6 +370,28 @@ func (a *Analyzer) loopFrameFactHypotheses(body []ast.Stmt, subst map[string]ast
 		}
 	}
 	return out
+}
+
+// loopLengthFrameFact reports a fact over lengths and by-value integers that the body cannot
+// falsify: each name it reads is either never written, or a view held by value that the body
+// only stores elements to.
+func (a *Analyzer) loopLengthFrameFact(fact smtFact, written, elements map[string]bool) bool {
+	if !a.headerArithmetic(fact.Expr, fact.Pins) {
+		return false
+	}
+	for name := range fact.Deps {
+		sym, found := a.currentScope.Lookup(name)
+		if !found || sym == nil || fact.Pins[name] != sym {
+			return false
+		}
+		if !written[name] {
+			continue
+		}
+		if _, view := sym.Type.(*ViewType); !view || !elements[name] {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *Analyzer) loopFrameFact(expr ast.Expr, recorded *Scope, written map[string]bool) bool {

@@ -138,28 +138,61 @@ func (a *Analyzer) headerComparison(expr ast.Expr, pins map[string]*Symbol, immu
 			}
 			continue
 		}
-		// An element store changes no header, also not one read through a reference or
-		// held in a field of an immutable binding.
-		owner := stripOptimizationParens(field.Object)
-		id, direct := owner.(*ast.Ident)
-		for path, nested := owner.(*ast.FieldExpr); nested && !path.Safe; path, nested = owner.(*ast.FieldExpr) {
-			owner = stripOptimizationParens(path.Object)
-		}
-		root, named := owner.(*ast.Ident)
-		if !named || pins[root.Name] == nil || (!direct && symbolRootMutable(pins[root.Name])) {
-			return false
-		}
-		headerType := a.exprType(field.Object)
-		if direct {
-			headerType = pins[id.Name].Type
-		}
-		switch stripRefForBounds(headerType).(type) {
-		case *ViewType, *DArrayType:
-		default:
+		if !a.storedHeader(field, pins) {
 			return false
 		}
 	}
 	return hasHeader
+}
+
+// An element store changes no header, also not one read through a reference or
+// held in a field of an immutable binding.
+func (a *Analyzer) storedHeader(field *ast.FieldExpr, pins map[string]*Symbol) bool {
+	owner := stripOptimizationParens(field.Object)
+	id, direct := owner.(*ast.Ident)
+	for path, nested := owner.(*ast.FieldExpr); nested && !path.Safe; path, nested = owner.(*ast.FieldExpr) {
+		owner = stripOptimizationParens(path.Object)
+	}
+	root, named := owner.(*ast.Ident)
+	if !named || pins[root.Name] == nil || (!direct && symbolRootMutable(pins[root.Name])) {
+		return false
+	}
+	headerType := a.exprType(field.Object)
+	if direct {
+		headerType = pins[id.Name].Type
+	}
+	switch stripRefForBounds(headerType).(type) {
+	case *ViewType, *DArrayType:
+		return true
+	}
+	return false
+}
+
+// headerArithmetic recognizes a fact built only from lengths, integer and boolean
+// bindings held by value, and constants. It reads no element and nothing through a
+// reference, so an element store, whatever it aliases, leaves it true.
+func (a *Analyzer) headerArithmetic(expr ast.Expr, pins map[string]*Symbol) bool {
+	switch n := stripOptimizationParens(expr).(type) {
+	case *ast.IntLit, *ast.BoolLit:
+		return true
+	case *ast.UnaryExpr:
+		return (n.Op == lexer.TOKEN_NOT || n.Op == lexer.TOKEN_MINUS) && a.headerArithmetic(n.Operand, pins)
+	case *ast.BinaryExpr:
+		return n.LoweredCall == nil && a.headerArithmetic(n.Left, pins) && a.headerArithmetic(n.Right, pins)
+	case *ast.Ident:
+		if a.constantIntegerOperand(n) {
+			return true
+		}
+		sym := pins[n.Name]
+		if sym == nil {
+			return false
+		}
+		_, _, integer := smtIntWidthSign(sym.Type)
+		return integer || IsBoolType(sym.Type)
+	case *ast.FieldExpr:
+		return !n.Safe && (n.Field == "len" || n.Field == "count") && a.storedHeader(n, pins)
+	}
+	return false
 }
 
 // A literal or a named compile-time integer constant: no write can change it,

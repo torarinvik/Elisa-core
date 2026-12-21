@@ -9,7 +9,13 @@ type analyzerProofSolverState struct {
 	// SMT discharge tier (docs/90). The solver is opened LAZILY on the first obligation that needs it
 	// (so a compile with no hard obligations never spawns a process) and closed at the end of
 	// analysis. smtUnavailable latches once Open fails, so we don't retry a missing solver per query.
-	smtEnabled     bool
+	smtEnabled bool
+	// rangeLoopBody is the body of the range loop whose bounds are being judged.
+	rangeLoopBody []ast.Stmt
+	// seqLoopSpecs are the guard and invariants the sequential body model is built for, and
+	// seqLoopBody the body it walks; both are set only while an invariant proof builds it.
+	seqLoopSpecs   []ast.Expr
+	seqLoopBody    []ast.Stmt
 	smtBinary      string
 	smtSolver      smtSolverHandle
 	smtUnavailable bool

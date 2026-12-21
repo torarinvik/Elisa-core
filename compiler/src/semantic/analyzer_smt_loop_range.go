@@ -20,7 +20,27 @@ func (a *Analyzer) recordForRangeSMTFact(stmt *ast.ForStmt, loopScope *Scope, lo
 	if a == nil || stmt == nil || loopScope == nil || stmt.Reverse || stmt.Step != nil || stmt.Op != lexer.TOKEN_RANGE_LT {
 		return
 	}
+	a.rangeLoopBody = stmt.Body
 	a.recordAscendingRangeFacts(loopScope, loopType, stmt.Position, stmt.Name, stmt.Start, stmt.End)
+	a.rangeLoopBody = nil
+}
+
+// elementWrittenView reports a view held by value whose elements the loop body being
+// entered may store to, but which it never rebinds: its length is the same at every
+// iteration, as an element store changes no header.
+func (a *Analyzer) elementWrittenView(expr ast.Expr) bool {
+	id, ok := stripOptimizationParens(expr).(*ast.Ident)
+	if !ok || a.rangeLoopBody == nil {
+		return false
+	}
+	sym, found := a.currentScope.Lookup(id.Name)
+	if !found || sym == nil || (sym.Kind != SymbolLocal && sym.Kind != SymbolParam) {
+		return false
+	}
+	if _, view := sym.Type.(*ViewType); !view {
+		return false
+	}
+	return !loopWrittenRoots(a.rangeLoopBody)[id.Name] || loopElementOnlyRoots(a.rangeLoopBody)[id.Name]
 }
 
 func (a *Analyzer) recordComprehensionRangeFacts(expr *ast.ListComprehensionExpr, scope *Scope, item Type) {
@@ -114,7 +134,7 @@ func (a *Analyzer) forRangeBoundStable(expr ast.Expr, depth int) bool {
 		if n.Field != "count" && n.Field != "len" {
 			return false
 		}
-		return a.stableStoragePath(n.Object, depth+1)
+		return a.stableStoragePath(n.Object, depth+1) || a.elementWrittenView(n.Object)
 	case *ast.CastExpr:
 		return a.forRangeBoundStable(n.Operand, depth+1)
 	case *ast.BinaryExpr:

@@ -36,6 +36,8 @@ func (a *Analyzer) proveLoopInvariants(stmt *ast.WhileStmt) (proven []*ast.Contr
 	if len(invs) == 0 {
 		return nil, false
 	}
+	// The body models read plain assignments; a compound one is the same write spelled shorter.
+	stmt = &ast.WhileStmt{Position: stmt.Position, Cond: stmt.Cond, Body: a.plainLoopAssignments(stmt.Body)}
 	// The invariants are proven before the body (which holds them) is analyzed, so their nodes carry
 	// no types yet and the SMT tier declines on any field access or call. Type them quietly on the
 	// pre-loop scope; the in-place analysis of the body re-types them and reports any diagnostics.
@@ -141,10 +143,12 @@ func (a *Analyzer) proveLoopInvariants(stmt *ast.WhileStmt) (proven []*ast.Contr
 			specs = append(specs, inv.Cond)
 		}
 		if a.seqLoopSpecsReadNoGlobals(specs...) {
+			a.seqLoopSpecs, a.seqLoopBody = specs, stmt.Body
 			if p, ok := a.sequentialLoopBodyPaths(stmt.Body); ok {
 				a.typeSequentialPathsQuietly(p)
 				seqPaths, seqOK = p, true
 			}
+			a.seqLoopSpecs, a.seqLoopBody = nil, nil
 		}
 	}
 	if !captured && !pathsOK && seqOK {
