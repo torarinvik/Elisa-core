@@ -69,3 +69,31 @@ def f(xs: darray[i64]) -> i64:
 		}
 	}
 }
+
+func TestTrailingAssertEndsVoidValueBlock(t *testing.T) {
+	// The last line of a `_ =` block may be an `assert`: it is a statement, and the
+	// block has no value.
+	errs := semanticErrorsFor(t, `
+def twice(x: i64) -> i64:
+    return x * 2
+
+def f(counted: mutable darray[i64]&) -> void can[Memory.Allocate, Abort.Panic]:
+    _ = |counted|
+        counted.push(1)
+        applied = twice(3)
+        assert(applied == 6)
+`)
+	if len(errs) != 0 {
+		t.Fatalf("trailing assert in a value block must be accepted, got %v", errs)
+	}
+}
+
+func TestTrailingAssertIsNoBlockValue(t *testing.T) {
+	requireOneErrorContaining(t, `
+def f(x: i64) -> i64:
+    r: i64 =
+        y = x + 1
+        assert(y > x)
+    return r
+`, `cannot bind void expression to "r"`)
+}

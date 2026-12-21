@@ -112,6 +112,14 @@ func (a *Analyzer) analyzeScopedBlock(expr *ast.ExprBlock, expected Type, diverg
 	for _, stmt := range expr.Stmts {
 		a.analyzeStmt(stmt)
 	}
+	// A trailing `assert(cond)` is a statement: the block then has no value. The check
+	// follows the body so that a local named `assert` still shadows the builtin.
+	if _, asserted := a.assertedCondition(expr.Value); asserted {
+		trailing := &ast.ExprStmt{Position: expr.Value.Pos(), Expr: expr.Value}
+		expr.Stmts = append(expr.Stmts, trailing)
+		expr.Value = nil
+		a.analyzeStmt(trailing)
+	}
 	if diverging {
 		result = neverType
 	} else if expr.Value == nil {
