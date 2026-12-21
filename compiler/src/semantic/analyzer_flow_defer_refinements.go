@@ -9,7 +9,9 @@ func (a *Analyzer) analyzeDeferStmt(stmt *ast.DeferStmt) {
 	if stmt == nil {
 		return
 	}
-	if stmt.Mode == ast.DeferModeFunction && a.currentNonGlobalScopeDepth() != 1 {
+	// A body that allocates is wrapped whole in a compiler-made region, which puts its
+	// outermost statements one region scope deeper without making them any less outermost.
+	if stmt.Mode == ast.DeferModeFunction && a.currentNonGlobalScopeDepth() != 1 && !a.wrappedBody.topLevel[stmt] {
 		a.errorf(stmt.Pos(), "defer function is currently only supported in the outermost function scope")
 	}
 	a.validateDeferStmtBody(stmt.Body)
