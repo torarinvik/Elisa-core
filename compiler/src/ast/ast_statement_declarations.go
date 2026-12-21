@@ -85,6 +85,9 @@ type TupleBindStmt struct {
 	Names    []TupleBindName
 	Declare  bool
 	Value    Expr
+	// Threaded holds the checked scalar assignment, discard or bare call
+	// left after removing resolved in-place parameters from a mixed binding.
+	Threaded Stmt
 	// ArgManifest marks a docs/120 §8 arg-manifest `t1, … <- call(…)`: the RHS is a void
 	// call that mutates the named mutable bindings in place (they are its arguments), so
 	// there is nothing to destructure — the names manifest what the call mutates. Set by the

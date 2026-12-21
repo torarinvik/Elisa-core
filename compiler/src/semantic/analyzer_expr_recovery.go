@@ -79,7 +79,10 @@ func (a *Analyzer) analyzeDiscard(n *ast.DiscardStmt) {
 		a.analyzeScopedBlock(block, nil, false)
 		return
 	}
-	valueType := a.analyzeExpr(n.Value)
+	a.checkDiscard(n, a.analyzeExpr(n.Value))
+}
+
+func (a *Analyzer) checkDiscard(n *ast.DiscardStmt, valueType Type) {
 	a.recordDArrayResizeLength(n.Value)
 	// `_ = f()` discards the value; for an error union that swallows the error (and
 	// any owned payload). The correct discard is `_ = try f() else …` (handle first,

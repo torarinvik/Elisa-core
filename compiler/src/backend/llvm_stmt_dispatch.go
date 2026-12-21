@@ -22,6 +22,9 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 	case *ast.LetDestructureStmt:
 		return s.emitLetDestructureStmt(n)
 	case *ast.TupleBindStmt:
+		if n.Threaded != nil {
+			return s.emitStmtInner(n.Threaded)
+		}
 		if n.ArgManifest {
 			// docs/120 §8: the names are a manifest of what a void call mutates in place —
 			// emit only the call (its refs do the mutation), discard the (void) result.

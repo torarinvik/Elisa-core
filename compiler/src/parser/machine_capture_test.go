@@ -393,3 +393,22 @@ func TestMachineStateWithoutArmsReportsInsteadOfPanicking(t *testing.T) {
 		}
 	}
 }
+
+func TestMachineTupleReassignmentChecksEachRoot(t *testing.T) {
+	src := `def scan(cursor: lmut Cursor) -> void:
+    ready: mutable bool = true
+    foreign: mutable bool = false
+    machine over ready while cursor.more:
+        state Scan
+        start Scan
+        Scan, _:
+            ready, cursor <- cursor.advance()
+            -> Scan
+`
+	if _, errs := parseSourceFile(t, src); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, errs := parseSourceFile(t, strings.Replace(src, "ready, cursor", "foreign, cursor", 1)); !strings.Contains(strings.Join(errs, " "), "foreign state") {
+		t.Fatalf("expected foreign target rejection, got %v", errs)
+	}
+}

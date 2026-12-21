@@ -232,6 +232,7 @@ func (c *syntaxFastCopier) syntaxFast253(in *TupleBindStmt) *TupleBindStmt {
 	*out = *in
 	out.Names = c.syntaxFast293(in.Names)
 	out.Value = c.syntaxFast43(in.Value)
+	out.Threaded = c.syntaxFast168(in.Threaded)
 	return out
 }
 

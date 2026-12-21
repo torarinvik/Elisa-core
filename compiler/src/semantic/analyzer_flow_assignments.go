@@ -5,7 +5,7 @@ import (
 	"elisacore/src/lexer"
 )
 
-func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
+func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt, analyzedRHS Type) {
 	switch n := stmt.(type) {
 	case *ast.AssignStmt:
 		enclosingTarget := a.writtenTarget
@@ -91,7 +91,10 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt) {
 		if call, ok := unwrapToCall(n.Value); ok {
 			sourceMethod, _ = stripParenExpr(call.Func).(*ast.FieldExpr)
 		}
-		valueType := a.analyzeValueExpr(n.Value, targetType)
+		valueType := analyzedRHS
+		if valueType == nil {
+			valueType = a.analyzeValueExpr(n.Value, targetType)
+		}
 		a.conditionalThread = savedThread
 		a.destinationCalls, a.destinationRegion = savedDestCalls, savedDestRegion
 		a.reassignTargets = savedReassignTargets

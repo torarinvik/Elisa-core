@@ -12,119 +12,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 	case *ast.LetDestructureStmt:
 		a.analyzeLetDestructureStmt(n)
 	case *ast.TupleBindStmt:
-		// docs/120 §8 arg-manifest candidacy: `t1, … <- call(…, t1, …)` where every target is
-		// a mutable binding passed to the call. If so, analyze the RHS with NO expected tuple
-		// (a void mutator would otherwise be corrupted into a type error by the expected
-		// tuple), then erase when it is void — the call mutates the targets in place and the
-		// `<-` is the manifest. A non-void RHS (a real `a, b <- swap(a, b)` tuple destructure)
-		// falls through to the normal path using the already-analyzed type.
-		manifestCandidate := false
-		if !n.Declare {
-			if call, ok := unwrapToCall(n.Value); ok && a.namesAreMutableArgRoots(n.Names, call) {
-				manifestCandidate = true
-			}
-		}
-
-		var expectedTuple Type
-		targetTypes := make([]Type, len(n.Names))
-		if !n.Declare && !manifestCandidate {
-			expectedFields := make([]TupleField, 0, len(n.Names))
-			for i, binding := range n.Names {
-				if binding.Name == "_" {
-					expectedFields = append(expectedFields, TupleField{Name: binding.Name})
-					continue
-				}
-				target := &ast.Ident{Position: binding.Position, Name: binding.Name}
-				targetTypes[i] = a.assignmentTargetType(target)
-				expectedFields = append(expectedFields, TupleField{Name: binding.Name, Type: targetTypes[i]})
-			}
-			expectedTuple = &TupleType{Fields: expectedFields}
-		}
-		savedReassign := a.reassignTargets
-		a.reassignTargets = tupleBindTargetSet(n.Names)
-		valueType := a.analyzeValueExpr(n.Value, expectedTuple)
-		a.reassignTargets = savedReassign
-		if manifestCandidate && isVoidType(valueType) {
-			n.ArgManifest = true // codegen emits only the call; nothing to destructure
-			return
-		}
-		if !n.Declare && manifestCandidate {
-			// A non-void candidate is a real destructure; recover the target types the
-			// normal path expects (they were skipped above to keep the RHS uncoerced).
-			for i, binding := range n.Names {
-				if binding.Name != "_" {
-					targetTypes[i] = a.assignmentTargetType(&ast.Ident{Position: binding.Position, Name: binding.Name})
-				}
-			}
-		}
-		fields, ok := a.resolvedStructFields(valueType)
-		if !ok {
-			a.errorf(n.Pos(), "tuple destructuring requires a tuple value, got %s", valueType)
-			return
-		}
-		if _, isTuple := StripAggregateStateType(valueType).(*TupleType); !isTuple {
-			a.errorf(n.Pos(), "tuple destructuring requires a tuple value, got %s", valueType)
-			return
-		}
-		ownedProtocolTuple := a.ownsDynamicProtocolValue(valueType, nil, 0)
-		if ownedProtocolTuple {
-			a.consumeAffineValueExpr(n.Value, valueType, "tuple destructuring")
-		}
-		if len(n.Names) != len(fields) {
-			a.errorf(n.Pos(), "tuple destructuring expects %d bindings, got %d", len(fields), len(n.Names))
-		}
-		limit := len(n.Names)
-		if len(fields) < limit {
-			limit = len(fields)
-		}
-		for i := 0; i < limit; i++ {
-			binding := n.Names[i]
-			fieldExpr := &ast.FieldExpr{Position: binding.Position, Object: n.Value, Field: fields[i].Name}
-			a.recordAnalyzedExprType(fieldExpr, fields[i].Type)
-			if binding.Name == "_" {
-				if n.Declare || ownedProtocolTuple {
-					a.consumeAffineValueExpr(fieldExpr, fields[i].Type, "discard tuple element")
-				}
-				continue
-			}
-			if n.Declare {
-				a.checkVoidTupleBinding(binding.Position, binding.Name, fields[i].Type)
-				sym := &Symbol{Name: binding.Name, Kind: SymbolLocal, Type: fields[i].Type, Node: n, Mutable: false}
-				a.defineLocal(sym, binding.Position)
-				a.recordValueBinding(sym, fieldExpr)
-				a.recordFunctionValueBinding(sym, fieldExpr)
-				a.recordImmutableSymbolOptimizationFacts(sym, fieldExpr)
-				a.recordBorrowedOwnerRefBinding(sym, fieldExpr)
-				a.recordRegionRefBinding(sym, fieldExpr)
-				a.recordStorageViewBinding(sym, fieldExpr)
-				continue
-			}
-			target := &ast.Ident{Position: binding.Position, Name: binding.Name}
-			targetType := targetTypes[i]
-			if targetType == nil {
-				targetType = a.assignmentTargetType(target)
-			}
-			a.clearPackedVariantViewExpr(target)
-			if !AssignableTo(targetType, fields[i].Type) {
-				a.errorf(binding.Position, "cannot assign %s to %s", fields[i].Type, targetType)
-				a.reportShapeMismatchNotes(binding.Position, targetType, fields[i].Type)
-			}
-			a.recordAssignmentRefinement(target, targetType, fields[i].Type)
-			a.recordRegionRefAssignment(target, fieldExpr)
-			a.recordStorageViewAssignment(target, targetType, fieldExpr)
-			a.recordSpecializedValueTypeTarget(target, fields[i].Type)
-			a.recordNamedStateAssignmentTarget(target, fieldExpr, fields[i].Type)
-			a.reportOverwrittenOwner(target)
-			a.clearAffineValueTarget(target)
-			a.trackAffineValueTarget(target, targetType)
-			a.markCreatedProtocolTarget(target, fieldExpr, targetType)
-			a.recordBorrowedOwnerRefTarget(target, targetType, fieldExpr)
-			a.recordFunctionValueTarget(target, fieldExpr)
-			if AssignableTo(targetType, fields[i].Type) {
-				a.bindActivePackedStoreType(targetType)
-			}
-			a.consumeAffineValueExpr(fieldExpr, targetType, "assignment")
-		}
+		a.analyzeTupleBind(n)
 	case *ast.MoveBindStmt:
 		a.analyzeMoveBindStmt(n)
 	case *ast.DeferStmt:
@@ -190,7 +78,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 	case *ast.AdoptStmt:
 		a.analyzeAdoptStmt(n)
 	case *ast.AssignStmt, *ast.AugAssignStmt, *ast.AsRefAssignStmt:
-		a.analyzeAssignmentStmt(stmt)
+		a.analyzeAssignmentStmt(stmt, nil)
 	case *ast.ReturnStmt:
 		a.analyzeReturnStatement(n, nil)
 	case *ast.BreakStmt:

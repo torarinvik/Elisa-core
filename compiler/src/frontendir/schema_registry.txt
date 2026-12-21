@@ -1694,6 +1694,7 @@ F TupleBindStmt 2 Declare
 F TupleBindStmt 3 Names
 F TupleBindStmt 4 Position
 F TupleBindStmt 5 Value
+F TupleBindStmt 6 Threaded
 
 T 263 TupleExpr
 F TupleExpr 1 Elems

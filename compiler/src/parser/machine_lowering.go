@@ -47,6 +47,17 @@ func (p *Parser) checkMachineArmMutations(stmts []ast.Stmt, armLocals map[string
 			p.checkMachineArmMutations(s.Else, armLocals, fieldByName, overRoots, mutatedRoots)
 		case *ast.VarDeclStmt:
 			armLocals[s.Name] = true
+		case *ast.TupleBindStmt:
+			for _, name := range s.Names {
+				if name.Name == "_" {
+					continue
+				}
+				if s.Declare {
+					armLocals[name.Name] = true
+				} else {
+					checkAssignmentTarget(&ast.Ident{Position: name.Position, Name: name.Name})
+				}
+			}
 		case *ast.AssignStmt:
 			checkAssignmentTarget(s.Target)
 		case *ast.AugAssignStmt:

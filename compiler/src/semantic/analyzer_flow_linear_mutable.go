@@ -110,6 +110,9 @@ func (a *Analyzer) checkLmutThreadClaims(expr *ast.CallExpr, args []ast.Expr) {
 	var slots []ast.LmutThreadSlot
 	if resolved && decl != nil {
 		slots = decl.LmutThreadSlots
+		if expr == a.tupleCall {
+			a.claimTupleThreads(expr, decl, args)
+		}
 	}
 	if len(expr.LmutRebindClaims) == 0 && len(slots) == 0 {
 		return

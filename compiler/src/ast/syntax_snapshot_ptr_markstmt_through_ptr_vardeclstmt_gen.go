@@ -530,6 +530,7 @@ func (c *syntaxFastCopier) syntaxCapture263(in *TupleBindStmt) *TupleBindStmt {
 	out.Position = c.syntaxCapture41(in.Position)
 	out.Names = c.syntaxCapture308(in.Names)
 	out.Value = c.syntaxCapture45(in.Value)
+	out.Threaded = c.syntaxCapture172(in.Threaded)
 	return out
 }
 

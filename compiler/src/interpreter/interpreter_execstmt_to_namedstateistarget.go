@@ -34,6 +34,11 @@ func (i *Interpreter) execStmtCore(frame *frame, stmt ast.Stmt) (controlSignal, 
 		}
 		frame.locals[n.Name] = value
 		return controlSignal{}, nil
+	case *ast.TupleBindStmt:
+		if n.Threaded != nil {
+			return i.execStmtCore(frame, n.Threaded)
+		}
+		return controlSignal{}, fmt.Errorf("unsupported tuple binding")
 	case *ast.AssignStmt:
 		if n.ArgManifest {
 			// docs/120 §8: `x <- x.method(…)` — evaluate the void call (its refs mutate x in

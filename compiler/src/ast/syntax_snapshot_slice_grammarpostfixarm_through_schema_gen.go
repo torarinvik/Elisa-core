@@ -482,7 +482,7 @@ var syntaxFastTypes = map[reflect.Type][]string{
 	reflect.TypeOf(TokenSetDecl{}):              {"Position:lexer.Pos", "Name:string", "ElemType:ast.TypeExpr", "Value:*ast.ListLitExpr"},
 	reflect.TypeOf(TryExpr{}):                   {"Position:lexer.Pos", "Value:ast.Expr", "Fallback:ast.Expr", "Recovery:*ast.RecoveryClause"},
 	reflect.TypeOf(TupleBindName{}):             {"Position:lexer.Pos", "Name:string"},
-	reflect.TypeOf(TupleBindStmt{}):             {"Position:lexer.Pos", "Names:[]ast.TupleBindName", "Declare:bool", "Value:ast.Expr", "ArgManifest:bool"},
+	reflect.TypeOf(TupleBindStmt{}):             {"Position:lexer.Pos", "Names:[]ast.TupleBindName", "Declare:bool", "Value:ast.Expr", "Threaded:ast.Stmt", "ArgManifest:bool"},
 	reflect.TypeOf(TupleExpr{}):                 {"Position:lexer.Pos", "Elems:[]ast.Expr"},
 	reflect.TypeOf(TupleTypeExpr{}):             {"Position:lexer.Pos", "Fields:[]ast.TupleTypeField", "Region:string"},
 	reflect.TypeOf(TupleTypeField{}):            {"Position:lexer.Pos", "Name:string", "Type:ast.TypeExpr"},

@@ -90,7 +90,7 @@ func (p *Parser) validateMachineArmStmt(stmt ast.Stmt, arm *machineArm) {
 		for _, inner := range s.Body {
 			p.validateMachineArmStmt(inner, arm)
 		}
-	case *ast.VarDeclStmt, *ast.AssignStmt, *ast.AugAssignStmt, *ast.AsRefAssignStmt, *ast.ExprStmt, *ast.DiscardStmt:
+	case *ast.VarDeclStmt, *ast.TupleBindStmt, *ast.AssignStmt, *ast.AugAssignStmt, *ast.AsRefAssignStmt, *ast.ExprStmt, *ast.DiscardStmt:
 		_ = s // allowed straight-line forms; mutation targets are checked at desugar time
 	default:
 		p.errorf("machine arms allow only straight-line statements ending in `-> State`, `return`, or `break` (docs/123 §5)")
@@ -123,7 +123,7 @@ func (p *Parser) validateMachineBranchStmt(stmt ast.Stmt, arm *machineArm) {
 		for _, inner := range s.Body {
 			p.validateMachineBranchStmt(inner, arm)
 		}
-	case *ast.VarDeclStmt, *ast.AssignStmt, *ast.AugAssignStmt, *ast.AsRefAssignStmt, *ast.ExprStmt, *ast.DiscardStmt:
+	case *ast.VarDeclStmt, *ast.TupleBindStmt, *ast.AssignStmt, *ast.AugAssignStmt, *ast.AsRefAssignStmt, *ast.ExprStmt, *ast.DiscardStmt:
 		_ = s
 	default:
 		p.errorf("machine branches allow straight-line statements and terminal decisions only")
