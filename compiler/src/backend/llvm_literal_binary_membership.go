@@ -147,6 +147,12 @@ func (s *functionState) emitBinaryExpr(expr *ast.BinaryExpr) (llvm.ValueRef, sem
 	if enumType, ok := operandType.(*semantic.EnumType); ok && (expr.Op == lexer.TOKEN_EQEQ || expr.Op == lexer.TOKEN_BANGEQ) {
 		return s.emitEnumCompareExpr(expr.Op, enumType, left, right, resultType)
 	}
+	// Two errors are equal when they are the same variant. A set with a payload is a
+	// {code, payloads...} struct, so compare its code; a set without one is the code.
+	if errorSet, ok := operandType.(*semantic.ErrorSetType); ok && errorSet.HasPayloads() && (expr.Op == lexer.TOKEN_EQEQ || expr.Op == lexer.TOKEN_BANGEQ) {
+		left = llvm.BuildExtractValue(s.builder, left, 0, cStringFree("errcmp.left.code"))
+		right = llvm.BuildExtractValue(s.builder, right, 0, cStringFree("errcmp.right.code"))
+	}
 
 	// In contracts-live builds (debug / -O0 / forced contracts), signed `+`/`-`/`*` TRAP on
 	// two's-complement overflow. This backs the static verifier's assumption that signed arithmetic
