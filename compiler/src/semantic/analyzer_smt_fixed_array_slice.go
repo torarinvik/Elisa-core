@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"slices"
+	"strconv"
 
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
@@ -164,13 +165,18 @@ func (a *Analyzer) recordDArrayResizeLength(expr ast.Expr) {
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: call.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
 }
 
-// An unfiltered map over a view or dynamic array appends once per element. The source
+// A dynamic array declared from a list literal or an unfiltered map over a view or
+// dynamic array has as many elements as the literal or source. The source
 // must be storage whose length is fixed while its binding is in scope.
 func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol) {
 	if !a.smtEnabled || decl.Value == nil || decl.Name == "_" {
 		return
 	}
 	if _, array := sym.Type.(*DArrayType); !array {
+		return
+	}
+	if literal, ok := decl.Value.(*ast.ListLitExpr); ok {
+		a.recordListLiteralLength(decl, literal)
 		return
 	}
 	comp, ok := decl.Value.(*ast.ListComprehensionExpr)
@@ -218,6 +224,23 @@ func (a *Analyzer) recordComprehensionLength(decl *ast.VarDeclStmt, sym *Symbol)
 	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: &ast.IntLit{Position: decl.Pos(), Value: "0"}}
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(flag, false), Right: full})
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: flag, Right: empty})
+}
+
+// A list literal without spreads builds one element per entry, so a dynamic array
+// declared from `[a, b]` has count 2 and one declared from `[]` has count 0.
+func (a *Analyzer) recordListLiteralLength(decl *ast.VarDeclStmt, literal *ast.ListLitExpr) {
+	if literal.Brace || literal.Owner != nil || slices.Contains(literal.Spreads, true) {
+		return
+	}
+	for _, element := range literal.Elems {
+		if !ghostInitIsErasureSafe(element) {
+			return
+		}
+	}
+	result := &ast.Ident{Position: decl.Pos(), Name: decl.Name}
+	count := &ast.FieldExpr{Position: decl.Pos(), Object: result, Field: "count"}
+	length := &ast.IntLit{Position: decl.Pos(), Value: strconv.Itoa(len(literal.Elems))}
+	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: length})
 }
 
 // A zero-based half-open range appends once per index. Its upper bound
