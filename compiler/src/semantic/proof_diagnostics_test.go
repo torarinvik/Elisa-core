@@ -144,3 +144,18 @@ def caller(n: i32) -> i32:
 		t.Fatalf("expected variable 'n' in diagnostic, got:\n%s", diags)
 	}
 }
+
+func TestProofDiagnosticsSimultaneousArguments(t *testing.T) {
+	src := `
+def check(row_count: usize, rows: view[f32]) -> usize:
+    requires row_count < rows.len
+    row_count
+
+def caller(rows: usize, centered: view[f32]) -> usize:
+    check(rows, centered)
+`
+	diags := allDiagnostics(analyzeTreeTestSource(t, "diag_arguments.elisa", src))
+	if !strings.Contains(diags, "rows < centered.len") || strings.Contains(diags, "centered < centered.len") {
+		t.Fatalf("expected caller's rows to survive argument substitution, got:\n%s", diags)
+	}
+}

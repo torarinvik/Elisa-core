@@ -4,9 +4,6 @@ import (
 	"elisacore/src/ast"
 	"elisacore/src/unparse"
 	"fmt"
-	"maps"
-	"slices"
-	"sort"
 	"strings"
 )
 
@@ -130,47 +127,14 @@ func renderSubstitutedGoal(expr ast.Expr, subst map[string]ast.Expr) string {
 	if expr == nil {
 		return "<nil>"
 	}
-	// Build a textual substitution: replace param idents with their argument text.
-	raw := unparse.FormatExpr(expr)
-	// Substitution is sequential, so order it: longest names first, ties by name — never map order.
-	paramNames := slices.Sorted(maps.Keys(subst))
-	sort.SliceStable(paramNames, func(i, j int) bool { return len(paramNames[i]) > len(paramNames[j]) })
-	for _, paramName := range paramNames {
-		argExpr := subst[paramName]
-		if argExpr == nil {
-			continue
+	// Substitute simultaneously. A caller argument can share a name with
+	// another parameter, and field names belong to their receiving value.
+	if len(subst) != 0 {
+		if goal := ast.CloneExprSubst(expr, subst); goal != nil {
+			return unparse.FormatExpr(goal)
 		}
-		argText := unparse.FormatExpr(argExpr)
-		// Simple word-boundary replacement to avoid partial matches.
-		raw = replaceIdentInText(raw, paramName, argText)
 	}
-	return raw
-}
-
-// replaceIdentInText replaces whole-word occurrences of `old` with `new` in `s`.
-func replaceIdentInText(s, old, newText string) string {
-	if old == "" {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if strings.HasPrefix(s[i:], old) {
-			before := i > 0 && isIdentChar(s[i-1])
-			after := i+len(old) < len(s) && isIdentChar(s[i+len(old)])
-			if !before && !after {
-				b.WriteString(newText)
-				i += len(old)
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
-}
-
-func isIdentChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+	return unparse.FormatExpr(expr)
 }
 
 // collectExprIdents returns the set of identifier names that appear in expr (after resolving
