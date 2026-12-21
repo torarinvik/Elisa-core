@@ -1,23 +1,61 @@
+error Utf8Error:
+    Incomplete
+    Malformed
+    InvalidScalar
+    NoSpace
+
 module Utf8:
     public:
+        struct Decoded:
+            scalar: u32
+            width: usize
+
+        def is_scalar(value: u32) -> bool:
+            value <= 0x10ffff and (value < 0xd800 or value > 0xdfff)
+
+        # Read one scalar, leaving subsequent bytes to the caller. Only a
+        # prefix that could still become valid can return Incomplete.
+        def decoded(bytes: view[u8]) -> Decoded error[Utf8Error] can[Abort.Panic]:
+            raise Utf8Error.Incomplete if bytes.len == 0
+            first = bytes[0]
+            return Decoded{scalar: first.u32(), width: 1} if first < 128
+            raise Utf8Error.Malformed if first < 194 or first > 244
+            width: usize = 2 if first < 224 else (3 if first < 240 else 4)
+            if bytes.len > 1:
+                second = bytes[1]
+                raise Utf8Error.Malformed if:
+                    first == 224 and second < 160
+                    first == 237 and second >= 160
+                    first == 240 and second < 144
+                    first == 244 and second >= 144
+            value: u32 =
+                stop = width if bytes.len >= width else bytes.len
+                for byte in bytes[1:stop] |scalar: mutable u32 = first.u32() & (127 >> width.u32())| -> scalar:
+                    raise Utf8Error.Malformed if byte < 128 or byte > 191
+                    scalar <- (scalar << 6) | (byte.u32() & 63)
+            raise Utf8Error.Incomplete if bytes.len < width
+            Decoded{scalar: value, width: width}
+
+        # Check capacity before writing any byte of a scalar.
+        def encoded(scalar: u32, output: mutable view[u8]) -> usize error[Utf8Error] can[Abort.Panic]:
+            raise Utf8Error.InvalidScalar if not is_scalar(scalar)
+            width: usize = 1 if scalar < 128 else (2 if scalar < 2048 else (3 if scalar < 65536 else 4))
+            raise Utf8Error.NoSpace if output.len < width
+            output[0] <-
+                prefix: u32 = 0 if width == 1 else (192 if width == 2 else (224 if width == 3 else 240))
+                (prefix | (scalar >> (6 * (width - 1)).u32())).u8()
+            for offset in 1..<width |output|:
+                output[offset] <- (128 | ((scalar >> (6 * (width - 1 - offset)).u32()) & 63)).u8()
+            width
+
         # RFC 3629 scalar sequences. Accept NUL and noncharacters, reject
         # overlong encodings, surrogate code points and values above U+10FFFF.
         def valid(bytes: view[u8]) -> bool can[Abort.Panic]:
             while offset < bytes.len |offset: mutable usize = 0|:
                 offset <-
-                    first: u8 = bytes[offset]
-                    if first < 128:
-                        offset + 1
-                    else:
-                        return false if first < 194 or first > 244
-                        width: usize = 2 if first < 224 else (3 if first < 240 else 4)
-                        return false if width > bytes.len - offset
-                        _ =
-                            second: u8 = bytes[offset + 1]
-                            return false if first == 224 and second < 160
-                            return false if first == 237 and second >= 160
-                            return false if first == 240 and second < 144
-                            return false if first == 244 and second >= 144
-                        return false if any byte in bytes[offset + 1:offset + width] where byte < 128 or byte > 191
-                        offset + width
+                    catch (decoded(bytes[offset:bytes.len]) can Abort.Panic):
+                        value:
+                            offset + value.width
+                        error failure:
+                            return false
             true
