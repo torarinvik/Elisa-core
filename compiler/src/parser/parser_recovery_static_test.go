@@ -323,3 +323,23 @@ func TestCatchInlinePass(t *testing.T) {
 		t.Fatal(errs)
 	}
 }
+
+// A one-line catch arm may leave the function with or without a value; a name cannot
+// follow `return` as if it were a binding.
+func TestCatchInlineReturn(t *testing.T) {
+	for _, tc := range []struct {
+		name, arm string
+		valid     bool
+	}{
+		{"with_value", "error fault: return 10 + fault.i32()", true},
+		{"without_value", "error fault: return", true},
+		{"two_values", "error fault: return 1 2", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := parseSourceFile(t, "def run() -> i32:\n    rows: i32 =\n        catch operation():\n            value: value\n            "+tc.arm+"\n    rows\n")
+			if (len(errs) == 0) != tc.valid {
+				t.Fatal(errs)
+			}
+		})
+	}
+}

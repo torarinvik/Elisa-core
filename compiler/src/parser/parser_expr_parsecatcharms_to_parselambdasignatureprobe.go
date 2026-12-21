@@ -101,6 +101,12 @@ func (p *Parser) parseCatchArmBody(pos lexer.Pos) []ast.Stmt {
 	if p.peek() == lexer.TOKEN_PASS {
 		return []ast.Stmt{p.parsePass()}
 	}
+	// `error failure: return status` leaves the function from a one-line arm.
+	if p.peek() == lexer.TOKEN_RETURN {
+		leave := p.cur().Pos
+		p.advance()
+		return []ast.Stmt{&ast.ReturnStmt{Position: leave, Value: p.parseOptionalRecoveryExpr()}}
+	}
 	value := p.parseExpr()
 	return []ast.Stmt{&ast.ExprStmt{Position: pos, Expr: value}}
 }
