@@ -478,3 +478,45 @@ def apply(capacity: i64, count: i64, confidence: f64) -> i64:
 		})
 	}
 }
+
+// A whole slice taken where it is used has the length of its source, also when the source
+// is a reassigned linear parameter or a field; a shorter source still fails.
+func TestSMTWholeSliceOfReassignedOrFieldArray(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		failures   int
+	}{
+		{"reassigned_parameter", `
+def run(queue: lmut darray[i64]) -> void can[Abort.Panic, Memory.Allocate]:
+    requires queue.count > 0
+    queue <- queue.resize(queue.count - 1)
+    if queue.count > 0:
+        sift(queue[0:queue.count], 0, queue.count)
+`, 0},
+		{"field", `
+struct Search:
+    queue: mutable darray[i64]
+
+def run(search: lmut Search) -> void can[Abort.Panic, Memory.Allocate]:
+    if search.queue.count > 0:
+        sift(search.queue[0:search.queue.count], 0, search.queue.count)
+`, 0},
+		{"shorter_slice", `
+def run(queue: lmut darray[i64]) -> void can[Abort.Panic, Memory.Allocate]:
+    if queue.count > 1:
+        sift(queue[0:queue.count - 1], 0, queue.count)
+`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `
+def sift(queue: mutable view[i64], start: usize, size: usize) -> void can[Abort.Panic]:
+    requires start < size and size <= queue.len
+    queue[start] <- 0
+` + tc.body
+			errs := analyzeContractStrict(t, tc.name+".elisa", src).Errors()
+			if len(errs) != tc.failures || preconditionFailures(errs) != tc.failures {
+				t.Fatal(errs)
+			}
+		})
+	}
+}

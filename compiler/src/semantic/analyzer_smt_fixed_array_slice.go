@@ -41,11 +41,12 @@ func (tr *smtTranslator) typedSliceLengthTerm(expr ast.Expr, env map[string]stri
 		length = smtInt(source.ConstSize)
 	case *DArrayType, *ViewType:
 		base := stripOptimizationParens(slice.Object)
-		switch tr.a.exprType(base).(type) {
+		switch stripRefForBounds(tr.a.exprType(base)).(type) {
 		case *DArrayType:
-			// A captured view need not have the current length of its source.
-			if _, named := base.(*ast.Ident); !named || original != slice ||
-				tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) {
+			// A captured view need not have the current length of its source. A slice
+			// taken where it is used reads the length its source has there, whether the
+			// source is a binding or a field of one.
+			if original != slice || tr.calleeBodyDepth != 0 || tr.envBindsRoot(base, env) || !plainFieldPath(base) {
 				return "", false
 			}
 		case *ViewType:
@@ -248,4 +249,15 @@ func (a *Analyzer) recordRangeComprehensionLength(decl *ast.VarDeclStmt, comp *a
 	empty := &ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_EQEQ, Left: count, Right: zero}
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: negative, Right: full})
 	a.recordSMTAssertFact(&ast.BinaryExpr{Position: decl.Pos(), Op: lexer.TOKEN_OR, Left: smtFactExprForCondition(negative, false), Right: empty})
+}
+
+// plainFieldPath reports a binding or a chain of plain field reads from one.
+func plainFieldPath(expr ast.Expr) bool {
+	switch path := stripOptimizationParens(expr).(type) {
+	case *ast.Ident:
+		return path != nil
+	case *ast.FieldExpr:
+		return path != nil && !path.Safe && plainFieldPath(path.Object)
+	}
+	return false
 }
