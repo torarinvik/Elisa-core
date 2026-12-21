@@ -403,6 +403,9 @@ type smtTranslator struct {
 	// callClauseInFlight prevents recursive and mutually-recursive contracts from
 	// expanding their own clauses again at each new argument tuple.
 	callClauseInFlight map[*ast.FuncDecl]bool
+	// producedByTry is set while the call under a propagating `try` is translated: the term
+	// stands for the value the call produces when it does not fail.
+	producedByTry bool
 	// callKeyOwnerIndexes cache exact AST ownership and top-level immutable-local
 	// declarations for recursive call-key normalization. The source AST is immutable
 	// during translation, so each owner body only needs one walk per SMT obligation.

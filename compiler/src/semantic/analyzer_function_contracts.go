@@ -64,6 +64,16 @@ func (a *Analyzer) seedRangeFactsFromCondition(cond ast.Expr) {
 	}
 }
 
+// ensuredResultType is the type of `result` in a postcondition. A function that can fail
+// promises its clauses about `result` for the value it produces: they say nothing of an exit
+// that raises, where there is no such value.
+func ensuredResultType(returned Type) Type {
+	if union, ok := returned.(*ErrorUnionType); ok {
+		return union.Value
+	}
+	return returned
+}
+
 // analyzeEnsureClauses type-checks a function's value-contract postconditions in a child scope that
 // binds `result` to the return type (so `ensure result >= 0` works). Each must be bool. The backend
 // emits the checks at every return (debug builds only). `old(...)` (the entry-time value of an
@@ -74,8 +84,10 @@ func (a *Analyzer) analyzeEnsureClauses(fn *ast.FuncDecl, fnType *FuncType) {
 	}
 	saved := a.currentScope
 	scope := NewScope(saved)
-	if fnType != nil && fnType.Return != nil && !isVoidType(fnType.Return) {
-		scope.Define(&Symbol{Name: "result", Kind: SymbolLocal, Type: fnType.Return})
+	if fnType != nil && fnType.Return != nil {
+		if produced := ensuredResultType(fnType.Return); !isVoidType(produced) {
+			scope.Define(&Symbol{Name: "result", Kind: SymbolLocal, Type: produced})
+		}
 	}
 	a.currentScope = scope
 	a.inEnsureContext = true

@@ -6,6 +6,22 @@ import (
 	"strings"
 )
 
+// reportForwardedUnionUnderEnsure rejects, under strict proofs, a return that forwards another
+// call's error union from a function with clauses about `result`: take the value with `try`
+// first, so that the clauses are proved for it.
+func (a *Analyzer) reportForwardedUnionUnderEnsure(n *ast.ReturnStmt) {
+	if !a.enforceStrictProofs {
+		return
+	}
+	for i, clause := range a.currentFuncDecl.EnsureValues {
+		if clause == nil || !exprReferencesResult(clause) || proofAt(a.currentFuncDecl.EnsureProofs, i) != nil {
+			continue
+		}
+		a.errorf(n.Pos(), "ensure postcondition of %q names `result`, but this return forwards an error union whose value is not known here; take the value with `try` and return it", a.currentFuncDecl.Name)
+		return
+	}
+}
+
 func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 	if a == nil || n == nil || n.Value == nil || a.currentFuncDecl == nil {
 		return
@@ -36,7 +52,29 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 	// An implicit non-value-preserving integer conversion at the return (an i64 `view.len` returned
 	// as usize) is made explicit for `result`; the tiers below that re-read the return expression or
 	// the body's return statements themselves would see the unconverted value, so they are skipped.
-	retValue := a.implicitIntConversion(n.Value, a.exprType(n.Value), a.currentReturn)
+	produced := ensuredResultType(a.currentReturn)
+	leavesByError := false
+	if produced != a.currentReturn {
+		// A returned expression is typed as the whole union once it is checked against the
+		// return type, so what it is shows only in its own form.
+		switch leaf := stripOptimizationParens(n.Value).(type) {
+		case *ast.CallExpr, *ast.Ident:
+			if _, isError := a.exprType(leaf).(*ErrorSetType); isError {
+				leavesByError = true
+			} else if _, forwarded := a.exprType(leaf).(*ErrorUnionType); forwarded {
+				// The returned union may hold either outcome: nothing is known of its value here.
+				a.reportForwardedUnionUnderEnsure(n)
+				return
+			}
+		case *ast.FieldExpr:
+			_, leavesByError = a.exprType(leaf).(*ErrorSetType)
+		case *ast.TernaryExpr:
+			// A fresh node has no recorded type, so the prover reads the type of its branches.
+			merged := *leaf
+			n = &ast.ReturnStmt{Position: n.Position, Value: &merged}
+		}
+	}
+	retValue := a.implicitIntConversion(n.Value, a.exprType(n.Value), produced)
 	converted := retValue != n.Value
 	subst := map[string]ast.Expr{"result": retValue}
 	for i, clause := range a.currentFuncDecl.EnsureValues {
@@ -44,6 +82,9 @@ func (a *Analyzer) dischargeEnsureBooleans(n *ast.ReturnStmt) {
 			continue
 		}
 		if proofAt(a.currentFuncDecl.EnsureProofs, i) != nil || a.failedEnsureClauses[clause] {
+			continue
+		}
+		if leavesByError && exprReferencesResult(clause) {
 			continue
 		}
 		// Refutation gate (always on, independent of -strict): a postcondition PROVABLY FALSE for the

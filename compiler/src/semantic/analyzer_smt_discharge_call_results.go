@@ -37,6 +37,15 @@ func (tr *smtTranslator) callResultTermEnv(call *ast.CallExpr, argEnv map[string
 		// from the bound protocol's method signature.
 		resultType = tr.abstractMethodReturnType(call)
 	}
+	fallible := false
+	if union, canFail := resultType.(*ErrorUnionType); canFail && tr.producedByTry {
+		// Two calls share one term when their arguments agree, which holds for a value that
+		// depends on nothing else.
+		if !direct || decl == nil || !tr.a.callResultStateIndependent(decl) {
+			return "", false
+		}
+		resultType, fallible = union.Value, true
+	}
 	if !isSMTExactAssignmentType(resultType) || IsBoolType(resultType) {
 		return "", false
 	}
@@ -157,7 +166,7 @@ func (tr *smtTranslator) callResultTermEnv(call *ast.CallExpr, argEnv map[string
 	// (1) Assume the callee's already-verified `ensure` clauses at the call (existing behavior): a
 	// contract-sound postcondition holds for the actual arguments.
 	if equationOnly {
-		if !opaqueArgs {
+		if !opaqueArgs && !fallible {
 			tr.emitDefiningEquationWithEnv(call, decl, ret, subst, canonKey, guard, false, env)
 		}
 		return ret, true
@@ -219,7 +228,9 @@ func (tr *smtTranslator) callResultTermEnv(call *ast.CallExpr, argEnv map[string
 	// inconsistent (it would let `f(n) == f(n) + 1` style nonsense be assumed); the termination gate is
 	// exactly what forbids that. The instantiation is bounded by callEqMaxUnroll so the axiom set stays
 	// finite.
-	if !opaqueArgs {
+	// A function that can fail has no value for the arguments it rejects, so it has no
+	// defining equation: only its postconditions describe what it produces.
+	if !opaqueArgs && !fallible {
 		tr.emitDefiningEquationWithEnv(call, decl, ret, subst, canonKey, guard, recursiveProofCall, env)
 	}
 	return ret, true

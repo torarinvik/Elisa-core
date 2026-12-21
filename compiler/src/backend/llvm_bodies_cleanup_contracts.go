@@ -296,18 +296,30 @@ func (s *functionState) emitPostconditionChecks(value llvm.ValueRef, actual sema
 	}
 	// Bind `result` to the returned value (skip for void / error-union returns) so the ensure
 	// conditions resolve it. The binding lives only for these checks; the block terminates on return.
+	// A function that can fail promises its clauses about `result` for a produced value only:
+	// an exit that raises, or that forwards another call's union, has no such value to bind.
+	resultBound := false
 	if s.fnType != nil && !isVoidType(s.fnType.Return) {
-		if _, isUnion := s.fnType.Return.(*semantic.ErrorUnionType); !isUnion {
-			alloca, err := s.createEntryAlloca("result", s.fnType.Return)
+		produced, binds := s.fnType.Return, true
+		if union, isUnion := produced.(*semantic.ErrorUnionType); isUnion {
+			produced = union.Value
+			binds = value != nil && actual != nil && !isVoidType(produced) && semantic.SameType(actual, produced)
+		}
+		if binds {
+			alloca, err := s.createEntryAlloca("result", produced)
 			if err != nil {
 				return err
 			}
 			llvm.BuildStore(s.builder, value, alloca)
-			s.defineBinding("result", valueBinding{ptr: alloca, typ: s.fnType.Return, mutable: false})
+			s.defineBinding("result", valueBinding{ptr: alloca, typ: produced, mutable: false})
+			resultBound = true
 		}
 	}
 	for i, cond := range s.decl.EnsureValues {
 		if cond == nil || (s.g.result != nil && s.g.semanticReadView().ValueGhostContracts(cond)) {
+			continue
+		}
+		if !resultBound && semantic.ExprReferencesResult(cond) {
 			continue
 		}
 		if proofAt(s.decl.EnsureProofs, i) != nil {

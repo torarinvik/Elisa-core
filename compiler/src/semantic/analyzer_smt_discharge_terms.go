@@ -93,6 +93,18 @@ func (tr *smtTranslator) termEnv(expr ast.Expr, env map[string]string) (string, 
 		return "", false
 	case *ast.CallExpr:
 		return tr.callResultTermEnv(n, env)
+	case *ast.TryExpr:
+		// A `try` that propagates yields the value its call produced: code that reads the
+		// value runs only when the call did not fail.
+		call, direct := stripOptimizationParens(n.Value).(*ast.CallExpr)
+		if !direct || n.Fallback != nil || n.Recovery != nil {
+			return "", false
+		}
+		outer := tr.producedByTry
+		tr.producedByTry = true
+		term, ok := tr.callResultTermEnv(call, env)
+		tr.producedByTry = outer
+		return term, ok
 	case *ast.StructLitExpr:
 		if call, ok := tr.a.proofCallExpr(n); ok {
 			return tr.callResultTerm(call)

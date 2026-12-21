@@ -226,6 +226,11 @@ func exprReferencesResult(expr ast.Expr) bool {
 	return smtFactDeps(expr)["result"]
 }
 
+// ExprReferencesResult is exprReferencesResult for the backend's runtime postcondition checks.
+func ExprReferencesResult(expr ast.Expr) bool {
+	return exprReferencesResult(expr)
+}
+
 // normalizeBoolLiteralEnsure rewrites a postcondition phrased against a boolean literal to the bare
 // predicate the discharge ladder already proves: `X == true` / `X != false` become `X`, and
 // `X == false` / `X != true` become `not X` (either operand may be the literal). Without this, a
