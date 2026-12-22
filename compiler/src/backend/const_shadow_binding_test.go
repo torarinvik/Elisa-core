@@ -61,3 +61,24 @@ def f() -> i64:
 		t.Fatalf("`G.len` for cstr \"ab\\0cd\" is strlen = 2, got:\n%s", output)
 	}
 }
+
+func TestFixedArrayConstLengthUsesDeclaredOwner(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "array_const_len.elisa", `module A:
+    public:
+        const Data: u8[2] = [1, 2]
+        const Here: usize = Data.len
+module B:
+    public:
+        const Data: u8[3] = [1, 2, 3]
+        const Size: usize = 8 + A::Data.len
+def main() -> i64:
+    (B::Size + A::Here).i64()
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "ret i64 12") {
+		t.Fatalf("expected both lengths to resolve to A::Data:\n%s", output)
+	}
+}

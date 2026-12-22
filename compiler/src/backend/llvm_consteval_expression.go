@@ -297,6 +297,11 @@ func evalBackendConstAggregateFieldExpr(expr *ast.FieldExpr, lookup func(string)
 			return semantic.ConstValue{Kind: semantic.ConstInt, Int: int64(len(object.Elems))}, true
 		}
 	case "len":
+		if object.Kind == semantic.ConstList && typeOf != nil {
+			if array, ok := typeOf(expr.Object).(*semantic.ArrayType); ok && array.HasConstSize {
+				return semantic.ConstValue{Kind: semantic.ConstInt, Int: array.ConstSize}, true
+			}
+		}
 		// The analyzer's evalConstAggregateFieldExpr folds a compile-time string's `.len` to its
 		// byte length (strlen for a cstr receiver); this copy must agree, or the analyzer accepts
 		// `"abc".len` and the backend has no way to lower it.
