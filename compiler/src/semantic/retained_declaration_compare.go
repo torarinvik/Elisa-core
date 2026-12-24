@@ -36,7 +36,14 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 	var movedSplices []ast.Decl                    // edited functions that also moved: header shifts, body is replaced
 	pairedNew := map[*ast.FuncDecl]*ast.FuncDecl{} // live function -> its declaration in file
 	pairedOld := map[*ast.FuncDecl]*ast.FuncDecl{}
-	replaced := map[string]bool{} // fingerprint keys of functions whose signature changed
+	replaced := map[string]bool{} // fingerprint keys of functions that are declared again
+	for _, fn := range paired.movedFunctions {
+		namespace := ""
+		if block := memberOf[fn]; block != nil && !topLevel[fn] {
+			namespace = namespaceOf[block]
+		}
+		replaced[namespace+"::"+fn.Name+"#0"] = true
+	}
 	var shifted []ast.Decl
 	var shiftedOther []ast.Decl
 	var structPairs [][2]*ast.StructDecl // edited plain structs: (previous, edited)

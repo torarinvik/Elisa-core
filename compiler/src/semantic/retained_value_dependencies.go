@@ -55,6 +55,11 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		for _, sd := range removedStructs {
 			names[sd.Name] = true
 		}
+		// An edited struct takes its fields anew after the additions, so it may name them.
+		editedStructs := map[ast.Decl]bool{}
+		for _, e := range comparison.structPairs {
+			editedStructs[e[1]] = true
+		}
 		pat := retainedNamesPattern(names)
 		changedPattern := retainedNamesPattern(changedNames)
 		contractUsers := map[string]bool{}
@@ -73,7 +78,8 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 					}
 					contractUsers[fn.Name] = true
 				}
-			} else if _, ns := d.(*ast.NamespaceDecl); !ns && pat.MatchString(newSpans[j]) {
+			} else if _, ns := d.(*ast.NamespaceDecl); !ns && pat.MatchString(newSpans[j]) &&
+				(!editedStructs[d] || len(changedNames) != 0 && changedPattern.MatchString(newSpans[j])) {
 				return retainedValueDependencyPlan{}, fmt.Errorf("declaration at %s names an added or edited const or struct", retainedLineKey(d.Pos()))
 			}
 		}
