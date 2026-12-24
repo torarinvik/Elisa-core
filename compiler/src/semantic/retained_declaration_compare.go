@@ -63,13 +63,13 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 		if op.File != np.File || op.Col != np.Col {
 			return retainedComparison{}, fmt.Errorf("declaration %d moved", i)
 		}
-		// Any line movement must come from a declaration whose text changed; the
-		// span compare below makes that declaration a splice. A span ends at the next
+		// Any line movement must come from a declaration whose text changed, the one above or
+		// this one by its annotations; the span compare below makes that declaration a splice. A span ends at the next
 		// `#line` directive, so the text above a file region's first declaration is in no
 		// span and holds no declaration: a movement there (comments, blank lines) is a
 		// plain shift.
 		if d := np.Line - op.Line; d != lineDelta[op.File] {
-			if !insertedBefore[k] && k > 0 && oldSpans[i-1] == newSpans[pairs[k-1][1]] && oldDecls[i-1].Pos().File == op.File &&
+			if !insertedBefore[k] && k > 0 && oldSpans[i] == newSpans[j] && oldSpans[i-1] == newSpans[pairs[k-1][1]] && oldDecls[i-1].Pos().File == op.File &&
 				oldTails[i-1].SameLines(newTails[pairs[k-1][1]]) {
 				return retainedComparison{}, fmt.Errorf("lines moved after an unchanged declaration at %s", retainedLineKey(op))
 			}

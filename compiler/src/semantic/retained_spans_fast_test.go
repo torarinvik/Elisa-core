@@ -17,12 +17,12 @@ import (
 func retainedSpansReference(decls []ast.Decl, src []byte) []string {
 	starts := make([]int, 0, len(decls))
 	for _, d := range decls {
-		starts = append(starts, retainedDeclSourceStart(d))
+		starts = append(starts, retainedDeclSourceStart(d, src))
 	}
 	sort.Ints(starts)
 	out := make([]string, len(decls))
 	for i, d := range decls {
-		start, end := retainedDeclSourceStart(d), len(src)
+		start, end := retainedDeclSourceStart(d, src), len(src)
 		if k := sort.SearchInts(starts, start+1); k < len(starts) {
 			end = starts[k]
 		}

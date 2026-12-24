@@ -39,6 +39,9 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	if err != nil {
 		return fail("%s", err)
 	}
+	if err := retainedVisibilityKept(r.pristine, file, oldDecls, newDecls, paired.pairs); err != nil {
+		return fail("%s", err)
+	}
 	removed, added := paired.removed, paired.added
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
 	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs

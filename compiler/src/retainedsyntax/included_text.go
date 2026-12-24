@@ -78,12 +78,12 @@ func (t IncludedText) Moves(moved IncludedText, old, current lexer.Pos) []LineMo
 func IncludedTails(decls []ast.Decl, src []byte) []IncludedText {
 	starts := make([]int, 0, len(decls))
 	for _, d := range decls {
-		starts = append(starts, DeclSourceStart(d))
+		starts = append(starts, DeclSourceStart(d, src))
 	}
 	sort.Ints(starts)
 	out := make([]IncludedText, len(decls))
 	for i, d := range decls {
-		start := DeclSourceStart(d)
+		start := DeclSourceStart(d, src)
 		end := len(src)
 		if k := sort.SearchInts(starts, start+1); k < len(starts) {
 			end = starts[k]

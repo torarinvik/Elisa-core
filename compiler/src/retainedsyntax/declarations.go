@@ -182,11 +182,10 @@ func (s *Shifter) shift(decl ast.Decl, ownOnly bool) {
 	visit(reflect.ValueOf(decl))
 }
 
-// DeclSourceStart includes leading annotations in the declaration's
-// comparison span. Pos() names the declaration keyword, which otherwise leaves
-// a first declaration's annotations outside every span and assigns later ones
-// to the preceding declaration.
-func DeclSourceStart(d ast.Decl) int {
+// DeclSourceStart returns where the text of a declaration starts in SRC: at its annotations
+// and the words before its keyword, as in `private linear struct`. Pos() names the keyword or
+// a word near it. What stands before it would otherwise count as text of the declaration above.
+func DeclSourceStart(d ast.Decl, src []byte) int {
 	start := d.Pos().Offset
 	var annotations []ast.Annotation
 	switch d := d.(type) {
@@ -214,6 +213,23 @@ func DeclSourceStart(d ast.Decl) int {
 			start = offset
 		}
 	}
+	if start < 0 || start > len(src) {
+		return start
+	}
+	line := bytes.LastIndexByte(src[:start], '\n') + 1
+	lead := bytes.TrimLeft(src[line:start], " \t")
+	for _, char := range lead {
+		if (char < 'a' || char > 'z') && !bytes.ContainsRune([]byte(" \t@["), rune(char)) {
+			return start // the declaration starts inside a line
+		}
+	}
+	start -= len(lead)
+	if len(annotations) != 0 && !bytes.HasPrefix(lead, []byte("@")) {
+		// The list of `@[` may start on a later line.
+		if list := bytes.TrimRight(src[:start], " \t\n"); bytes.HasSuffix(list, []byte("@[")) {
+			start = len(list) - len("@[")
+		}
+	}
 	return start
 }
 
@@ -227,12 +243,12 @@ func Spans(decls []ast.Decl, src []byte) []string {
 	// source order, and a walk-order span would cover unrelated edits.
 	starts := make([]int, 0, len(decls))
 	for _, d := range decls {
-		starts = append(starts, DeclSourceStart(d))
+		starts = append(starts, DeclSourceStart(d, src))
 	}
 	sort.Ints(starts)
 	out := make([]string, len(decls))
 	for i, d := range decls {
-		start := DeclSourceStart(d)
+		start := DeclSourceStart(d, src)
 		end := len(src)
 		if k := sort.SearchInts(starts, start+1); k < len(starts) {
 			end = starts[k]
