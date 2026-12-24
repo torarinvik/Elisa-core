@@ -4,6 +4,7 @@ import (
 	"elisacore/src/ast"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -52,13 +53,20 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	oldFunctionNames := nameIndex.oldFunctionNames
 	newDeclIndex := nameIndex.newDeclIndex
 	oldTop, oldRemovable := retainedRemovableDeclarations(r.pristine)
-	paired, err := retainedPairDeclarations(oldDecls, newDecls, nameIndex, topLevel, memberOf, oldRemovable)
+	goneBlocks, freshBlocks := retainedChangedBlocks(r.pristine, file)
+	paired, err := retainedPairDeclarations(oldDecls, newDecls, nameIndex, topLevel, memberOf, oldRemovable, goneBlocks, freshBlocks)
 	if err != nil {
 		return fail("%s", err)
 	}
 	if err := retainedVisibilityKept(r.pristine, file, oldDecls, newDecls, paired.pairs); err != nil {
 		return fail("%s", err)
 	}
+	unpairedBlocks, err := r.liveCounterparts(paired.blocks.removed)
+	if err != nil {
+		return fail("%s", err)
+	}
+	removedBlocks := maps.Clone(unpairedBlocks)
+	maps.Copy(unpairedBlocks, freshBlocks)
 	if again != nil {
 		for name := range again.names {
 			paired.overloadNames[name] = true
@@ -100,14 +108,14 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	bodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs) == 0 &&
 		len(replaced)+len(insertedBefore)+len(overloadNames)+len(appendedInto)+len(movedSplices)+len(shifted)+len(shiftedOther) == 0 &&
-		usingsAdded+usingsRemoved == 0 && !appendedTop && retainedNoLineDelta(lineDelta)
+		usingsAdded+usingsRemoved == 0 && !paired.blocks.any() && !appendedTop && retainedNoLineDelta(lineDelta)
 	// Location-only movement can use the complete body certificate once. Keep
 	// bodyEnvironmentUnchanged stricter: its end-of-update invalidation prevents
 	// reusing location-dependent classifier/digest snapshots after this update.
 	fastBodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs) == 0 &&
 		len(replaced)+len(insertedBefore)+len(overloadNames)+len(appendedInto) == 0 &&
-		usingsAdded+usingsRemoved == 0 && !appendedTop
+		usingsAdded+usingsRemoved == 0 && !paired.blocks.any() && !appendedTop
 	// The function-name usage index holds identifier names only. Line movement
 	// cannot change them, so a location-only update replaces just the owners it
 	// touched instead of rescanning the whole program.
@@ -119,7 +127,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	}
 	// A pure addition of fresh closed functions: see retained_fresh_function.go.
 	if retainedFastPrepareMode == "on" && len(added) != 0 && len(splices)+len(shadowEdits)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
-		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 &&
+		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 && !paired.blocks.any() &&
 		r.fastPrepareInvalidated == "" && (prepared == nil || prepared.lazy != nil) {
 		why := r.fastLineShiftAuthority(a, marks)
 		if why == "" {
@@ -153,7 +161,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		}
 	}
 	if pre == nil && retainedFastPrepareMode == "on" && (valueEditsOnly || freshDeclsOnly) && allConstDecls && len(added)+len(splices)+len(shadowEdits)+len(removed)+len(removedConsts)+len(removedStructs) == 0 &&
-		len(structPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 &&
+		len(structPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 && !paired.blocks.any() &&
 		r.fastPrepareInvalidated == "" && (prepared == nil || prepared.lazy != nil) {
 		why := r.fastLineShiftAuthority(a, marks)
 		if why == "" {
@@ -206,7 +214,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	if growthErr != nil {
 		return fail("%s", growthErr)
 	}
-	bindings, bindingErr := r.planRetainedBindings(file, oldDecls, newDecls, paired, comparison, added, splices)
+	bindings, bindingErr := r.planRetainedBindings(file, oldDecls, newDecls, paired, comparison, added, splices, unpairedBlocks)
 	if bindingErr != nil {
 		return fail("%s", bindingErr)
 	}
@@ -239,7 +247,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	if structErr != nil {
 		return fail("%s", structErr)
 	}
-	valuePlan, valueErr := r.retainedValueDependencies(a, paired, comparison, scratch, newDecls, splices, pairedNew, newTexts, spanOf)
+	valuePlan, valueErr := r.retainedValueDependencies(a, paired, comparison, scratch, newDecls, removedLive, splices, pairedNew, newTexts, spanOf)
 	if valueErr != nil {
 		return fail("%s", valueErr)
 	}
@@ -431,7 +439,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		r.removeLiveFunctions(removedLive)
 	}
 	a.renameMovedHooks(newOf)
-	additions, additionsErr := r.retainedDeclareAdditions(a, file, scratch, pre, paired, added, newDeclIndex, topLevel, memberOf, namespaceOf, valuePlan, appendedInto, appendedTop, plainManaged)
+	additions, additionsErr := r.retainedDeclareAdditions(a, file, scratch, pre, paired, added, newDeclIndex, topLevel, memberOf, namespaceOf, valuePlan, appendedInto, appendedTop, plainManaged, unpairedBlocks)
 	if additionsErr != nil {
 		return fail("%s", additionsErr)
 	}
@@ -603,6 +611,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	r.result.FuncDisjointParams = a.funcDisjointParams
 	// file is the next comparison base. Its spliced bodies now belong to the
 	// analyzed AST and get rewritten there, so keep their text from before.
+	r.removeBlocks(removedBlocks)
 	r.sortRetainedAddedDeclarations(a, newDecls, appendedInto, appendedTop)
 	if err := lowered.follow(a.file); err != nil {
 		r.a = nil

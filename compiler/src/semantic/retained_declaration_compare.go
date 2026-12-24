@@ -50,16 +50,13 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 	oldSpans := retainedSpans(oldDecls, r.src)
 	newSpans := retainedSpans(newDecls, src)
 	// A struct's fields or a function's body may come from an included file, past the
-	// directive that ends its span; only a full analysis rereads that text.
+	// directive that ends its span.
 	oldTails := retainedIncludedTails(oldDecls, r.src)
 	newTails := retainedIncludedTails(newDecls, src)
 	for k, pair := range pairs {
 		i, j := pair[0], pair[1]
 		od, nd := oldDecls[i], newDecls[j]
 		op, np := od.Pos(), nd.Pos()
-		if oldTails[i].Code != newTails[j].Code {
-			return retainedComparison{}, fmt.Errorf("text included inside the declaration at %s changed", retainedLineKey(op))
-		}
 		if op.File != np.File || op.Col != np.Col {
 			return retainedComparison{}, fmt.Errorf("declaration %d moved", i)
 		}
@@ -79,13 +76,14 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 		// Lines that move inside a declaration move apart from it. A function is analyzed again
 		// for that; what another declaration holds only takes its new lines.
 		sameLines := oldTails[i].SameLines(newTails[j])
-		sameText := sameLines && oldSpans[i] == newSpans[j]
+		sameCode := oldTails[i].Code == newTails[j].Code
+		sameText := sameCode && sameLines && oldSpans[i] == newSpans[j]
 		ofn, isFn := od.(*ast.FuncDecl)
 		if !isFn {
 			// A container's span is its own header up to its first member. Comment and blank
 			// lines trailing a declaration move with an insertion after it; they are not part of
 			// what the declaration declares.
-			if sameText || retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
+			if sameText || sameCode && retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
 				if !sameLines {
 					for _, move := range oldTails[i].Moves(newTails[j], op, np) {
 						lineDelta[move.File] = move.Delta

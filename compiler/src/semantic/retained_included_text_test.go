@@ -7,7 +7,7 @@ import (
 )
 
 // A struct's fields and a function's body may be spliced in from an included
-// file. Editing only that file must not reuse the old declaration.
+// file. Editing only that file changes the declaration.
 func TestRetainedAnalysisRereadsTextIncludedInsideADeclaration(t *testing.T) {
 	cases := []struct{ name, before, after string }{
 		{
@@ -18,26 +18,54 @@ func TestRetainedAnalysisRereadsTextIncludedInsideADeclaration(t *testing.T) {
 				"def read(table: Table) -> i64:\n    table.first + table.second\n",
 		},
 		{
+			name: "enum members",
+			before: "#line 1 main.elisa\nconst enum Kind of u16:\n#line 1 members.elisa\n    First\n    Last\n#line 3 main.elisa\n\n" +
+				"def read(kind: Kind) -> bool:\n    kind == Kind.Last\n",
+			after: "#line 1 main.elisa\nconst enum Kind of u16:\n#line 1 members.elisa\n    First\n    Middle\n    Last\n#line 3 main.elisa\n\n" +
+				"def read(kind: Kind) -> bool:\n    kind == Kind.Last\n",
+		},
+		{
 			name: "function body",
 			before: "#line 1 main.elisa\ndef value() -> bool:\n#line 1 body.elisa\n    return true\n#line 3 main.elisa\n\n" +
 				"def other() -> i64:\n    1\n",
-			after: "#line 1 main.elisa\ndef value() -> bool:\n#line 1 body.elisa\n    return 1\n#line 3 main.elisa\n\n" +
+			after: "#line 1 main.elisa\ndef value() -> bool:\n#line 1 body.elisa\n    return false\n#line 3 main.elisa\n\n" +
 				"def other() -> i64:\n    1\n",
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			options := AnalyzeOptions{}
-			_, retained := AnalyzeRetained(retainedParse(t, c.before), retainedParse(t, c.before), []byte(c.before), options)
-			updated, err := retained.Update(retainedParse(t, c.after), retainedParse(t, c.after), []byte(c.after))
-			if err == nil {
-				t.Fatalf("update reused the declaration around the edited include: %+v\n%s", retained.LastStats, retainedDiagnostics(updated))
-			}
-			if !strings.Contains(err.Error(), "text included inside the declaration") {
-				t.Fatalf("update declined for another reason: %v", err)
+			retained := retainedUpdatesAgreeWithFreshAnalyses(t, c.before, c.after, c.before)
+			if retained.LastStats.Changed == 0 {
+				t.Fatalf("the update reused the declaration around the edited include: %+v", retained.LastStats)
 			}
 		})
 	}
+}
+
+// retainedUpdatesAgreeWithFreshAnalyses analyzes the first source and updates it to each of the
+// others in turn.
+func retainedUpdatesAgreeWithFreshAnalyses(t *testing.T, sources ...string) *RetainedAnalysis {
+	t.Helper()
+	options := AnalyzeOptions{}
+	_, retained := AnalyzeRetained(retainedParse(t, sources[0]), retainedParse(t, sources[0]), []byte(sources[0]), options)
+	if retained == nil {
+		t.Fatal("analysis was not retained")
+	}
+	for step, source := range sources[1:] {
+		updated, err := retained.Update(retainedParse(t, source), retainedParse(t, source), []byte(source))
+		if err != nil {
+			t.Fatalf("step %d fell back: %v", step, err)
+		}
+		fresh := AnalyzeWithOptions(retainedParse(t, source), options)
+		if got, want := retainedDiagnostics(updated), retainedDiagnostics(fresh); got != want {
+			t.Fatalf("step %d diverged\n got:\n%s\nwant:\n%s", step, got, want)
+		}
+		assertSameDeclarations(t, fresh, updated)
+		if got, want := retainedLoweredOutline(updated.ActiveFile()), retainedLoweredOutline(fresh.ActiveFile()); got != want {
+			t.Fatalf("step %d lists\n%s\na fresh analysis lists\n%s", step, got, want)
+		}
+	}
+	return retained
 }
 
 // A comment or a `"""` block at the top of an included file is not code, so the

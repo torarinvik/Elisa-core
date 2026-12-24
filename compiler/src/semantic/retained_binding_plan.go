@@ -14,7 +14,7 @@ type retainedBindingPlan struct {
 }
 
 // planRetainedBindings maps declarations and identifies bodies affected by using changes.
-func (r *RetainedAnalysis) planRetainedBindings(file *ast.File, oldDecls, newDecls []ast.Decl, paired retainedDeclarationPairing, comparison retainedComparison, added []*ast.FuncDecl, splices []retainedSplice) (retainedBindingPlan, error) {
+func (r *RetainedAnalysis) planRetainedBindings(file *ast.File, oldDecls, newDecls []ast.Decl, paired retainedDeclarationPairing, comparison retainedComparison, added []*ast.FuncDecl, splices []retainedSplice, unpaired map[ast.Decl]bool) (retainedBindingPlan, error) {
 	pairs := paired.pairs
 	oldSpans, newSpans := comparison.oldSpans, comparison.newSpans
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
@@ -56,7 +56,7 @@ func (r *RetainedAnalysis) planRetainedBindings(file *ast.File, oldDecls, newDec
 			extra = append(extra, st.Name)
 		}
 		var why string
-		if usingChanges, why = r.findUsingChanges(file, newOf, spanOf, extra); why != "" {
+		if usingChanges, why = r.findUsingChanges(file, newOf, spanOf, extra, unpaired); why != "" {
 			return retainedBindingPlan{}, fmt.Errorf("%s", why)
 		}
 	}

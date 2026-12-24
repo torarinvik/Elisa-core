@@ -323,6 +323,10 @@ func SameDeclKind(a, b ast.Decl) bool {
 	case *ast.UsingDecl:
 		fb := b.(*ast.UsingDecl)
 		return fa.Name == fb.Name && fa.Member == fb.Member && fa.Alias == fb.Alias
+	case *ast.NamespaceDecl:
+		// Many files add to one module, so the file counts too.
+		fb := b.(*ast.NamespaceDecl)
+		return fa.Name == fb.Name && fa.Extend == fb.Extend && fa.Position.File == fb.Position.File
 	}
 	return true
 }

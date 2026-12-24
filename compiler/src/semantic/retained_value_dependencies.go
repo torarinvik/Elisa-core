@@ -14,7 +14,7 @@ type retainedValueDependencyPlan struct {
 }
 
 // retainedValueDependencies plans declaration and body reanalysis for const and struct changes.
-func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retainedDeclarationPairing, comparison retainedComparison, scratch *ast.File, newDecls []ast.Decl, splices []retainedSplice, pairedNew map[*ast.FuncDecl]*ast.FuncDecl, newTexts map[*ast.FuncDecl]funcComparisonText, spanOf func(ast.Decl) (string, string)) (retainedValueDependencyPlan, error) {
+func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retainedDeclarationPairing, comparison retainedComparison, scratch *ast.File, newDecls []ast.Decl, removedLive []*ast.FuncDecl, splices []retainedSplice, pairedNew map[*ast.FuncDecl]*ast.FuncDecl, newTexts map[*ast.FuncDecl]funcComparisonText, spanOf func(ast.Decl) (string, string)) (retainedValueDependencyPlan, error) {
 	constPairs := comparison.constPairs
 	newSpans := comparison.newSpans
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
@@ -29,8 +29,16 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 	if len(constPairs)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) != 0 {
 		names := map[string]bool{}
 		edited := map[ast.Decl]bool{}
+		// An added function is declared after the added values and structs, so its signature
+		// may name them.
+		addedFunctions := map[ast.Decl]bool{}
+		for _, fn := range comparison.added {
+			addedFunctions[fn] = true
+		}
+		changedNames := map[string]bool{}
 		for _, e := range constPairs {
 			names[e[0].Name] = true
+			changedNames[e[0].Name] = true
 			edited[e[1]] = true
 		}
 		for _, d := range addedConsts {
@@ -48,6 +56,7 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 			names[sd.Name] = true
 		}
 		pat := retainedNamesPattern(names)
+		changedPattern := retainedNamesPattern(changedNames)
 		contractUsers := map[string]bool{}
 		valueEditsOnly := len(constPairs) != 0 && len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0
 		for j, d := range newDecls {
@@ -55,6 +64,9 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 				continue
 			}
 			if fn, ok := d.(*ast.FuncDecl); ok {
+				if addedFunctions[d] && (len(changedNames) == 0 || !changedPattern.MatchString(retainedNormalized(retainedHeader(fn)))) {
+					continue
+				}
 				if pat.MatchString(retainedNormalized(retainedHeader(fn))) {
 					if !valueEditsOnly || !retainedConstValueContractOnly(fn, pat) {
 						return retainedValueDependencyPlan{}, fmt.Errorf("the signature of %s names an added or edited const or struct", fn.Name)
@@ -195,6 +207,9 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		spliced := map[*ast.FuncDecl]bool{}
 		for _, sp := range splices {
 			spliced[sp.live] = true
+		}
+		for _, fn := range removedLive {
+			spliced[fn] = true // removed, or declared again and analyzed with the added functions
 		}
 		// A struct is named by type expressions and literals, which the identifier scan
 		// does not see, so the edited function's text is matched too.

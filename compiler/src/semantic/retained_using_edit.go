@@ -29,7 +29,7 @@ func retainedWildcardUsing(d ast.Decl) bool {
 // does: a block's inherited usings plus its own wildcard `using` lines, wherever they stand
 // in the block.
 func (a *Analyzer) retainedDeclUsings(file *ast.File) map[ast.Decl][]string {
-	out, _, _ := a.retainedLiveUsings(file, file)
+	out, _, _ := a.retainedLiveUsings(file, file, nil)
 	return out
 }
 
@@ -38,8 +38,8 @@ func (a *Analyzer) retainedDeclUsings(file *ast.File) map[ast.Decl][]string {
 // block takes its `using` lines from its edited counterpart, the next block of the same kind
 // and name in the same parent (block positions are not kept current across updates, so they
 // cannot pair them). It also returns each edited block's live counterpart, and reports the
-// first live block with no counterpart.
-func (a *Analyzer) retainedLiveUsings(live, edited *ast.File) (map[ast.Decl][]string, map[ast.Decl]ast.Decl, string) {
+// first live block with no counterpart. It passes over the blocks in unpaired, live or edited.
+func (a *Analyzer) retainedLiveUsings(live, edited *ast.File, unpaired map[ast.Decl]bool) (map[ast.Decl][]string, map[ast.Decl]ast.Decl, string) {
 	out := map[ast.Decl][]string{}
 	liveOf := map[ast.Decl]ast.Decl{}
 	containerKey := func(d ast.Decl) (string, bool) {
@@ -57,14 +57,18 @@ func (a *Analyzer) retainedLiveUsings(live, edited *ast.File) (map[ast.Decl][]st
 		counterparts := map[string][]ast.Decl{}
 		for _, d := range editedDecls {
 			if retainedWildcardUsing(d) {
-				block = append(block, joinQualifiedName(namespace, d.(*ast.UsingDecl).Name))
+				using := d.(*ast.UsingDecl)
+				block = append(block, a.resolveUsingPath(moduleAliasPath{scope: namespace, name: using.Name, written: using.Pos()}))
 			}
-			if key, ok := containerKey(d); ok {
+			if key, ok := containerKey(d); ok && !unpaired[d] {
 				counterparts[key] = append(counterparts[key], d)
 			}
 		}
 		effective := dedupeQualifiedNames(append(append([]string(nil), inherited...), block...))
 		for _, d := range liveDecls {
+			if unpaired[d] {
+				continue
+			}
 			key, isContainer := containerKey(d)
 			if !isContainer {
 				if _, skip := d.(*ast.UsingDecl); !skip {
@@ -301,16 +305,25 @@ type retainedUsingChange struct {
 // functions whose text mentions an affected member. newOf pairs a live declaration with its
 // edited form; spanOf gives its old and new source text. A synthesized function has no edited
 // form and is read from its own formatted text.
-func (r *RetainedAnalysis) findUsingChanges(file *ast.File, newOf func(ast.Decl) ast.Decl, spanOf func(ast.Decl) (string, string), extraMembers []string) ([]retainedUsingChange, string) {
+func (r *RetainedAnalysis) findUsingChanges(file *ast.File, newOf func(ast.Decl) ast.Decl, spanOf func(ast.Decl) (string, string), extraMembers []string, unpaired map[ast.Decl]bool) ([]retainedUsingChange, string) {
 	a := r.a
-	newUsings, _, why := a.retainedLiveUsings(a.file, file)
+	newUsings, _, why := a.retainedLiveUsings(a.file, file, unpaired)
 	if why != "" {
 		return nil, "a block holding a changed using has no edited counterpart" + why
+	}
+	goneWithBlock := map[ast.Decl]bool{}
+	for block := range unpaired {
+		if block, ok := block.(*ast.NamespaceDecl); ok {
+			retainedWalkBlockMembers(block.Decls, block, func(_ *ast.NamespaceDecl, member ast.Decl) { goneWithBlock[member] = true })
+		}
 	}
 	var changes []retainedUsingChange
 	targets := map[string]bool{}
 	for k, sd := range r.decls {
 		usings, ok := newUsings[sd.Decl]
+		if !ok && goneWithBlock[sd.Decl] {
+			continue
+		}
 		if !ok {
 			return nil, fmt.Sprintf("usings of %T at %s not found", sd.Decl, retainedLineKey(sd.Decl.Pos()))
 		}

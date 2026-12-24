@@ -13,10 +13,11 @@ type retainedDeclarationPairing struct {
 	insertedBefore               map[int]bool
 	overloadNames                map[string]bool
 	usingsAdded, usingsRemoved   int
+	blocks                       retainedBlockChanges
 }
 
 // retainedPairDeclarations accepts only supported declaration additions and removals.
-func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDeclarationNameIndex, topLevel map[ast.Decl]bool, memberOf map[ast.Decl]*ast.NamespaceDecl, oldRemovable map[ast.Decl]bool) (retainedDeclarationPairing, error) {
+func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDeclarationNameIndex, topLevel map[ast.Decl]bool, memberOf map[ast.Decl]*ast.NamespaceDecl, oldRemovable, goneBlocks, freshBlocks map[ast.Decl]bool) (retainedDeclarationPairing, error) {
 	newNames, oldValueNames, oldTypeNames := names.newNames, names.oldValueNames, names.oldTypeNames
 	oldFunctionNames, newFunctionNames := names.oldFunctionNames, names.newFunctionNames
 	oldFuncNameCount, newFuncNameCount := names.oldFuncNameCount, names.newFuncNameCount
@@ -31,10 +32,17 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 	insertedBefore := map[int]bool{}     // pair index preceded by an added declaration
 	overloadNames := map[string]bool{}   // qualified names with an edited overload set
 	usingsAdded, usingsRemoved := 0, 0   // wildcard `using` lines added or removed
+	var blocks retainedBlockChanges      // `extend` blocks added or removed with their members
 	for i, j := 0, 0; i < len(oldDecls) || j < len(newDecls); {
 		if i < len(oldDecls) && j < len(newDecls) && retainedSameDeclKind(oldDecls[i], newDecls[j]) {
 			pairs = append(pairs, [2]int{i, j})
 			i, j = i+1, j+1
+			continue
+		}
+		if i < len(oldDecls) && goneBlocks[oldDecls[i]] {
+			blocks.removed = append(blocks.removed, oldDecls[i].(*ast.NamespaceDecl))
+			insertedBefore[len(pairs)] = true
+			i++
 			continue
 		}
 		// A removed struct or const: its name is gone from the edited source.
@@ -90,6 +98,12 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 		if j == len(newDecls) {
 			return retainedDeclarationPairing{}, fmt.Errorf("declaration count changed (%d -> %d)", len(oldDecls), len(newDecls))
 		}
+		if freshBlocks[newDecls[j]] {
+			blocks.added = append(blocks.added, newDecls[j].(*ast.NamespaceDecl))
+			insertedBefore[len(pairs)] = true
+			j++
+			continue
+		}
 		if retainedWildcardUsing(newDecls[j]) {
 			usingsAdded++
 			insertedBefore[len(pairs)] = true
@@ -132,8 +146,8 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 		insertedBefore[len(pairs)] = true
 		j++
 	}
-	if len(pairs)+len(removed)+len(removedConsts)+len(removedStructs)+usingsRemoved != len(oldDecls) {
+	if len(pairs)+len(removed)+len(removedConsts)+len(removedStructs)+usingsRemoved+len(blocks.removed) != len(oldDecls) {
 		return retainedDeclarationPairing{}, fmt.Errorf("declaration count changed (%d -> %d)", len(oldDecls), len(newDecls))
 	}
-	return retainedDeclarationPairing{removed, added, pairs, addedConsts, removedConsts, addedStructs, removedStructs, insertedBefore, overloadNames, usingsAdded, usingsRemoved}, nil
+	return retainedDeclarationPairing{removed, added, pairs, addedConsts, removedConsts, addedStructs, removedStructs, insertedBefore, overloadNames, usingsAdded, usingsRemoved, blocks}, nil
 }
