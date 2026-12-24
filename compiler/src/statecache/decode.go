@@ -42,7 +42,14 @@ type cachedInterfaceWord struct {
 }
 
 func (r *Registry) Decode(data []byte) (any, error) {
-	return r.DecodeWithLimit(data, 4<<30)
+	return r.DecodeWithLimit(data, decodeLimit(len(data)))
+}
+
+// decodeLimit bounds the memory for a state by the size of its file, so that a damaged file
+// cannot ask for any amount, and a program that grows does not reach a fixed bound. An analysis
+// takes about six times its file.
+func decodeLimit(size int) uint64 {
+	return max(4<<30, 16*uint64(size))
 }
 
 // DecodeWithLimit bounds container storage before allocating from a cache file.

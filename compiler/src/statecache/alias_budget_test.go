@@ -274,3 +274,14 @@ func appendChecksum(payload []byte) []byte {
 	digest := sha256.Sum256(payload)
 	return append(payload, digest[:]...)
 }
+
+// The memory for an analysis grows with the program, and so must what decoding may take.
+func TestDecodeLimitGrowsWithTheState(t *testing.T) {
+	const megabyte = 1 << 20
+	if got := decodeLimit(10 * megabyte); got != 4<<30 {
+		t.Fatalf("a small state may take %d bytes", got)
+	}
+	if got := decodeLimit(870 * megabyte); got < 8*870*megabyte {
+		t.Fatalf("a state of 870 MB may take only %d MB", got/megabyte)
+	}
+}
