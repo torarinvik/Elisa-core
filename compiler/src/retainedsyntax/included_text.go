@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
-	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,10 +13,57 @@ import (
 // IncludedText is the code that an include splices inside a declaration.
 type IncludedText struct {
 	Code string
-	// Lines tells where the lines of Code stand: in the declaration's own file counted from
-	// the declaration, in an included file by their number there. A comment added between them
-	// changes it and leaves Code alone.
-	Lines string
+	// Lines tells where the lines of Code stand. A comment added between them changes it and
+	// leaves Code alone.
+	Lines []IncludedLines
+}
+
+// IncludedLines are lines of code that follow each other: in the declaration's own file counted
+// from the declaration, in an included file by their number there.
+type IncludedLines struct {
+	File        string
+	First, Many int
+}
+
+// SameLines reports whether the code stands where it stood, apart from a move of the declaration.
+func (t IncludedText) SameLines(other IncludedText) bool { return slices.Equal(t.Lines, other.Lines) }
+
+// LineMove says that the lines of a file from Line on moved by Delta.
+type LineMove struct {
+	File        string
+	Line, Delta int
+}
+
+// Moves tells how the lines of the same code moved from T to MOVED. The declaration stood at OLD
+// and stands at CURRENT.
+func (t IncludedText) Moves(moved IncludedText, old, current lexer.Pos) []LineMove {
+	place := func(runs []IncludedLines, declared lexer.Pos) []LineMove {
+		var lines []LineMove
+		for _, run := range runs {
+			first := run.First
+			if run.File == declared.File {
+				first += declared.Line
+			}
+			for i := range run.Many {
+				lines = append(lines, LineMove{File: run.File, Line: first + i})
+			}
+		}
+		return lines
+	}
+	before, after := place(t.Lines, old), place(moved.Lines, current)
+	var moves []LineMove
+	deltas := map[string]int{}
+	for i, line := range before {
+		if i >= len(after) || after[i].File != line.File {
+			return nil
+		}
+		delta := after[i].Line - line.Line
+		if last, known := deltas[line.File]; !known || last != delta {
+			deltas[line.File] = delta
+			moves = append(moves, LineMove{line.File, line.Line, delta})
+		}
+	}
+	return moves
 }
 
 // IncludedTails returns, for each declaration, the code an include splices
@@ -55,9 +102,10 @@ func IncludedTails(decls []ast.Decl, src []byte) []IncludedText {
 // codeLines keeps the lines of text that are neither blank, `#` comments or
 // directives, nor inside a `"""` comment block, and where they stand.
 func codeLines(text []byte, declared lexer.Pos) IncludedText {
-	var code, lines strings.Builder
-	file, number := "", 0   // where the line at hand stands
-	inRun, next := false, 0 // whether the last code line and this one belong together, and its number
+	var code strings.Builder
+	var lines []IncludedLines
+	file, number := "", 0 // where the line at hand stands
+	inRun := false        // whether the last code line and this one belong together
 	inComment := false
 	quotes := []byte(`"""`)
 	for len(text) > 0 {
@@ -86,12 +134,14 @@ func codeLines(text []byte, declared lexer.Pos) IncludedText {
 		case len(trimmed) == 0 || trimmed[0] == '#':
 		default:
 			code.Write(line)
-			if !inRun || number != next {
-				fmt.Fprintf(&lines, "%s:%d\n", file, number)
+			if last := len(lines) - 1; inRun && lines[last].First+lines[last].Many == number {
+				lines[last].Many++
+			} else {
+				lines = append(lines, IncludedLines{file, number, 1})
 			}
-			inRun, next = true, number+1
+			inRun = true
 		}
 		number++
 	}
-	return IncludedText{Code: code.String(), Lines: lines.String()}
+	return IncludedText{Code: code.String(), Lines: lines}
 }

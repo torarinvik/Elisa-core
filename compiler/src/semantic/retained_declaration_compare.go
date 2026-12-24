@@ -70,23 +70,29 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 		// plain shift.
 		if d := np.Line - op.Line; d != lineDelta[op.File] {
 			if !insertedBefore[k] && k > 0 && oldSpans[i-1] == newSpans[pairs[k-1][1]] && oldDecls[i-1].Pos().File == op.File &&
-				oldTails[i-1].Lines == newTails[pairs[k-1][1]].Lines {
+				oldTails[i-1].SameLines(newTails[pairs[k-1][1]]) {
 				return retainedComparison{}, fmt.Errorf("lines moved after an unchanged declaration at %s", retainedLineKey(op))
 			}
 			lineDelta[op.File] = d
 			marks[op.File] = append(marks[op.File], [2]int{op.Line, d})
 		}
-		// Lines that move inside a declaration move apart from it, so no shift of the whole
-		// follows them.
-		sameLines := oldTails[i].Lines == newTails[j].Lines
+		// Lines that move inside a declaration move apart from it. A function is analyzed again
+		// for that; what another declaration holds only takes its new lines.
+		sameLines := oldTails[i].SameLines(newTails[j])
 		sameText := sameLines && oldSpans[i] == newSpans[j]
 		ofn, isFn := od.(*ast.FuncDecl)
 		if !isFn {
 			// A container's span is its own header up to its first member. Comment and blank
 			// lines trailing a declaration move with an insertion after it; they are not part of
 			// what the declaration declares.
-			if sameText || sameLines && retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
-				if lineDelta[op.File] != 0 {
+			if sameText || retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
+				if !sameLines {
+					for _, move := range oldTails[i].Moves(newTails[j], op, np) {
+						lineDelta[move.File] = move.Delta
+						marks[move.File] = append(marks[move.File], [2]int{move.Line, move.Delta})
+					}
+				}
+				if lineDelta[op.File] != 0 || !sameLines {
 					candidates := liveOther[declKey{retainedLineKey(op), reflect.TypeOf(od)}]
 					if len(candidates) != 1 {
 						return retainedComparison{}, fmt.Errorf("%d analyzed candidates for %T at %s", len(candidates), od, retainedLineKey(op))

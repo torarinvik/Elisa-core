@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -98,5 +99,36 @@ func TestRetainedAnalysisFollowsLinesInsideAnIncludedBody(t *testing.T) {
 		if retained.LastStats.Changed != c.analyzed {
 			t.Errorf("%s: analyzed %d functions again, want %d", c.name, retained.LastStats.Changed, c.analyzed)
 		}
+	}
+}
+
+// Members that come from included files take their new lines when a comment above them moves
+// them, and no function is analyzed again for it.
+func TestRetainedAnalysisFollowsLinesOfIncludedMembers(t *testing.T) {
+	const before = "#line 1 kinds.elisa\nconst enum Kind of u8:\n#line 1 early.elisa\n    First\n    Second\n#line 1 late.elisa\n    Third\n\n#line 4 kinds.elisa\nstruct Entry:\n#line 1 fields.elisa\n    kind: Kind\n    value: i64\n\n#line 1 main.elisa\ndef value_of(entry: Entry) -> i64:\n    entry.value if entry.kind == Kind.Third else 0\n"
+	after := strings.NewReplacer("#line 1 early.elisa\n", "#line 1 early.elisa\n    # more\n", "    Third\n", "\n\n    Third\n", "    value: i64\n", "    # its value\n    value: i64\n").Replace(before)
+	after = strings.Replace(after, "    Second\n", "    # more\n    Second\n", 1)
+	options := AnalyzeOptions{}
+	_, retained := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), options)
+	updated, err := retained.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retained.LastStats.Changed != 0 {
+		t.Errorf("analyzed %d functions again", retained.LastStats.Changed)
+	}
+	places := func(result *Result) string {
+		var out strings.Builder
+		for _, member := range result.analyzer.namedTypes["Kind"].(*ConstEnumType).Decl.Members {
+			fmt.Fprintf(&out, "%s %s:%d\n", member.Name, member.Position.File, member.Position.Line)
+		}
+		for _, field := range result.analyzer.namedTypes["Entry"].(*StructType).Decl.Fields {
+			fmt.Fprintf(&out, "%s %s:%d\n", field.Name, field.Position.File, field.Position.Line)
+		}
+		return out.String()
+	}
+	fresh := AnalyzeWithOptions(retainedParse(t, after), options)
+	if got, want := places(updated), places(fresh); got != want || !strings.Contains(want, "Second early.elisa:4") {
+		t.Errorf("the members stand at\n%s\na fresh analysis has them at\n%s", got, want)
 	}
 }
