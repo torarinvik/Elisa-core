@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"slices"
 	"strings"
 
 	"elisacore/src/ast"
@@ -26,6 +27,9 @@ func (a *Analyzer) collectHotDisjointKernelCandidate(fn *ast.FuncDecl, fnType *F
 	params := numericContainerRefParamIndices(fnType)
 	if len(params) < 2 {
 		return
+	}
+	if slices.ContainsFunc(a.hotDisjointKernelCandidates, func(known hotDisjointKernelCandidate) bool { return known.decl == fn }) {
+		return // the declaration is analyzed again
 	}
 	a.hotDisjointKernelCandidates = append(a.hotDisjointKernelCandidates, hotDisjointKernelCandidate{
 		decl:            fn,

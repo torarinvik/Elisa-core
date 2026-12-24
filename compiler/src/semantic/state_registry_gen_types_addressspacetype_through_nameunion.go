@@ -5,7 +5,7 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type {
+func semanticStateTypes_AddressSpaceType_through_nameUnion() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf((*AddressSpaceType)(nil)).Elem(),
 		reflect.TypeOf((*AggregateStateType)(nil)).Elem(),
@@ -245,6 +245,7 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type 
 		reflect.TypeOf((*atomicOrderContext)(nil)).Elem(),
 		reflect.TypeOf((*bitAndParts)(nil)).Elem(),
 		reflect.TypeOf((*bodyGraph)(nil)).Elem(),
+		reflect.TypeOf((*bodyReplay)(nil)).Elem(),
 		reflect.TypeOf((*bodySchedule)(nil)).Elem(),
 		reflect.TypeOf((*borrowReturnAnnotationStep)(nil)).Elem(),
 		reflect.TypeOf((*borrowedNurseryShutdownCall)(nil)).Elem(),
@@ -299,6 +300,8 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type 
 		reflect.TypeOf((*dropLocalBinding)(nil)).Elem(),
 		reflect.TypeOf((*earlyFreeGraph)(nil)).Elem(),
 		reflect.TypeOf((*effectHelperPlan)(nil)).Elem(),
+		reflect.TypeOf((*effectRead)(nil)).Elem(),
+		reflect.TypeOf((*effectReads)(nil)).Elem(),
 		reflect.TypeOf((*effectRewriteContext)(nil)).Elem(),
 		reflect.TypeOf((*elementLoopAssumption)(nil)).Elem(),
 		reflect.TypeOf((*elementLoopInfo)(nil)).Elem(),
@@ -329,7 +332,9 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type 
 		reflect.TypeOf((*functionTypeValueRequest)(nil)).Elem(),
 		reflect.TypeOf((*functionTypeValueSpec)(nil)).Elem(),
 		reflect.TypeOf((*functionTypeWalk)(nil)).Elem(),
+		reflect.TypeOf((*functionValueIndex)(nil)).Elem(),
 		reflect.TypeOf((*functionValueSummaryKey)(nil)).Elem(),
+		reflect.TypeOf((*functionValueUser)(nil)).Elem(),
 		reflect.TypeOf((*generateTimeFunctionIndex)(nil)).Elem(),
 		reflect.TypeOf((*genericArgumentStorage)(nil)).Elem(),
 		reflect.TypeOf((*hardBoundScan)(nil)).Elem(),
@@ -399,13 +404,8 @@ func semanticStateTypes_AddressSpaceType_through_nurseryAccess() []reflect.Type 
 		reflect.TypeOf((*moduleAliasPath)(nil)).Elem(),
 		reflect.TypeOf((*moveBindResolvedField)(nil)).Elem(),
 		reflect.TypeOf((*moveBindResolvedVariantField)(nil)).Elem(),
+		reflect.TypeOf((*movedLocalRegion)(nil)).Elem(),
 		reflect.TypeOf((*mutableBorrowVisitSet)(nil)).Elem(),
 		reflect.TypeOf((*nameUnion)(nil)).Elem(),
-		reflect.TypeOf((*nameUnionFind)(nil)).Elem(),
-		reflect.TypeOf((*nodeFact)(nil)).Elem(),
-		reflect.TypeOf((*nodeKeyedMap)(nil)).Elem(),
-		reflect.TypeOf((*nodeKeyedMapGroup)(nil)).Elem(),
-		reflect.TypeOf((*numRange)(nil)).Elem(),
-		reflect.TypeOf((*nurseryAccess)(nil)).Elem(),
 	}
 }

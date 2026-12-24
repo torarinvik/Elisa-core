@@ -30,6 +30,7 @@ type analyzerControlFlowState struct {
 	boundEqualShared                  bool
 	currentFunctionUsedPermissions    map[string]bool
 	currentFunctionUsedPermissionRefs []ast.PermissionRef
+	judgingEffects                    bool // the expression in analysis may not have every effect
 	// currentFunctionGuardedIndexes collects the positions of index accesses in the current function
 	// that would emit a runtime bounds check (bounds-requiring type, not statically proven). It backs
 	// the `NoBoundsChecks` shape law (docs/89): a function `fulfills NoBoundsChecks` is violated iff

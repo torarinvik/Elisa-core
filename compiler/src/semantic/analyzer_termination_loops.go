@@ -255,6 +255,7 @@ func (a *Analyzer) functionDefiningEquationEligible(decl *ast.FuncDecl) bool {
 	if a.definingEquationCache == nil {
 		a.definingEquationCache = map[*ast.FuncDecl]bool{}
 	}
+	a.noteDeclaredEffects(decl)
 	if v, ok := a.definingEquationCache[decl]; ok {
 		return v
 	}
@@ -280,6 +281,7 @@ func (a *Analyzer) viewEquationEligible(decl *ast.FuncDecl) bool {
 	if a == nil || decl == nil {
 		return false
 	}
+	a.noteDeclaredEffects(decl)
 	if v, ok := a.viewEquationCache[decl]; ok {
 		return v
 	}

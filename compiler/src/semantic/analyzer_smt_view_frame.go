@@ -30,6 +30,7 @@ func (a *Analyzer) sviewFrameWriteFree(decl *ast.FuncDecl) bool {
 	if a == nil || decl == nil || decl.IsLemma || len(decl.Body) == 0 {
 		return false
 	}
+	a.noteDeclaredEffects(decl)
 	if cached, ok := a.sviewFrameWriteFreeCache[decl]; ok {
 		return cached
 	}
@@ -503,6 +504,7 @@ func (a *Analyzer) sviewFrameCallBodyWriteFree(decl *ast.FuncDecl, argCount int)
 		return false
 	}
 	fn, ok := sym.Type.(*FuncType)
+	a.noteEffects(fn)
 	if !ok || fn == nil || !fn.ReturnBorrowedOwnerRefsKnown ||
 		len(fn.MutableGlobalPermissionRefs) != 0 || len(fn.MutableGlobalSourceNames) != 0 {
 		return false

@@ -380,6 +380,9 @@ func (a *Analyzer) analyzeFuncWithTypeArgs(fn *ast.FuncDecl, typeArgs []Type) {
 		a.checkTermination(fn, fnType)
 		a.finalizeFunctionAnalysis(fn, fnType)
 	}
+	if fn != nil && fnType != nil {
+		a.notePromises(fn, fnType)
+	}
 	a.finishFunctionProgressSummary(fn, a.currentFunctionUsedPermissionRefs)
 	a.reportUnconsumedProtocolValues()
 	a.finishReturnBorrowSummary(fn)

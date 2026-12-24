@@ -238,6 +238,7 @@ func (a *Analyzer) lemmaTerminationVerified(decl *ast.FuncDecl) bool {
 	if a.lemmaTerminationCache == nil {
 		a.lemmaTerminationCache = map[*ast.FuncDecl]bool{}
 	}
+	a.noteDeclaredEffects(decl)
 	if v, ok := a.lemmaTerminationCache[decl]; ok {
 		return v
 	}

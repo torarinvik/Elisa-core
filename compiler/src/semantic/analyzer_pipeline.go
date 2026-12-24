@@ -529,6 +529,7 @@ func publishedResultDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 // runPostPhases runs exactly the same ordered checks as resumable initial
 // analysis, without stopping between phases.
 func (a *Analyzer) runPostPhases(decls []scopedDecl, options AnalyzeOptions, solver func(*Analyzer, []scopedDecl), appended ...map[*ast.FuncDecl]*FuncType) {
+	postTimed("recheckFunctionEffects", func() { a.recheckFunctionEffects(decls) })
 	for phase := range analysisPostPhaseNames {
 		a.runPostPhase(phase, decls, options, solver, appended...)
 	}

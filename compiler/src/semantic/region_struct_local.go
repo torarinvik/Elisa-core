@@ -474,6 +474,7 @@ func (a *Analyzer) permitsShortRecordBorrow(callee *FuncType) bool {
 	if len(callee.PermissionParams) != 0 || len(callee.TypeParams) != 0 {
 		return false
 	}
+	a.noteEffects(callee)
 	for _, ref := range functionPermissionRefs(callee) {
 		if ref.Name != "Abort" && ref.Name != "Memory" {
 			return false

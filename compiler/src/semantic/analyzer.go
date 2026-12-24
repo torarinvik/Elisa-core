@@ -187,6 +187,7 @@ type Analyzer struct {
 	unsafeAliasExprs             map[ast.Expr]bool
 	unsafeAliasStmts             map[ast.Stmt]bool
 	progressSummaries            map[*ast.FuncDecl]*FunctionProgressSummary
+	effectReads                  map[*ast.FuncDecl]effectReads // what each body's analysis decided from; see effect_reads.go
 	numericLiteralSuffixWarnings map[ast.Expr]bool
 	failedEnsureClauses          map[ast.Expr]bool
 	unresolvedNames              int
@@ -481,6 +482,7 @@ type Analyzer struct {
 	requiresReport      bool
 	requiresReportData  map[requiresReportKey]*RequiresReportEntry
 	requiresReportOrder []requiresReportKey
+	requiresReportCalls map[*ast.FuncDecl][]requiresReportCall // what each body added
 	// inClosedWorldProof is set while discharging a `by scoped:` proof block (docs/99). Under it, the
 	// ambient hypothesis sources that are NOT scope-walled — the enclosing function's `requires` and the
 	// defining equalities of immutable locals — are suppressed, so the closed world holds ONLY the facts

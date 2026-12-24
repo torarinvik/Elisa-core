@@ -257,6 +257,9 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 	case "effectHandlers":
 		dst.effectHandlers = maps.Clone(src.effectHandlers)
 		return true
+	case "effectReads":
+		dst.effectReads = maps.Clone(src.effectReads)
+		return true
 	case "exprDenseNodeKeys":
 		dst.exprDenseNodeKeys = maps.Clone(src.exprDenseNodeKeys)
 		return true
@@ -301,9 +304,6 @@ func cloneSpecializationOpaqueMapPart0(dst, src *Analyzer, name string) bool {
 		return true
 	case "getWrappedIndexExprs":
 		dst.getWrappedIndexExprs = maps.Clone(src.getWrappedIndexExprs)
-		return true
-	case "ghostContracts":
-		dst.ghostContracts = maps.Clone(src.ghostContracts)
 		return true
 	default:
 		return false

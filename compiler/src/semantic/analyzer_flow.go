@@ -383,7 +383,7 @@ func (a *Analyzer) analyzeStmt(stmt ast.Stmt) {
 			a.ghostReadSeen = false
 			defer func() { a.ghostReadAllowed-- }()
 			effectStart := len(a.currentFunctionUsedPermissionRefs)
-			condType := a.analyzeCondExpr(cond)
+			condType := a.judgingEffectsOf(func() Type { return a.analyzeCondExpr(cond) })
 			if effectStart <= len(a.currentFunctionUsedPermissionRefs) {
 				a.checkAssertConditionPurity(n.Pos(), cond, a.currentFunctionUsedPermissionRefs[effectStart:])
 			}

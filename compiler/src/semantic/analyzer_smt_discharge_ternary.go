@@ -83,6 +83,7 @@ func (a *Analyzer) callResultStateIndependent(decl *ast.FuncDecl) bool {
 	if !ok || fnType == nil {
 		return false
 	}
+	a.noteEffects(fnType)
 	if len(fnType.MutableGlobalPermissionRefs) != 0 || len(fnType.MutableGlobalSourceNames) != 0 {
 		return false
 	}

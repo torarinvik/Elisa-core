@@ -505,6 +505,9 @@ func (a *Analyzer) analyzeResolvedCallExprWithExpected(expr *ast.CallExpr, ft *F
 			}
 		}
 	}
+	if a.judgingEffects {
+		a.noteEffects(ft)
+	}
 	a.recordFunctionPermissionRefs(functionPermissionRefs(appliedType))
 	if ft.Return == nil {
 		return a.namedTypes["void"]

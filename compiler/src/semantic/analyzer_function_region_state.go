@@ -111,6 +111,7 @@ type analyzerFunctionRegionState struct {
 	// retainedProofsScoped: a retained update re-proves task-group submits only in bodies whose
 	// summaries it already dropped, so a fresh proof there must not drop the rest.
 	retainedProofsScoped bool
+	bodyDiagnosticsStart int           // the diagnostics before this one come from the declaration phase
 	storeFlowCurrentDecl *ast.FuncDecl // declaration context for type and binder resolution
 	// storeFlowSCC caches each function's call-graph component (region_store_flow_summary.go).
 	storeFlowSCC                map[*ast.FuncDecl][]*ast.FuncDecl

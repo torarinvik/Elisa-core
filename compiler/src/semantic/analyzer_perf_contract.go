@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/lexer"
 )
 
 // Enforceable performance contracts (docs/70) — the perf analog of `-strict`. These promote the
@@ -98,7 +99,8 @@ func (a *Analyzer) checkPerfContracts(fn *ast.FuncDecl, fnType *FuncType) {
 }
 
 // enforcePerfEffectContract reports the first banned effect (per category) reachable from a
-// contracted function, naming the offending site precisely (the effect's recorded position).
+// contracted function. It points at the offending site inside fn; an effect that a callee
+// brings has its position in that callee, so it is reported at fn, which made the promise.
 func (a *Analyzer) enforcePerfEffectContract(fn *ast.FuncDecl, fnType *FuncType, label string, banned func(ast.PermissionRef) (string, bool), fix string) {
 	seen := map[string]bool{}
 	for _, ref := range fnType.PermissionRefs {
@@ -112,9 +114,24 @@ func (a *Analyzer) enforcePerfEffectContract(fn *ast.FuncDecl, fnType *FuncType,
 		}
 		seen[key] = true
 		pos := ref.Position
-		if pos.File == "" {
+		if !liesInFunction(fn, pos) {
 			pos = fn.Pos()
 		}
 		a.errorf(pos, "%s function %q %s (via the `%s` effect); %s", label, fn.Name, reason, key, fix)
 	}
+}
+
+// liesInFunction reports whether pos is a line between the head of fn and its last node.
+func liesInFunction(fn *ast.FuncDecl, pos lexer.Pos) bool {
+	head := fn.Pos()
+	if pos.File != head.File || pos.Line < head.Line {
+		return false
+	}
+	last := head.Line
+	walkStoreScanNodes(funcScanStmts(fn), func(node any) {
+		if positioned, ok := node.(interface{ Pos() lexer.Pos }); ok && positioned.Pos().File == head.File {
+			last = max(last, positioned.Pos().Line)
+		}
+	})
+	return pos.Line <= last
 }

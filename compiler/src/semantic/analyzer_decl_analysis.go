@@ -3,10 +3,14 @@ package semantic
 import (
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
+	"slices"
 	"strings"
 )
 
 func (a *Analyzer) analyzeDecls(decls []scopedDecl) {
+	if !a.retainedProofsScoped {
+		a.bodyDiagnosticsStart = len(a.diagnostics)
+	}
 	if a.retained != nil {
 		defer func() { a.retained.bodyEnd = len(a.diagnostics) }()
 	}
@@ -219,13 +223,20 @@ func (a *Analyzer) analyzeFunctionAnnotations(fn *ast.FuncDecl, namespace string
 	if len(accepted) == 0 {
 		return
 	}
-	a.annotatedFuncs = append(a.annotatedFuncs, &AnnotatedFunc{
+	annotated := &AnnotatedFunc{
 		Name:        fn.Name,
 		Namespace:   namespace,
 		Annotations: accepted,
 		Signature:   signature,
 		Decl:        fn,
-	})
+	}
+	// A declaration that is analyzed again keeps its one place: a second row would run a
+	// test twice.
+	if place := slices.IndexFunc(a.annotatedFuncs, func(known *AnnotatedFunc) bool { return known.Decl == fn }); place >= 0 {
+		a.annotatedFuncs[place] = annotated
+		return
+	}
+	a.annotatedFuncs = append(a.annotatedFuncs, annotated)
 }
 
 func (a *Analyzer) applyFunctionInlineAnnotation(annotation ast.Annotation, fn *ast.FuncDecl, signature *FuncType) {

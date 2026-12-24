@@ -5,8 +5,14 @@ import (
 	"reflect"
 )
 
-func semanticStateTypes_nurseryAccesses_through_yieldedFacts() []reflect.Type {
+func semanticStateTypes_nameUnionFind_through_yieldedFacts() []reflect.Type {
 	return []reflect.Type{
+		reflect.TypeOf((*nameUnionFind)(nil)).Elem(),
+		reflect.TypeOf((*nodeFact)(nil)).Elem(),
+		reflect.TypeOf((*nodeKeyedMap)(nil)).Elem(),
+		reflect.TypeOf((*nodeKeyedMapGroup)(nil)).Elem(),
+		reflect.TypeOf((*numRange)(nil)).Elem(),
+		reflect.TypeOf((*nurseryAccess)(nil)).Elem(),
 		reflect.TypeOf((*nurseryAccesses)(nil)).Elem(),
 		reflect.TypeOf((*nurseryLoop)(nil)).Elem(),
 		reflect.TypeOf((*optimizationAffineExpr)(nil)).Elem(),
@@ -100,6 +106,7 @@ func semanticStateTypes_nurseryAccesses_through_yieldedFacts() []reflect.Type {
 		reflect.TypeOf((*regionUse)(nil)).Elem(),
 		reflect.TypeOf((*reindexedPermissionFunctions)(nil)).Elem(),
 		reflect.TypeOf((*relationalEdge)(nil)).Elem(),
+		reflect.TypeOf((*requiresReportCall)(nil)).Elem(),
 		reflect.TypeOf((*requiresReportKey)(nil)).Elem(),
 		reflect.TypeOf((*requiresVerdict)(nil)).Elem(),
 		reflect.TypeOf((*reserveBoundLinear)(nil)).Elem(),
@@ -135,6 +142,8 @@ func semanticStateTypes_nurseryAccesses_through_yieldedFacts() []reflect.Type {
 		reflect.TypeOf((*retainedFastBodies)(nil)).Elem(),
 		reflect.TypeOf((*retainedGrowth)(nil)).Elem(),
 		reflect.TypeOf((*retainedInferredFunctionSummary)(nil)).Elem(),
+		reflect.TypeOf((*retainedLoweredBlockKey)(nil)).Elem(),
+		reflect.TypeOf((*retainedLoweredTree)(nil)).Elem(),
 		reflect.TypeOf((*retainedOwnerIndex)(nil)).Elem(),
 		reflect.TypeOf((*retainedOwnerLine)(nil)).Elem(),
 		reflect.TypeOf((*retainedPermissionInventory)(nil)).Elem(),

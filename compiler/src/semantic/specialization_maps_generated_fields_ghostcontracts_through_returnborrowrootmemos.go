@@ -5,6 +5,9 @@ import "maps"
 
 func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 	switch name {
+	case "ghostContracts":
+		dst.ghostContracts = maps.Clone(src.ghostContracts)
+		return true
 	case "ghostDecls":
 		dst.ghostDecls = maps.Clone(src.ghostDecls)
 		return true
@@ -242,6 +245,9 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 	case "reportedDotModuleTypes":
 		dst.reportedDotModuleTypes = maps.Clone(src.reportedDotModuleTypes)
 		return true
+	case "requiresReportCalls":
+		dst.requiresReportCalls = maps.Clone(src.requiresReportCalls)
+		return true
 	case "requiresReportData":
 		dst.requiresReportData = maps.Clone(src.requiresReportData)
 		return true
@@ -298,12 +304,6 @@ func cloneSpecializationOpaqueMapPart1(dst, src *Analyzer, name string) bool {
 		return true
 	case "returnBorrowRootMemos":
 		dst.returnBorrowRootMemos = maps.Clone(src.returnBorrowRootMemos)
-		return true
-	case "returnBorrowSynthesizedBinders":
-		dst.returnBorrowSynthesizedBinders = maps.Clone(src.returnBorrowSynthesizedBinders)
-		return true
-	case "returnBorrowedOwnerLocalProgress":
-		dst.returnBorrowedOwnerLocalProgress = maps.Clone(src.returnBorrowedOwnerLocalProgress)
 		return true
 	default:
 		return false

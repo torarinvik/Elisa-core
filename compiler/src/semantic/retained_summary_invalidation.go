@@ -136,7 +136,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	for _, isCyclic := range componentCyclic {
 		cyclic = cyclic || isCyclic
 	}
-	replay := &retainedSummaryReplay{declarationDiagnostics: declarationDiagnostics, inventory: inventory}
+	replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: r.decls, start: declarationDiagnostics}, inventory: inventory}
 	if cyclic {
 		converged := false
 		r.perms.withDeclaredRowsAcrossSummaryCallers(a, inventory, func() {
@@ -425,65 +425,15 @@ func (r *RetainedAnalysis) retainedScopedFunction(fn *ast.FuncDecl) (scopedDecl,
 
 // retainedSummaryReplay is what the summary re-analyses of one update share.
 type retainedSummaryReplay struct {
-	declarationDiagnostics int
-	inventory              *retainedPermissionInventory
-	// owners indexes the declarations by position. Neither moves while bodies are
-	// re-analyzed, so the first re-analysis that drops diagnostics builds it for all.
-	owners retainedOwnerIndex
-}
-
-func (replay *retainedSummaryReplay) diagnosticOwners(decls []scopedDecl) retainedOwnerIndex {
-	if replay.owners == nil {
-		replay.owners = retainedDiagnosticOwners(decls, nil, func(decl ast.Decl) ast.Decl { return decl })
-	}
-	return replay.owners
+	bodyReplay
+	inventory *retainedPermissionInventory
 }
 
 func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *ast.FuncDecl, scoped scopedDecl, replay *retainedSummaryReplay) {
 	if r == nil || a == nil || fn == nil {
 		return
 	}
-	start := replay.declarationDiagnostics
-	if start < 0 {
-		start = 0
-	}
-	if start > r.bodyEnd {
-		start = r.bodyEnd
-	}
-	end := r.bodyEnd
-	if end > len(a.diagnostics) {
-		end = len(a.diagnostics)
-	}
-	drop := map[int]bool{}
-	if start < end {
-		owners := replay.diagnosticOwners(r.decls)
-		for i := start; i < end; i++ {
-			if owners.owner(a.diagnostics[i].Pos) == fn {
-				drop[i] = true
-			}
-		}
-	}
-	delete(r.windows, fn)
-	if len(drop) != 0 {
-		kept := make([]Diagnostic, 0, len(a.diagnostics)-len(drop))
-		for i, diagnostic := range a.diagnostics {
-			if !drop[i] {
-				kept = append(kept, diagnostic)
-			}
-		}
-		a.diagnostics = kept
-		r.rebaseWindows(drop)
-		r.bodyEnd -= len(drop)
-		a.reportedDiagnostics = make(map[diagnosticIdentity]bool, len(kept))
-		for _, diagnostic := range kept {
-			a.reportedDiagnostics[diagnosticIdentity{Pos: diagnostic.Pos, Severity: diagnostic.Severity, Message: diagnostic.Message}] = true
-		}
-		a.warnOnceSeen = nil
-	}
-	delete(a.ambientFillAnalyzed, fn)
-	delete(a.storeFlowBinderIndexes, fn)
-	delete(a.storeScanIndexCache, fn)
-	clearRetainedSummaryDependentExprFacts(a, fn)
+	replay.forget(a, scopedDecl{Decl: fn})
 	// Reanalyze this caller against the declaration rows used by a cold body pass.
 	// A changed callee may already have a newly inferred effect row from the body
 	// update, while cold body analysis sees its declaration row until the permission
@@ -493,18 +443,6 @@ func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *as
 		r.perms.summaryReanalyzed = map[*ast.FuncDecl]bool{}
 	}
 	r.perms.summaryReanalyzed[fn] = true
-	// This caller may no longer defer any checks after its callee summaries
-	// change. Discard the old frame before reanalysis so an absent replacement
-	// cannot leave obsolete pending nodes in the late pass.
-	frames := a.returnBorrowLateFrames[:0]
-	for _, late := range a.returnBorrowLateFrames {
-		if late.frame != nil && late.frame.fn == fn {
-			continue
-		}
-		frames = append(frames, late)
-	}
-	a.returnBorrowLateFrames = frames
-	a.removeDisjointCallSitesForCaller(fn)
 	r.perms.withInitialRowsUsingInventory(a, r.decls, replay.inventory, func() {
 		a.analyzeScopedDecl(scoped)
 	}, fn)

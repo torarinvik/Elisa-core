@@ -155,7 +155,7 @@ func (a *Analyzer) analyzeSpecClauseExpr(expr ast.Expr, clause string) Type {
 	defer func() { a.ghostReadSeen = savedGhostReadSeen }()
 	savedRefs := a.currentFunctionUsedPermissionRefs
 	start := len(savedRefs)
-	t := a.analyzeExpr(expr)
+	t := a.judgingEffectsOf(func() Type { return a.analyzeExpr(expr) })
 	if a.ghostReadSeen {
 		a.markGhostContract(expr)
 	}

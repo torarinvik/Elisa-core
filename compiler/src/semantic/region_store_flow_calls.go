@@ -576,11 +576,9 @@ func (a *Analyzer) storeFlowUntypedCalleeRetains(call *ast.CallExpr) bool {
 		if symbol == nil {
 			continue
 		}
-		if function, _ := symbol.Type.(*FuncType); !mayWriteGlobal(function) {
-			continue
-		}
-		summary := a.storeFlowSummaryFor(candidate)
-		if summary == nil || slices.Contains(summary.global, true) {
+		function, _ := symbol.Type.(*FuncType)
+		// The summary of a body tells what it keeps; its effects may not be inferred yet.
+		if summary := a.storeFlowSummaryFor(candidate); summary == nil && mayWriteGlobal(function) || summary != nil && slices.Contains(summary.global, true) {
 			return true
 		}
 	}

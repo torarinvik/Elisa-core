@@ -107,6 +107,7 @@ func (b *AnalysisBuild) AdvanceBefore(maxDeclarations int, budget time.Duration,
 	defer func() { b.LastStats.Elapsed = time.Since(started) }()
 	if !b.started {
 		a.recordVerifiedTaskGroupSubmitsInDecls(r.decls)
+		a.bodyDiagnosticsStart = len(a.diagnostics)
 		b.started = true
 	}
 	completed := 0
@@ -183,6 +184,7 @@ func (b *AnalysisBuild) advanceLateReturnBorrowFrames(started time.Time, budget 
 	r := b.retained
 	a := r.a
 	if !b.lateStarted {
+		a.recheckFunctionEffects(r.decls)
 		r.lateFrames = append(r.lateFrames[:0], a.returnBorrowLateFrames...)
 		a.prepareLateReturnBorrowFrames()
 		b.lateLast = lastReturnBorrowFrames(r.lateFrames)

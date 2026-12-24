@@ -5,6 +5,7 @@ import (
 	"elisacore/src/lexer"
 	"elisacore/src/unparse"
 	"reflect"
+	"slices"
 	"strconv"
 )
 
@@ -53,6 +54,33 @@ func (a *Analyzer) recordRequiresReport(declName string, req ast.Expr, pos lexer
 		entry.Unprovable++
 		entry.UnprovableSites = append(entry.UnprovableSites, pos)
 	}
+	if a.requiresReportCalls == nil {
+		a.requiresReportCalls = map[*ast.FuncDecl][]requiresReportCall{}
+	}
+	a.requiresReportCalls[a.currentFuncDecl] = append(a.requiresReportCalls[a.currentFuncDecl], requiresReportCall{key, pos, provable})
+}
+
+// requiresReportCall is one outcome that the body of a function added to the report.
+type requiresReportCall struct {
+	key      requiresReportKey
+	pos      lexer.Pos
+	provable bool
+}
+
+// forgetRequiresReport takes back what the body of fn added, before it is analyzed again.
+func (a *Analyzer) forgetRequiresReport(fn *ast.FuncDecl) {
+	for _, call := range a.requiresReportCalls[fn] {
+		entry := a.requiresReportData[call.key]
+		if call.provable {
+			entry.Provable--
+			continue
+		}
+		entry.Unprovable--
+		if site := slices.Index(entry.UnprovableSites, call.pos); site >= 0 {
+			entry.UnprovableSites = slices.Delete(entry.UnprovableSites, site, site+1)
+		}
+	}
+	delete(a.requiresReportCalls, fn)
 }
 
 // requiresReportEntries returns the aggregated report in deterministic first-seen order.
@@ -62,7 +90,7 @@ func (a *Analyzer) requiresReportEntries() []RequiresReportEntry {
 	}
 	out := make([]RequiresReportEntry, 0, len(a.requiresReportOrder))
 	for _, key := range a.requiresReportOrder {
-		if entry := a.requiresReportData[key]; entry != nil {
+		if entry := a.requiresReportData[key]; entry != nil && entry.Provable+entry.Unprovable != 0 {
 			out = append(out, *entry)
 		}
 	}

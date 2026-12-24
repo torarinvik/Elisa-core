@@ -476,8 +476,13 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	// A re-analyzed body is the same declaration node with a new body: the first analysis's
 	// mark would skip the cyclic-summary convergence a fresh analysis runs before it, leaving
 	// a recursive call to read the summary this update invalidated.
+	a.forgetEffectAnswers()
+	for _, fn := range removedLive {
+		delete(a.effectReads, fn)
+	}
 	for _, sd := range changed {
 		if fn, ok := sd.Decl.(*ast.FuncDecl); ok {
+			delete(a.effectReads, fn)
 			delete(a.ambientFillAnalyzed, fn)
 		}
 	}
@@ -493,21 +498,17 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	// snapshot lives only through body replay; summary rounds still read live
 	// FuncTypes and dynamic bodyEdited/summaryReanalyzed masks on every scan.
 	permissionInventory := newRetainedPermissionInventory(r.decls)
-	rowUser := ""
 	r.perms.withInitialRowsUsingInventory(a, r.decls, permissionInventory, func() {
 		a.analyzeDecls(changed)
-		rowUser = r.perms.unchangedUserOfChangedRow(a, r.decls, changed)
-		returnBorrowSummaryConverged = rowUser == "" && r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
+		returnBorrowSummaryConverged = r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
 	})
+	a.bodyDiagnosticsStart = len(pre.diags)
 	if !returnBorrowSummaryConverged {
 		// The live analyzer has already had the edited bodies and some SCC members
 		// reanalyzed. Do not let a later Update reuse this partial state.
 		a.retainedProofsScoped = false
 		a.closeSMT()
 		r.a = nil
-		if rowUser != "" {
-			return fail("%s read an edited function's changed effect row; retry with a full analysis", rowUser)
-		}
 		return fail("retained return-borrow summary cycle did not converge; retry with a full analysis")
 	}
 	a.retainedProofsScoped = false

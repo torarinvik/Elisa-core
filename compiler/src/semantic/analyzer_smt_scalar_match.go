@@ -171,6 +171,7 @@ func (a *Analyzer) classifierCalleeWriteFree(decl *ast.FuncDecl) bool {
 	if !ok || fn == nil || !fn.ReturnBorrowedOwnerRefsKnown || len(fn.Params) != len(decl.Params) {
 		return false
 	}
+	a.noteEffects(fn)
 	if len(fn.TypeParams) != 0 || len(fn.RegionParams) != 0 || len(fn.PermissionParams) != 0 || len(fn.GenericParams) != 0 ||
 		len(fn.MutableGlobalPermissionRefs) != 0 || len(fn.MutableGlobalSourceNames) != 0 {
 		return false
