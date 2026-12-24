@@ -125,6 +125,11 @@ func CopyDecl(d ast.Decl) ast.Decl {
 	return Copy(reflect.ValueOf(&d).Elem(), map[uintptr]reflect.Value{}).Interface().(ast.Decl)
 }
 
+// CopyOf returns a copy of an AST value that shares no node with it.
+func CopyOf[Value any](value Value) Value {
+	return Copy(reflect.ValueOf(&value).Elem(), map[uintptr]reflect.Value{}).Interface().(Value)
+}
+
 // settable preserves access to addressable reflected fields while copying ASTs.
 func settable(v reflect.Value) reflect.Value {
 	if v.CanSet() || !v.CanAddr() {

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -354,5 +355,63 @@ def main() -> i64:
 	}
 	if _, errs := parseSourceFile(t, formatted); len(errs) != 0 {
 		t.Fatalf("formatted program does not parse: %v\n%s", errs, formatted)
+	}
+}
+
+// Two declarations that share a type node keep the analysis from replaying any edit of the program.
+func TestHandlerOperationsOwnTheirCapturedTypes(t *testing.T) {
+	file, errs := parseSourceFile(t, `effect Report[T]:
+    def first(value: T) -> void
+    def second(value: T) -> void
+
+handler Store[T: Copyable](rows: mutable darray[T]&, limit: i64) for Report[T]:
+    def first(value: T) -> void:
+        resume
+    def second(value: T) -> void:
+        resume
+`)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected parser errors: %v", errs)
+	}
+	owners := map[ast.TypeExpr]string{}
+	var visit func(value reflect.Value, owner string)
+	visit = func(value reflect.Value, owner string) {
+		switch value.Kind() {
+		case reflect.Interface, reflect.Pointer:
+			if value.IsNil() {
+				return
+			}
+			if node, ok := value.Interface().(ast.TypeExpr); ok && value.Kind() == reflect.Pointer {
+				if other, seen := owners[node]; seen && other != owner {
+					t.Errorf("%s and %s share the type at %v", other, owner, node.Pos())
+				}
+				owners[node] = owner
+			}
+			visit(value.Elem(), owner)
+		case reflect.Struct:
+			for i := range value.NumField() {
+				if value.Type().Field(i).IsExported() {
+					visit(value.Field(i), owner)
+				}
+			}
+		case reflect.Slice:
+			for i := range value.Len() {
+				visit(value.Index(i), owner)
+			}
+		}
+	}
+	handler := file.Decls[1].(*ast.ImplDecl)
+	visit(reflect.ValueOf(handler.HandlerParams), "the handler")
+	visit(reflect.ValueOf(handler.GenericParams), "the handler")
+	for _, member := range handler.Members {
+		operation := member.(*ast.FuncDecl)
+		if len(operation.Params) != 3 || operation.Params[1].Name != "limit" {
+			t.Fatalf("operation %s lost a captured parameter: %#v", operation.Name, operation.Params)
+		}
+		visit(reflect.ValueOf(operation.Params), operation.Name)
+		visit(reflect.ValueOf(operation.GenericParams), operation.Name)
+	}
+	if len(owners) < 9 {
+		t.Fatalf("found only %d types", len(owners))
 	}
 }

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/astgraph"
 	"elisacore/src/lexer"
 )
 
@@ -454,19 +455,13 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 		}
 		member := p.parseImplMethodDeclWithAnnotations(annotations, false)
 		if fn, ok := member.(*ast.FuncDecl); ok {
-			params := make([]ast.ParamDecl, 0, len(handlerParams)+len(fn.Params))
-			params = append(params, handlerParams...)
-			params = append(params, fn.Params...)
-			fn.Params = params
+			fn.Params = operationParams(handlerParams, fn.Params)
 			addHandlerGenericParams(fn, genericParams)
 			fn.Body = wrapReclaimableLoopBodies(normalizeFunctionTailReturns(fn.Body, fn.ReturnType))
 			desugarDStrReturnLiterals(fn.Body, fn.ReturnType)
 			fn.Body = p.maybeWrapFunctionBodyInAutoRegion(fn.Body, fn.Params, fn.Position)
 		} else if fn, ok := member.(*ast.ExternFuncDecl); ok {
-			params := make([]ast.ParamDecl, 0, len(handlerParams)+len(fn.Params))
-			params = append(params, handlerParams...)
-			params = append(params, fn.Params...)
-			fn.Params = params
+			fn.Params = operationParams(handlerParams, fn.Params)
 		}
 		members = append(members, member)
 	}
@@ -484,6 +479,13 @@ func (p *Parser) parseHandlerDecl() *ast.ImplDecl {
 	}
 }
 
+// operationParams puts a copy of the handler's captures before an operation's own parameters.
+// Each operation needs type nodes of its own: a replay of an edit declines a program in which
+// two declarations share one, since it cannot tell whose resolution of it changed.
+func operationParams(captures, own []ast.ParamDecl) []ast.ParamDecl {
+	return append(astgraph.CopyOf(captures), own...)
+}
+
 // addHandlerGenericParams makes an operation method of a generic handler an ordinary
 // generic function over the handler's type parameters, which come before its own.
 func addHandlerGenericParams(fn *ast.FuncDecl, genericParams []ast.GenericParam) {
@@ -495,7 +497,7 @@ func addHandlerGenericParams(fn *ast.FuncDecl, genericParams []ast.GenericParam)
 		typeParams = append(typeParams, param.Name)
 	}
 	fn.TypeParams = append(typeParams, fn.TypeParams...)
-	fn.GenericParams = append(append([]ast.GenericParam(nil), genericParams...), fn.GenericParams...)
+	fn.GenericParams = append(astgraph.CopyOf(genericParams), fn.GenericParams...)
 }
 
 func (p *Parser) parseImplAssociatedTypeDecl() *ast.ImplAssociatedTypeDecl {
