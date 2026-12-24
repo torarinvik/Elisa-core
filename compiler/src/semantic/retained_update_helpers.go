@@ -221,15 +221,7 @@ func (r *RetainedAnalysis) fastLineShiftAuthority(a *Analyzer, marks map[string]
 		if fn == nil || symbol == nil || retainedShiftPos(fn.Pos(), marks).Line == fn.Pos().Line {
 			continue
 		}
-		ft, ok := symbol.Type.(*FuncType)
-		if !ok || ft == nil {
-			continue
-		}
-		// Match the actual producer's symbol authority. Direct __init__ keeps
-		// its ordinary name; only cast hooks and named-type constructor sugar
-		// get these location-derived names. FuncType.Name itself is unchanged.
-		if fn.Name == "__cast__" && symbol.Name == castHookSymbolName(ft.Name, ft, fn.Pos()) ||
-			fn.Name != "__init__" && symbol.Name != ft.Name && symbol.Name == initHookSymbolName(ft.Name, ft, fn.Pos()) {
+		if _, isHook := hookSymbolNameAt(fn, fn, symbol); isHook {
 			return "line movement changes location-derived hook symbol " + symbol.Name
 		}
 	}

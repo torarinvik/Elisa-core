@@ -392,6 +392,7 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	if len(removedLive) != 0 {
 		r.removeLiveFunctions(removedLive)
 	}
+	a.renameMovedHooks(newOf)
 	additions, additionsErr := r.retainedDeclareAdditions(a, file, scratch, pre, paired, added, newDeclIndex, topLevel, memberOf, namespaceOf, valuePlan, appendedInto, appendedTop, plainManaged)
 	if additionsErr != nil {
 		return fail("%s", additionsErr)
