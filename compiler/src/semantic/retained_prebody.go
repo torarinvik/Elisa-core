@@ -314,7 +314,7 @@ type retainedGrowth struct {
 	addedFuncs, removedFuncs     int
 	addedConsts, removedConsts   int // consts and payload-less enum variants
 	addedGlobals                 int
-	addedStructs                 []string // qualified names
+	addedTypes                   []string // qualified names
 	removedStructs               []string // qualified names
 	usings                       bool     // a wildcard `using` line was added or removed
 	addedBlocks, removedBlocks   int      // `module` and `extend` blocks
@@ -322,7 +322,7 @@ type retainedGrowth struct {
 }
 
 func (g retainedGrowth) none() bool {
-	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedStructs) == 0 && len(g.removedStructs) == 0 && !g.usings && g.addedBlocks+g.removedBlocks+g.addedExterns+g.removedExterns == 0
+	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedTypes) == 0 && len(g.removedStructs) == 0 && !g.usings && g.addedBlocks+g.removedBlocks+g.addedExterns+g.removedExterns == 0
 }
 
 // preBodyDifference reports why the edited program's declaration phase differs from the live
@@ -480,14 +480,14 @@ var addedFunctionTables = map[string]bool{
 	"regionPolyReturnsCallerArena": true,
 }
 
-// addedSignatureTables hold one entry per resolved type name in a signature: an added or
-// removed function moves them by however many its signature has, and a `using` edit by the
+// addedSignatureTables hold one entry per resolved type name in a signature or an enum's
+// payload: an added or removed function moves them by however many its signature has, and a `using` edit by the
 // names it newly resolves or unresolves. Unchanged functions keep identical entries, and
 // declaring the added function records its own.
 var addedSignatureTables = map[string]bool{"resolvedTypeNames": true}
 
-// addedStructTables hold one entry per struct type; adding k structs grows each by at most k.
-var addedStructTables = map[string]bool{"namedTypes": true, "declVisibility": true, "privateTypeNames": true}
+// addedTypeTables hold one entry per type; adding k types grows each by at most k.
+var addedTypeTables = map[string]bool{"namedTypes": true, "declVisibility": true, "privateTypeNames": true}
 
 // addedConstTables hold one entry per const (declVisibility: one in a `public:`/`private:`
 // section); adding k consts grows each by at most k, removing k shrinks it by at most k.
@@ -522,7 +522,7 @@ func globalGrowthDifference(old, cur string, g retainedGrowth) string {
 		}
 		return kept
 	}
-	cl = without(cl, g.addedStructs)
+	cl = without(cl, g.addedTypes)
 	ol = without(ol, g.removedStructs)
 	if len(ol) != len(cl) {
 		return firstLineDifference(old, cur)
@@ -544,8 +544,8 @@ func globalGrowthDifference(old, cur string, g retainedGrowth) string {
 			grow += g.addedConsts
 			shrink += g.removedConsts
 		}
-		if addedStructTables[name] {
-			grow += len(g.addedStructs)
+		if addedTypeTables[name] {
+			grow += len(g.addedTypes)
 			shrink += len(g.removedStructs)
 		}
 		if addedExternTables[name] {
@@ -556,7 +556,7 @@ func globalGrowthDifference(old, cur string, g retainedGrowth) string {
 			grow += g.addedBlocks
 			shrink += g.removedBlocks
 		}
-		if ok1 == 2 && ok2 == 2 && name == name2 && addedSignatureTables[name] && (added+removed != 0 || g.usings) {
+		if ok1 == 2 && ok2 == 2 && name == name2 && addedSignatureTables[name] && (added+removed+len(g.addedTypes) != 0 || g.usings) {
 			continue
 		}
 		if ok1 != 2 || ok2 != 2 || name != name2 || grow+shrink == 0 || after > before+grow || after < before-shrink {

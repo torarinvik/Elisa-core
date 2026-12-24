@@ -279,7 +279,7 @@ func plainHeaderResidueDifference(old, cur *preBodyState, g retainedGrowth, repl
 			return "", false
 		}
 	}
-	if g.addedFuncs+g.removedFuncs == 0 || g.addedConsts+g.removedConsts+g.addedGlobals != 0 || len(g.addedStructs)+len(g.removedStructs) != 0 || g.usings {
+	if g.addedFuncs+g.removedFuncs == 0 || g.addedConsts+g.removedConsts+g.addedGlobals != 0 || len(g.addedTypes)+len(g.removedStructs) != 0 || g.usings {
 		plainDefaultCaptureDebug("residue: unsupported declaration growth domain")
 		return "", false
 	}

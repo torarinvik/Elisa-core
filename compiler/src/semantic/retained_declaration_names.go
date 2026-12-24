@@ -30,6 +30,8 @@ func retainedIndexDeclarationNames(pristine, file *ast.File, oldDecls, newDecls 
 			oldTypeNames[n.Name] = true
 		case *ast.EnumDecl:
 			oldTypeNames[n.Name] = true
+		case *ast.ConstEnumDecl:
+			oldTypeNames[n.Name] = true
 		case *ast.FuncDecl:
 			oldValueNames[n.Name] = true
 		case *ast.ConstDecl:
@@ -58,6 +60,8 @@ func retainedIndexDeclarationNames(pristine, file *ast.File, oldDecls, newDecls 
 		case *ast.StructDecl:
 			newTypeNames[n.Name] = true
 		case *ast.EnumDecl:
+			newTypeNames[n.Name] = true
+		case *ast.ConstEnumDecl:
 			newTypeNames[n.Name] = true
 		case *ast.FuncDecl:
 			newNames[n.Name] = true

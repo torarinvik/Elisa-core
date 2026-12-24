@@ -13,8 +13,8 @@ type retainedAdditionResult struct {
 
 // retainedDeclareAdditions installs validated scratch declarations in their lexical scopes.
 func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *ast.File, pre *preBodyState, paired retainedDeclarationPairing, added []*ast.FuncDecl, newDeclIndex map[ast.Decl]int, topLevel map[ast.Decl]bool, memberOf map[ast.Decl]*ast.NamespaceDecl, namespaceOf map[*ast.NamespaceDecl]string, valuePlan retainedValueDependencyPlan, appendedInto map[*ast.NamespaceDecl]bool, appendedTop, plainManaged bool, unpaired map[ast.Decl]bool) (retainedAdditionResult, error) {
-	addedConsts, addedStructs := paired.addedConsts, paired.addedStructs
-	addedConstPrepared, addedStructPrepared := valuePlan.addedConstPrepared, valuePlan.addedStructPrepared
+	addedConsts, addedTypes := paired.addedConsts, paired.addedTypes
+	addedConstPrepared, addedTypePrepared := valuePlan.addedConstPrepared, valuePlan.addedTypePrepared
 	// Added functions are declared in the live analysis as the declaration phase
 	// declared them in scratch; their results must then match scratch's exactly.
 	var addedScoped []scopedDecl
@@ -23,7 +23,7 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 	// analysis: its block, namespace, usings and visibility.
 	var usingsOf map[ast.Decl][]string
 	var liveBlocks map[ast.Decl]ast.Decl // edited block -> its live counterpart
-	if paired.blocks.any() || len(added)+len(addedConsts)+len(addedStructs) != 0 {
+	if paired.blocks.any() || len(added)+len(addedConsts)+len(addedTypes) != 0 {
 		_, liveBlocks, _ = a.retainedLiveUsings(a.file, file, unpaired)
 		top, err := r.installAddedBlocks(file, paired.blocks.added, memberOf, liveBlocks, appendedInto)
 		if err != nil {
@@ -71,10 +71,10 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 		}
 		return sd, into, ""
 	}
-	// Added structs and consts come first: a signature may name them. They are scoped like
+	// Added types and consts come first: a signature may name them. They are scoped like
 	// added functions; declaring them cannot disagree with scratch, whose declaration-phase diagnostics already matched.
-	var addedConstScoped, addedStructScoped []scopedDecl
-	var addedConstInto, addedStructInto []*ast.NamespaceDecl
+	var addedConstScoped, addedTypeScoped []scopedDecl
+	var addedConstInto, addedTypeInto []*ast.NamespaceDecl
 	for k, cd := range addedConsts {
 		sd, into, why := place(cd, addedConstPrepared[k], retainedValueDeclName(cd))
 		if why != "" {
@@ -83,32 +83,30 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 		addedConstScoped = append(addedConstScoped, sd)
 		addedConstInto = append(addedConstInto, into)
 	}
-	for k, st := range addedStructs {
-		sd, into, why := place(st, addedStructPrepared[k], st.Name)
+	for k, st := range addedTypes {
+		sd, into, why := place(st, addedTypePrepared[k], retainedTypeDeclName(st))
 		if why != "" {
 			return retainedAdditionResult{}, fmt.Errorf("%s", why)
 		}
-		if _, exists := a.namedTypes[joinQualifiedName(sd.Namespace, st.Name)]; exists {
-			return retainedAdditionResult{}, fmt.Errorf("added struct %s shadows a declared type", st.Name)
+		if _, exists := a.namedTypes[joinQualifiedName(sd.Namespace, retainedTypeDeclName(st))]; exists {
+			return retainedAdditionResult{}, fmt.Errorf("added type %s shadows a declared type", retainedTypeDeclName(st))
 		}
-		addedStructScoped = append(addedStructScoped, sd)
-		addedStructInto = append(addedStructInto, into)
+		addedTypeScoped = append(addedTypeScoped, sd)
+		addedTypeInto = append(addedTypeInto, into)
 	}
-	// Added structs are declared as the declaration phase declares them.
-	if len(addedStructScoped) != 0 {
-		for k, sd := range addedStructScoped {
-			if addedStructInto[k] != nil {
-				addedStructInto[k].Decls = append(addedStructInto[k].Decls, sd.Decl)
-				appendedInto[addedStructInto[k]] = true
+	// Added types are declared as the declaration phase declares them.
+	if len(addedTypeScoped) != 0 {
+		for k, sd := range addedTypeScoped {
+			if addedTypeInto[k] != nil {
+				addedTypeInto[k].Decls = append(addedTypeInto[k].Decls, sd.Decl)
+				appendedInto[addedTypeInto[k]] = true
 			} else {
 				a.file.Decls = append(a.file.Decls, sd.Decl)
 				appendedTop = true
 			}
 		}
-		a.collectNamedTypes(addedStructScoped)
-		a.populateStructFields(addedStructScoped)
-		a.clearRetainedTypeMemos()
-		r.decls = append(r.decls, addedStructScoped...)
+		a.declareAddedTypes(addedTypeScoped)
+		r.decls = append(r.decls, addedTypeScoped...)
 	}
 	if len(addedConstScoped) != 0 {
 		for k, sd := range addedConstScoped {

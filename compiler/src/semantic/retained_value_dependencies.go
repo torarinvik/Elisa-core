@@ -8,7 +8,7 @@ import (
 type retainedValueDependencyPlan struct {
 	constLive                            [][2]*ast.ConstDecl
 	addedConstPrepared, removedConstLive []ast.Decl
-	addedStructPrepared                  []*ast.StructDecl
+	addedTypePrepared                    []ast.Decl
 	removedStructLive                    []scopedDecl
 	splices                              []retainedSplice
 }
@@ -18,15 +18,15 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 	constPairs := comparison.constPairs
 	newSpans := comparison.newSpans
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
-	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs
+	addedTypes, removedStructs := paired.addedTypes, paired.removedStructs
 	// An edited const value: recheck direct users and callers of dependent value contracts.
 	// Other declaration/signature dependencies retain their declaration-phase guard.
 	var constLive [][2]*ast.ConstDecl // (live, scratch) per edited const
 	var addedConstPrepared []ast.Decl
 	var removedConstLive []ast.Decl
-	var addedStructPrepared []*ast.StructDecl
+	var addedTypePrepared []ast.Decl
 	var removedStructLive []scopedDecl
-	if len(constPairs)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) != 0 {
+	if len(constPairs)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs) != 0 {
 		names := map[string]bool{}
 		edited := map[ast.Decl]bool{}
 		// An added function is declared after the added values and structs, so its signature
@@ -48,8 +48,8 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		for _, d := range removedConsts {
 			names[retainedValueDeclName(d)] = true
 		}
-		for _, sd := range addedStructs {
-			names[sd.Name] = true
+		for _, sd := range addedTypes {
+			names[retainedTypeDeclName(sd)] = true
 			edited[sd] = true
 		}
 		for _, sd := range removedStructs {
@@ -63,7 +63,7 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		pat := retainedNamesPattern(names)
 		changedPattern := retainedNamesPattern(changedNames)
 		contractUsers := map[string]bool{}
-		valueEditsOnly := len(constPairs) != 0 && len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0
+		valueEditsOnly := len(constPairs) != 0 && len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs) == 0
 		for j, d := range newDecls {
 			if edited[d] {
 				continue
@@ -134,7 +134,7 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		}
 		scratchConsts := map[string]*ast.ConstDecl{}
 		scratchValues := map[string]ast.Decl{} // consts, globals and externs
-		scratchStructs := map[string]*ast.StructDecl{}
+		scratchTypes := map[string]ast.Decl{}  // structs and enums
 		for _, d := range retainedWalkDecls(scratch) {
 			switch n := d.(type) {
 			case *ast.ExternFuncDecl:
@@ -144,8 +144,8 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 			case *ast.ConstDecl:
 				scratchConsts[retainedLineKey(n.Pos())+"|"+n.Name] = n
 				scratchValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
-			case *ast.StructDecl:
-				scratchStructs[retainedLineKey(n.Pos())+"|"+n.Name] = n
+			case *ast.StructDecl, *ast.EnumDecl, *ast.ConstEnumDecl:
+				scratchTypes[retainedLineKey(n.Pos())+"|"+retainedTypeDeclName(n)] = n
 			}
 		}
 		removedTargets := map[Type]bool{}
@@ -172,12 +172,12 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 				removedStructLive = append(removedStructLive, sd)
 			}
 		}
-		for _, sd := range addedStructs {
-			prepared := scratchStructs[retainedLineKey(sd.Pos())+"|"+sd.Name]
+		for _, sd := range addedTypes {
+			prepared := scratchTypes[retainedLineKey(sd.Pos())+"|"+retainedTypeDeclName(sd)]
 			if prepared == nil {
-				return retainedValueDependencyPlan{}, fmt.Errorf("prepared form of added struct %s not found", sd.Name)
+				return retainedValueDependencyPlan{}, fmt.Errorf("prepared form of added type %s not found", retainedTypeDeclName(sd))
 			}
-			addedStructPrepared = append(addedStructPrepared, prepared)
+			addedTypePrepared = append(addedTypePrepared, prepared)
 		}
 		for _, e := range constPairs {
 			live := liveConsts[retainedLineKey(e[0].Pos())+"|"+e[0].Name]
@@ -227,7 +227,7 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		// A struct is named by type expressions and literals, which the identifier scan
 		// does not see, so the edited function's text is matched too.
 		spanOf := map[ast.Decl]string{}
-		if len(addedStructs)+len(removedStructs) != 0 {
+		if len(addedTypes)+len(removedStructs) != 0 {
 			for j, d := range newDecls {
 				spanOf[d] = newSpans[j]
 			}
@@ -241,7 +241,7 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 			if current == nil {
 				current = fn
 			}
-			if !contractUsers[fn.Name] && !mentionsCurrent(current, names) && (len(addedStructs)+len(removedStructs) == 0 || !retainedNameTextMatch(spanOf[pairedNew[fn]], names, pat)) &&
+			if !contractUsers[fn.Name] && !mentionsCurrent(current, names) && (len(addedTypes)+len(removedStructs) == 0 || !retainedNameTextMatch(spanOf[pairedNew[fn]], names, pat)) &&
 				(len(removedTargets) == 0 || !a.retainedUsesTypes(fn, removedTargets, names, map[Type]bool{})) {
 				continue
 			}
@@ -255,5 +255,5 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 		}
 		r.LastStats.ConstUsers = len(splices)
 	}
-	return retainedValueDependencyPlan{constLive, addedConstPrepared, removedConstLive, addedStructPrepared, removedStructLive, splices}, nil
+	return retainedValueDependencyPlan{constLive, addedConstPrepared, removedConstLive, addedTypePrepared, removedStructLive, splices}, nil
 }

@@ -18,7 +18,7 @@ func (r *RetainedAnalysis) planRetainedBindings(file *ast.File, oldDecls, newDec
 	pairs := paired.pairs
 	oldSpans, newSpans := comparison.oldSpans, comparison.newSpans
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
-	addedConsts, addedStructs := paired.addedConsts, paired.addedStructs
+	addedConsts, addedTypes := paired.addedConsts, paired.addedTypes
 	// Build the declaration pairing and using-dependent reanalysis plan before
 	// comparing resolved type-name rows. Those planned owners are the only
 	// unchanged bodies whose rows a using edit may legitimately change.
@@ -52,8 +52,8 @@ func (r *RetainedAnalysis) planRetainedBindings(file *ast.File, oldDecls, newDec
 		for _, d := range addedConsts {
 			extra = append(extra, retainedValueDeclName(d))
 		}
-		for _, st := range addedStructs {
-			extra = append(extra, st.Name)
+		for _, st := range addedTypes {
+			extra = append(extra, retainedTypeDeclName(st))
 		}
 		var why string
 		if usingChanges, why = r.findUsingChanges(file, newOf, spanOf, extra, unpaired); why != "" {

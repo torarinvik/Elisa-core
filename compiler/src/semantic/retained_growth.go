@@ -9,7 +9,7 @@ import (
 func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPairing, comparison retainedComparison, oldDecls, newDecls []ast.Decl, topLevel map[ast.Decl]bool, memberOf map[ast.Decl]*ast.NamespaceDecl, namespaceOf map[*ast.NamespaceDecl]string) (retainedGrowth, int, error) {
 	added, removed := comparison.added, comparison.removed
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
-	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs
+	addedTypes, removedStructs := paired.addedTypes, paired.removedStructs
 	constEnumPairs := comparison.constEnumPairs
 	enumPairs, hierarchyPairs := comparison.enumPairs, comparison.hierarchyPairs
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
@@ -54,6 +54,12 @@ func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPair
 			constsOut -= delta
 		}
 	}
+	if err := retainedAddedEnumsArePlain(addedTypes, oldDecls, newDecls); err != nil {
+		return retainedGrowth{}, 0, err
+	}
+	for _, d := range addedTypes {
+		constsIn += retainedEnumValueCount(d)
+	}
 	growth := retainedGrowth{addedFuncs: len(added), removedFuncs: len(removed), addedConsts: constsIn, removedConsts: constsOut, addedGlobals: globalsIn, usings: usingsAdded+usingsRemoved != 0,
 		addedBlocks: len(paired.blocks.added), removedBlocks: len(paired.blocks.removed),
 		addedExterns: externsIn, removedExterns: externsOut}
@@ -64,12 +70,12 @@ func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPair
 		}
 		growth.removedStructs = append(growth.removedStructs, joinQualifiedName(namespace, st.Name))
 	}
-	for _, st := range addedStructs {
+	for _, st := range addedTypes {
 		namespace := ""
 		if block := memberOf[st]; block != nil && !topLevel[st] {
 			namespace = namespaceOf[block]
 		}
-		growth.addedStructs = append(growth.addedStructs, joinQualifiedName(namespace, st.Name))
+		growth.addedTypes = append(growth.addedTypes, joinQualifiedName(namespace, retainedTypeDeclName(st)))
 	}
 	return growth, globalsIn, nil
 }

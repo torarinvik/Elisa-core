@@ -87,7 +87,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	}
 	removed, added := paired.removed, paired.added
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
-	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs
+	addedTypes, removedStructs := paired.addedTypes, paired.removedStructs
 	insertedBefore, overloadNames := paired.insertedBefore, paired.overloadNames
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
 	liveOther, liveFns, scoped := retainedIndexLiveDeclarations(a.file, r.decls)
@@ -118,14 +118,14 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	// that phase's body-dependent results must be what the retained state holds.
 	pairing := time.Since(start)
 	var pre *preBodyState
-	bodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
+	bodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs) == 0 &&
 		len(replaced)+len(insertedBefore)+len(overloadNames)+len(appendedInto)+len(movedSplices)+len(shifted)+len(shiftedOther) == 0 &&
 		usingsAdded+usingsRemoved == 0 && !paired.blocks.any() && !appendedTop && retainedNoLineDelta(lineDelta)
 	// Location-only movement can use the complete body certificate once. Keep
 	// bodyEnvironmentUnchanged stricter: its end-of-update invalidation prevents
 	// reusing location-dependent classifier/digest snapshots after this update.
-	fastBodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
+	fastBodyEnvironmentUnchanged := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs) == 0 &&
 		len(replaced)+len(insertedBefore)+len(overloadNames)+len(appendedInto) == 0 &&
 		usingsAdded+usingsRemoved == 0 && !paired.blocks.any() && !appendedTop
@@ -139,7 +139,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		pre, fastBodies = again.pre, nil
 	}
 	// A pure addition of fresh closed functions: see retained_fresh_function.go.
-	if retainedFastPrepareMode == "on" && len(added) != 0 && len(splices)+len(shadowEdits)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
+	if retainedFastPrepareMode == "on" && len(added) != 0 && len(splices)+len(shadowEdits)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 && !paired.blocks.any() &&
 		r.fastPrepareInvalidated == "" && (prepared == nil || prepared.lazy != nil) {
 		why := r.fastLineShiftAuthority(a, marks)
@@ -165,15 +165,20 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		}
 	}
 	// Fresh consts and structs, and const value edits: see scopedDeclarationPreBody.
-	valueEditsOnly := len(constPairs) != 0 && len(addedConsts)+len(addedStructs) == 0
-	freshDeclsOnly := len(constPairs) == 0 && len(addedConsts)+len(addedStructs) != 0
-	allConstDecls := true
+	valueEditsOnly := len(constPairs) != 0 && len(addedConsts)+len(addedTypes) == 0
+	freshDeclsOnly := len(constPairs) == 0 && len(addedConsts)+len(addedTypes) != 0
+	constsAndStructsOnly := true
 	for _, d := range addedConsts {
 		if _, isConst := d.(*ast.ConstDecl); !isConst {
-			allConstDecls = false
+			constsAndStructsOnly = false
 		}
 	}
-	if pre == nil && retainedFastPrepareMode == "on" && (valueEditsOnly || freshDeclsOnly) && allConstDecls && len(added)+len(splices)+len(shadowEdits)+len(removed)+len(removedConsts)+len(removedStructs) == 0 &&
+	for _, d := range addedTypes {
+		if _, isStruct := d.(*ast.StructDecl); !isStruct {
+			constsAndStructsOnly = false
+		}
+	}
+	if pre == nil && retainedFastPrepareMode == "on" && (valueEditsOnly || freshDeclsOnly) && constsAndStructsOnly && len(added)+len(splices)+len(shadowEdits)+len(removed)+len(removedConsts)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 && !paired.blocks.any() &&
 		r.fastPrepareInvalidated == "" && (prepared == nil || prepared.lazy != nil) {
 		why := r.fastLineShiftAuthority(a, marks)
@@ -183,19 +188,19 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 				addedDecls = append(addedDecls, d)
 			}
 			var structNames []string
-			for _, st := range addedStructs {
+			for _, st := range addedTypes {
 				addedDecls = append(addedDecls, st)
 				namespace := ""
 				if block := memberOf[st]; block != nil && !topLevel[st] {
 					namespace = namespaceOf[block]
 				}
-				structNames = append(structNames, joinQualifiedName(namespace, st.Name))
+				structNames = append(structNames, joinQualifiedName(namespace, retainedTypeDeclName(st)))
 			}
 			for _, e := range constPairs {
 				edits = append(edits, e[1])
 			}
 			var subset *ast.File
-			pre, subset, why = r.scopedDeclarationPreBody(a, file, src, newDecls, newSpans, addedDecls, edits, r.retainedShiftedPreBodyDiagnostics(pairedNew, marks), retainedGrowth{addedConsts: len(addedConsts), addedStructs: structNames})
+			pre, subset, why = r.scopedDeclarationPreBody(a, file, src, newDecls, newSpans, addedDecls, edits, r.retainedShiftedPreBodyDiagnostics(pairedNew, marks), retainedGrowth{addedConsts: len(addedConsts), addedTypes: structNames})
 			if why == "" {
 				scratch = subset
 				reportDeclarationImport = false
@@ -237,7 +242,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	// The owner certificate is authoritative for body-only and function-set
 	// updates. Existing struct/enum/const edit protocols have their own
 	// declaration-fact import rules; retain the legacy table-size proof there.
-	checkResolvedTypeNames := len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs)+
+	checkResolvedTypeNames := len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs)+
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+globalsIn == 0
 	diff := preBodyDifference(r.pre, pre, marks, growth, replaced, reanalyzedBodyKeys, checkResolvedTypeNames, &warningsChanged)
 	if retainedFastPrepareMode == "shadow" && len(shadowEdits) != 0 && len(added)+len(removed) == 0 {
@@ -636,7 +641,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	if retainedFastPrepareMode != "" && !bodyEnvironmentUnchanged {
 		r.invalidateFastPrepareBaseline("declaration environment changed; fresh retained baseline required")
 	}
-	declarationsChanged := len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+globalsIn != 0
+	declarationsChanged := len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+globalsIn != 0
 	r.updateResolvedTypeNameOwners(pre, removedLive, functionKeysBeforeReplay, pairedNew, splices, addedScoped, declarationsChanged)
 	r.pristine, r.src, r.texts, r.pre = file, src, newTexts, pre.comparisonState()
 	r.recordedIn = TreeMove{}

@@ -6,15 +6,16 @@ import (
 )
 
 type retainedDeclarationPairing struct {
-	removed, added               []*ast.FuncDecl
-	pairs                        [][2]int
-	addedConsts, removedConsts   []ast.Decl
-	addedStructs, removedStructs []*ast.StructDecl
-	insertedBefore               map[int]bool
-	overloadNames                map[string]bool
-	usingsAdded, usingsRemoved   int
-	blocks                       retainedBlockChanges
-	movedFunctions               []*ast.FuncDecl // as the edited program declares them; also in added
+	removed, added             []*ast.FuncDecl
+	pairs                      [][2]int
+	addedConsts, removedConsts []ast.Decl
+	addedTypes                 []ast.Decl // structs and enums
+	removedStructs             []*ast.StructDecl
+	insertedBefore             map[int]bool
+	overloadNames              map[string]bool
+	usingsAdded, usingsRemoved int
+	blocks                     retainedBlockChanges
+	movedFunctions             []*ast.FuncDecl // as the edited program declares them; also in added
 }
 
 // retainedPairDeclarations accepts only supported declaration additions and removals.
@@ -43,7 +44,7 @@ func retainedPairAroundMoved(oldDecls, newDecls []ast.Decl, names retainedDeclar
 	var added []*ast.FuncDecl
 	var addedConsts []ast.Decl           // added typed consts, globals and externs with fresh names
 	var removedConsts []ast.Decl         // consts, globals and externs whose name is gone from the edited program
-	var addedStructs []*ast.StructDecl   // added plain structs with fresh names
+	var addedTypes []ast.Decl            // added plain structs and enums with fresh names
 	var removedStructs []*ast.StructDecl // plain structs whose name is gone from the edited program
 	insertedBefore := map[int]bool{}     // pair index preceded by an added declaration
 	overloadNames := map[string]bool{}   // qualified names with an edited overload set
@@ -149,7 +150,13 @@ func retainedPairAroundMoved(oldDecls, newDecls []ast.Decl, names retainedDeclar
 			continue
 		}
 		if sd, ok := newDecls[j].(*ast.StructDecl); ok && retainedPlainStruct(sd) && (topLevel[sd] || memberOf[sd] != nil) && !oldTypeNames[sd.Name] && !oldValueNames[sd.Name] {
-			addedStructs = append(addedStructs, sd)
+			addedTypes = append(addedTypes, sd)
+			insertedBefore[len(pairs)] = true
+			j++
+			continue
+		}
+		if name := retainedPlainEnumName(newDecls[j]); name != "" && (topLevel[newDecls[j]] || memberOf[newDecls[j]] != nil) && !oldTypeNames[name] && !oldValueNames[name] {
+			addedTypes = append(addedTypes, newDecls[j])
 			insertedBefore[len(pairs)] = true
 			j++
 			continue
@@ -193,5 +200,5 @@ func retainedPairAroundMoved(oldDecls, newDecls []ast.Decl, names retainedDeclar
 	if len(pairs)+len(removed)+len(removedConsts)+len(removedStructs)+usingsRemoved+len(blocks.removed) != len(oldDecls) {
 		return retainedDeclarationPairing{}, fmt.Errorf("declaration count changed (%d -> %d)", len(oldDecls), len(newDecls))
 	}
-	return retainedDeclarationPairing{removed, added, pairs, addedConsts, removedConsts, addedStructs, removedStructs, insertedBefore, overloadNames, usingsAdded, usingsRemoved, blocks, movedFunctions}, nil
+	return retainedDeclarationPairing{removed, added, pairs, addedConsts, removedConsts, addedTypes, removedStructs, insertedBefore, overloadNames, usingsAdded, usingsRemoved, blocks, movedFunctions}, nil
 }

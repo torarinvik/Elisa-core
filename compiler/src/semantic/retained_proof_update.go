@@ -9,7 +9,7 @@ import (
 func (r *RetainedAnalysis) prepareRetainedProofUpdate(file *ast.File, newDecls []ast.Decl, paired retainedDeclarationPairing, comparison *retainedComparison, liveFns map[fnKey][]*ast.FuncDecl, scoped map[*ast.FuncDecl]scopedDecl) (bool, func(*Analyzer) string, error) {
 	added, removed := comparison.added, comparison.removed
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
-	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs
+	addedTypes, removedStructs := paired.addedTypes, paired.removedStructs
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
 	splices, shadowEdits := comparison.splices, comparison.shadowEdits
 	pairedNew, pairedOld := comparison.pairedNew, comparison.pairedOld
@@ -23,8 +23,8 @@ func (r *RetainedAnalysis) prepareRetainedProofUpdate(file *ast.File, newDecls [
 		for _, edit := range splices {
 			changedOwners = append(changedOwners, edit.live)
 		}
-		declarationChange := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+usingsAdded+usingsRemoved != 0
-		onlyFunctionRemovals := len(removed) != 0 && len(added)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+usingsAdded+usingsRemoved == 0
+		declarationChange := len(added)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+usingsAdded+usingsRemoved != 0
+		onlyFunctionRemovals := len(removed) != 0 && len(added)+len(addedConsts)+len(removedConsts)+len(addedTypes)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+usingsAdded+usingsRemoved == 0
 		removedOwners := make([]*ast.FuncDecl, 0, len(removed))
 		if onlyFunctionRemovals {
 			for _, old := range removed {
