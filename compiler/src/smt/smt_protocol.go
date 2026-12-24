@@ -279,11 +279,13 @@ func (s *procSolver) CheckAfterHistory(history []string, assertions string, vars
 		if !strings.HasSuffix(entry, "\n") {
 			entry += "\n"
 		}
+		// In a session that goes on, Z3 counts a check's budget from the push: the work of
+		// the assertions is part of it.
+		before, beforeOK := s.resourceCount()
 		lines, sawError, err = s.exchange("(push 1)\n" + entry)
 		if err != nil || sawError || len(lines) != 0 {
 			break
 		}
-		before, beforeOK := s.resourceCount()
 		lines, sawError, err = s.exchange("(check-sat)\n")
 		if err != nil || sawError || !validHistoryReplies(lines, 1) {
 			sawError = true

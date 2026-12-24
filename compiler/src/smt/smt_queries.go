@@ -122,9 +122,10 @@ func (s *procSolver) checkValuesLocked(assertions string, vars []string) (Result
 	}
 	var b strings.Builder
 	if s.warm {
-		// Continue the session CheckAfterHistory replayed, under this check's budget.
-		b.WriteString("(push 1)\n")
+		// Continue the session CheckAfterHistory replayed, under this check's budget. Z3
+		// ignores a limit that is set after the push and keeps the one of the history.
 		fmt.Fprintf(&b, "(set-option :rlimit %d)\n", s.checkLimit)
+		b.WriteString("(push 1)\n")
 	} else if s.independent {
 		b.WriteString("(reset)\n")
 		b.WriteString(s.preamble)
@@ -155,9 +156,9 @@ func (s *procSolver) checkValuesLocked(assertions string, vars []string) (Result
 	if s.warm && s.warmHistoryCertified {
 		setup := strings.TrimSuffix(b.String(), "(check-sat)\n")
 		var setupLines []string
+		warmBefore, warmBeforeOK = s.resourceCount() // the budget runs from the push in setup
 		setupLines, sawError, err = s.exchange(setup)
 		if err == nil && !sawError && len(setupLines) == 0 {
-			warmBefore, warmBeforeOK = s.resourceCount()
 			lines, sawError, err = s.exchange("(check-sat)\n")
 			warmAfter, warmAfterOK = s.resourceCount()
 		} else if err == nil {

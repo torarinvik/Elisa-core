@@ -90,3 +90,34 @@ func TestAlternateRelevancyIsScopedToIndependentQuery(t *testing.T) {
 		solver.Close()
 	}
 }
+
+// A check that continues a replayed session has its own budget, larger than the one the
+// history ran with. When it exhausts that budget, the answer counts as repeatable.
+func TestCheckAfterHistoryHasItsOwnBudget(t *testing.T) {
+	z3Available(t)
+	const session, raised = 20_000, 200_000
+	solver, err := Open(Options{Independent: true, ResourceLimit: session})
+	if err != nil {
+		t.Fatalf("open solver: %v", err)
+	}
+	defer solver.Close()
+	proc := solver.(*procSolver)
+	const cubes = "(declare-const a Int)\n(declare-const b Int)\n(declare-const c Int)\n" +
+		"(assert (and (> a 2) (> b 2) (> c 2) (= (+ (* a a a) (* b b b)) (* c c c))))"
+	const decided = "(declare-const x Int)\n(assert (> x 3))"
+	// The second history has exhausted its own budget, which is repeatable too.
+	for round, history := range [][]string{{decided}, {decided, cubes, decided}} {
+		if got, _ := proc.CheckAfterHistory(history, cubes, nil, raised); got != Unknown {
+			t.Fatalf("the sum of two cubes is decided within %d units: %s", raised, got)
+		}
+		if used, ok := proc.resourceCount(); !ok || used < raised {
+			t.Errorf("round %d: the check stopped after %d units, before its budget of %d", round, used, raised)
+		}
+		if got := proc.SnapshotUnknownEpoch(); got != uint64(round+1) {
+			t.Errorf("round %d: an exhausted budget does not count as repeatable (%d)", round, got)
+		}
+		if _, transient := proc.UnknownCacheEpoch(); transient != 0 {
+			t.Errorf("round %d: %d answers count as transient, want none", round, transient)
+		}
+	}
+}
