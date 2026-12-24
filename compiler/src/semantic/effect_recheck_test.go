@@ -132,3 +132,28 @@ func TestBodiesAnalyzedAgainAreListedOnce(t *testing.T) {
 		t.Errorf("calls counted: %+v and %+v", first, second)
 	}
 }
+
+// A body that is analyzed again, in one analysis or in an update, reports its deprecated forms
+// again, once.
+func TestBodiesAnalyzedAgainKeepTheirDeprecatedForms(t *testing.T) {
+	const shared = "struct Box:\n    value: i64\n\ndef tell(x: i64) -> i64 can[Console.Format]:\n    x + 1\n\n"
+	const user = "@test\ndef checked() -> void:\n    box: Box& = new[auto] Box{value: 7}\n    assert noisy(box.value) > 0\n\n"
+	const noisy = "def noisy(x: i64) -> i64:\n    tell(x)\n\n"
+	count := func(result *Result) int {
+		return strings.Count(retainedDiagnostics(result), "`new[auto]` is deprecated")
+	}
+	before := shared + noisy + user
+	if first, second := count(AnalyzeWithOptions(retainedParse(t, before), AnalyzeOptions{})), count(AnalyzeWithOptions(retainedParse(t, shared+user+noisy), AnalyzeOptions{})); first != 1 || second != 1 {
+		t.Errorf("deprecated forms reported: %d and %d, want 1 and 1", first, second)
+	}
+	_, retained := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), AnalyzeOptions{})
+	for _, edited := range []string{strings.Replace(before, "value: 7", "value: 8", 1), strings.Replace(before, "    tell(x)", "    x + 2", 1), before} {
+		updated, err := retained.Update(retainedParse(t, edited), retainedParse(t, edited), []byte(edited))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := count(updated); got != 1 {
+			t.Errorf("an update reports the deprecated form %d times", got)
+		}
+	}
+}

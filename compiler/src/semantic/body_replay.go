@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"sort"
 
 	"elisacore/src/ast"
@@ -24,6 +25,23 @@ func (replay *bodyReplay) analyzeAgain(a *Analyzer, scoped scopedDecl) {
 	if a.retained != nil {
 		a.retained.bodyEnd = len(a.diagnostics)
 	}
+}
+
+// forgetDiagnostics drops at once what the analyses of all these declarations reported, so that
+// analyzeAgain only has to look through what has been reported since: a callee that is analyzed
+// first reports in its caller's turn.
+func (replay *bodyReplay) forgetDiagnostics(a *Analyzer, all []scopedDecl) {
+	forgotten := map[ast.Decl]bool{}
+	var functions []*ast.FuncDecl
+	for _, scoped := range all {
+		forgotten[scoped.Decl] = true
+		for _, fn := range bodyFunctions(scoped.Decl) {
+			forgotten[fn] = true
+			functions = append(functions, fn)
+		}
+	}
+	replay.dropDiagnostics(a, forgotten, functions)
+	replay.start = len(a.diagnostics)
 }
 
 // forget drops the diagnostics of a declaration's bodies and the facts that a new analysis
@@ -68,6 +86,7 @@ func (replay *bodyReplay) dropDiagnostics(a *Analyzer, forgotten map[ast.Decl]bo
 	for i := max(replay.start, 0); i < end; i++ {
 		if owner := replay.owner(a.diagnostics[i].Pos); owner != nil && forgotten[owner] {
 			drop[i] = true
+			a.forgetReported(a.diagnostics[i])
 		}
 	}
 	if len(drop) == 0 {
@@ -84,11 +103,18 @@ func (replay *bodyReplay) dropDiagnostics(a *Analyzer, forgotten map[ast.Decl]bo
 		r.rebaseWindows(drop)
 		r.bodyEnd -= len(drop)
 	}
-	a.reportedDiagnostics = make(map[diagnosticIdentity]bool, len(kept))
-	for _, diagnostic := range kept {
-		a.reportedDiagnostics[diagnosticIdentity{Pos: diagnostic.Pos, Severity: diagnostic.Severity, Message: diagnostic.Message}] = true
-	}
-	a.warnOnceSeen = nil
+}
+
+// forgetReported lets a dropped diagnostic be reported again.
+func (a *Analyzer) forgetReported(dropped Diagnostic) {
+	delete(a.reportedDiagnostics, diagnosticIdentity{Pos: dropped.Pos, Severity: dropped.Severity, Message: dropped.Message})
+	delete(a.warnOnceSeen, siteMessageKey(dropped.Pos, dropped.Message))
+	delete(a.deprecatedSeen, siteMessageKey(dropped.Pos, dropped.Message))
+}
+
+// siteMessageKey names a message at its place in the source.
+func siteMessageKey(pos lexer.Pos, message string) string {
+	return fmt.Sprintf("%s:%d:%d:%s", pos.File, pos.Line, pos.Col, message)
 }
 
 // owner is the last declaration of any kind that begins at or before pos, so a constant's

@@ -68,7 +68,7 @@ func (a *Analyzer) deprecatedf(pos lexer.Pos, format string, args ...interface{}
 		return
 	}
 	message := fmt.Sprintf(format, formatDiagnosticArgs(args)...)
-	key := fmt.Sprintf("%s:%d:%d:%s", pos.File, pos.Line, pos.Col, message)
+	key := siteMessageKey(pos, message)
 	if a.deprecatedSeen == nil {
 		a.deprecatedSeen = make(map[string]bool)
 	}

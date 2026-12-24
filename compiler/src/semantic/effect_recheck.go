@@ -47,6 +47,11 @@ func (a *Analyzer) recheckFunctionEffects(decls []scopedDecl) {
 	}
 	if len(again) != 0 {
 		a.forgetEffectAnswers()
+		repeated := make([]scopedDecl, len(again))
+		for i, user := range again {
+			repeated[i] = user.scoped
+		}
+		replay.forgetDiagnostics(a, repeated)
 	}
 	if postTiming {
 		fmt.Fprintf(os.Stderr, "[post-timing] %d of %d declarations rested on other effects\n", len(again), len(users))

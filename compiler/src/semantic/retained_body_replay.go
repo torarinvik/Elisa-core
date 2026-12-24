@@ -175,7 +175,7 @@ func (r *RetainedAnalysis) retainedReplayBodiesAndDiagnostics(input retainedBody
 	for _, d := range kept {
 		a.reportedDiagnostics[diagnosticIdentity{Pos: d.Pos, Severity: d.Severity, Message: d.Message}] = true
 	}
-	a.warnOnceSeen = nil
+	a.warnOnceSeen, a.deprecatedSeen = nil, nil
 	// Windows index into the diagnostics list, which was just compacted; the
 	// changed functions get fresh windows below, the rest are re-based.
 	r.rebaseWindows(drop)
