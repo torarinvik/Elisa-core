@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 type toolchainStampCacheEntry struct {
@@ -24,7 +25,9 @@ type toolchainStampCacheEntry struct {
 // forever can serve an object built by a replaced tool. Unix stat data includes device,
 // inode and ctime, so atomic replacements and in-place writes invalidate the memo even when
 // size and mtime are deliberately preserved. On platforms without that identity data we
-// hash every time rather than trusting a weaker fingerprint.
+// hash every time rather than trusting a weaker fingerprint. A file that changed a moment ago
+// is hashed every time too: the clock of the file system moves in steps of some milliseconds,
+// and two writes within one step leave the same times.
 var (
 	toolchainStampMu    sync.Mutex
 	toolchainStampCache = make(map[string]toolchainStampCacheEntry)
@@ -108,7 +111,7 @@ func toolchainContentStampWithNativeRequirement(path string, requireNative bool)
 			continue
 		}
 		afterFingerprint, afterMemoizable := toolchainFileFingerprint(after)
-		if afterMemoizable {
+		if afterMemoizable && toolchainFileSettled(after, time.Now()) {
 			toolchainStampCache[path] = toolchainStampCacheEntry{fingerprint: afterFingerprint, stamp: stamp, native: requireNative}
 		} else {
 			delete(toolchainStampCache, path)
@@ -180,8 +183,29 @@ func toolchainFileFingerprint(info os.FileInfo) (string, bool) {
 	return string(data), true
 }
 
+// toolchainFileSettled reports whether the last change of the file lies so far back that a
+// later write must show in its times.
+func toolchainFileSettled(info os.FileInfo, now time.Time) bool {
+	changed := info.ModTime()
+	stat := reflect.Indirect(reflect.ValueOf(info.Sys()))
+	plan, ok := toolchainFingerprintPlans.Load(stat.Type())
+	if !ok {
+		return false
+	}
+	// The modification time can be set back; the time of the status change cannot.
+	if status := stat.Field(plan.(toolchainFingerprintPlan).change); status.Kind() == reflect.Struct && status.NumField() >= 2 && status.Field(0).CanInt() && status.Field(1).CanInt() {
+		if at := time.Unix(status.Field(0).Int(), status.Field(1).Int()); at.After(changed) {
+			changed = at
+		}
+	} else {
+		return false
+	}
+	return now.Sub(changed) > time.Second
+}
+
 type toolchainFingerprintPlan struct {
 	fields   []int
+	change   int // the field that holds the time of the last status change
 	typeName string
 	stable   bool
 }
@@ -202,7 +226,9 @@ func makeToolchainFingerprintPlan(kind reflect.Type) toolchainFingerprintPlan {
 		plan.fields = append(plan.fields, index)
 		device = device || field.Name == "Dev" || field.Name == "Device"
 		inode = inode || field.Name == "Ino" || field.Name == "Inode"
-		change = change || strings.Contains(lower, "ctim") || strings.Contains(lower, "changetime")
+		if strings.Contains(lower, "ctim") || strings.Contains(lower, "changetime") {
+			change, plan.change = true, index
+		}
 	}
 	plan.stable = device && inode && change
 	return plan
