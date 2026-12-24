@@ -125,13 +125,16 @@ func (r *RetainedAnalysis) findLiveConstEnumEdits(pairs [][2]*ast.ConstEnumDecl,
 			names[name[strings.LastIndex(name, ".")+1:]] = true
 		}
 	}
-	pat, memberPat := retainedNamesPattern(names), retainedNamesPattern(members)
+	pat := retainedNamesPattern(names)
 	// Bare members require a using of the enum, rejected below. Shorthand
 	// members can inherit their type from a surrounding declaration instead.
 	var quoted []string
 	for n := range members {
 		quoted = append(quoted, regexp.QuoteMeta(n))
 	}
+	// A member is read after a dot, whatever stands before it: the enum, an alias, a type
+	// parameter or nothing. A word on its own is a type or a value that shares the name.
+	memberRead := regexp.MustCompile(`(\.|::)[ \t\r\n]*(` + strings.Join(quoted, "|") + `)([^A-Za-z0-9_]|$)`)
 	shorthand := regexp.MustCompile(`(^|[^A-Za-z0-9_.])\.[ \t\r\n]*(` + strings.Join(quoted, "|") + `)([^A-Za-z0-9_]|$)`)
 	codeMatch := func(pattern *regexp.Regexp, text string) bool {
 		for _, match := range pattern.FindAllStringSubmatchIndex(text, -1) {
@@ -150,7 +153,7 @@ func (r *RetainedAnalysis) findLiveConstEnumEdits(pairs [][2]*ast.ConstEnumDecl,
 				return nil, "static function depends on an edited constant enum"
 			}
 			h := retainedNormalized(retainedHeader(fn))
-			if codeMatch(memberPat, h) {
+			if codeMatch(memberRead, h) {
 				return nil, "function header names an edited constant enum member"
 			}
 			// A type name by itself in a signature is safe. Member access with whitespace

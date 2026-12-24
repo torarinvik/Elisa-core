@@ -74,10 +74,12 @@ func TestRetainedConstEnumEditsDiskRoundTrip(t *testing.T) {
 
 func TestRetainedConstEnumRejectsDeclarationValueDependencies(t *testing.T) {
 	for name, extra := range map[string]string{
-		"constant": "\nconst saved: Choice = Choice.Second\n",
-		"static":   "\nstatic def code() -> u8:\n    return Choice.First.u8()\n\nconst SAVED: u8 = code()\n",
-		"contract": "\ndef requires_second(x: Choice) -> Choice:\n    requires x == Choice.Second\n    return x\n",
-		"default":  "\ndef defaulted(x: Choice = Choice.Second) -> Choice:\n    return x\n",
+		"constant":  "\nconst saved: Choice = Choice.Second\n",
+		"static":    "\nstatic def code() -> u8:\n    return Choice.First.u8()\n\nconst SAVED: u8 = code()\n",
+		"contract":  "\ndef requires_second(x: Choice) -> Choice:\n    requires x == Choice.Second\n    return x\n",
+		"default":   "\ndef defaulted(x: Choice = Choice.Second) -> Choice:\n    return x\n",
+		"shorthand": "\ndef shortened(x: Choice = .Second) -> Choice:\n    return x\n",
+		"alias":     "\ntype Pick = Choice\n\ndef renamed(x: Pick) -> Pick:\n    requires x == Pick.Second\n    return x\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := retainedConstEnumBefore + extra
@@ -87,6 +89,31 @@ func TestRetainedConstEnumRejectsDeclarationValueDependencies(t *testing.T) {
 				t.Fatal("unsafe declaration-phase dependency accepted")
 			}
 		})
+	}
+}
+
+// A type and a parameter that share a member's name leave the header independent of the enum.
+func TestRetainedConstEnumFollowsHeadersThatShareAName(t *testing.T) {
+	before := retainedConstEnumBefore + `
+struct Second:
+    value: i64
+
+def value_of(First: Second) -> i64:
+    requires First.value > 0
+    return First.value
+`
+	after := strings.Replace(before, "    First\n    Second\n", "    First\n    Second\n    Third\n", 1)
+	_, state := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), AnalyzeOptions{})
+	got, err := state.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := AnalyzeWithOptions(retainedParse(t, after), AnalyzeOptions{})
+	if len(want.Errors()) == 0 {
+		t.Fatal("the new member must leave a match incomplete")
+	}
+	if retainedDiagnostics(got) != retainedDiagnostics(want) {
+		t.Fatalf("after the edit:\n%s\nwant:\n%s", retainedDiagnostics(got), retainedDiagnostics(want))
 	}
 }
 
