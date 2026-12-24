@@ -14,15 +14,22 @@ func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPair
 	enumPairs, hierarchyPairs := comparison.enumPairs, comparison.hierarchyPairs
 	usingsAdded, usingsRemoved := paired.usingsAdded, paired.usingsRemoved
 	constsIn, constsOut, globalsIn := 0, 0, 0
+	externsIn, externsOut := 0, 0
 	for _, d := range removedConsts {
-		if _, isConst := d.(*ast.ConstDecl); isConst {
+		switch d.(type) {
+		case *ast.ConstDecl:
 			constsOut++
+		case *ast.ExternFuncDecl:
+			externsOut++
 		}
 	}
 	for _, d := range addedConsts {
-		if _, isConst := d.(*ast.ConstDecl); isConst {
+		switch d.(type) {
+		case *ast.ConstDecl:
 			constsIn++
-		} else {
+		case *ast.ExternFuncDecl:
+			externsIn++
+		default:
 			globalsIn++
 		}
 	}
@@ -48,7 +55,8 @@ func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPair
 		}
 	}
 	growth := retainedGrowth{addedFuncs: len(added), removedFuncs: len(removed), addedConsts: constsIn, removedConsts: constsOut, addedGlobals: globalsIn, usings: usingsAdded+usingsRemoved != 0,
-		addedBlocks: len(paired.blocks.added), removedBlocks: len(paired.blocks.removed)}
+		addedBlocks: len(paired.blocks.added), removedBlocks: len(paired.blocks.removed),
+		addedExterns: externsIn, removedExterns: externsOut}
 	for _, st := range removedStructs {
 		namespace := ""
 		if block := r.oldMemberBlock(st); block != "" {

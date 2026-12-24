@@ -320,6 +320,8 @@ func SameDeclKind(a, b ast.Decl) bool {
 		return fa.Name == b.(*ast.EnumDecl).Name
 	case *ast.GlobalDecl:
 		return fa.Name == b.(*ast.GlobalDecl).Name
+	case *ast.ExternFuncDecl:
+		return fa.Name == b.(*ast.ExternFuncDecl).Name
 	case *ast.UsingDecl:
 		fb := b.(*ast.UsingDecl)
 		return fa.Name == fb.Name && fa.Member == fb.Member && fa.Alias == fb.Alias

@@ -25,8 +25,8 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 	var removed []*ast.FuncDecl
 	var pairs [][2]int
 	var added []*ast.FuncDecl
-	var addedConsts []ast.Decl           // added typed consts and globals with fresh names
-	var removedConsts []ast.Decl         // consts and globals whose name is gone from the edited program
+	var addedConsts []ast.Decl           // added typed consts, globals and externs with fresh names
+	var removedConsts []ast.Decl         // consts, globals and externs whose name is gone from the edited program
 	var addedStructs []*ast.StructDecl   // added plain structs with fresh names
 	var removedStructs []*ast.StructDecl // plain structs whose name is gone from the edited program
 	insertedBefore := map[int]bool{}     // pair index preceded by an added declaration
@@ -64,6 +64,12 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 		if i < len(oldDecls) {
 			if oc, ok := oldDecls[i].(*ast.ConstDecl); ok && oc.Type != nil && !newValueNames[oc.Name] {
 				removedConsts = append(removedConsts, oc)
+				insertedBefore[len(pairs)] = true
+				i++
+				continue
+			}
+			if extern, ok := oldDecls[i].(*ast.ExternFuncDecl); ok && retainedPlainExtern(extern) && !newValueNames[extern.Name] {
+				removedConsts = append(removedConsts, extern)
 				insertedBefore[len(pairs)] = true
 				i++
 				continue
@@ -125,6 +131,12 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 		}
 		if gd, ok := newDecls[j].(*ast.GlobalDecl); ok && gd.Type != nil && (topLevel[gd] || memberOf[gd] != nil) && !oldValueNames[gd.Name] && !newNames[gd.Name] {
 			addedConsts = append(addedConsts, gd)
+			insertedBefore[len(pairs)] = true
+			j++
+			continue
+		}
+		if extern, ok := newDecls[j].(*ast.ExternFuncDecl); ok && retainedPlainExtern(extern) && (topLevel[extern] || memberOf[extern] != nil) && !oldValueNames[extern.Name] {
+			addedConsts = append(addedConsts, extern)
 			insertedBefore[len(pairs)] = true
 			j++
 			continue

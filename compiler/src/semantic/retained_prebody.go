@@ -311,17 +311,18 @@ func (a *Analyzer) preBodyParamDefaultTypedExprs() int {
 // line shifts.
 // retainedGrowth is what an accepted edit adds to or removes from the declaration phase.
 type retainedGrowth struct {
-	addedFuncs, removedFuncs   int
-	addedConsts, removedConsts int // consts and payload-less enum variants
-	addedGlobals               int
-	addedStructs               []string // qualified names
-	removedStructs             []string // qualified names
-	usings                     bool     // a wildcard `using` line was added or removed
-	addedBlocks, removedBlocks int      // `module` and `extend` blocks
+	addedFuncs, removedFuncs     int
+	addedConsts, removedConsts   int // consts and payload-less enum variants
+	addedGlobals                 int
+	addedStructs                 []string // qualified names
+	removedStructs               []string // qualified names
+	usings                       bool     // a wildcard `using` line was added or removed
+	addedBlocks, removedBlocks   int      // `module` and `extend` blocks
+	addedExterns, removedExterns int      // `extern` functions
 }
 
 func (g retainedGrowth) none() bool {
-	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedStructs) == 0 && len(g.removedStructs) == 0 && !g.usings && g.addedBlocks+g.removedBlocks == 0
+	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedStructs) == 0 && len(g.removedStructs) == 0 && !g.usings && g.addedBlocks+g.removedBlocks+g.addedExterns+g.removedExterns == 0
 }
 
 // preBodyDifference reports why the edited program's declaration phase differs from the live
@@ -492,6 +493,9 @@ var addedStructTables = map[string]bool{"namedTypes": true, "declVisibility": tr
 // section); adding k consts grows each by at most k, removing k shrinks it by at most k.
 var addedConstTables = map[string]bool{"constValues": true, "declVisibility": true}
 
+// addedExternTables hold at most one entry per `extern` function.
+var addedExternTables = map[string]bool{"functionTypes": true, "externLinkNames": true, "ufcsFunctionsByName": true, "declVisibility": true}
+
 // globalGrowthDifference accepts a global fingerprint change only when the sole
 // differences are table sizes moved by the added or removed functions and added consts.
 func globalGrowthDifference(old, cur string, g retainedGrowth) string {
@@ -543,6 +547,10 @@ func globalGrowthDifference(old, cur string, g retainedGrowth) string {
 		if addedStructTables[name] {
 			grow += len(g.addedStructs)
 			shrink += len(g.removedStructs)
+		}
+		if addedExternTables[name] {
+			grow += g.addedExterns
+			shrink += g.removedExterns
 		}
 		if name == "declVisibility" || name == "declaredModules" {
 			grow += g.addedBlocks

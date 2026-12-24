@@ -90,23 +90,7 @@ func (r *RetainedAnalysis) removeLiveFunctions(fns []*ast.FuncDecl) {
 			delete(a.regionParamCalleeParamIndex, fn.Name)
 			delete(a.ambientGrownCalleeParamIndex, fn.Name)
 		}
-		// The symbol leaves its overload list, which is keyed by the visible name and not
-		// by a receiver-mangled symbol name.
-		for visible, list := range a.ufcsFunctionsByName {
-			kept := list[:0:0]
-			for _, s := range list {
-				if s != sym {
-					kept = append(kept, s)
-				}
-			}
-			if len(kept) == 0 {
-				delete(a.ufcsFunctionsByName, visible)
-			} else if len(kept) != len(list) {
-				a.ufcsFunctionsByName[visible] = kept
-			}
-		}
-		a.ufcsFunctionsVersion++
-		a.ufcsByLastSegment = nil
+		a.forgetOverload(sym)
 	}
 	keep := func(d ast.Decl) bool {
 		fn, ok := d.(*ast.FuncDecl)

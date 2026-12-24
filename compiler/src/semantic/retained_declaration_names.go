@@ -13,7 +13,7 @@ type retainedDeclarationNameIndex struct {
 // retainedIndexDeclarationNames records both sides of an update before pairing declarations.
 func retainedIndexDeclarationNames(pristine, file *ast.File, oldDecls, newDecls []ast.Decl) retainedDeclarationNameIndex {
 	newNames := map[string]bool{}
-	oldValueNames := map[string]bool{} // consts, globals and functions: names an added const must not take
+	oldValueNames := map[string]bool{} // consts, globals, functions and externs: names an added const must not take
 	oldTypeNames := map[string]bool{}  // structs and enums: names an added struct must not take
 	oldFunctionNames := retainedQualifiedFunctionNames(pristine)
 	newFunctionNames := retainedQualifiedFunctionNames(file)
@@ -36,9 +36,11 @@ func retainedIndexDeclarationNames(pristine, file *ast.File, oldDecls, newDecls 
 			oldValueNames[n.Name] = true
 		case *ast.GlobalDecl:
 			oldValueNames[n.Name] = true
+		case *ast.ExternFuncDecl:
+			oldValueNames[n.Name] = true
 		}
 	}
-	newValueNames := map[string]bool{} // consts, globals and functions of the edited program
+	newValueNames := map[string]bool{} // consts, globals, functions and externs of the edited program
 	newFuncNameCount := map[string]int{}
 	newDeclIndex := make(map[ast.Decl]int, len(newDecls))
 	for j, d := range newDecls {
@@ -63,6 +65,8 @@ func retainedIndexDeclarationNames(pristine, file *ast.File, oldDecls, newDecls 
 		case *ast.ConstDecl:
 			newValueNames[n.Name] = true
 		case *ast.GlobalDecl:
+			newValueNames[n.Name] = true
+		case *ast.ExternFuncDecl:
 			newValueNames[n.Name] = true
 		}
 	}

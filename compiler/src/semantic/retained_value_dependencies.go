@@ -114,21 +114,25 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 			}
 		}
 		liveConsts := map[string]*ast.ConstDecl{}
-		liveValues := map[string]ast.Decl{} // consts and globals
+		liveValues := map[string]ast.Decl{} // consts, globals and externs
 		for _, sd := range r.decls {
 			switch n := sd.Decl.(type) {
 			case *ast.ConstDecl:
 				liveConsts[retainedLineKey(n.Pos())+"|"+n.Name] = n
+				liveValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
+			case *ast.ExternFuncDecl:
 				liveValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
 			case *ast.GlobalDecl:
 				liveValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
 			}
 		}
 		scratchConsts := map[string]*ast.ConstDecl{}
-		scratchValues := map[string]ast.Decl{} // consts and globals
+		scratchValues := map[string]ast.Decl{} // consts, globals and externs
 		scratchStructs := map[string]*ast.StructDecl{}
 		for _, d := range retainedWalkDecls(scratch) {
 			switch n := d.(type) {
+			case *ast.ExternFuncDecl:
+				scratchValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
 			case *ast.GlobalDecl:
 				scratchValues[retainedLineKey(n.Pos())+"|"+n.Name] = n
 			case *ast.ConstDecl:
@@ -196,6 +200,9 @@ func (r *RetainedAnalysis) retainedValueDependencies(a *Analyzer, paired retaine
 				}
 			}
 			removedConstLive = append(removedConstLive, live)
+		}
+		if err := r.removableExterns(removedConstLive); err != nil {
+			return retainedValueDependencyPlan{}, err
 		}
 		for _, d := range addedConsts {
 			prepared := scratchValues[retainedLineKey(d.Pos())+"|"+retainedValueDeclName(d)]

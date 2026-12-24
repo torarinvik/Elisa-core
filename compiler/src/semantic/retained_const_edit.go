@@ -94,7 +94,7 @@ func (r *RetainedAnalysis) applyConstEdits(edits [][2]*ast.ConstDecl) []scopedDe
 	return out
 }
 
-// removeLiveConsts drops removed consts and globals from the live analysis: their declaration,
+// removeLiveConsts drops removed consts, globals and externs from the live analysis: their declaration,
 // symbol and value.
 func (r *RetainedAnalysis) removeLiveConsts(cds []ast.Decl) {
 	a := r.a
@@ -107,6 +107,9 @@ func (r *RetainedAnalysis) removeLiveConsts(cds []ast.Decl) {
 	for _, sd := range r.decls {
 		if gone[sd.Decl] {
 			name := joinQualifiedName(sd.Namespace, retainedValueDeclName(sd.Decl))
+			if extern, ok := sd.Decl.(*ast.ExternFuncDecl); ok {
+				a.forgetExtern(extern, sd.Namespace, a.globalScope.Symbols[name])
+			}
 			delete(a.globalScope.Symbols, name)
 			delete(a.constValues, name)
 			delete(a.declVisibility, sd.Decl)
@@ -131,12 +134,14 @@ func (r *RetainedAnalysis) removeLiveConsts(cds []ast.Decl) {
 	a.file.Decls = prune(a.file.Decls)
 }
 
-// retainedValueDeclName names an added const or global.
+// retainedValueDeclName names an added const, global or extern.
 func retainedValueDeclName(d ast.Decl) string {
 	switch n := d.(type) {
 	case *ast.ConstDecl:
 		return n.Name
 	case *ast.GlobalDecl:
+		return n.Name
+	case *ast.ExternFuncDecl:
 		return n.Name
 	}
 	return ""
