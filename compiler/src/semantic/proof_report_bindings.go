@@ -34,8 +34,10 @@ func (r *RetainedAnalysis) prepareProofReportBindings(file *ast.File, marks map[
 		Name        string
 		Conflicting bool
 	}
+	// A baseline parsed again from its recorded bytes names the files where they were recorded.
 	identity := func(node ast.Node, shift bool) sourceIdentity {
 		p := node.Pos()
+		p.File = r.recordedIn.file(p.File)
 		if shift {
 			p = retainedShiftPos(p, marks)
 		}
@@ -82,6 +84,7 @@ func (r *RetainedAnalysis) prepareProofReportBindings(file *ast.File, marks map[
 						ownerID = identity(owner, shift)
 					}
 					p := node.Pos()
+					p.File = r.recordedIn.file(p.File)
 					if shift {
 						p = retainedShiftPos(p, marks)
 					}

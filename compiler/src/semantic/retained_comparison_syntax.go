@@ -55,8 +55,8 @@ func retainedShiftPos(p lexer.Pos, m map[string][][2]int) lexer.Pos {
 }
 func retainedDeclSourceStart(d ast.Decl, s []byte) int { return retainedsyntax.DeclSourceStart(d, s) }
 func retainedSpans(d []ast.Decl, s []byte) []string    { return retainedsyntax.Spans(d, s) }
-func retainedIncludedTails(d []ast.Decl, s []byte) []retainedsyntax.IncludedText {
-	return retainedsyntax.IncludedTails(d, s)
+func retainedIncludedTails(d []ast.Decl, s []byte, place func(string) string) []retainedsyntax.IncludedText {
+	return retainedsyntax.IncludedTails(d, s, place)
 }
 func retainedWithoutLineDirectives(s []byte) string { return retainedsyntax.WithoutLineDirectives(s) }
 func retainedSameDeclKind(a, b ast.Decl) bool       { return retainedsyntax.SameDeclKind(a, b) }

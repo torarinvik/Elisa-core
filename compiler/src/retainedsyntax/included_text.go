@@ -74,8 +74,9 @@ func (t IncludedText) Moves(moved IncludedText, old, current lexer.Pos) []LineMo
 // change when only the included file did. The tail runs from that directive to
 // the next declaration's start, and keeps only code: directives, blank lines,
 // `#` comments and `"""` comment blocks are dropped, so a comment edited at the
-// top of an included file changes no tail.
-func IncludedTails(decls []ast.Decl, src []byte) []IncludedText {
+// top of an included file changes no tail. PLACE gives the file that a directive names as the
+// declarations name it.
+func IncludedTails(decls []ast.Decl, src []byte, place func(string) string) []IncludedText {
 	starts := make([]int, 0, len(decls))
 	for _, d := range decls {
 		starts = append(starts, DeclSourceStart(d, src))
@@ -93,7 +94,7 @@ func IncludedTails(decls []ast.Decl, src []byte) []IncludedText {
 		}
 		span := src[start:end]
 		if k := bytes.Index(span, []byte("\n#line ")); k >= 0 {
-			out[i] = codeLines(span[k+1:], d.Pos())
+			out[i] = codeLines(span[k+1:], d.Pos(), place)
 		}
 	}
 	return out
@@ -101,7 +102,7 @@ func IncludedTails(decls []ast.Decl, src []byte) []IncludedText {
 
 // codeLines keeps the lines of text that are neither blank, `#` comments or
 // directives, nor inside a `"""` comment block, and where they stand.
-func codeLines(text []byte, declared lexer.Pos) IncludedText {
+func codeLines(text []byte, declared lexer.Pos, place func(string) string) IncludedText {
 	var code strings.Builder
 	var lines []IncludedLines
 	file, number := "", 0 // where the line at hand stands
@@ -115,11 +116,11 @@ func codeLines(text []byte, declared lexer.Pos) IncludedText {
 		} else {
 			text = nil
 		}
-		if place, ok := bytes.CutPrefix(line, []byte("#line ")); ok {
-			digits, name, _ := strings.Cut(strings.TrimSpace(string(place)), " ")
+		if directive, ok := bytes.CutPrefix(line, []byte("#line ")); ok {
+			digits, name, _ := strings.Cut(strings.TrimSpace(string(directive)), " ")
 			if parsed, err := strconv.Atoi(digits); err == nil {
-				file, number, inRun = name, parsed, false
-				if name == declared.File {
+				file, number, inRun = place(name), parsed, false
+				if file == declared.File {
 					number -= declared.Line
 				}
 				continue

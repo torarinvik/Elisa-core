@@ -11,15 +11,17 @@ import (
 )
 
 type decoder struct {
-	registry     *Registry
-	data         []byte
-	at           int
-	objects      []reflect.Value
-	aliases      decodedAliasTable
-	wideObjects  map[int]wideObjectDescription
-	depth        int
-	budget       uint64
-	strings      []string
+	registry    *Registry
+	data        []byte
+	at          int
+	objects     []reflect.Value
+	aliases     decodedAliasTable
+	wideObjects map[int]wideObjectDescription
+	depth       int
+	budget      uint64
+	strings     []string
+	// rename, if set, gives each text of the state as this process is to see it.
+	rename       func(string) (string, error)
 	mapEntries   map[reflect.Type]decodedMapEntry
 	sliceFill    map[reflect.Type]reflect.Value
 	framed       bool
@@ -54,6 +56,16 @@ func decodeLimit(size int) uint64 {
 
 // DecodeWithLimit bounds container storage before allocating from a cache file.
 func (r *Registry) DecodeWithLimit(data []byte, maxBytes uint64) (any, error) {
+	return r.decode(data, maxBytes, nil)
+}
+
+// DecodeRenamed decodes like Decode and passes every distinct text through RENAME, whose error
+// rejects the state. Byte slices keep their contents.
+func (r *Registry) DecodeRenamed(data []byte, rename func(string) (string, error)) (any, error) {
+	return r.decode(data, 4<<30, rename)
+}
+
+func (r *Registry) decode(data []byte, maxBytes uint64, rename func(string) (string, error)) (any, error) {
 	if len(data) < 9+32+1+32 || !bytes.Equal(data[9:41], r.fingerprint[:]) {
 		return nil, fmt.Errorf("state schema mismatch")
 	}
@@ -69,15 +81,15 @@ func (r *Registry) DecodeWithLimit(data []byte, maxBytes uint64) (any, error) {
 		digest := stateChecksum(payload)
 		checked <- bytes.Equal(digest[:], data[len(data)-32:])
 	}()
-	value, err := r.decodePayload(payload, data, maxBytes)
+	value, err := r.decodePayload(payload, data, maxBytes, rename)
 	if !<-checked {
 		return nil, fmt.Errorf("state checksum mismatch")
 	}
 	return value, err
 }
 
-func (r *Registry) decodePayload(payload, data []byte, maxBytes uint64) (any, error) {
-	d := &decoder{registry: r, data: payload, at: 41, objects: []reflect.Value{{}}, budget: maxBytes, strings: []string{""}, framed: string(data[:9]) != "ELISTATE3"}
+func (r *Registry) decodePayload(payload, data []byte, maxBytes uint64, rename func(string) (string, error)) (any, error) {
+	d := &decoder{registry: r, data: payload, at: 41, objects: []reflect.Value{{}}, budget: maxBytes, strings: []string{""}, rename: rename, framed: string(data[:9]) != "ELISTATE3"}
 	id, err := d.uint()
 	if err != nil {
 		return nil, err
@@ -398,6 +410,11 @@ func (d *decoder) stateString() (string, error) {
 		return "", err
 	}
 	s := string(b)
+	if d.rename != nil {
+		if s, err = d.rename(s); err != nil {
+			return "", err
+		}
+	}
 	d.strings = append(d.strings, s)
 	return s, nil
 }

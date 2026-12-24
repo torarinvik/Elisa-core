@@ -217,5 +217,14 @@ func (d *decoder) readFramedStringDictionary(n int) error {
 	if d.at != len(d.data) {
 		return fmt.Errorf("trailing state dictionary data")
 	}
+	if d.rename != nil {
+		for i, text := range d.strings[1:] {
+			renamed, err := d.rename(text)
+			if err != nil {
+				return err
+			}
+			d.strings[i+1] = renamed
+		}
+	}
 	return nil
 }

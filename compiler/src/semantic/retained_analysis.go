@@ -623,6 +623,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	declarationsChanged := len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs)+len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+globalsIn != 0
 	r.updateResolvedTypeNameOwners(pre, removedLive, functionKeysBeforeReplay, pairedNew, splices, addedScoped, declarationsChanged)
 	r.pristine, r.src, r.texts, r.pre = file, src, newTexts, pre.comparisonState()
+	r.recordedIn = TreeMove{}
 	if relocateProofReport != nil {
 		if why := relocateProofReport(a); why != "" {
 			r.a = nil

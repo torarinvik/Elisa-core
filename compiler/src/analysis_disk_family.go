@@ -45,6 +45,11 @@ func publishAnalysisDiskFamily(program *loadedProgram, options semantic.AnalyzeO
 	if len(data) > 512<<10 {
 		return fmt.Errorf("analysis family exceeds size limit")
 	}
+	return publishAnalysisDiskHint(path, data)
+}
+
+// publishAnalysisDiskHint replaces a small file as a whole, so readers see the old or the new one.
+func publishAnalysisDiskHint(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".family-publish-*")
 	if err != nil {
 		return err

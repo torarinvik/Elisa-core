@@ -16,7 +16,8 @@ var semanticStateRegistry = sync.OnceValue(func() *statecache.Registry {
 	registry := statecache.New(semanticStateTypes(), func(t reflect.Type, name string) bool {
 		// The callback is reconstructed from the restored analyzer and options. No
 		// executable code or process address is ever part of the disk state.
-		return t != reflect.TypeFor[RetainedAnalysis]() || name != "post"
+		// A state is written only after an update, when it is recorded where it is used.
+		return t != reflect.TypeFor[RetainedAnalysis]() || name != "post" && name != "recordedIn"
 	}, func(v reflect.Value, i int) reflect.Value { return settable(v.Field(i)) })
 	registerSemanticSliceAllocators(registry)
 	statecache.RegisterTypedMap[map[ast.Expr]Type](registry)
@@ -42,6 +43,9 @@ func (r *RetainedAnalysis) MarshalStateWithCapacity(capacity int) ([]byte, error
 	}
 	if r.proofCoordinatesDeferred {
 		return nil, fmt.Errorf("proof report coordinates were deferred")
+	}
+	if r.recordedIn.moves() {
+		return nil, fmt.Errorf("the analysis was not updated since it moved here")
 	}
 	if r.plainDefaults != nil && (r.plainDefaults.Updating || r.plainDefaults.Poisoned) {
 		return nil, fmt.Errorf("default contribution transaction is active or poisoned")
@@ -95,7 +99,11 @@ func (r *RetainedAnalysis) MarshalStateWithCapacity(capacity int) ([]byte, error
 }
 
 func RestoreAnalysisState(data []byte) (*RetainedAnalysis, error) {
-	value, err := semanticStateRegistry().Decode(data)
+	return restoreAnalysisState(func() (any, error) { return semanticStateRegistry().Decode(data) })
+}
+
+func restoreAnalysisState(decode func() (any, error)) (*RetainedAnalysis, error) {
+	value, err := decode()
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +158,7 @@ func (r *RetainedAnalysis) MatchesInvocation(filename string, options AnalyzeOpt
 }
 
 func (r *RetainedAnalysis) ResultForSource(source []byte) (*Result, bool) {
-	if r == nil || r.a == nil || r.result == nil || r.a.smtUnavailable || r.a.smtSnapshotTainted || !bytes.Equal(r.src, source) {
+	if r == nil || r.a == nil || r.result == nil || r.a.smtUnavailable || r.a.smtSnapshotTainted || r.recordedIn.moves() || !bytes.Equal(r.src, source) {
 		return nil, false
 	}
 	return r.result, true

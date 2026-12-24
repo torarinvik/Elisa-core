@@ -51,8 +51,8 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 	newSpans := retainedSpans(newDecls, src)
 	// A struct's fields or a function's body may come from an included file, past the
 	// directive that ends its span.
-	oldTails := retainedIncludedTails(oldDecls, r.src)
-	newTails := retainedIncludedTails(newDecls, src)
+	oldTails := retainedIncludedTails(oldDecls, r.src, r.recordedIn.file)
+	newTails := retainedIncludedTails(newDecls, src, TreeMove{}.file)
 	for k, pair := range pairs {
 		i, j := pair[0], pair[1]
 		od, nd := oldDecls[i], newDecls[j]

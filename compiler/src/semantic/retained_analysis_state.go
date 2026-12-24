@@ -63,6 +63,7 @@ type RetainedAnalysis struct {
 	pristine                          *ast.File                            // a parse of src, for comparison; see texts
 	texts                             map[*ast.FuncDecl]funcComparisonText // pristine functions whose bodies were spliced away
 	src                               []byte                               // the expanded source pristine was parsed from
+	recordedIn                        TreeMove                             // the folder that src names, when the state came from another
 
 	depth      int
 	windows    map[*ast.FuncDecl][2]int // body-phase diagnostics emitted by each top-level analyzeFunc

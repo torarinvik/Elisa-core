@@ -31,6 +31,7 @@ type analysisDiskRestoration struct {
 	err          error
 	loaded       bool
 	familyReplay bool
+	movedFrom    string // the folder of the tree whose state this is, when it is not this one
 	bytes        int
 }
 
@@ -69,7 +70,7 @@ func startAnalysisDiskRestoration(program *loadedProgram, options semantic.Analy
 				return
 			}
 		}
-		load := func(candidate analysisDiskArtifact) error {
+		load := func(candidate analysisDiskArtifact, restore func([]byte) (*semantic.RetainedAnalysis, error)) error {
 			var preparationDone chan analysisScratchPreparation
 			err := candidate.withPayload(func(data []byte) error {
 				pending.loaded = true
@@ -95,7 +96,7 @@ func startAnalysisDiskRestoration(program *loadedProgram, options semantic.Analy
 				}()
 				// RestoreAnalysisState copies any strings and byte slices it retains,
 				// so the mapping can be released as soon as this call returns.
-				pending.state, pending.err = semantic.RestoreAnalysisState(data)
+				pending.state, pending.err = restore(data)
 				<-scheduled
 				return nil
 			})
@@ -104,13 +105,23 @@ func startAnalysisDiskRestoration(program *loadedProgram, options semantic.Analy
 			}
 			return err
 		}
-		err := load(artifact)
+		err := load(artifact, semantic.RestoreAnalysisState)
 		// A family hint never changes the exact artifact's identity or header.
 		// Only a missing exact artifact may try a validated added-file baseline.
 		if !pending.loaded && os.IsNotExist(err) {
 			if candidate, ok := analysisDiskFamilyBaseline(program, options); ok {
-				err = load(candidate)
+				err = load(candidate, semantic.RestoreAnalysisState)
 				pending.familyReplay = err == nil && pending.loaded
+			}
+		}
+		if !pending.loaded && os.IsNotExist(err) {
+			if candidate, move, ok := analysisDiskTreeBaseline(program, options); ok {
+				err = load(candidate, func(data []byte) (*semantic.RetainedAnalysis, error) {
+					return semantic.RestoreMovedAnalysisState(data, move)
+				})
+				if err == nil && pending.loaded {
+					pending.movedFrom = move.From
+				}
 			}
 		}
 		if err != nil {

@@ -116,6 +116,12 @@ func analysisDiskArtifactFor(program *loadedProgram, options semantic.AnalyzeOpt
 }
 
 func analysisDiskArtifactForAuthority(program *loadedProgram, options semantic.AnalyzeOptions, includeOrigins bool) (analysisDiskArtifact, bool) {
+	return analysisDiskArtifactPlaced(program, options, includeOrigins, func(text string) string { return text })
+}
+
+// analysisDiskArtifactPlaced is the artifact of the same request in another folder: PLACE gives
+// each path, setting and option as it would be there.
+func analysisDiskArtifactPlaced(program *loadedProgram, options semantic.AnalyzeOptions, includeOrigins bool, place func(string) string) (analysisDiskArtifact, bool) {
 	if program == nil || program.file != nil || len(program.easm) != 0 || !isSurfaceSourcePath(program.filename) {
 		return analysisDiskArtifact{}, false
 	}
@@ -130,13 +136,13 @@ func analysisDiskArtifactForAuthority(program *loadedProgram, options semantic.A
 	if err != nil {
 		return analysisDiskArtifact{}, false
 	}
-	testRunnerCacheWriteString(h, cwd)
-	testRunnerCacheWriteString(h, program.filename)
+	testRunnerCacheWriteString(h, place(cwd))
+	testRunnerCacheWriteString(h, place(program.filename))
 	encoded, err := json.Marshal(options)
 	if err != nil {
 		return analysisDiskArtifact{}, false
 	}
-	testRunnerCacheWriteBytes(h, "options", encoded)
+	testRunnerCacheWriteBytes(h, "options", []byte(place(string(encoded))))
 	for _, entry := range compilerCacheEnvKey() {
 		name, _, _ := strings.Cut(entry, "=")
 		// These controls only select backend emission strategy. They cannot change
@@ -145,14 +151,17 @@ func analysisDiskArtifactForAuthority(program *loadedProgram, options semantic.A
 		if analysisDiskBackendStrategyEnv[name] {
 			continue
 		}
-		testRunnerCacheWriteString(h, entry)
+		testRunnerCacheWriteString(h, place(entry))
 	}
 	paths, err := json.Marshal(diagnosticPathInputs(program.filename, program.source))
 	if err != nil {
 		return analysisDiskArtifact{}, false
 	}
-	testRunnerCacheWriteBytes(h, "diagnostic-paths", paths)
-	origins := append([]string(nil), program.sourceFiles...)
+	testRunnerCacheWriteBytes(h, "diagnostic-paths", []byte(place(string(paths))))
+	origins := make([]string, len(program.sourceFiles))
+	for i, origin := range program.sourceFiles {
+		origins[i] = place(origin)
+	}
 	sort.Strings(origins)
 	if includeOrigins {
 		for _, origin := range origins {
@@ -381,6 +390,9 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 			if pending.familyReplay {
 				debugAnalysisDisk(stderr, "replay source-family baseline")
 			}
+			if pending.movedFrom != "" {
+				debugAnalysisDisk(stderr, "replay the baseline of %s", pending.movedFrom)
+			}
 			debugAnalysisDisk(stderr, "restore %s bytes=%d in=%v", artifact.key[:12], pending.bytes, time.Since(started).Round(time.Millisecond))
 			if cached, ok := state.ResultForSource(program.source); ok && !pending.familyReplay {
 				result = cached
@@ -397,7 +409,8 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 					// replay. A slow replay that must rebaseline leaves a marker so
 					// the next process relocates and can publish its state.
 					_, relocateMarked := os.Stat(artifact.path + analysisRelocateMarkerSuffix)
-					state.DeferProofReportCoordinates = !program.proofReportRequested && relocateMarked != nil
+					// The state of another tree becomes this tree's own after the first replay.
+					state.DeferProofReportCoordinates = !program.proofReportRequested && relocateMarked != nil && pending.movedFrom == ""
 					updateStart := time.Now()
 					result, err = state.UpdatePrepared(file, preparation.file, program.source, preparation.prepared)
 					if err == nil {
@@ -463,7 +476,8 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 	// since it was written. Once a replay costs more than rewriting the state, the
 	// updated state (the same graph the retained server keeps across edits) becomes
 	// the new baseline, so the next edit replays only itself.
-	rebaseline := replayed && replayElapsed >= analysisDiskRebaselineAfter()
+	moved := pending != nil && pending.movedFrom != ""
+	rebaseline := replayed && (moved || replayElapsed >= analysisDiskRebaselineAfter())
 	if replayed && !rebaseline {
 		debugAnalysisDisk(stderr, "replay baseline; checkpoint unchanged")
 	}
@@ -507,6 +521,9 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 			}
 			if err := publishAnalysisDiskFamily(program, options, artifact); err != nil {
 				debugAnalysisDisk(stderr, "family not stored: %v", err)
+			}
+			if err := publishAnalysisDiskTree(program, options, artifact); err != nil {
+				debugAnalysisDisk(stderr, "not offered to other trees: %v", err)
 			}
 		}
 	}
