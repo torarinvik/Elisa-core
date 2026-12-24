@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Exercise the real fresh-process driver fallback, not just Update's refusal.
+// An edited body that changes what its declaration infers is followed in a fresh process.
 // All revisions use the same pathname and compare unnormalized LLVM bytes.
 func TestAnalysisDiskClassificationEditFreshProcessOracle(t *testing.T) {
 	const baseline = `packed enum Expr:
@@ -66,8 +66,8 @@ def main() -> i64:
 				if !bytes.Equal(got, want) {
 					t.Fatalf("revision%d exact IR mismatch: %s", revision, firstLineDiff(string(got), string(want)))
 				}
-				if revision == 1 && !strings.Contains(gotDiagnostics, "classification") {
-					t.Fatalf("classification edit did not exercise driver fallback: %s", gotDiagnostics)
+				if revision == 1 && !strings.Contains(gotDiagnostics, "update changed=2") {
+					t.Fatalf("the edited function and its caller are not analyzed again alone: %s", gotDiagnostics)
 				}
 				// Remove only the experimental digest observer block, whose grammar is
 				// fixed and contains no semantic diagnostic text.
