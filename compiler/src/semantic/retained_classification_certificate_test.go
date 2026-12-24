@@ -3,12 +3,8 @@
 package semantic
 
 import (
-	"bytes"
 	"strings"
 	"testing"
-
-	"elisacore/src/ast"
-	"elisacore/src/unparse"
 )
 
 const retainedClassificationFixture = `packed enum Expr:
@@ -28,7 +24,7 @@ def main() -> i64:
     return work()
 `
 
-func TestRetainedRejectsBodyStoreClassificationChangeBeforeMutation(t *testing.T) {
+func TestRetainedFollowsBodyStoreClassificationChange(t *testing.T) {
 	enableRetainedFastPrepareForTest(t)
 	options := AnalyzeOptions{}
 	initial, state := AnalyzeRetained(retainedParse(t, retainedClassificationFixture), retainedParse(t, retainedClassificationFixture), []byte(retainedClassificationFixture), options)
@@ -36,44 +32,19 @@ func TestRetainedRejectsBodyStoreClassificationChangeBeforeMutation(t *testing.T
 		t.Fatal(initial.Errors())
 	}
 	state = reloadRetainedFastPrepareForTest(t, state)
-	work := retainedClassificationDecl(t, state, "work")
-	beforeBody := unparse.FormatDecl(work)
 	changed := strings.Replace(retainedClassificationFixture, "value: i64 = 0", "value: i64 = observe(node)", 1)
-	result, err := state.Update(retainedParse(t, changed), retainedParse(t, changed), []byte(changed))
-	if err == nil || result != nil || !strings.Contains(err.Error(), "storeNeeds") {
-		t.Fatalf("classification-changing body edit must rebuild immediately: result=%v err=%v stats=%+v", result != nil, err, state.LastStats)
-	}
-	if state.LastStats.FastPrepared || !strings.Contains(state.LastStats.FastDeclined, "declaration-level facts") {
-		t.Fatalf("fixture did not exercise scratch-backed comparison: %+v", state.LastStats)
-	}
-	if !bytes.Equal(state.src, []byte(retainedClassificationFixture)) || unparse.FormatDecl(work) != beforeBody {
-		t.Fatal("classification rejection mutated the live baseline")
-	}
-	// Update rejected the new source, so the old lease still names its old source.
-	// Simulate the driver's fresh fallback, which establishes a new qualified lease.
-	fresh, state := AnalyzeRetained(retainedParse(t, changed), retainedParse(t, changed), []byte(changed), options)
-	if len(fresh.Errors()) != 0 || state.fastPrepareInvalidated != "" {
-		t.Fatalf("fresh fallback invalid: %v lease=%q", fresh.Errors(), state.fastPrepareInvalidated)
-	}
-	cold := AnalyzeWithOptions(retainedParse(t, changed), options)
-	if retainedDiagnostics(fresh) != retainedDiagnostics(cold) {
-		t.Fatal("fallback lost the original new[auto] deprecation diagnostic")
-	}
-	assertRetainedCanonicalLiveResultParity(t, cold, fresh)
-	state = reloadRetainedFastPrepareForTest(t, state)
 	second := strings.Replace(changed, "return work()", "return work() + 0", 1)
-	warm, err := state.Update(retainedParse(t, second), retainedParse(t, second), []byte(second))
-	if err != nil {
-		t.Fatal(err)
+	for _, source := range []string{changed, second, retainedClassificationFixture} {
+		warm, err := state.Update(retainedParse(t, source), retainedParse(t, source), []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold := AnalyzeWithOptions(retainedParse(t, source), options)
+		if retainedDiagnostics(warm) != retainedDiagnostics(cold) {
+			t.Fatalf("a changed store need changed diagnostics: warm=%s cold=%s", retainedDiagnostics(warm), retainedDiagnostics(cold))
+		}
+		assertSameDeclarations(t, cold, warm)
 	}
-	if !state.LastStats.FastPrepared {
-		t.Fatalf("fresh classification did not requalify fast preparation: %+v", state.LastStats)
-	}
-	cold = AnalyzeWithOptions(retainedParse(t, second), options)
-	if retainedDiagnostics(warm) != retainedDiagnostics(cold) {
-		t.Fatalf("requalified edit changed diagnostics: warm=%s cold=%s", retainedDiagnostics(warm), retainedDiagnostics(cold))
-	}
-	assertRetainedCanonicalLiveResultParity(t, cold, warm)
 }
 
 func TestRetainedScratchBodyEditPreservesLeaseWhenClassificationUnchanged(t *testing.T) {
@@ -118,15 +89,4 @@ def calculate() -> i64:
 		t.Fatal("control fast diagnostics differ")
 	}
 	assertRetainedCanonicalLiveResultParity(t, cold, warm)
-}
-
-func retainedClassificationDecl(t *testing.T, state *RetainedAnalysis, name string) *ast.FuncDecl {
-	t.Helper()
-	for _, sd := range state.decls {
-		if fn, ok := sd.Decl.(*ast.FuncDecl); ok && fn.Name == name {
-			return fn
-		}
-	}
-	t.Fatalf("missing function %s", name)
-	return nil
 }

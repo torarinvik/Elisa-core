@@ -361,7 +361,7 @@ func (r *RetainedAnalysis) scopedDeclarationPreBody(a *Analyzer, file *ast.File,
 		classification: r.pre.classification, fingerprint: r.pre.fingerprint, global: global,
 		resolvedTypeNames: names2, resolvedTypeNameSourceOwners: with.resolvedTypeNameSourceOwners, resolvedTypeNameRows: with.resolvedTypeNameRows,
 		diags: diags, hasProofReport: r.pre.hasProofReport, keyOf: with.keyOf, prepared: with.prepared,
-		targets: with.targets, regionIndex: with.regionIndex,
+		targets: with.targets, regionIndex: with.regionIndex, ambientIndex: with.ambientIndex, storeBuilders: with.storeBuilders,
 	}, subset, ""
 }
 

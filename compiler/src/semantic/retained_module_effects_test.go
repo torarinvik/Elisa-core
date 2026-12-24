@@ -373,8 +373,8 @@ func TestRetainedAnalysisRecomputesCallersOfChangedReturnBorrowSummaries(t *test
 
 // Region-parameter inference reads bodies during the declaration phase: making
 // a body grow its container parameter changes the function's signature. Such an
-// edit must not be applied as a body-only change.
-func TestRetainedAnalysisRejectsBodyEditsThatChangeDeclarationResults(t *testing.T) {
+// edit declares the function again.
+func TestRetainedAnalysisFollowsBodyEditsThatChangeDeclarationResults(t *testing.T) {
 	before := `def fill(xs: mutable darray[i64]&) -> void:
     n: i64 = xs.count.i64()
 
@@ -393,10 +393,18 @@ def caller() -> void:
 		t.Skip("fixture no longer changes the inferred signature")
 	}
 	_, retained := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), options)
-	_, err := retained.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
-	if err == nil || !strings.Contains(err.Error(), "declaration") {
-		t.Fatalf("err = %v, want a declaration-phase fallback", err)
+	warm, err := retained.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+	if err != nil {
+		t.Fatal(err)
 	}
+	if retained.LastStats.Added != 1 || retained.LastStats.Removed != 1 {
+		t.Fatalf("the grown function was not declared again: %+v", retained.LastStats)
+	}
+	cold := AnalyzeWithOptions(retainedParse(t, after), options)
+	if got, want := retainedDiagnostics(warm), retainedDiagnostics(cold); got != want {
+		t.Fatalf("diagnostics diverged: got %s want %s", got, want)
+	}
+	assertSameDeclarations(t, cold, warm)
 }
 
 // Adding a helper and calling it from an existing body is the most common edit;

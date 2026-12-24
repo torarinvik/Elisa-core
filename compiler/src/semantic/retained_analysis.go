@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,6 +12,19 @@ import (
 // UpdatePrepared is Update with an optional prepared scratch phase; it is used
 // only when it was prepared from scratch itself.
 func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, prepared *RetainedScratch) (*Result, error) {
+	deferred := r.proofCoordinatesDeferred
+	result, err := r.updateDeclaringAgain(file, scratch, src, prepared, nil)
+	var again *declarationsToRepeat
+	if errors.As(err, &again) {
+		r.proofCoordinatesDeferred = deferred
+		return r.updateDeclaringAgain(file, again.scratch, src, prepared, again)
+	}
+	return result, err
+}
+
+// updateDeclaringAgain is one attempt at an update. again names the functions that an earlier
+// attempt found declared differently by the edited program, with the scratch phase it ran.
+func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []byte, prepared *RetainedScratch, again *declarationsToRepeat) (*Result, error) {
 	if err := r.prepareIndexProofOwnership(); err != nil {
 		return nil, err
 	}
@@ -22,6 +36,9 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	fail := func(format string, args ...any) (*Result, error) {
 		r.LastStats.Fallback = fmt.Sprintf(format, args...)
 		return nil, fmt.Errorf("%s", r.LastStats.Fallback)
+	}
+	if again != nil {
+		r.LastStats.FastDeclined, r.LastStats.Scratch, r.LastStats.ScratchPrepared = again.stats.FastDeclined, again.stats.Scratch, again.stats.ScratchPrepared
 	}
 	a := r.a
 	if a == nil {
@@ -42,6 +59,11 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	if err := retainedVisibilityKept(r.pristine, file, oldDecls, newDecls, paired.pairs); err != nil {
 		return fail("%s", err)
 	}
+	if again != nil {
+		for name := range again.names {
+			paired.overloadNames[name] = true
+		}
+	}
 	removed, added := paired.removed, paired.added
 	addedConsts, removedConsts := paired.addedConsts, paired.removedConsts
 	addedStructs, removedStructs := paired.addedStructs, paired.removedStructs
@@ -50,6 +72,9 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	liveOther, liveFns, scoped := retainedIndexLiveDeclarations(a.file, r.decls)
 	comparison, err := r.compareRetainedDeclarations(oldDecls, newDecls, src, paired, nameIndex, topLevel, oldTop, memberOf, namespaceOf, liveOther, liveFns, scoped)
 	if err != nil {
+		if again != nil {
+			return fail("%s; %s", again.reason, err)
+		}
 		return fail("%s", err)
 	}
 	splices, shadowEdits, movedSplices := comparison.splices, comparison.shadowEdits, comparison.movedSplices
@@ -89,6 +114,9 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	funcNameUsageIncremental := usingsAdded+usingsRemoved == 0 && len(removed)+len(replaced) == 0 // owners added or replaced are reconciled below
 	fast := r.prepareRetainedFastBodies(a, shadowEdits, scoped, oldDecls, marks, len(splices), bodyEnvironmentUnchanged, fastBodyEnvironmentUnchanged)
 	fastBodies := fast.bodies
+	if again != nil {
+		pre, fastBodies = again.pre, nil
+	}
 	// A pure addition of fresh closed functions: see retained_fresh_function.go.
 	if retainedFastPrepareMode == "on" && len(added) != 0 && len(splices)+len(shadowEdits)+len(removed)+len(addedConsts)+len(removedConsts)+len(addedStructs)+len(removedStructs) == 0 &&
 		len(structPairs)+len(constPairs)+len(constEnumPairs)+len(enumPairs)+len(hierarchyPairs)+len(replaced)+len(overloadNames)+usingsAdded+usingsRemoved == 0 &&
@@ -165,6 +193,13 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	compareStart := time.Now()
 	if reportDeclarationImport && pre != nil && pre.proofPrefixError != "" {
 		return fail("proof report declaration capture: %s", pre.proofPrefixError)
+	}
+	if again == nil {
+		if repeat := declaredDifferently(r.pre, pre, replaced); repeat != nil {
+			repeat.scratch, repeat.stats = scratch, r.LastStats
+			r.LastStats.Fallback = repeat.reason
+			return nil, repeat
+		}
 	}
 	// A payload-less enum variant is a const value of the declaration phase.
 	growth, globalsIn, growthErr := retainedGrowthForUpdate(r, paired, comparison, oldDecls, newDecls, topLevel, memberOf, namespaceOf)

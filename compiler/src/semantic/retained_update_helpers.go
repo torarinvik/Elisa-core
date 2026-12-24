@@ -76,6 +76,7 @@ func (r *RetainedAnalysis) removeLiveFunctions(fns []*ast.FuncDecl) {
 					}
 				}
 				delete(a.regionPolyReturnsCallerArena, ft)
+				delete(a.packedStoreBuilders, ft)
 			}
 		}
 		delete(a.funcDeclSymbols, fn)
@@ -87,6 +88,7 @@ func (r *RetainedAnalysis) removeLiveFunctions(fns []*ast.FuncDecl) {
 		delete(a.paramStoreTargets, fn)
 		if !survivingNames[fn.Name] {
 			delete(a.regionParamCalleeParamIndex, fn.Name)
+			delete(a.ambientGrownCalleeParamIndex, fn.Name)
 		}
 		// The symbol leaves its overload list, which is keyed by the visible name and not
 		// by a receiver-mangled symbol name.

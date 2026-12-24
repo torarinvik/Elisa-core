@@ -314,17 +314,22 @@ func TestRetainedRemovesCallerArenaFunctionAcrossDiskState(t *testing.T) {
 	}
 }
 
-func TestRetainedRemovalDoesNotHideSurvivingRegionSummaryChange(t *testing.T) {
+func TestRetainedRemovalFollowsSurvivingRegionSummaryChange(t *testing.T) {
 	const removed = "def unused_scalar(x: i64) -> i64:\n    return x\n\n"
 	const maker = "def make_list() -> darray[i64]:\n    out: mutable darray[i64] = []\n    out.push(1)\n    return out\n"
 	before := "global backing: darray[i64] = []\n\n" + removed + maker
 	_, state := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), AnalyzeOptions{})
 	after := strings.Replace(before, removed, "", 1)
 	after = strings.Replace(after, maker, "def make_list() -> darray[i64]:\n    return backing\n", 1)
-	_, err := state.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
-	if err == nil || !strings.Contains(err.Error(), "declaration results of ::make_list#0 changed") {
-		t.Fatalf("expected surviving declaration mismatch, got %v", err)
+	warm, err := state.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+	if err != nil {
+		t.Fatal(err)
 	}
+	cold := AnalyzeWithOptions(retainedParse(t, after), AnalyzeOptions{})
+	if retainedDiagnostics(warm) != retainedDiagnostics(cold) {
+		t.Fatalf("changed region summary changed diagnostics: warm=%s cold=%s", retainedDiagnostics(warm), retainedDiagnostics(cold))
+	}
+	assertRetainedCanonicalLiveResultParity(t, cold, warm)
 }
 
 func TestRetainedOverloadEditsPreserveOtherNamespaces(t *testing.T) {

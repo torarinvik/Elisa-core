@@ -268,7 +268,7 @@ func logRetainedExpressionFactDifferences(t *testing.T, cold, warm *Result) {
 	}
 }
 
-func TestRetainedReturnRegionPolymorphismChangesFallBack(t *testing.T) {
+func TestRetainedReturnRegionPolymorphismChangesAreFollowed(t *testing.T) {
 	prefix := "struct Box:\n    value: i64\ndef build(seed: Box&) -> Box&:\n"
 	borrowed := prefix + "    return seed\n"
 	allocated := prefix + `    can Memory.Allocate, Memory.Release, Abort.Panic:
@@ -293,9 +293,9 @@ func TestRetainedReturnRegionPolymorphismChangesFallBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = state.Update(retainedParse(t, pair.after), retainedParse(t, pair.after), []byte(pair.after))
-			if err == nil || !strings.Contains(err.Error(), "declaration results") {
-				t.Fatalf("expected cold fallback for changed implicit region signature, got %v", err)
+			warm, err := state.Update(retainedParse(t, pair.after), retainedParse(t, pair.after), []byte(pair.after))
+			if err != nil {
+				t.Fatal(err)
 			}
 			cold := AnalyzeWithOptions(retainedParse(t, pair.after), AnalyzeOptions{})
 			if errs := cold.Errors(); len(errs) != 0 {
@@ -303,6 +303,12 @@ func TestRetainedReturnRegionPolymorphismChangesFallBack(t *testing.T) {
 			}
 			if got := regionPolymorphicFuncType(t, cold, "build").RegionPolymorphic; got != pair.wantPoly {
 				t.Fatalf("fresh RegionPolymorphic=%v, want %v", got, pair.wantPoly)
+			}
+			if got := regionPolymorphicFuncType(t, warm, "build").RegionPolymorphic; got != pair.wantPoly {
+				t.Fatalf("updated RegionPolymorphic=%v, want %v", got, pair.wantPoly)
+			}
+			if got, want := retainedDiagnostics(warm), retainedDiagnostics(cold); got != want {
+				t.Fatalf("diagnostics diverged: got %s want %s", got, want)
 			}
 		})
 	}

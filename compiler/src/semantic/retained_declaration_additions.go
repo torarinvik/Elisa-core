@@ -108,6 +108,12 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 			if idx, ok := pre.regionIndex[fn]; ok {
 				a.regionParamCalleeParamIndex[fn.Name] = idx
 			}
+			if position, ok := pre.ambientIndex[fn]; ok {
+				if a.ambientGrownCalleeParamIndex == nil {
+					a.ambientGrownCalleeParamIndex = map[string]int{}
+				}
+				a.ambientGrownCalleeParamIndex[fn.Name] = position
+			}
 		}
 		// The classification resets its program-wide tables to the decls it is given; for an
 		// added function that is only the added ones, so the rest of the program's entries are
@@ -128,6 +134,23 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 					a.packedStoreBuilders = map[*FuncType]map[string]string{}
 				}
 				a.packedStoreBuilders[ft] = v
+			}
+		}
+		// What a function builds follows from everything it calls, which the added functions
+		// alone do not show.
+		for _, sd := range addedScoped {
+			fn := sd.Decl.(*ast.FuncDecl)
+			ft := a.funcTypeForRegionPoly(fn)
+			if ft == nil {
+				continue
+			}
+			if builders := pre.storeBuilders[fn]; len(builders) != 0 {
+				if a.packedStoreBuilders == nil {
+					a.packedStoreBuilders = map[*FuncType]map[string]string{}
+				}
+				a.packedStoreBuilders[ft] = builders
+			} else {
+				delete(a.packedStoreBuilders, ft)
 			}
 		}
 		for _, sd := range addedScoped {

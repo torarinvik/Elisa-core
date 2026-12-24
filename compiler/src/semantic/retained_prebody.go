@@ -42,8 +42,10 @@ type preBodyState struct {
 	addedVisibility              map[ast.Decl]string                          // their `public:`/`private:` sections, normally read from the scratch parse
 	// Per prepared function, the declaration-phase tables an added function
 	// carries into the live analysis (plain values, no analyzer-owned types).
-	targets     map[*ast.FuncDecl][]map[int]bool
-	regionIndex map[*ast.FuncDecl]map[int]bool
+	targets       map[*ast.FuncDecl][]map[int]bool
+	regionIndex   map[*ast.FuncDecl]map[int]bool
+	ambientIndex  map[*ast.FuncDecl]int               // ambientGrownCalleeParamIndex
+	storeBuilders map[*ast.FuncDecl]map[string]string // packedStoreBuilders
 }
 
 // comparisonState retains only the declaration-phase baseline needed by the
@@ -51,7 +53,7 @@ type preBodyState struct {
 // runs; keeping its prepared functions afterwards roots an unused scratch AST.
 // Return a separate state so a caller-owned RetainedScratch is not modified.
 func (p *preBodyState) comparisonState() *preBodyState {
-	if p == nil || p.keyOf == nil && p.prepared == nil && p.addedPrepared == nil && p.addedVisibility == nil && p.targets == nil && p.regionIndex == nil && p.resolvedTypeNameSourceOwners == nil && p.resolvedTypeNameRows == nil && !p.plainAdmission {
+	if p == nil || p.keyOf == nil && p.prepared == nil && p.addedPrepared == nil && p.addedVisibility == nil && p.targets == nil && p.regionIndex == nil && p.ambientIndex == nil && p.storeBuilders == nil && p.resolvedTypeNameSourceOwners == nil && p.resolvedTypeNameRows == nil && !p.plainAdmission {
 		return p
 	}
 	return &preBodyState{classification: p.classification, fingerprint: p.fingerprint, global: p.global, resolvedTypeNames: p.resolvedTypeNames, diags: p.diags, plainHeaders: p.plainHeaders, plainGlobal: p.plainGlobal, plainInputs: p.plainInputs, plainIdentities: p.plainIdentities, hasProofReport: p.hasProofReport}
@@ -81,6 +83,8 @@ func capturePreBody(a *Analyzer, decls []scopedDecl) *preBodyState {
 		diags:          append([]Diagnostic(nil), a.diagnostics...),
 		targets:        map[*ast.FuncDecl][]map[int]bool{},
 		regionIndex:    map[*ast.FuncDecl]map[int]bool{},
+		ambientIndex:   map[*ast.FuncDecl]int{},
+		storeBuilders:  map[*ast.FuncDecl]map[string]string{},
 	}
 	functions := make([]*ast.FuncDecl, 0, len(decls))
 	nested := make(map[ast.Decl][]*ast.FuncDecl)
@@ -96,6 +100,12 @@ func capturePreBody(a *Analyzer, decls []scopedDecl) *preBodyState {
 		}
 		if idx, ok := a.regionParamCalleeParamIndex[fn.Name]; ok {
 			p.regionIndex[fn] = idx
+		}
+		if position, ok := a.ambientGrownCalleeParamIndex[fn.Name]; ok {
+			p.ambientIndex[fn] = position
+		}
+		if ft := a.funcTypeForRegionPoly(fn); ft != nil && len(a.packedStoreBuilders[ft]) != 0 {
+			p.storeBuilders[fn] = a.packedStoreBuilders[ft]
 		}
 	}
 	var resolvedTypeNameLocations map[ast.TypeExpr]resolvedTypeNameLocation
@@ -133,6 +143,10 @@ func (a *Analyzer) preBodyFunctionFingerprint(fn *ast.FuncDecl) string {
 		fmt.Fprint(&b, indices)
 	} else {
 		b.WriteString("map[]")
+	}
+	if position, ok := a.ambientGrownCalleeParamIndex[fn.Name]; ok {
+		b.WriteString("\x00ambientIndex=")
+		b.WriteString(strconv.Itoa(position))
 	}
 	if sym := a.funcDeclSymbols[fn]; sym != nil {
 		if ft, ok := sym.Type.(*FuncType); ok {
@@ -454,8 +468,10 @@ func firstFieldDifference(a, b string) string {
 var addedFunctionTables = map[string]bool{
 	"funcDeclSymbols": true, "funcDeclUsings": true, "functionTypes": true,
 	"paramStoreTargets": true, "ufcsFunctionsByName": true,
-	"declVisibility":              true, // a function in a `public:`/`private:` section
-	"regionParamCalleeParamIndex": true, // copied from the scratch phase on add
+	"declVisibility":               true, // a function in a `public:`/`private:` section
+	"regionParamCalleeParamIndex":  true, // copied from the scratch phase on add
+	"ambientGrownCalleeParamIndex": true, // likewise
+	"packedStoreBuilders":          true, // likewise
 	// One true-valued entry per caller-arena function. Surviving entries are
 	// checked individually by preBodyFunctionFingerprint; add/remove maintains
 	// the changed function's entry alongside its declaration.

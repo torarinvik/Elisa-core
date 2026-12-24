@@ -218,6 +218,7 @@ func (r *RetainedAnalysis) freshFunctionPreBody(a *Analyzer, added []*ast.FuncDe
 		diags:                        diags, hasProofReport: r.pre.hasProofReport,
 		keyOf: map[*ast.FuncDecl]string{}, addedPrepared: map[string]*ast.FuncDecl{}, addedVisibility: map[ast.Decl]string{},
 		targets: map[*ast.FuncDecl][]map[int]bool{}, regionIndex: map[*ast.FuncDecl]map[int]bool{},
+		ambientIndex: map[*ast.FuncDecl]int{}, storeBuilders: map[*ast.FuncDecl]map[string]string{},
 	}
 	for key, value := range r.pre.classification {
 		pre.classification[key] = value
@@ -297,6 +298,12 @@ func (r *RetainedAnalysis) freshFunctionPreBody(a *Analyzer, added []*ast.FuncDe
 		}
 		if idx, ok := with.regionIndex[copiedFn]; ok {
 			pre.regionIndex[copiedFn] = idx
+		}
+		if position, ok := with.ambientIndex[copiedFn]; ok {
+			pre.ambientIndex[copiedFn] = position
+		}
+		if builders, ok := with.storeBuilders[copiedFn]; ok {
+			pre.storeBuilders[copiedFn] = builders
 		}
 		pre.resolvedTypeNames.functions[key] = with.resolvedTypeNames.functions[key]
 		for expr, owner := range with.resolvedTypeNameSourceOwners {
