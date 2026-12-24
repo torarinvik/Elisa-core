@@ -535,23 +535,23 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 			replacedDisjointCallers[fn] = true
 		}
 	}
-	returnBorrowSummaryConverged := true
+	var unsettledSummary error
 	// Structural additions/removals/reindexing are complete. This membership
 	// snapshot lives only through body replay; summary rounds still read live
 	// FuncTypes and dynamic bodyEdited/summaryReanalyzed masks on every scan.
 	permissionInventory := newRetainedPermissionInventory(r.decls)
 	r.perms.withInitialRowsUsingInventory(a, r.decls, permissionInventory, func() {
 		a.analyzeDecls(changed)
-		returnBorrowSummaryConverged = r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
+		unsettledSummary = r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
 	})
 	a.bodyDiagnosticsStart = len(pre.diags)
-	if !returnBorrowSummaryConverged {
+	if unsettledSummary != nil {
 		// The live analyzer has already had the edited bodies and some SCC members
 		// reanalyzed. Do not let a later Update reuse this partial state.
 		a.retainedProofsScoped = false
 		a.closeSMT()
 		r.a = nil
-		return fail("retained return-borrow summary cycle did not converge; retry with a full analysis")
+		return fail("%s", unsettledSummary)
 	}
 	a.retainedProofsScoped = false
 	r.LastStats.Bodies = time.Since(bodiesStart)

@@ -1,8 +1,10 @@
 package semantic
 
 import (
+	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 
 	"elisacore/src/ast"
 )
@@ -51,6 +53,18 @@ func (s retainedInferredFunctionSummary) equal(other retainedInferredFunctionSum
 	return reflect.DeepEqual(s, other)
 }
 
+// changed names the parts of a summary that differ from OTHER, for a message.
+func (s retainedInferredFunctionSummary) changed(other retainedInferredFunctionSummary) string {
+	var parts []string
+	before, after := reflect.ValueOf(s), reflect.ValueOf(other)
+	for i := 0; i < before.NumField(); i++ {
+		if left, right := fmt.Sprintf("%+v", before.Field(i)), fmt.Sprintf("%+v", after.Field(i)); left != right {
+			parts = append(parts, before.Type().Field(i).Name)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 func (r *RetainedAnalysis) snapshotReturnBorrowInvalidationSummaries(a *Analyzer) map[*ast.FuncDecl]retainedInferredFunctionSummary {
 	if r == nil || a == nil || len(r.rbInvalid) == 0 {
 		return nil
@@ -73,9 +87,9 @@ func (r *RetainedAnalysis) snapshotReturnBorrowInvalidationSummaries(a *Analyzer
 // SCC even when the first summary comparison is masked by the old recursive
 // assumption; acyclic callers are reanalyzed only when a summary changes.
 
-func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, declarationDiagnostics int, inventory *retainedPermissionInventory) bool {
+func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, declarationDiagnostics int, inventory *retainedPermissionInventory) error {
 	if r == nil || a == nil || len(before) == 0 || len(r.rbInvalid) == 0 {
-		return true
+		return nil
 	}
 	changedSummary := map[*ast.FuncDecl]bool{}
 	var roots []*ast.FuncDecl
@@ -103,7 +117,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 		rootSet[fn] = true
 	}
 	if len(roots) == 0 {
-		return true
+		return nil
 	}
 	// Rebuild the complete candidate-call graph from the current typed declarations.
 	// rbDeps only records summaries actually consulted by the previous pass; a body
@@ -138,11 +152,11 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	}
 	replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: r.decls, start: declarationDiagnostics}, inventory: inventory}
 	if cyclic {
-		converged := false
+		var unsettled error
 		r.perms.withDeclaredRowsAcrossSummaryCallers(a, inventory, func() {
-			converged = r.reanalyzeReturnBorrowSummaryComponents(a, before, affected, components, componentCyclic, changedSummary, replay)
+			unsettled = r.reanalyzeReturnBorrowSummaryComponents(a, before, affected, components, componentCyclic, changedSummary, replay)
 		})
-		return converged
+		return unsettled
 	}
 	var order []*ast.FuncDecl
 	for _, component := range components {
@@ -166,7 +180,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 			}
 		}
 	}
-	return true
+	return nil
 }
 
 func retainedFunctionSummary(a *Analyzer, fn *ast.FuncDecl) (retainedInferredFunctionSummary, bool) {
@@ -301,7 +315,7 @@ func retainedSummaryCycleRoundLimit(componentSize int) int {
 	return limit
 }
 
-func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, affected map[*ast.FuncDecl]bool, components [][]*ast.FuncDecl, componentCyclic []bool, changedSummary map[*ast.FuncDecl]bool, replay *retainedSummaryReplay) bool {
+func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, before map[*ast.FuncDecl]retainedInferredFunctionSummary, affected map[*ast.FuncDecl]bool, components [][]*ast.FuncDecl, componentCyclic []bool, changedSummary map[*ast.FuncDecl]bool, replay *retainedSummaryReplay) error {
 	needsReanalysis := map[*ast.FuncDecl]bool{}
 	for componentIndex, component := range components {
 		trigger := false
@@ -312,8 +326,8 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, b
 			continue
 		}
 		if componentCyclic[componentIndex] {
-			if !r.reanalyzeReturnBorrowSummaryCycle(a, component, replay) {
-				return false
+			if err := r.reanalyzeReturnBorrowSummaryCycle(a, component, replay); err != nil {
+				return err
 			}
 		} else if len(component) != 0 && needsReanalysis[component[0]] {
 			fn := component[0]
@@ -335,10 +349,10 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryComponents(a *Analyzer, b
 			}
 		}
 	}
-	return true
+	return nil
 }
 
-func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, component []*ast.FuncDecl, replay *retainedSummaryReplay) bool {
+func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, component []*ast.FuncDecl, replay *retainedSummaryReplay) error {
 	for _, fn := range component {
 		resetRetainedCycleFunctionSummary(a, fn)
 	}
@@ -349,6 +363,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, compon
 	a.returnBorrowQueryMemo = nil
 	a.returnBorrowCutLog = nil
 	limit := retainedSummaryCycleRoundLimit(len(component))
+	var unsettled error
 	for round := 0; round < limit; round++ {
 		beforeRound := make(map[*ast.FuncDecl]retainedInferredFunctionSummary, len(component))
 		for _, fn := range component {
@@ -361,20 +376,20 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, compon
 				r.reanalyzeSummaryDependentFunction(a, fn, scoped, replay)
 			}
 		}
-		stable := true
+		unsettled = nil
 		for _, fn := range component {
 			prior, hadPrior := beforeRound[fn]
 			current, hasCurrent := retainedFunctionSummary(a, fn)
 			if !hadPrior || !hasCurrent || !prior.equal(current) {
-				stable = false
+				unsettled = fmt.Errorf("the return-borrow summary of %s, one of %d functions that call each other, does not settle: %s", fn.Name, len(component), prior.changed(current))
 				break
 			}
 		}
-		if stable {
-			return true
+		if unsettled == nil {
+			return nil
 		}
 	}
-	return false
+	return unsettled
 }
 
 func resetRetainedCycleFunctionSummary(a *Analyzer, fn *ast.FuncDecl) {
