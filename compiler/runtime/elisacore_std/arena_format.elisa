@@ -1,6 +1,7 @@
 extern va_list
-extern va_copy(args: va_list) -> va_list
-extern va_end(args: va_list)
+
+@intrinsic("llvm.va_copy")
+extern llvm_va_copy(destination: mutable void&, source: void&) -> void
 
 extern vsnprintf(
     buffer: u8&?,
@@ -11,12 +12,19 @@ extern vsnprintf(
 
 def arena_vsprintf(a: mutable Arena&, format: u8&, args: va_list) -> mutable heap u8&:
     can Abort.Panic, Atomics{Exchange,Load,Store}, Console.Format, Memory.Allocate, Unsafe{Alias,PointerCast,RawExtern}:
-        args_copy: mutable va_list = args
+        # The arguments are read twice: once to measure the text and once to write it. Where a
+        # `va_list` is the address of a record (Linux, and macOS on Intel), reading moves the
+        # record on, so the first reading gets a copy of it. The record has 24 bytes on x86-64
+        # and 32 on ARM64. Elsewhere a `va_list` is a plain pointer and is copied by passing it.
+        # C has `va_copy` only as a macro, so there is no function of that name to call.
+        measured_args: mutable va_list = args
+        static if ELISA_TARGET_OS_LINUX or (ELISA_TARGET_OS_MACOS and ELISA_TARGET_ARCH_X86_64):
+            record: mutable array[u64, 4] = zeroed
+            llvm_va_copy((&record[0]).cast[mutable void&], args.cast[void&])
+            measured_args <- (&record[0]).cast[va_list]
         n: mutable int = -1
         trusted Unsafe.RawExtern:
-            args_copy <- va_copy(args)
-            n <- vsnprintf(null, 0, format, args_copy)
-            va_end(args_copy)
+            n <- vsnprintf(null, 0, format, measured_args)
 
         assert n >= 0
 
