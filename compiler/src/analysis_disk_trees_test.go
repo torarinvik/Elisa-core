@@ -15,7 +15,7 @@ func writeTreeProgram(t *testing.T, root string, changed map[string]string) {
 	files := map[string]string{
 		"src/main.elisa":        "include \"./parts/words.elisa\"\ninclude \"./parts/sums.elisa\"\n\ndef main() -> int:\n    (Words::length(\"abc\") + Sums::total(4)).int()\n",
 		"src/parts/words.elisa": "module Words:\n    public:\n        def length(text: sview) -> i64:\n            requires text.len > 0\n            text.len\n",
-		"src/parts/sums.elisa":  "module Sums:\n    public:\n        def total(count: i64) -> i64:\n            values: mutable darray[i64] = [value for value in 0..<count]\n            sum: mutable i64 = 0\n            for value in values |sum|:\n                sum <- sum + value\n            unused: i64 = 3\n            include \"./last.elisa\"\n",
+		"src/parts/sums.elisa":  "module Sums:\n    public:\n        def total(count: i64) -> i64:\n            values: mutable darray[i64] = [value for value in 0..<count]\n            sum: mutable i64 = 0\n            for value in values |sum|:\n                sum <- sum + value\n            unused: i64 = 3\n            include \"./last.elisa\"\n\n        def scanned(length: usize) -> usize:\n            place: mutable usize = 0\n            machine over place % 2 while place < length:\n                state Even\n                state Odd\n                start Even\n                Even, _:\n                    place <- place + 1\n                    -> Odd\n                Odd, _:\n                    place <- place + 3\n                    -> Even\n            place\n",
 		"src/parts/last.elisa":  "return sum + 1\n",
 	}
 	for name, text := range changed {
@@ -72,6 +72,9 @@ func TestANewTreeStartsFromTheAnalysisOfAnother(t *testing.T) {
 		got, gotCode, gotObject := build(stored, root, "stored.o")
 		if tree.reused && !strings.Contains(got, reuse) {
 			t.Errorf("%s starts from nothing:\n%s", tree.folder, got)
+		}
+		if tree.reused && wantCode == 0 && strings.Contains(got, "fallback:") {
+			t.Errorf("%s gives up what it started from:\n%s", tree.folder, got)
 		}
 		if gotCode != wantCode || diskDiagnosticTranscript(got) != diskDiagnosticTranscript(want) {
 			t.Errorf("%s: %d\n%s\nfrom nothing: %d\n%s", tree.folder, gotCode, got, wantCode, want)

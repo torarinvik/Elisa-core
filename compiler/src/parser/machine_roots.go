@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/fnv"
+	"path/filepath"
 	"strings"
 )
 
@@ -42,13 +43,14 @@ func buildMachineArmChain(pos lexer.Pos, arms []loweredMachineArm) []ast.Stmt {
 }
 
 // contentNameSuffix builds a program-unique suffix for names synthesized from
-// tokens[from:to]: a hash of the file and of the tokens' kinds and spellings, plus
-// an occurrence number among identical token runs in that file. Unlike a byte
+// tokens[from:to]: a hash of the file's name and of the tokens' kinds and spellings,
+// plus an occurrence number among identical token runs in files of that name. The
+// folder stays out, so a program has the same names in every checkout. Unlike a byte
 // offset it does not change when unrelated text before the construct is edited,
 // so the retained analysis can splice the enclosing body instead of re-analyzing.
 func (p *Parser) contentNameSuffix(pos lexer.Pos, from, to int) string {
 	h := fnv.New64a()
-	h.Write([]byte(pos.File))
+	h.Write([]byte(filepath.Base(pos.File)))
 	h.Write([]byte{0})
 	if from < 0 {
 		from = 0
