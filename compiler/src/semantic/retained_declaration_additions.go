@@ -25,7 +25,7 @@ func (r *RetainedAnalysis) retainedDeclareAdditions(a *Analyzer, file, scratch *
 	var liveBlocks map[ast.Decl]ast.Decl // edited block -> its live counterpart
 	if paired.blocks.any() || len(added)+len(addedConsts)+len(addedStructs) != 0 {
 		_, liveBlocks, _ = a.retainedLiveUsings(a.file, file, unpaired)
-		top, err := r.installAddedBlocks(paired.blocks.added, memberOf, liveBlocks, appendedInto)
+		top, err := r.installAddedBlocks(file, paired.blocks.added, memberOf, liveBlocks, appendedInto)
 		if err != nil {
 			return retainedAdditionResult{}, err
 		}

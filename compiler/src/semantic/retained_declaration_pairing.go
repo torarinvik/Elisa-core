@@ -34,15 +34,22 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 	usingsAdded, usingsRemoved := 0, 0   // wildcard `using` lines added or removed
 	var blocks retainedBlockChanges      // `extend` blocks added or removed with their members
 	for i, j := 0, 0; i < len(oldDecls) || j < len(newDecls); {
-		if i < len(oldDecls) && j < len(newDecls) && retainedSameDeclKind(oldDecls[i], newDecls[j]) {
-			pairs = append(pairs, [2]int{i, j})
-			i, j = i+1, j+1
-			continue
-		}
+		// A block that only one of the programs has pairs with no other.
 		if i < len(oldDecls) && goneBlocks[oldDecls[i]] {
 			blocks.removed = append(blocks.removed, oldDecls[i].(*ast.NamespaceDecl))
 			insertedBefore[len(pairs)] = true
 			i++
+			continue
+		}
+		if j < len(newDecls) && freshBlocks[newDecls[j]] {
+			blocks.added = append(blocks.added, newDecls[j].(*ast.NamespaceDecl))
+			insertedBefore[len(pairs)] = true
+			j++
+			continue
+		}
+		if i < len(oldDecls) && j < len(newDecls) && retainedSameDeclKind(oldDecls[i], newDecls[j]) {
+			pairs = append(pairs, [2]int{i, j})
+			i, j = i+1, j+1
 			continue
 		}
 		// A removed struct or const: its name is gone from the edited source.
@@ -97,12 +104,6 @@ func retainedPairDeclarations(oldDecls, newDecls []ast.Decl, names retainedDecla
 		}
 		if j == len(newDecls) {
 			return retainedDeclarationPairing{}, fmt.Errorf("declaration count changed (%d -> %d)", len(oldDecls), len(newDecls))
-		}
-		if freshBlocks[newDecls[j]] {
-			blocks.added = append(blocks.added, newDecls[j].(*ast.NamespaceDecl))
-			insertedBefore[len(pairs)] = true
-			j++
-			continue
 		}
 		if retainedWildcardUsing(newDecls[j]) {
 			usingsAdded++

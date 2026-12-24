@@ -47,7 +47,8 @@ func retainedGrowthForUpdate(r *RetainedAnalysis, paired retainedDeclarationPair
 			constsOut -= delta
 		}
 	}
-	growth := retainedGrowth{addedFuncs: len(added), removedFuncs: len(removed), addedConsts: constsIn, removedConsts: constsOut, addedGlobals: globalsIn, usings: usingsAdded+usingsRemoved != 0}
+	growth := retainedGrowth{addedFuncs: len(added), removedFuncs: len(removed), addedConsts: constsIn, removedConsts: constsOut, addedGlobals: globalsIn, usings: usingsAdded+usingsRemoved != 0,
+		addedBlocks: len(paired.blocks.added), removedBlocks: len(paired.blocks.removed)}
 	for _, st := range removedStructs {
 		namespace := ""
 		if block := r.oldMemberBlock(st); block != "" {

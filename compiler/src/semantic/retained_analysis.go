@@ -65,6 +65,19 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	if err != nil {
 		return fail("%s", err)
 	}
+	// Paths resolve among the modules of the edited program from here on.
+	modules := r.moduleChanges(file, paired.blocks)
+	modulesBefore, followed := a.declaredModules, false
+	if len(modules.names) != 0 {
+		a.declaredModules = modules.declared
+		a.visibleAliasGen++
+		defer func() {
+			if !followed {
+				a.declaredModules = modulesBefore
+				a.visibleAliasGen++
+			}
+		}()
+	}
 	removedBlocks := maps.Clone(unpairedBlocks)
 	maps.Copy(unpairedBlocks, freshBlocks)
 	if again != nil {
@@ -241,6 +254,9 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	bodyDeps, bodyDepsErr := retainedReanalyzeNameDependents(r, a, paired, comparison, liveFns, scoped, oldFunctionNames, splices, pairedNew, newTexts, usingChanges)
 	if bodyDepsErr != nil {
 		return fail("%s", bodyDepsErr)
+	}
+	if bodyDeps, err = modules.moduleUsers(r, newDecls, src, comparison, paired, bodyDeps); err != nil {
+		return fail("%s", err)
 	}
 	removedLive, splices, newTexts := bodyDeps.removedLive, bodyDeps.splices, bodyDeps.newTexts
 	structEdits, structOnly, splices, structErr := r.retainedStructUsers(a, structPairs, removedLive, splices, pairedNew, newTexts, spanOf)
@@ -653,6 +669,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		plainCommitted = true
 	}
 	r.pruneFastPrepareDigests(newDecls)
+	followed = true
 	r.LastStats.Total = time.Since(start)
 	return r.result, nil
 }

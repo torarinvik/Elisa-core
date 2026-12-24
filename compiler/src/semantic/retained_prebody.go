@@ -317,10 +317,11 @@ type retainedGrowth struct {
 	addedStructs               []string // qualified names
 	removedStructs             []string // qualified names
 	usings                     bool     // a wildcard `using` line was added or removed
+	addedBlocks, removedBlocks int      // `module` and `extend` blocks
 }
 
 func (g retainedGrowth) none() bool {
-	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedStructs) == 0 && len(g.removedStructs) == 0 && !g.usings
+	return g.addedFuncs == 0 && g.removedFuncs == 0 && g.addedConsts == 0 && g.removedConsts == 0 && g.addedGlobals == 0 && len(g.addedStructs) == 0 && len(g.removedStructs) == 0 && !g.usings && g.addedBlocks+g.removedBlocks == 0
 }
 
 // preBodyDifference reports why the edited program's declaration phase differs from the live
@@ -542,6 +543,10 @@ func globalGrowthDifference(old, cur string, g retainedGrowth) string {
 		if addedStructTables[name] {
 			grow += len(g.addedStructs)
 			shrink += len(g.removedStructs)
+		}
+		if name == "declVisibility" || name == "declaredModules" {
+			grow += g.addedBlocks
+			shrink += g.removedBlocks
 		}
 		if ok1 == 2 && ok2 == 2 && name == name2 && addedSignatureTables[name] && (added+removed != 0 || g.usings) {
 			continue
