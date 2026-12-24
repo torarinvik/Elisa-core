@@ -57,7 +57,7 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 		i, j := pair[0], pair[1]
 		od, nd := oldDecls[i], newDecls[j]
 		op, np := od.Pos(), nd.Pos()
-		if oldTails[i] != newTails[j] {
+		if oldTails[i].Code != newTails[j].Code {
 			return retainedComparison{}, fmt.Errorf("text included inside the declaration at %s changed", retainedLineKey(op))
 		}
 		if op.File != np.File || op.Col != np.Col {
@@ -69,19 +69,23 @@ func (r *RetainedAnalysis) compareRetainedDeclarations(oldDecls, newDecls []ast.
 		// span and holds no declaration: a movement there (comments, blank lines) is a
 		// plain shift.
 		if d := np.Line - op.Line; d != lineDelta[op.File] {
-			if !insertedBefore[k] && k > 0 && oldSpans[i-1] == newSpans[pairs[k-1][1]] && oldDecls[i-1].Pos().File == op.File {
+			if !insertedBefore[k] && k > 0 && oldSpans[i-1] == newSpans[pairs[k-1][1]] && oldDecls[i-1].Pos().File == op.File &&
+				oldTails[i-1].Lines == newTails[pairs[k-1][1]].Lines {
 				return retainedComparison{}, fmt.Errorf("lines moved after an unchanged declaration at %s", retainedLineKey(op))
 			}
 			lineDelta[op.File] = d
 			marks[op.File] = append(marks[op.File], [2]int{op.Line, d})
 		}
-		sameText := oldSpans[i] == newSpans[j]
+		// Lines that move inside a declaration move apart from it, so no shift of the whole
+		// follows them.
+		sameLines := oldTails[i].Lines == newTails[j].Lines
+		sameText := sameLines && oldSpans[i] == newSpans[j]
 		ofn, isFn := od.(*ast.FuncDecl)
 		if !isFn {
 			// A container's span is its own header up to its first member. Comment and blank
 			// lines trailing a declaration move with an insertion after it; they are not part of
 			// what the declaration declares.
-			if sameText || retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
+			if sameText || sameLines && retainedTrimTrailing(oldSpans[i]) == retainedTrimTrailing(newSpans[j]) {
 				if lineDelta[op.File] != 0 {
 					candidates := liveOther[declKey{retainedLineKey(op), reflect.TypeOf(od)}]
 					if len(candidates) != 1 {

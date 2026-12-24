@@ -56,3 +56,47 @@ func TestRetainedAnalysisKeepsDeclarationWhenIncludedHeaderCommentChanges(t *tes
 		t.Fatalf("diverged\n got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Lines added inside an included body, or after it in the body around it, move the messages of
+// the function that holds them and no others.
+func TestRetainedAnalysisFollowsLinesInsideAnIncludedBody(t *testing.T) {
+	const before = "#line 1 main.elisa\ndef tell(x: i64) -> i64 can[Console.Format]:\n    x + 1\n\n" +
+		"def outer(x: i64) -> i64:\n    first: i64 = tell(x)\n" +
+		"#line 1 body.elisa\n    second: i64 = tell(first)\n    third: i64 = tell(second)\n" +
+		"#line 7 main.elisa\n    return tell(third)\n\ndef last(x: i64) -> i64:\n    return tell(x)\n"
+	edit := func(old, new string) func(string) string {
+		return func(source string) string { return strings.Replace(source, old, new, 1) }
+	}
+	options := AnalyzeOptions{}
+	for _, c := range []struct {
+		name     string
+		edit     func(string) string
+		analyzed int
+	}{
+		{"above the included text", edit("    second", "# a line\n    second"), 1},
+		{"inside the included text", edit("    third", "# a line\n    third"), 1},
+		{"after it", edit("    return tell(third)", "# a line\n    return tell(third)"), 1},
+		{"above the function", func(source string) string {
+			return strings.Replace(edit("def tell", "# a line\ndef tell")(source), "#line 7", "#line 8", 1)
+		}, 0},
+	} {
+		after := c.edit(before)
+		_, retained := AnalyzeRetained(retainedParse(t, before), retainedParse(t, before), []byte(before), options)
+		updated, err := retained.Update(retainedParse(t, after), retainedParse(t, after), []byte(after))
+		if err != nil {
+			t.Errorf("%s: fell back: %v", c.name, err)
+			continue
+		}
+		fresh := AnalyzeWithOptions(retainedParse(t, after), options)
+		want := retainedDiagnostics(fresh)
+		if !strings.Contains(want, "body.elisa:") || !strings.Contains(want, "main.elisa:") {
+			t.Fatalf("%s: the functions have no messages in both files:\n%s", c.name, want)
+		}
+		if got := retainedDiagnostics(updated); got != want {
+			t.Errorf("%s: diverged\n got:\n%s\nwant:\n%s", c.name, got, want)
+		}
+		if retained.LastStats.Changed != c.analyzed {
+			t.Errorf("%s: analyzed %d functions again, want %d", c.name, retained.LastStats.Changed, c.analyzed)
+		}
+	}
+}
