@@ -70,7 +70,7 @@ func TestAnalysisDiskTransientSolverDoesNotHideVacuity(t *testing.T) {
 	if err := os.WriteFile(source, []byte("def impossible(x: i64) -> i64:\n    requires x > 0\n    requires x < 0\n    return x\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"ELISA_Z3": solver, "TEST_SOLVER_UNKNOWN_MARKER": marker, "TEST_SOLVER_REAL": real, "ELISAC_BUILD_CACHE_DIR": filepath.Join(dir, "cache"), "ELISACORE_ANALYSIS_CACHE": "1", "ELISACORE_ANALYSIS_CACHE_DEBUG": "0", "ELISACORE_BUILD_CACHE": "1", "ELISACORE_RETAINED_SERVER": ""}
+	env := map[string]string{"ELISA_Z3": solver, "TEST_SOLVER_UNKNOWN_MARKER": marker, "TEST_SOLVER_REAL": real, "ELISAC_BUILD_CACHE_DIR": filepath.Join(dir, "cache"), "ELISACORE_SMT_CACHE_DIR": filepath.Join(dir, "proofs"), "ELISACORE_ANALYSIS_CACHE": "1", "ELISACORE_ANALYSIS_CACHE_DEBUG": "0", "ELISACORE_BUILD_CACHE": "1", "ELISACORE_RETAINED_SERVER": ""}
 	args := []string{"-emit", "obj", "-O0", "-o", filepath.Join(dir, "out.o"), source}
 	first, rc := runDiskCLIChildResult(t, env, args...)
 	if rc != 0 {
@@ -124,7 +124,7 @@ func TestRunnerCachesDoNotPublishTransientSolverOutcome(t *testing.T) {
 	if err := os.WriteFile(control, []byte("@test\ndef smoke() -> void:\n    assert true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"ELISA_Z3": solver, "TEST_SOLVER_UNKNOWN_MARKER": marker, "TEST_SOLVER_REAL": real, "ELISAC_BUILD_CACHE_DIR": filepath.Join(dir, "build"), "ELISA_TEST_RUNNER_CACHE_DIR": filepath.Join(dir, "runners", "test_runners"), "ELISACORE_TEST_CACHE": "1", "ELISACORE_RETAINED_SERVER": ""}
+	env := map[string]string{"ELISA_Z3": solver, "TEST_SOLVER_UNKNOWN_MARKER": marker, "TEST_SOLVER_REAL": real, "ELISAC_BUILD_CACHE_DIR": filepath.Join(dir, "build"), "ELISACORE_SMT_CACHE_DIR": filepath.Join(dir, "proofs"), "ELISA_TEST_RUNNER_CACHE_DIR": filepath.Join(dir, "runners", "test_runners"), "ELISACORE_TEST_CACHE": "1", "ELISACORE_RETAINED_SERVER": ""}
 	out, rc := runDiskCLIChildResult(t, env, "-emit", "test", "-permissive", source)
 	if rc != 0 || !strings.Contains(out, "passed=1") {
 		t.Fatalf("transient test run failed: %d %s", rc, out)
