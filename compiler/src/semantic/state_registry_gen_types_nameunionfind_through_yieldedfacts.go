@@ -142,7 +142,6 @@ func semanticStateTypes_nameUnionFind_through_yieldedFacts() []reflect.Type {
 		reflect.TypeOf((*retainedFastBodies)(nil)).Elem(),
 		reflect.TypeOf((*retainedGrowth)(nil)).Elem(),
 		reflect.TypeOf((*retainedInferredFunctionSummary)(nil)).Elem(),
-		reflect.TypeOf((*retainedLoweredBlockKey)(nil)).Elem(),
 		reflect.TypeOf((*retainedLoweredTree)(nil)).Elem(),
 		reflect.TypeOf((*retainedOwnerIndex)(nil)).Elem(),
 		reflect.TypeOf((*retainedOwnerLine)(nil)).Elem(),

@@ -391,17 +391,12 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	}
 	if len(removedLive) != 0 {
 		r.removeLiveFunctions(removedLive)
-		lowered.removeFunctions(removedLive)
 	}
 	additions, additionsErr := r.retainedDeclareAdditions(a, file, scratch, pre, paired, added, newDeclIndex, topLevel, memberOf, namespaceOf, valuePlan, appendedInto, appendedTop, plainManaged)
 	if additionsErr != nil {
 		return fail("%s", additionsErr)
 	}
 	addedScoped, addedConstScoped, appendedTop := additions.functions, additions.values, additions.appendedTop
-	if !lowered.addFunctions(a.file, addedScoped) {
-		r.a = nil // the lowered tree is half-updated
-		return fail("block of an added function has no lowered copy")
-	}
 	// Past this point the edit is accepted; mutate the retained state.
 	r.bodyUses = nil
 	r.applyUsingChanges(usingChanges, scoped)
@@ -428,7 +423,7 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 		a: a, pre: pre, constLive: constLive, addedConstScoped: addedConstScoped, addedScoped: addedScoped,
 		removedLive: removedLive, newOf: newOf, movedSplices: movedSplices, marks: marks, splices: splices,
 		plainBodies: plainBodies, plainRebound: plainRebound, resolvedTypeNameRetirement: resolvedTypeNameRetirement,
-		functionKeysBeforeReplay: functionKeysBeforeReplay, bodies: bodies, scoped: scoped, shifted: shifted,
+		functionKeysBeforeReplay: functionKeysBeforeReplay, bodies: bodies, scoped: scoped, lowered: lowered, shifted: shifted,
 		shiftedOther: shiftedOther, plainCoordinates: plainCoordinates, reportDeclarationImport: reportDeclarationImport,
 		warningsChanged: warningsChanged, start: start,
 	})
@@ -570,6 +565,10 @@ func (r *RetainedAnalysis) UpdatePrepared(file, scratch *ast.File, src []byte, p
 	// file is the next comparison base. Its spliced bodies now belong to the
 	// analyzed AST and get rewritten there, so keep their text from before.
 	r.sortRetainedAddedDeclarations(a, newDecls, appendedInto, appendedTop)
+	if err := lowered.follow(a.file); err != nil {
+		r.a = nil
+		return fail("%s", err)
+	}
 	if retainedFastPrepareMode != "" && !bodyEnvironmentUnchanged {
 		r.invalidateFastPrepareBaseline("declaration environment changed; fresh retained baseline required")
 	}

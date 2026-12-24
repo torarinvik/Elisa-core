@@ -53,10 +53,8 @@ func retainedWalkDecls(f *ast.File) []ast.Decl { return retainedsyntax.WalkDecls
 func retainedShiftPos(p lexer.Pos, m map[string][][2]int) lexer.Pos {
 	return retainedsyntax.ShiftPos(p, m)
 }
-func retainedShiftDecl(d ast.Decl, m map[string][][2]int)    { retainedsyntax.ShiftDecl(d, m) }
-func retainedShiftDeclOwn(d ast.Decl, m map[string][][2]int) { retainedsyntax.ShiftDeclOwn(d, m) }
-func retainedDeclSourceStart(d ast.Decl) int                 { return retainedsyntax.DeclSourceStart(d) }
-func retainedSpans(d []ast.Decl, s []byte) []string          { return retainedsyntax.Spans(d, s) }
+func retainedDeclSourceStart(d ast.Decl) int        { return retainedsyntax.DeclSourceStart(d) }
+func retainedSpans(d []ast.Decl, s []byte) []string { return retainedsyntax.Spans(d, s) }
 func retainedIncludedTails(d []ast.Decl, s []byte) []string {
 	return retainedsyntax.IncludedTails(d, s)
 }

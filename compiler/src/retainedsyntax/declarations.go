@@ -110,23 +110,39 @@ func ShiftPos(p lexer.Pos, marks map[string][][2]int) lexer.Pos {
 	return p
 }
 
-// ShiftDecl moves every position inside an unchanged declaration by
-// the line delta of the edit above it. Byte offsets are left as they were: they
+// Shifter moves the positions of an update's unchanged declarations by the line
+// deltas of the edits above them, each syntax node once: a declaration made from
+// others can share nodes with them. Byte offsets are left as they were: they
 // index the expanded buffer, are never printed, and stay consistent within a
 // declaration.
-func ShiftDecl(decl ast.Decl, marks map[string][][2]int) {
-	retainedShiftDeclPositions(decl, marks, false)
+type Shifter struct {
+	marks map[string][][2]int
+	seen  map[shiftedNode]bool
+}
+
+// shiftedNode tells a structure from its first field, which has the same address.
+type shiftedNode struct {
+	kind    reflect.Type
+	address uintptr
+}
+
+func NewShifter(marks map[string][][2]int) *Shifter {
+	return &Shifter{marks: marks, seen: map[shiftedNode]bool{}}
+}
+
+// Decl moves every position inside a declaration.
+func (s *Shifter) Decl(decl ast.Decl) {
+	s.shift(decl, false)
 }
 
 // Nonfunction containers and their members are paired independently. Shift only
 // this declaration's own positions so nested members are never shifted twice.
-func ShiftDeclOwn(decl ast.Decl, marks map[string][][2]int) {
-	retainedShiftDeclPositions(decl, marks, true)
+func (s *Shifter) DeclOwn(decl ast.Decl) {
+	s.shift(decl, true)
 }
 
-func retainedShiftDeclPositions(decl ast.Decl, marks map[string][][2]int, ownOnly bool) {
+func (s *Shifter) shift(decl ast.Decl, ownOnly bool) {
 	root := reflect.ValueOf(decl).Pointer()
-	seen := map[uintptr]bool{}
 	var visit func(v reflect.Value)
 	visit = func(v reflect.Value) {
 		switch v.Kind() {
@@ -134,10 +150,14 @@ func retainedShiftDeclPositions(decl ast.Decl, marks map[string][][2]int, ownOnl
 			if ownOnly && !v.IsNil() && v.Pointer() != root && v.Type().Implements(retainedDeclType) {
 				return
 			}
-			if v.IsNil() || seen[v.Pointer()] {
+			if v.IsNil() {
 				return
 			}
-			seen[v.Pointer()] = true
+			node := shiftedNode{v.Type(), v.Pointer()}
+			if s.seen[node] {
+				return
+			}
+			s.seen[node] = true
 			visit(v.Elem())
 		case reflect.Interface:
 			if !v.IsNil() && v.Elem().Kind() == reflect.Pointer {
@@ -146,7 +166,7 @@ func retainedShiftDeclPositions(decl ast.Decl, marks map[string][][2]int, ownOnl
 		case reflect.Struct:
 			if v.Type() == retainedPosType {
 				if v.CanSet() {
-					v.Set(reflect.ValueOf(ShiftPos(v.Interface().(lexer.Pos), marks)))
+					v.Set(reflect.ValueOf(ShiftPos(v.Interface().(lexer.Pos), s.marks)))
 				}
 				return
 			}

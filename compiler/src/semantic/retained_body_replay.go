@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"elisacore/src/retainedsyntax"
 	"fmt"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type retainedBodyReplayInput struct {
 	functionKeysBeforeReplay                 map[*ast.FuncDecl]string
 	bodies                                   [][]ast.Stmt
 	scoped                                   map[*ast.FuncDecl]scopedDecl
+	lowered                                  *retainedLoweredTree
 	plainCoordinates                         *plainCoordinatePlan
 	reportDeclarationImport, warningsChanged bool
 	start                                    time.Time
@@ -36,6 +38,7 @@ func (r *RetainedAnalysis) retainedReplayBodiesAndDiagnostics(input retainedBody
 	plainBodies, plainRebound, resolvedTypeNameRetirement := input.plainBodies, input.plainRebound, input.resolvedTypeNameRetirement
 	functionKeysBeforeReplay, bodies, scoped := input.functionKeysBeforeReplay, input.bodies, input.scoped
 	shifted, shiftedOther, plainCoordinates := input.shifted, input.shiftedOther, input.plainCoordinates
+	lowered := input.lowered
 	reportDeclarationImport, warningsChanged, start := input.reportDeclarationImport, input.warningsChanged, input.start
 	// Edited consts are evaluated first, then added functions: the edited bodies use both.
 	var changed []scopedDecl
@@ -54,8 +57,9 @@ func (r *RetainedAnalysis) retainedReplayBodiesAndDiagnostics(input retainedBody
 	}
 	// Diagnostics sit at pre-edit positions; index the functions before any is shifted.
 	owners := retainedDiagnosticOwners(r.decls, append(addedScoped, addedConstScoped...), newOf)
+	shifter := retainedsyntax.NewShifter(marks)
 	for _, d := range movedSplices {
-		retainedShiftDecl(d, marks)
+		shifter.Decl(d)
 	}
 	spliced := make(map[*ast.FuncDecl]bool, len(splices))
 	for _, s := range splices {
@@ -115,14 +119,15 @@ func (r *RetainedAnalysis) retainedReplayBodiesAndDiagnostics(input retainedBody
 		}
 	}
 	for _, d := range shifted {
-		retainedShiftDecl(d, marks)
+		shifter.Decl(d)
 		if fn, ok := d.(*ast.FuncDecl); ok {
 			a.refreshRetainedFactPositions(a.functionAnalyses[fn], marks)
 		}
 	}
 	for _, d := range shiftedOther {
-		retainedShiftDeclOwn(d, marks)
+		shifter.DeclOwn(d)
 	}
+	lowered.shift(a, shifter, marks)
 	// Complete producer positions supersede line-only movement inside this
 	// closed plain transaction. Fresh replacement bodies already carry positions.
 	plainCoordinates.apply()
