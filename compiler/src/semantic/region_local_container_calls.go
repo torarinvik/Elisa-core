@@ -6,8 +6,8 @@ import (
 )
 
 // resolveReadOnlyScanCallee resolves a direct call before the body is analyzed: a local
-// function, or a module-visible one whose name has no overload set a later receiver
-// rewrite could pick a different callee from.
+// function, or a module-visible one. Of several functions of one name it is the only one that
+// can take the call's arguments, since a later receiver rewrite could pick any other.
 func (a *Analyzer) resolveReadOnlyScanCallee(call *ast.CallExpr) (*ast.FuncDecl, bool) {
 	// `f[r1, r2](args)` binds only region parameters: the body, and so its store summary, is
 	// the same for every region instantiation. Resolve through the plain name and keep the
@@ -23,8 +23,14 @@ func (a *Analyzer) resolveReadOnlyScanCallee(call *ast.CallExpr) (*ast.FuncDecl,
 		return decl, true
 	}
 	ident, ok := call.Func.(*ast.Ident)
-	if !ok || ident == nil || a.currentScope == nil || len(a.ufcsFunctionsByName[ident.Name]) > 1 {
+	if !ok || ident == nil || a.currentScope == nil {
 		return nil, false
+	}
+	if len(a.ufcsFunctionsByName[ident.Name]) > 1 {
+		if a.shadowedByLocal(ident.Name) {
+			return nil, false
+		}
+		return a.overloadForArgumentCount(call, ident.Name)
 	}
 	if _, local := a.currentScope.Lookup(ident.Name); local {
 		if decl, ok := a.resolveDirectCallFuncDecl(call); ok {
@@ -49,6 +55,56 @@ func (a *Analyzer) resolveReadOnlyScanCallee(call *ast.CallExpr) (*ast.FuncDecl,
 	}
 	decl, ok := sym.Node.(*ast.FuncDecl)
 	return decl, ok && decl != nil
+}
+
+// shadowedByLocal reports whether a parameter or local called name hides the functions.
+func (a *Analyzer) shadowedByLocal(name string) bool {
+	for scope := a.currentScope; scope != nil && scope != a.globalScope; scope = scope.Parent {
+		if _, found := scope.Symbols[name]; found {
+			return true
+		}
+	}
+	return false
+}
+
+// overloadForArgumentCount returns the one function called name, in any module, that can take as
+// many arguments as call gives. Whichever function the body's analysis picks, it refuses the
+// call unless the number of arguments fits, so an accepted call can only mean this one. Every
+// module counts because a body is also scanned for callers in other modules.
+func (a *Analyzer) overloadForArgumentCount(call *ast.CallExpr, name string) (*ast.FuncDecl, bool) {
+	if call.HasArgForward || call.NamedArgCount() != 0 {
+		return nil, false
+	}
+	var only *ast.FuncDecl
+	for _, symbol := range a.ufcsFunctionsWithLastSegment(fillMayAdoptLastSegment(name)) {
+		decl, declared := symbol.Node.(*ast.FuncDecl)
+		fnType, typed := symbol.Type.(*FuncType)
+		if !declared || decl == nil || !typed || fnType.Variadic || funcTypeExplicitParamCount(fnType) != len(decl.Params) {
+			return nil, false
+		}
+		if decl == only || !takesArgumentCount(decl, len(call.Args)) {
+			continue
+		}
+		if only != nil {
+			return nil, false
+		}
+		only = decl
+	}
+	return only, only != nil
+}
+
+// takesArgumentCount reports whether count positional arguments leave only parameters of decl
+// that have a default.
+func takesArgumentCount(decl *ast.FuncDecl, count int) bool {
+	if count > len(decl.Params) {
+		return false
+	}
+	for _, param := range decl.Params[count:] {
+		if param.DefaultValue == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveQualifiedStoreFlowCallee resolves only an exact module-qualified spelling. The
