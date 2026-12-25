@@ -61,6 +61,11 @@ func assertIncrementalResultParity(t testing.TB, cold, warm *Result, extra ...ma
 		return out
 	}
 	currentFunctions := collect(warm.File)
+	// Workers number the symbols they meet on their own, so with several of them one global
+	// has another base in each function, as chance deals the bodies out. The alias relation
+	// then holds within a function only, which is where the facts are used.
+	baseScope := map[any]string{}
+	basesPerFunction := parallelBodyWorkers() > 1
 	for name, fn := range collect(cold.File) {
 		other := currentFunctions[name]
 		digest, nodes, err := functionSyntaxFingerprint(fn)
@@ -73,6 +78,9 @@ func assertIncrementalResultParity(t testing.TB, cold, warm *Result, extra ...ma
 		}
 		for i, node := range nodes {
 			mapping[node] = current[i]
+			if basesPerFunction {
+				baseScope[current[i]] = name + ":"
+			}
 		}
 		left := cold.analyzer.funcDeclSymbols[fn]
 		right := warm.analyzer.funcDeclSymbols[other]
@@ -132,16 +140,18 @@ func assertIncrementalResultParity(t testing.TB, cold, warm *Result, extra ...ma
 						t.Fatalf("optimization base presence differs at %s: cold=%#v warm=%#v", incrementalParitySourceKey(warm.File, key.Interface()), fact, current)
 					}
 					if fact.base != "" {
-						if prior, ok := baseMap[fact.base]; ok && prior != current.base {
-							t.Fatalf("optimization alias relation differs at %s: cold base=%q warm base=%q; prior node=%s mapped same cold base to %q; cold=%#v warm=%#v", incrementalParitySourceKey(warm.File, key.Interface()), fact.base, current.base, incrementalParitySourceKey(warm.File, baseNode[fact.base]), prior, fact, current)
+						scope := baseScope[key.Interface()]
+						coldBase, warmBase := scope+fact.base, scope+current.base
+						if prior, ok := baseMap[coldBase]; ok && prior != warmBase {
+							t.Fatalf("optimization alias relation differs at %s: cold base=%q warm base=%q; prior node=%s mapped same cold base to %q; cold=%#v warm=%#v", incrementalParitySourceKey(warm.File, key.Interface()), coldBase, warmBase, incrementalParitySourceKey(warm.File, baseNode[coldBase]), prior, fact, current)
 						}
-						if prior, ok := reverseBaseMap[current.base]; ok && prior != fact.base {
-							t.Fatalf("optimization alias relation merged at %s: cold base=%q warm base=%q; prior node=%s mapped different cold base=%q to same warm base; cold=%#v warm=%#v", incrementalParitySourceKey(warm.File, key.Interface()), fact.base, current.base, incrementalParitySourceKey(warm.File, reverseBaseNode[current.base]), prior, fact, current)
+						if prior, ok := reverseBaseMap[warmBase]; ok && prior != coldBase {
+							t.Fatalf("optimization alias relation merged at %s: cold base=%q warm base=%q; prior node=%s mapped different cold base=%q to same warm base; cold=%#v warm=%#v", incrementalParitySourceKey(warm.File, key.Interface()), coldBase, warmBase, incrementalParitySourceKey(warm.File, reverseBaseNode[warmBase]), prior, fact, current)
 						}
-						baseMap[fact.base] = current.base
-						reverseBaseMap[current.base] = fact.base
-						baseNode[fact.base] = key.Interface()
-						reverseBaseNode[current.base] = key.Interface()
+						baseMap[coldBase] = warmBase
+						reverseBaseMap[warmBase] = coldBase
+						baseNode[coldBase] = key.Interface()
+						reverseBaseNode[warmBase] = key.Interface()
 						fact.base = current.base // invocation-local identity; preserve the alias relation
 					}
 					value = reflect.ValueOf(fact)
