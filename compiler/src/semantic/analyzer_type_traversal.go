@@ -207,6 +207,9 @@ func (a *Analyzer) typeContainsWithSeen(t Type, leaf func(Type) bool, what strin
 		}
 		return false
 	case *GenericInstanceType:
+		if visitGenericInstance(seen, tt) == instanceKnown {
+			return false
+		}
 		if base, ok := tt.Base.(*StructType); ok {
 			bindings := map[string]Type{}
 			for i, name := range base.TypeParams {

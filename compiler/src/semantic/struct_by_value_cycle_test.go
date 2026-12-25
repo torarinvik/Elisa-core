@@ -156,3 +156,45 @@ def make() -> u32:
 		t.Fatalf("moving the array to a callee consumes it:\n%s", errors)
 	}
 }
+
+// An optional, a tuple and a generic struct store their values inline as well.
+func TestValueCycleThroughInlineStorageIsRejected(t *testing.T) {
+	for name, src := range map[string]string{
+		"optional":                     "struct Loop:\n    value: i64\n    next: Loop?\n",
+		"tuple":                        "struct Loop:\n    value: i64\n    next: (item: Loop, count: i64)\n",
+		"optional array":               "struct Loop:\n    value: i64\n    next: Loop[2]?\n",
+		"optional through another":     "struct Loop:\n    next: Other\nstruct Other:\n    back: Loop?\n",
+		"generic optional":             "struct Loop[T]:\n    value: T\n    next: Loop[T]?\n",
+		"generic through another":      "struct Loop[T]:\n    value: T\n    next: Other[T]\nstruct Other[T]:\n    back: Loop[T]?\n",
+		"argument stored inline":       "struct Box[T]:\n    value: T\nstruct Loop:\n    next: Box[Loop]\n",
+		"argument passed on and held":  "struct Outer[T]:\n    inner: Box[T]\nstruct Box[T]:\n    value: T?\nstruct Loop:\n    next: Outer[Loop]\n",
+		"second argument stored":       "struct Pair[A, B]:\n    first: A&\n    second: B\nstruct Loop:\n    next: Pair[i64, Loop]\n",
+		"generic argument of its kind": "struct Box[T]:\n    value: T\nstruct Loop[T]:\n    next: Box[Loop[T]]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := structCycleErrorsWithin(t, src+"\ndef main() -> i64:\n    42\n")
+			if !strings.Contains(got, `struct "Loop" cannot contain "Loop" by value; use a reference type instead`) || strings.Contains(got, "recursion limit") {
+				t.Fatalf("want only the refusal of the field:\n%s", got)
+			}
+		})
+	}
+}
+
+// Storage elsewhere ends the cycle, also behind a type parameter that is not stored inline.
+func TestStructHoldingItselfElsewhereIsAccepted(t *testing.T) {
+	for name, src := range map[string]string{
+		"generic reference":          "struct Loop[T]:\n    value: T\n    next: Loop[T]&?\n",
+		"generic list":               "struct Loop[T]:\n    value: T\n    next: darray[Loop[T]]\n",
+		"list through another":       "struct Loop[T]:\n    value: T\n    next: Other[T]\nstruct Other[T]:\n    back: darray[Loop[T]]\n",
+		"argument behind reference":  "struct Box[T]:\n    value: T&\nstruct Loop[T]:\n    value: T\n    next: Box[Loop[T]]?\n",
+		"argument that names a kind": "struct Id[T]:\n    value: i64\nstruct Loop[T]:\n    value: T\n    id: Id[Loop[T]]\n",
+		"first argument only":        "struct Pair[A, B]:\n    first: A&\n    second: B\nstruct Loop[T]:\n    value: T\n    next: Pair[Loop[T], i64]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := structCycleErrorsWithin(t, src+"\ndef value_of(loop: Loop[i64]&) -> i64:\n    loop.value\n\ndef main() -> i64:\n    42\n")
+			if got != "" {
+				t.Fatalf("wrongly refused:\n%s", got)
+			}
+		})
+	}
+}
