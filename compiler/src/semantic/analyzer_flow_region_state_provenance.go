@@ -122,12 +122,20 @@ type instantiateReturnProvenanceArgResult struct {
 type instantiateReturnProvenanceContext struct {
 	seen      map[uintptr]struct{}
 	argStates map[int]instantiateReturnProvenanceArgResult
+	// The instantiated fields of each field table, by its identity. States share their tables:
+	// the summary of functions that call each other can have millions of paths to a few hundred
+	// tables.
+	fields map[uintptr]map[string]regionRefState
+	// How often a table was met inside itself. What lies above such a place depends on the way
+	// there, and is not remembered.
+	cuts int
 }
 
 func (a *Analyzer) instantiateReturnProvenance(state regionRefState, args []ast.Expr) (regionRefState, bool) {
 	return a.instantiateReturnProvenanceWithContext(state, args, &instantiateReturnProvenanceContext{
 		seen:      map[uintptr]struct{}{},
 		argStates: map[int]instantiateReturnProvenanceArgResult{},
+		fields:    map[uintptr]map[string]regionRefState{},
 	})
 }
 
@@ -181,31 +189,48 @@ func (a *Analyzer) instantiateReturnProvenanceWithContext(state regionRefState, 
 		}
 		argStates = append(argStates, argState)
 	})
-	var fieldStates map[string]regionRefState
-	if len(state.Fields) != 0 {
-		fieldsID := regionRefFieldsIdentity(state.Fields)
-		if fieldsID != 0 {
-			if _, ok := ctx.seen[fieldsID]; ok {
-				return instantiateReturnProvenanceArgsOnly(argStates)
-			}
-			ctx.seen[fieldsID] = struct{}{}
-			defer delete(ctx.seen, fieldsID)
-		}
-		for name, fieldState := range state.Fields {
-			instField, ok := a.instantiateReturnProvenanceWithContext(fieldState, args, ctx)
-			if !ok {
-				continue
-			}
-			if fieldStates == nil {
-				fieldStates = map[string]regionRefState{}
-			}
-			fieldStates[name] = instField
-		}
+	fieldStates, cut := a.instantiateReturnProvenanceFields(state.Fields, args, ctx)
+	if cut {
+		return instantiateReturnProvenanceArgsOnly(argStates)
 	}
 	if len(fieldStates) != 0 {
 		return mergeRegionRefStatesWithExplicitFields(argStates, fieldStates)
 	}
 	return instantiateReturnProvenanceArgsOnly(argStates)
+}
+
+// instantiateReturnProvenanceFields instantiates a field table, once for each table. It reports
+// a table that is met inside itself, which has no fields to give there.
+func (a *Analyzer) instantiateReturnProvenanceFields(fields map[string]regionRefState, args []ast.Expr, ctx *instantiateReturnProvenanceContext) (map[string]regionRefState, bool) {
+	if len(fields) == 0 {
+		return nil, false
+	}
+	identity := regionRefFieldsIdentity(fields)
+	if _, inside := ctx.seen[identity]; inside {
+		ctx.cuts++
+		return nil, true
+	}
+	if known, ok := ctx.fields[identity]; ok {
+		return known, false
+	}
+	ctx.seen[identity] = struct{}{}
+	defer delete(ctx.seen, identity)
+	cutsBefore := ctx.cuts
+	var instantiated map[string]regionRefState
+	for name, field := range fields {
+		state, ok := a.instantiateReturnProvenanceWithContext(field, args, ctx)
+		if !ok {
+			continue
+		}
+		if instantiated == nil {
+			instantiated = map[string]regionRefState{}
+		}
+		instantiated[name] = state
+	}
+	if ctx.cuts == cutsBefore {
+		ctx.fields[identity] = instantiated
+	}
+	return instantiated, false
 }
 
 func firstLiveRegionDependency(state regionRefState) (*Symbol, regionDependencyState, bool) {
