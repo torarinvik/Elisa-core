@@ -1,6 +1,9 @@
 package semantic
 
 import (
+	"fmt"
+	"slices"
+
 	"elisacore/src/ast"
 	"elisacore/src/regionframesyntax"
 )
@@ -183,17 +186,73 @@ func (k *keptParameters) search(asked keptParameter, visited map[keptParameter]b
 	visited[asked] = true
 	fn := asked.fn
 	target := &fn.Params[asked.target]
-	container, carriers := target.Name, map[string]bool{fn.Params[asked.kept].Name: true}
+	mentions := mentionsOfParam(fn, asked.kept)
+	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, target, containerGrowthMethods, mentions) ||
+		k.anyForwardedWith(fn, target.Name, func(next keptParameter, value ast.Expr) bool {
+			return mentions(value) && k.search(next, visited)
+		})
+}
+
+// mentionsOfParam tells whether a value mentions fn's parameter at index, or a local made from it.
+func mentionsOfParam(fn *ast.FuncDecl, index int) func(ast.Expr) bool {
+	carriers := map[string]bool{fn.Params[index].Name: true}
 	walkStoreScanNodes(fn.Body, func(node any) {
 		if local, ok := node.(*ast.VarDeclStmt); ok && local != nil && local.Value != nil && storeScanMentions(local.Value, carriers) {
 			carriers[local.Name] = true
 		}
 	})
-	mentions := func(value ast.Expr) bool { return storeScanMentions(value, carriers) }
-	return regionframesyntax.ContainerGrowthHasArgument(fn.Body, target, containerGrowthMethods, mentions) ||
-		k.anyForwardedWith(fn, container, func(next keptParameter, value ast.Expr) bool {
-			return mentions(value) && k.search(next, visited)
-		})
+	return func(value ast.Expr) bool { return storeScanMentions(value, carriers) }
+}
+
+// bodyFacts names what fn's body alone adds to the answers of keeps: which parameters it stores
+// in which, and which pairs of them it passes on together. Bodies with equal facts give every
+// caller equal answers, whatever the functions they pass their parameters on to do.
+func (k *keptParameters) bodyFacts(fn *ast.FuncDecl) []string {
+	var facts []string
+	for target := range fn.Params {
+		container := &fn.Params[target]
+		passedOn := k.anyForwardedWith(fn, container.Name, func(keptParameter, ast.Expr) bool { return true })
+		if !passedOn && !paramContainerIsGrown(fn.Body, container) {
+			continue
+		}
+		for kept := range fn.Params {
+			if kept == target || storeFlowScalarTypeExpr(fn.Params[kept].Type) {
+				continue
+			}
+			mentions := mentionsOfParam(fn, kept)
+			if regionframesyntax.ContainerGrowthHasArgument(fn.Body, container, containerGrowthMethods, mentions) {
+				facts = append(facts, fmt.Sprintf("%d<%d", target, kept))
+			}
+			k.anyForwardedWith(fn, container.Name, func(next keptParameter, value ast.Expr) bool {
+				if mentions(value) {
+					facts = append(facts, fmt.Sprintf("%d<%d:%s", target, kept, next.text()))
+				}
+				return false
+			})
+		}
+	}
+	slices.Sort(facts)
+	return facts
+}
+
+// text names the question by the callee's declaration, which stays the same across processes.
+func (asked keptParameter) text() string {
+	return fmt.Sprintf("%s|%s@%d<%d", retainedLineKey(asked.fn.Pos()), asked.fn.Name, asked.target, asked.kept)
+}
+
+// builtValuesPassedOn names the calls that pass the named container parameter on together with
+// a value that fn builds.
+func (a *Analyzer) builtValuesPassedOn(fn *ast.FuncDecl, name string, stores *keptParameters, funcScopes map[*ast.FuncDecl]scopedDecl) []string {
+	var calls []string
+	regionValued := a.regionValueTester(fn, stores.funcByName, funcScopes)
+	stores.anyForwardedWith(fn, name, func(asked keptParameter, value ast.Expr) bool {
+		if regionValued(value) {
+			calls = append(calls, asked.text())
+		}
+		return false
+	})
+	slices.Sort(calls)
+	return calls
 }
 
 // checkKeptOwnedArguments refuses a call that may store an argument's own storage, such as
