@@ -51,6 +51,9 @@ func (a *Analyzer) checkPrivateZeroedType(t Type, pos lexer.Pos, seen map[Type]b
 			a.checkPrivateZeroedType(field.Type, pos, seen)
 		}
 	case *GenericInstanceType:
+		if visitGenericInstance(seen, value) != instanceNew {
+			return // every private field of its struct has been checked
+		}
 		if base, ok := value.Base.(*StructType); ok {
 			bindings := genericBindingsForStructInstance(base, value.Args)
 			regions := regionBindingsForStructInstance(base, value.Args)

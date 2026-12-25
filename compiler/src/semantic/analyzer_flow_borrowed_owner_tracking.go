@@ -99,6 +99,9 @@ func (a *Analyzer) containsBorrowedOwnerRefValuesWithSeen(t Type, seen map[Type]
 		}
 		return false
 	case *GenericInstanceType:
+		if visitGenericInstance(seen, tt) == instanceKnown {
+			return false
+		}
 		if base, ok := tt.Base.(*StructType); ok {
 			bindings := map[string]Type{}
 			for i, name := range base.TypeParams {

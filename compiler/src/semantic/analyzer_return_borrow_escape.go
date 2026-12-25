@@ -110,6 +110,12 @@ func (a *Analyzer) typeCarriesBorrowedStorage(t Type, seen map[Type]bool) bool {
 			}
 		}
 	case *GenericInstanceType:
+		switch visitGenericInstance(seen, tt) {
+		case instanceKnown:
+			return false
+		case instanceEndless:
+			return true
+		}
 		if base, ok := tt.Base.(*StructType); ok {
 			bindings := make(map[string]Type, len(base.TypeParams))
 			for i, name := range base.TypeParams {
@@ -199,6 +205,12 @@ func (a *Analyzer) typeMayHoldFrameBorrowKind(t Type, seen map[Type]bool, viewOn
 			}
 		}
 	case *GenericInstanceType:
+		switch visitGenericInstance(seen, tt) {
+		case instanceKnown:
+			return false
+		case instanceEndless:
+			return true
+		}
 		if base, ok := tt.Base.(*StructType); ok {
 			bindings := make(map[string]Type, len(base.TypeParams))
 			for i, name := range base.TypeParams {

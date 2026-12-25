@@ -55,6 +55,12 @@ func (a *Analyzer) storageViewTypeOwnsRelocatable(t Type, seen map[Type]bool) bo
 			}
 		}
 	case *GenericInstanceType:
+		switch visitGenericInstance(seen, tt) {
+		case instanceKnown:
+			return false
+		case instanceEndless:
+			return true
+		}
 		if base, ok := tt.Base.(*StructType); ok {
 			bindings := make(map[string]Type, len(base.TypeParams))
 			for i, name := range base.TypeParams {
