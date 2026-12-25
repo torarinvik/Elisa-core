@@ -248,6 +248,41 @@ def escapes() -> BorrowedBox:
 	}
 }
 
+// The rounds of one cycle are limited, but many cycles, or a large one, can cost more
+// than a full analysis. The update then gives up and says so, before it spends more.
+func TestAnUpdateGivesUpWhenAFullAnalysisIsCheaper(t *testing.T) {
+	t.Setenv("ELISA_PARALLEL_BODIES", "0")
+	source := retainedBorrowSummaryPrefix + `
+def cycle_a(value: i64&, count: i64) -> BorrowedBox:
+    return cycle_b(value, count - 1)
+def cycle_b(value: i64&, count: i64) -> BorrowedBox:
+    if count <= 0:
+        return BorrowedBox{value: value}
+    return cycle_a(value, count)
+`
+	result, state := AnalyzeRetained(retainedParse(t, source), retainedParse(t, source), []byte(source), AnalyzeOptions{})
+	var component []*ast.FuncDecl
+	for _, sd := range state.decls {
+		component = append(component, bodyFunctions(sd.Decl)...)
+	}
+	if len(component) != 2 {
+		t.Fatalf("want the two functions of the cycle, got %d", len(component))
+	}
+	if got := retainedSummaryAllowance(state.decls); got != retainedSummaryMinAllowance {
+		t.Fatalf("a small program may analyze %d functions again, want %d", got, retainedSummaryMinAllowance)
+	}
+	for _, allowance := range []int{1, 3} {
+		replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: state.decls}, allowance: allowance}
+		err := state.reanalyzeReturnBorrowSummaryCycle(result.analyzer, component, replay)
+		if err == nil || !strings.Contains(err.Error(), "a full analysis costs no more than") {
+			t.Fatalf("with %d functions allowed the cycle returned %v", allowance, err)
+		}
+		if replay.analyses > allowance {
+			t.Fatalf("%d functions were analyzed again, and %d were allowed", replay.analyses, allowance)
+		}
+	}
+}
+
 func logRetainedExpressionFactDifferences(t *testing.T, cold, warm *Result) {
 	t.Helper()
 	t.Logf("expression fact map counts cold=%d nil=%v warm=%d nil=%v", len(cold.ExprFacts), cold.ExprFacts == nil, len(warm.ExprFacts), warm.ExprFacts == nil)

@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -150,7 +151,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	for _, isCyclic := range componentCyclic {
 		cyclic = cyclic || isCyclic
 	}
-	replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: r.decls, start: declarationDiagnostics}, inventory: inventory}
+	replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: r.decls, start: declarationDiagnostics}, inventory: inventory, allowance: retainedSummaryAllowance(r.decls)}
 	if cyclic {
 		var unsettled error
 		r.perms.withDeclaredRowsAcrossSummaryCallers(a, inventory, func() {
@@ -302,7 +303,26 @@ func (r *RetainedAnalysis) returnBorrowSummaryComponents(affected map[*ast.FuncD
 const (
 	retainedSummaryCycleMinRounds = 8
 	retainedSummaryCycleMaxRounds = 128
+	// Every update may analyze this many functions again. A program with fewer is
+	// quickly analyzed anew, and the rounds of a cycle are limited as well.
+	retainedSummaryMinAllowance = 256
 )
+
+// retainedSummaryAllowance is how many functions one update may analyze again for
+// their summaries: as many as a full analysis would. Each cycle has its own limit of
+// rounds, but that is no limit for the update: a large cycle, or many of them, can
+// cost many full analyses, in time and in memory, before one of them gives up.
+func retainedSummaryAllowance(decls []scopedDecl) int {
+	functions := 0
+	for _, sd := range decls {
+		for _, fn := range bodyFunctions(sd.Decl) {
+			if fn.Body != nil {
+				functions++
+			}
+		}
+	}
+	return max(functions, retainedSummaryMinAllowance)
+}
 
 func retainedSummaryCycleRoundLimit(componentSize int) int {
 	limit := componentSize * 4
@@ -365,6 +385,10 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCycle(a *Analyzer, compon
 	limit := retainedSummaryCycleRoundLimit(len(component))
 	var unsettled error
 	for round := 0; round < limit; round++ {
+		if replay.analyses+len(component) > replay.allowance {
+			spent := fmt.Errorf("%d functions were analyzed again for their summaries, and a full analysis costs no more than %d", replay.analyses, replay.allowance)
+			return errors.Join(spent, unsettled)
+		}
 		beforeRound := make(map[*ast.FuncDecl]retainedInferredFunctionSummary, len(component))
 		for _, fn := range component {
 			if summary, known := retainedFunctionSummary(a, fn); known {
@@ -442,12 +466,15 @@ func (r *RetainedAnalysis) retainedScopedFunction(fn *ast.FuncDecl) (scopedDecl,
 type retainedSummaryReplay struct {
 	bodyReplay
 	inventory *retainedPermissionInventory
+	analyses  int // the functions analyzed again so far
+	allowance int // how many there may be before a full analysis is the better way
 }
 
 func (r *RetainedAnalysis) reanalyzeSummaryDependentFunction(a *Analyzer, fn *ast.FuncDecl, scoped scopedDecl, replay *retainedSummaryReplay) {
 	if r == nil || a == nil || fn == nil {
 		return
 	}
+	replay.analyses++
 	replay.forget(a, scopedDecl{Decl: fn})
 	// Reanalyze this caller against the declaration rows used by a cold body pass.
 	// A changed callee may already have a newly inferred effect row from the body
