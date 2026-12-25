@@ -191,6 +191,9 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			if !ok || t == nil {
 				t, ok = a.storeScanParamProjectionType(decl, inner)
 			}
+			if !ok || t == nil {
+				t, ok = a.storeScanCallResultFieldType(decl, inner)
+			}
 			if ok && t != nil && !a.containsTypeParamCached(t) {
 				if a.storeScanHoldsNoRegionStorage(t) && !a.storeScanTypeMayEncodeAddress(t, map[Type]bool{}) {
 					return storeNone

@@ -3,6 +3,7 @@ package semantic
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"elisacore/src/ast"
@@ -99,6 +100,14 @@ func (a *Analyzer) storeScanParamFieldChainType(decl *ast.FuncDecl, expr ast.Exp
 
 func storeScanWalkFields(t Type, fields []string) (Type, bool) {
 	for _, name := range fields {
+		if tuple, ok := stripRefForBounds(t).(*TupleType); ok && tuple != nil {
+			place := slices.IndexFunc(tuple.Fields, func(field TupleField) bool { return field.Name == name })
+			if place < 0 || tuple.Fields[place].Type == nil || containsTypeParam(tuple.Fields[place].Type) {
+				return nil, false
+			}
+			t = tuple.Fields[place].Type
+			continue
+		}
 		st, ok := peelToStructType(t)
 		if !ok || st == nil || st.Fields == nil {
 			return nil, false
