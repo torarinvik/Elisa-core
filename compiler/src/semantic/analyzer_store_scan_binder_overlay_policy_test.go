@@ -20,7 +20,7 @@ func TestStoreScanBinderUsesClosedOwnedAndSourceAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	boundary := map[string]map[string]bool{
-		"analyzer_store_scan_binder_overlay.go": {"ownedStoreScanBinderRow": true, "installOwnedStoreScanBinderRow": true, "rekeyStoreScanBinderRow": true},
+		"analyzer_store_scan_binder_overlay.go": {"ownedStoreScanBinderRow": true, "installOwnedStoreScanBinderRow": true, "rekeyStoreScanBinderRow": true, "forgetStoreScanBinderRows": true},
 		"parallel_body_worker_clone.go":         {"cloneAnalyzerValueForParallelPolicy": true},
 	}
 	for _, entry := range entries {

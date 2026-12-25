@@ -212,7 +212,9 @@ func (rt *retainedRuntime) analyze(file *ast.File, options semantic.AnalyzeOptio
 		wait := time.Since(waitStart)
 		var result *semantic.Result
 		err := fmt.Errorf("scratch parse failed")
-		if ok {
+		if rt.state.Refused() {
+			err = fmt.Errorf("the last analysis was refused")
+		} else if ok {
 			result, err = rt.state.UpdatePrepared(file, scratch, rt.src, prepared)
 		}
 		// Release the scratch before any fresh fallback analysis, not just before

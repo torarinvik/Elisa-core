@@ -62,7 +62,7 @@ func TestSpecializationBoundCacheSourcePolicy(t *testing.T) {
 				if !ok {
 					return true
 				}
-				if selector.Sel.Name == "storeScanBoundCache" && !(entry.Name() == "parallel_body_worker_clone.go" && name == "cloneAnalyzerValueForParallelPolicy") && !isGeneratedSpecializationClone(entry.Name(), name) && !(entry.Name() == "region_struct_target_store_scan.go" && name == "storeScanBoundNames") {
+				if selector.Sel.Name == "storeScanBoundCache" && !(entry.Name() == "parallel_body_worker_clone.go" && name == "cloneAnalyzerValueForParallelPolicy") && !isGeneratedSpecializationClone(entry.Name(), name) && !(entry.Name() == "region_struct_target_store_scan.go" && name == "storeScanBoundNames") && !(entry.Name() == "retained_callee_facts.go" && name == "forgetBodyScans") {
 					t.Errorf("raw cache access outside reviewed policy: %s", set.Position(node.Pos()))
 				}
 				if selector.Sel.Name == "storeScanBoundNames" && !allowedCalls[name] {

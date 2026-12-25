@@ -164,6 +164,13 @@ func (r *RetainedAnalysis) ResultForSource(source []byte) (*Result, bool) {
 	return r.result, true
 }
 
+// Refused reports whether the analysis ended with errors. Such a state answers for its own
+// source and is no base for an edited one: a pass that stopped at an error, or decided
+// something because of it, left facts that the update of another function would not question.
+func (r *RetainedAnalysis) Refused() bool {
+	return r != nil && r.result != nil && len(r.result.Errors()) != 0
+}
+
 // HasUncacheableSMTOutcome reports whether analysis or code-generation
 // specialization used solver state that cannot safely back a persistent build
 // artifact. Call after generation so private specialization outcomes are seen.

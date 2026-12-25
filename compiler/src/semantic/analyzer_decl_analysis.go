@@ -124,26 +124,16 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 					}
 					return
 				}
-				// `Self` inside an impl method body/signature stands for the concrete
-				// implementing type; bind it (under the impl's generic params) so that
-				// `def m(self: Self)` resolves to the receiver during body analysis,
-				// mirroring the symbol-collection pass and the protocol decl.
-				a.withGenericParams(n.GenericParams, nil, func() {
-					var selfBindings map[string]Type
-					if receiver := a.resolveType(n.ForType); receiver != nil && !IsInvalidType(receiver) {
-						selfBindings = map[string]Type{staticInterfaceSelfName: receiver}
-					}
-					a.withInterfaceAssocTypes(selfBindings, func() {
-						for _, member := range n.Members {
-							fnDecl, ok := member.(*ast.FuncDecl)
-							if !ok {
-								continue
-							}
-							a.analyzeFunctionAnnotations(fnDecl, scoped.Namespace)
-							a.rewriteEffectHandlers(fnDecl)
-							a.analyzeFunc(fnDecl)
+				a.withImplNames(n, func() {
+					for _, member := range n.Members {
+						fnDecl, ok := member.(*ast.FuncDecl)
+						if !ok {
+							continue
 						}
-					})
+						a.analyzeFunctionAnnotations(fnDecl, scoped.Namespace)
+						a.rewriteEffectHandlers(fnDecl)
+						a.analyzeFunc(fnDecl)
+					}
 				})
 			case *ast.ConstEnumDecl:
 			case *ast.EnumDecl:
@@ -153,6 +143,20 @@ func (a *Analyzer) analyzeScopedDecl(scoped scopedDecl) {
 			}
 		})
 	}
+}
+
+// withImplNames runs body with the names that impl gives its members. `Self` inside an impl
+// method body/signature stands for the concrete implementing type; bind it (under the impl's
+// generic params) so that `def m(self: Self)` resolves to the receiver during body analysis,
+// mirroring the symbol-collection pass and the protocol decl.
+func (a *Analyzer) withImplNames(impl *ast.ImplDecl, body func()) {
+	a.withGenericParams(impl.GenericParams, nil, func() {
+		var selfBindings map[string]Type
+		if receiver := a.resolveType(impl.ForType); receiver != nil && !IsInvalidType(receiver) {
+			selfBindings = map[string]Type{staticInterfaceSelfName: receiver}
+		}
+		a.withInterfaceAssocTypes(selfBindings, body)
+	})
 }
 
 // namespace is the dot-joined module path fn is declared in, empty at the top level.

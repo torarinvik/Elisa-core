@@ -92,6 +92,7 @@ func (r *RetainedAnalysis) fastPathBodies(a *Analyzer, edits [][3]*ast.FuncDecl,
 	if !r.resolvedTypeNameSourceOwnersValid {
 		return nil, nil, nil, "source TypeExpr ownership inventory is unavailable"
 	}
+	defer r.asClassified(a)()
 	functionKeys := retainedPreBodyFunctionKeys(r.decls)
 	bodies := make([][]ast.Stmt, len(edits))
 	resolvedTypeNameRows := map[string]map[ast.TypeExpr]string{}
@@ -226,6 +227,7 @@ func (r *RetainedAnalysis) precomputeBaselineDigests() {
 			scoped[f] = sd
 		}
 	}
+	defer r.asClassified(r.a)()
 	if r.digestOf == nil {
 		r.digestOf = map[*ast.FuncDecl]string{}
 	}

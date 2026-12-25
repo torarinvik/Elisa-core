@@ -233,6 +233,34 @@ func DeclSourceStart(d ast.Decl, src []byte) int {
 	return start
 }
 
+// inGeneratedSource reports whether the parser wrote D's source itself, as it does for the
+// functions of a `typestate`. Such a source has a file name in angle brackets, and an offset in
+// it says nothing about the user's source.
+func inGeneratedSource(d ast.Decl) bool { return strings.HasPrefix(d.Pos().File, "<") }
+
+// generatedText is the text of a declaration in a generated source. The bodies there follow from
+// the headers and the struct, and a stored analysis does not keep them.
+func generatedText(d ast.Decl) string {
+	if fn, isFunction := d.(*ast.FuncDecl); isFunction {
+		return Header(fn)
+	}
+	var b strings.Builder
+	retainedWriteSyntax(&b, reflect.ValueOf(d).Elem())
+	return b.String()
+}
+
+// sourceStarts returns in order where the declarations that stand in SRC start.
+func sourceStarts(decls []ast.Decl, src []byte) []int {
+	starts := make([]int, 0, len(decls))
+	for _, d := range decls {
+		if !inGeneratedSource(d) {
+			starts = append(starts, DeclSourceStart(d, src))
+		}
+	}
+	sort.Ints(starts)
+	return starts
+}
+
 // Spans returns each declaration's source text: from its start to the
 // next declaration's start in the expanded buffer (the last runs to the end).
 // A container's span is therefore its own header, and comments and blank lines
@@ -241,13 +269,13 @@ func Spans(decls []ast.Decl, src []byte) []string {
 	// A span runs to the next declaration start in the source, not in walk
 	// order: synthesized declarations (machine expansions) are walked out of
 	// source order, and a walk-order span would cover unrelated edits.
-	starts := make([]int, 0, len(decls))
-	for _, d := range decls {
-		starts = append(starts, DeclSourceStart(d, src))
-	}
-	sort.Ints(starts)
+	starts := sourceStarts(decls, src)
 	out := make([]string, len(decls))
 	for i, d := range decls {
+		if inGeneratedSource(d) {
+			out[i] = generatedText(d)
+			continue
+		}
 		start := DeclSourceStart(d, src)
 		end := len(src)
 		if k := sort.SearchInts(starts, start+1); k < len(starts) {

@@ -392,8 +392,8 @@ def main() -> i32:
 		if code == 0 || wantCode == 0 || !strings.Contains(got, "Atomics.Store") || diskDiagnosticTranscript(got) != diskDiagnosticTranscript(want) {
 			t.Fatalf("step %d protocol rejection differs:\ngot=%s\nwant=%s", i, got, want)
 		}
-		if i >= 2 && (!strings.Contains(got, "[analysis-disk] update") || strings.Contains(got, "fallback")) {
-			t.Fatalf("step %d did not exercise retained protocol replay: %s", i, got)
+		if i >= 2 && (strings.Contains(got, "[analysis-disk] update") || !strings.Contains(got, "the stored analysis was refused")) {
+			t.Fatalf("step %d followed a refused analysis: %s", i, got)
 		}
 	}
 }

@@ -40,6 +40,12 @@ func (a *Analyzer) installOwnedStoreScanBinderRow(decl *ast.FuncDecl, row map[st
 	a.storeScanBinderTypes[decl] = row
 }
 
+// forgetStoreScanBinderRows drops the rows of both layers. Only the analysis that owns the
+// bodies does this, between two updates, when a body is replaced.
+func (a *Analyzer) forgetStoreScanBinderRows() {
+	a.storeScanBinderTypes, a.storeScanBinderOverlay = nil, nil
+}
+
 func (a *Analyzer) mutableStoreScanBinderCache(decl *ast.FuncDecl) map[string]storeScanBinderVerdict {
 	row, _ := a.ownedStoreScanBinderRow(decl)
 	if row == nil {

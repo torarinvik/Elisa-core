@@ -399,7 +399,9 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 				unchanged = true
 				debugAnalysisDisk(stderr, "reuse unchanged revision")
 			} else {
-				if preparation.prepared.AcceptsScratch(preparation.file) {
+				if state.Refused() {
+					err = fmt.Errorf("the stored analysis was refused")
+				} else if preparation.prepared.AcceptsScratch(preparation.file) {
 					if preparation.file == nil {
 						debugAnalysisDisk(stderr, "scratch parsing deferred until needed")
 					} else {
@@ -476,9 +478,10 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 	// A baseline far behind the source makes every later process replay every edit
 	// since it was written. Once a replay costs more than rewriting the state, the
 	// updated state (the same graph the retained server keeps across edits) becomes
-	// the new baseline, so the next edit replays only itself.
+	// the new baseline, so the next edit replays only itself. An accepted baseline stays when
+	// the edited program is refused, since a refused one is no base for the correction.
 	moved := pending != nil && pending.movedFrom != ""
-	rebaseline := replayed && (moved || replayElapsed >= analysisDiskRebaselineAfter())
+	rebaseline := replayed && !state.Refused() && (moved || replayElapsed >= analysisDiskRebaselineAfter())
 	if replayed && !rebaseline {
 		debugAnalysisDisk(stderr, "replay baseline; checkpoint unchanged")
 	}

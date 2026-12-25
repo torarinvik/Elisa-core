@@ -181,7 +181,7 @@ func (r *RetainedAnalysis) narrowReturnBorrowInvalidation(a *Analyzer) {
 		old, had := r.rbSummaries[fn]
 		// No last summary means no analysis read one: unless a caller recorded a dependency
 		// on it, nothing retained can change with it.
-		if !cached || (!had && len(r.rbCallers[fn]) != 0) || (had && !reflect.DeepEqual(normalizedReturnBorrowFlow(fresh), normalizedReturnBorrowFlow(old))) {
+		if !cached || (!had && len(r.rbCallers[fn]) != 0) || r.calleeFactsChanged[fn] || (had && !reflect.DeepEqual(normalizedReturnBorrowFlow(fresh), normalizedReturnBorrowFlow(old))) {
 			dirty = append(dirty, fn)
 		}
 	}

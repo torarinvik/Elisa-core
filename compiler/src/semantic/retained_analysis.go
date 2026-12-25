@@ -487,6 +487,12 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	if len(removedStructLive) != 0 {
 		r.removeLiveStructs(removedStructLive)
 	}
+	replacedBodies := make([]*ast.FuncDecl, 0, len(splices))
+	for _, splice := range splices {
+		replacedBodies = append(replacedBodies, splice.live)
+	}
+	calleeFactsBefore := r.calleeFactsByFunction(a, replacedBodies)
+	a.forgetScansOf(replacedBodies) // the bodies are about to go
 	changed, replayErr := r.retainedReplayBodiesAndDiagnostics(retainedBodyReplayInput{
 		a: a, pre: pre, constLive: constLive, addedConstScoped: addedConstScoped, addedScoped: addedScoped,
 		removedLive: removedLive, newOf: newOf, movedSplices: movedSplices, marks: marks, splices: splices,
@@ -563,6 +569,7 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 	a.summaryWork = summaryWork{limit: retainedSummaryTableLimit}
 	r.perms.withInitialRowsUsingInventory(a, r.decls, permissionInventory, func() {
 		a.analyzeDecls(changed)
+		r.noteChangedCalleeFacts(a, calleeFactsBefore)
 		r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, newDecls, len(pre.diags), permissionInventory)
 	})
 	a.bodyDiagnosticsStart = len(pre.diags)
@@ -675,6 +682,8 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 		plainCommitted = true
 	}
 	r.pruneFastPrepareDigests(newDecls)
+	r.calleeFactsChanged = nil
+	a.forgetScansOf(replacedBodies) // a later update may retire them only if nothing refers to them
 	followed = true
 	r.LastStats.Total = time.Since(start)
 	return r.result, nil

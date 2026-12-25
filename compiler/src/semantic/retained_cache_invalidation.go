@@ -7,6 +7,7 @@ func (r *RetainedAnalysis) invalidateRetainedBodyCaches(a *Analyzer, changed []s
 	r.invalidateReturnBorrow(changed, marks)
 	a.invalidateStorageViewCalleeWriteCaches()
 	a.regionPointeesMemo = nil
+	a.forgetBodyScans()
 	// Binder and scan indexes describe syntax; replacing a body invalidates both.
 	for _, sd := range changed {
 		if fn, ok := sd.Decl.(*ast.FuncDecl); ok {

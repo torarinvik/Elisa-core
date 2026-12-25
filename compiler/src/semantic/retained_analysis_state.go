@@ -82,8 +82,10 @@ type RetainedAnalysis struct {
 	rbStaleDeps map[*ast.FuncDecl]map[*ast.FuncDecl]bool // pre-update deps of rbInvalid
 	rbCutoff    bool                                     // the late pass may narrow rbInvalid
 	rbUpdating  bool
-	perms       retainedPermissions
-	bodyUses    map[*ast.FuncDecl]retainedBodyUses // exact, idle snapshot body dependencies
+
+	calleeFactsChanged map[*ast.FuncDecl]bool // what callers read out of these bodies differs; set during an update
+	perms              retainedPermissions
+	bodyUses           map[*ast.FuncDecl]retainedBodyUses // exact, idle snapshot body dependencies
 
 	options AnalyzeOptions
 	pre     *preBodyState // declaration-phase results the retained state was built from

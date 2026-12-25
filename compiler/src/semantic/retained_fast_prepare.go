@@ -128,6 +128,11 @@ func (r *RetainedAnalysis) fastPrepareBody(a *Analyzer, live, edit *ast.FuncDecl
 			}
 		}
 	}
+	for _, fn := range []*ast.FuncDecl{live, edit} {
+		if a.bodyNeedsEffectRewriting(fn, sd) {
+			return nil, "requires effect operation rewriting"
+		}
+	}
 	body, ok := ast.CloneBlock(edit.Body)
 	if !ok {
 		snap, err := ast.NewSyntaxSnapshot(&ast.File{Decls: []ast.Decl{edit}}, 1<<30)
@@ -177,6 +182,7 @@ func (r *RetainedAnalysis) fastPrepareBody(a *Analyzer, live, edit *ast.FuncDecl
 
 // shadowFastPrepare compares fast preparation with the scratch's prepared body.
 func (r *RetainedAnalysis) shadowFastPrepare(a *Analyzer, live, edit, prepared *ast.FuncDecl, sd scopedDecl) {
+	defer r.asClassified(a)()
 	body, why := r.fastPrepareBody(a, live, edit, sd)
 	if why != "" {
 		fmt.Fprintf(os.Stderr, "[fast-prepare] %s: declined (%s)\n", edit.Name, why)
@@ -200,13 +206,15 @@ type retainedFactTables struct {
 	// funcTypeIDs names each declared function's type by its declaration (position and name),
 	// which stays the same across processes, unlike the type's address.
 	funcTypeIDs map[*FuncType]string
+	// candidateTypes holds the types of the functions that classification considers, by simple name.
+	candidateTypes map[string][]*FuncType
 }
 
 func (r *RetainedAnalysis) factTables() *retainedFactTables {
 	if r.tables != nil {
 		return r.tables
 	}
-	t := &retainedFactTables{funcByName: map[string]*ast.FuncDecl{}, funcScopes: map[*ast.FuncDecl]scopedDecl{}, permRoots: collectProgramLifetimeRoots(r.decls), funcTypeIDs: map[*FuncType]string{}}
+	t := &retainedFactTables{funcByName: map[string]*ast.FuncDecl{}, funcScopes: map[*ast.FuncDecl]scopedDecl{}, permRoots: collectProgramLifetimeRoots(r.decls), funcTypeIDs: map[*FuncType]string{}, candidateTypes: map[string][]*FuncType{}}
 	ambiguous := map[*FuncType]bool{}
 	for fn, sym := range r.a.funcDeclSymbols {
 		ft, ok := sym.Type.(*FuncType)
@@ -228,6 +236,10 @@ func (r *RetainedAnalysis) factTables() *retainedFactTables {
 			continue
 		}
 		t.funcByName[fn.Name] = fn
+		if fnType := r.a.funcTypeForRegionPoly(fn); fnType != nil {
+			key := simpleTypeNameSegment(fn.Name)
+			t.candidateTypes[key] = append(t.candidateTypes[key], fnType)
+		}
 		if q := joinQualifiedName(namespaceOf[fn], fn.Name); q != fn.Name {
 			t.funcByName[q] = fn
 		}
@@ -246,6 +258,59 @@ func (r *RetainedAnalysis) factTables() *retainedFactTables {
 	}
 	r.tables = t
 	return t
+}
+
+// asClassified shows the declaration phase's view of the program's functions, which the
+// analysis of the bodies has changed since: the index of candidates by simple name is gone,
+// and a function that was refused for an escaping region counts as region-polymorphic. The
+// returned function restores the present view. Digests and quickly prepared bodies need it.
+func (r *RetainedAnalysis) asClassified(a *Analyzer) func() {
+	candidates := a.regionPolyCandidateFnTypes
+	a.regionPolyCandidateFnTypes = r.factTables().candidateTypes
+	var raised []*FuncType
+	if r.classify != nil {
+		for fn, decision := range r.classify.preparation {
+			if fnType := retainedFunctionType(a, fn); fnType != nil && fnType.RegionPolymorphic && !decision.RegionPolymorphic {
+				fnType.RegionPolymorphic = false
+				raised = append(raised, fnType)
+			}
+		}
+	}
+	return func() {
+		a.regionPolyCandidateFnTypes = candidates
+		for _, fnType := range raised {
+			fnType.RegionPolymorphic = true
+		}
+	}
+}
+
+// bodyNeedsEffectRewriting reports whether the declaration phase rewrites fn's body for effect
+// handlers: fn declares an abstract effect, and is then copied for each handler, or calls an
+// operation of one.
+func (a *Analyzer) bodyNeedsEffectRewriting(fn *ast.FuncDecl, scoped scopedDecl) bool {
+	needs := false
+	a.withResolutionContext(scoped.Namespace, scoped.Usings, func() {
+		for _, permission := range fn.Permissions {
+			if _, abstract := a.abstractEffectRef(permission, nameSet(fn.TypeParams)); abstract {
+				needs = true
+				return
+			}
+		}
+		walkPruned(fn.Body, func(node any) bool {
+			call, isCall := node.(*ast.CallExpr)
+			if !isCall || needs {
+				return !needs
+			}
+			if field, isField := call.Func.(*ast.FieldExpr); isField {
+				if owner, _, named := effectOperationOwner(field.Object); named {
+					effect, _, found := a.lookupVisibleStaticInterface(owner)
+					needs = found && effect != nil && effect.Decl != nil && effect.Decl.IsEffect
+				}
+			}
+			return !needs
+		})
+	})
+	return needs
 }
 
 // localFactDigest names every result a declaration-phase step derives from fn's body alone,

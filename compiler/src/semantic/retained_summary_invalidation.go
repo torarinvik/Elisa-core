@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"reflect"
+	"slices"
 
 	"elisacore/src/ast"
 )
@@ -91,7 +92,7 @@ func (r *RetainedAnalysis) reanalyzeReturnBorrowSummaryCallers(a *Analyzer, befo
 	for _, fn := range r.rbChanged {
 		old, hadOld := before[fn]
 		current, hasCurrent := retainedFunctionSummary(a, fn)
-		if !hadOld || !hasCurrent || !old.equal(current) {
+		if !hadOld || !hasCurrent || !old.equal(current) || r.calleeFactsChanged[fn] {
 			changedSummary[fn] = true
 			roots = append(roots, fn)
 		}
@@ -211,13 +212,14 @@ func (r *RetainedAnalysis) reanalyzeSummaryDependentGroups(a *Analyzer, before m
 	follow := func(fn *ast.FuncDecl) {
 		old, hadOld := before[fn]
 		current, hasCurrent := retainedFunctionSummary(a, fn)
-		changedSummary[fn] = !hadOld || !hasCurrent || !old.equal(current)
+		changedSummary[fn] = !hadOld || !hasCurrent || !old.equal(current) || r.calleeFactsChanged[fn]
 		if !changedSummary[fn] {
 			return
 		}
 		for _, caller := range r.rbCallers[fn] {
 			if affected[caller] {
 				needsReanalysis[caller] = true
+				r.passOnChangedCalleeFacts(a, fn, caller)
 			}
 		}
 	}
@@ -253,6 +255,7 @@ func (r *RetainedAnalysis) reanalyzeSummaryDependentGroups(a *Analyzer, before m
 			return
 		}
 		again := r.callersWithin(members, touched)
+		r.passOnWithinCycle(a, touched, again)
 		groups.analyzeAgain(group, members, again)
 		for _, fn := range members {
 			if again[fn] {
@@ -281,6 +284,16 @@ func (r *RetainedAnalysis) callersWithin(members, functions []*ast.FuncDecl) map
 		}
 	}
 	return callers
+}
+
+// implOf returns the impl that fn is a member of.
+func (r *RetainedAnalysis) implOf(fn *ast.FuncDecl) *ast.ImplDecl {
+	for _, scoped := range r.decls {
+		if impl, ok := scoped.Decl.(*ast.ImplDecl); ok && slices.Contains(impl.Members, ast.ImplMember(fn)) {
+			return impl
+		}
+	}
+	return nil
 }
 
 func (r *RetainedAnalysis) retainedScopedFunction(fn *ast.FuncDecl) (scopedDecl, bool) {
@@ -323,6 +336,12 @@ func (r *RetainedAnalysis) analyzeSummaryDependentFunction(a *Analyzer, fn *ast.
 	}
 	r.perms.summaryReanalyzed[fn] = true
 	r.perms.withInitialRowsUsingInventory(a, r.decls, replay.inventory, func() {
+		if impl := r.implOf(fn); impl != nil && !impl.IsHandler {
+			a.withResolutionContext(scoped.Namespace, scoped.Usings, func() {
+				a.withImplNames(impl, func() { a.analyzeScopedDecl(scoped) })
+			})
+			return
+		}
 		a.analyzeScopedDecl(scoped)
 	}, fn)
 	r.bodyEnd = len(a.diagnostics)

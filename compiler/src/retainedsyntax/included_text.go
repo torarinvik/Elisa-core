@@ -77,13 +77,12 @@ func (t IncludedText) Moves(moved IncludedText, old, current lexer.Pos) []LineMo
 // top of an included file changes no tail. PLACE gives the file that a directive names as the
 // declarations name it.
 func IncludedTails(decls []ast.Decl, src []byte, place func(string) string) []IncludedText {
-	starts := make([]int, 0, len(decls))
-	for _, d := range decls {
-		starts = append(starts, DeclSourceStart(d, src))
-	}
-	sort.Ints(starts)
+	starts := sourceStarts(decls, src)
 	out := make([]IncludedText, len(decls))
 	for i, d := range decls {
+		if inGeneratedSource(d) {
+			continue
+		}
 		start := DeclSourceStart(d, src)
 		end := len(src)
 		if k := sort.SearchInts(starts, start+1); k < len(starts) {
