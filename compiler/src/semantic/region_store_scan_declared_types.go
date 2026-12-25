@@ -1,6 +1,8 @@
 package semantic
 
 import (
+	"slices"
+
 	"elisacore/src/ast"
 	"elisacore/src/lexer"
 )
@@ -103,6 +105,36 @@ func (a *Analyzer) storeScanExprTypeUncached(decl *ast.FuncDecl, inner ast.Expr)
 		return declared, true
 	}
 	return a.storeScanParamProjectionType(decl, inner)
+}
+
+// storeScanCallResultField splits a field read out of what a call returns (`f(x).a.b`) into the
+// call and the names of the fields, outermost first; the call is nil for any other expression.
+func storeScanCallResultField(expr ast.Expr) (*ast.CallExpr, []string) {
+	var fields []string
+	for {
+		field, ok := storeScanUnwrap(expr).(*ast.FieldExpr)
+		if !ok || field == nil {
+			break
+		}
+		fields = append(fields, field.Field)
+		expr = field.Object
+	}
+	slices.Reverse(fields)
+	call, _ := storeScanUnwrap(expr).(*ast.CallExpr)
+	return call, fields
+}
+
+// storeScanCallResultFieldType is the declared type of a field read out of what a call returns.
+func (a *Analyzer) storeScanCallResultFieldType(decl *ast.FuncDecl, expr ast.Expr) (Type, bool) {
+	call, fields := storeScanCallResultField(expr)
+	if call == nil || len(fields) == 0 {
+		return nil, false
+	}
+	result, ok := a.storeScanExprType(decl, call)
+	if !ok || result == nil {
+		return nil, false
+	}
+	return storeScanWalkFields(result, fields)
 }
 
 // storeScanSizeFields are the builtin size reads of a container or view: always a usize.

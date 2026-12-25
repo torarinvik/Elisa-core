@@ -463,10 +463,11 @@ func storeScanBundles(arg ast.Expr) bool {
 // storeScanCallResultDropsTarget: the argument is a resolvable call whose result can carry, from
 // every argument mentioning a target, at most read-only views (the callee's directed return scan
 // for that parameter is none or views). Such a result bundles no writable target component, so
-// a callee receiving it cannot write source storage into the target through it.
+// a callee receiving it cannot write source storage into the target through it. Nor can it
+// through a field of the result, which carries no more than the whole.
 func (a *Analyzer) storeScanCallResultDropsTarget(arg ast.Expr, targets map[string]bool, seen map[storeScanKey]bool) bool {
-	call, ok := storeScanUnwrap(arg).(*ast.CallExpr)
-	if !ok || call == nil {
+	call, _ := storeScanCallResultField(arg)
+	if call == nil {
 		return false
 	}
 	callee, ok := a.resolveReadOnlyScanCallee(call)
