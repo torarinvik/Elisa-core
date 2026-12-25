@@ -3,6 +3,7 @@ package semantic
 import (
 	"crypto/sha256"
 	"elisacore/src/ast"
+	"elisacore/src/regionframesyntax"
 	"elisacore/src/unparse"
 	"encoding/hex"
 	"fmt"
@@ -371,6 +372,11 @@ func (r *RetainedAnalysis) localFactDigestWithStoreEnums(a *Analyzer, live, fn *
 		fmt.Fprintf(&b, "storeHost=%v;", a.bodyCallsStoreNeedingOutsideRegion(fn.Body, r.classify.storeNeeds, r.classify.regionBacked))
 		a.regionPolyFn = nil
 		fwd := collectRegionParamForwarding([]*ast.FuncDecl{fn}, tables.funcByName, tables.funcScopes, nil)[fn]
+		stored := newKeptParameters(tables.funcByName)
+		fmt.Fprintf(&b, "keeps=%v;", stored.bodyFacts(fn))
+		threads := func(value ast.Expr, name string) bool {
+			return regionframesyntax.ThreadsReturnedContainer(value, name, tables.funcByName)
+		}
 		for i := range fn.Params {
 			p := &fn.Params[i]
 			fmt.Fprintf(&b, "p:%s=%v,%v,%v,%v,%v,%v,%v,%v,%v;", p.Name,
@@ -379,6 +385,9 @@ func (r *RetainedAnalysis) localFactDigestWithStoreEnums(a *Analyzer, live, fn *
 				a.containerParamGrownWithRegionValue(fn, p, tables.funcByName, tables.funcScopes), a.hasOtherFreshFieldTarget(fn, p.Name),
 				paramStoresBodyLocal(fn, p.Name), paramContainerIsGrown(fn.Body, p), paramReturnedBare(fn.Body, p.Name))
 			fmt.Fprintf(&b, "fwd=%v,%v;", forwardTargetNames(fwd.direct[p.Name]), forwardTargetNames(fwd.fields[p.Name]))
+			fmt.Fprintf(&b, "back=%v,%v,%v;built=%v;", regionframesyntax.ReturnsOnlyParam(fn.Body, p.Name, threads),
+				regionframesyntax.CarrierThreadsParam(fn.Body, p.Name, threads), functionReturnsSliceOfParam(fn.Body, p.Name),
+				a.builtValuesPassedOn(fn, p.Name, stored, tables.funcScopes))
 		}
 		var stores []string
 		// The digest records all resolved calls, including those that cannot

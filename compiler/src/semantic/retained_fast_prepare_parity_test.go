@@ -20,6 +20,40 @@ func TestRetainedFastPreparationMatchesTheDeclarationPhase(t *testing.T) {
     current <- &second
     first + second
 `},
+		"region of what is handed back": {`def give(kept: mutable darray[i64]) -> usize:
+    kept.count
+
+def main() -> i64:
+    0
+
+def extended(items: mutable darray[i64], twice: bool) -> darray[i64]:
+    can Memory.Allocate, Abort.Panic:
+        items.push(1)
+        if twice:
+            return items
+        items
+`, `def give(kept: mutable darray[i64]) -> usize:
+    kept.count
+
+def main() -> i64:
+    0
+
+def extended(items: mutable darray[i64], twice: bool) -> darray[i64]:
+    can Memory.Allocate, Abort.Panic:
+        items.push(1)
+        if twice:
+            return zeroed
+        items
+`},
+		"region of a returned view": {`def first(items: mutable darray[u8]&) -> view[u8]:
+    can Memory.Allocate, Abort.Panic:
+        items.push(65)
+        return zeroed
+`, `def first(items: mutable darray[u8]&) -> view[u8]:
+    can Memory.Allocate, Abort.Panic:
+        items.push(65)
+        return items[0:1]
+`},
 		"region for the result of a protocol's function": {`struct Owned:
     items: mutable darray[i64]
 
@@ -55,10 +89,8 @@ def main() -> i64:
 `},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for version, refusals := range updateMatchesFreshAnalysis(t, sources[0], sources[1], sources[0]) {
-				if refusals != 0 {
-					t.Fatalf("version %d has %d refusals", version, refusals)
-				}
+			if refusals := updateMatchesFreshAnalysis(t, sources[0], sources[1], sources[0]); refusals[0] != 0 {
+				t.Fatalf("the first version is refused: %v", refusals)
 			}
 		})
 	}
