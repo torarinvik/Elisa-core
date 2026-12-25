@@ -556,8 +556,11 @@ func (a *Analyzer) storeFlowCallee(call *ast.CallExpr) *ast.FuncDecl {
 			}
 			qualified = joinQualifiedName(a.declNamespace(a.storeFlowCurrentDecl), short)
 		}
+		if len(a.ufcsFunctionsByName[qualified]) > 1 {
+			return a.storeFlowOverload(call, short)
+		}
 		symbol, found := a.globalScope.Lookup(qualified)
-		if !found || symbol == nil || symbol.Kind != SymbolFunc || len(a.ufcsFunctionsByName[qualified]) > 1 {
+		if !found || symbol == nil || symbol.Kind != SymbolFunc {
 			return nil
 		}
 		var exact []*ast.FuncDecl
@@ -568,11 +571,23 @@ func (a *Analyzer) storeFlowCallee(call *ast.CallExpr) *ast.FuncDecl {
 		}
 		candidates = exact
 	}
-	if len(candidates) != 1 || a.funcDeclSymbols[candidates[0]] == nil || len(a.ufcsFunctionsByName[short]) > 1 {
+	if len(a.ufcsFunctionsByName[short]) > 1 {
+		return a.storeFlowOverload(call, short)
+	}
+	if len(candidates) != 1 || a.funcDeclSymbols[candidates[0]] == nil {
 		return nil
 	}
 	if !storeFlowCallFitsParams(candidates[0], call) {
 		return nil
 	}
 	return candidates[0]
+}
+
+// storeFlowOverload resolves a call of one of several functions called name by its arguments.
+func (a *Analyzer) storeFlowOverload(call *ast.CallExpr, name string) *ast.FuncDecl {
+	decl, ok := a.overloadForArgumentCount(call, name)
+	if !ok || a.funcDeclSymbols[decl] == nil || !storeFlowCallFitsParams(decl, call) {
+		return nil
+	}
+	return decl
 }
