@@ -213,6 +213,9 @@ func (a *Analyzer) instantiateReturnProvenanceFields(fields map[string]regionRef
 	if known, ok := ctx.fields[identity]; ok {
 		return known, false
 	}
+	if !a.summaryWork.spend() {
+		return nil, false
+	}
 	ctx.seen[identity] = struct{}{}
 	defer delete(ctx.seen, identity)
 	cutsBefore := ctx.cuts

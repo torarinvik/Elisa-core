@@ -556,24 +556,25 @@ func (r *RetainedAnalysis) updateDeclaringAgain(file, scratch *ast.File, src []b
 			replacedDisjointCallers[fn] = true
 		}
 	}
-	var unsettledSummary error
 	// Structural additions/removals/reindexing are complete. This membership
 	// snapshot lives only through body replay; summary rounds still read live
 	// FuncTypes and dynamic bodyEdited/summaryReanalyzed masks on every scan.
 	permissionInventory := newRetainedPermissionInventory(r.decls)
+	a.summaryWork = summaryWork{limit: retainedSummaryTableLimit}
 	r.perms.withInitialRowsUsingInventory(a, r.decls, permissionInventory, func() {
 		a.analyzeDecls(changed)
-		unsettledSummary = r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, len(pre.diags), permissionInventory)
+		r.reanalyzeReturnBorrowSummaryCallers(a, returnSummariesBefore, newDecls, len(pre.diags), permissionInventory)
 	})
 	a.bodyDiagnosticsStart = len(pre.diags)
-	if unsettledSummary != nil {
-		// The live analyzer has already had the edited bodies and some SCC members
+	if a.summaryWork.exhausted() {
+		// The live analyzer has already had the edited bodies and some of their callers
 		// reanalyzed. Do not let a later Update reuse this partial state.
 		a.retainedProofsScoped = false
 		a.closeSMT()
 		r.a = nil
-		return fail("%s", unsettledSummary)
+		return fail("gave up after %d field tables of function summaries, more than a full analysis needs", a.summaryWork.limit)
 	}
+	a.summaryWork = summaryWork{}
 	a.retainedProofsScoped = false
 	r.LastStats.Bodies = time.Since(bodiesStart)
 	r.rbUpdating = true

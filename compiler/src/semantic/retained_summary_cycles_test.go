@@ -16,9 +16,24 @@ def pack(value: i64&) -> BorrowedBox:
     return BorrowedBox{value: value}
 `
 
+// withOneAndTwoWorkers runs check for both ways in which a full analysis takes the bodies.
+func withOneAndTwoWorkers(t *testing.T, check func(t *testing.T)) {
+	t.Helper()
+	for name, workers := range map[string]string{"one worker": "0", "two workers": "2"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ELISA_PARALLEL_BODIES", workers)
+			check(t)
+		})
+	}
+}
+
 func checkRetainedSummaryRevisions(t *testing.T, source string) {
 	t.Helper()
-	t.Setenv("ELISA_PARALLEL_BODIES", "0")
+	withOneAndTwoWorkers(t, func(t *testing.T) { checkRetainedSummaryRevisionsOfWorkers(t, source) })
+}
+
+func checkRetainedSummaryRevisionsOfWorkers(t *testing.T, source string) {
+	t.Helper()
 	_, state := AnalyzeRetained(retainedParse(t, source), retainedParse(t, source), []byte(source), AnalyzeOptions{})
 	changed := strings.Replace(source, "BorrowedBox{value: value}", "BorrowedBox{value: &root}", 1)
 	if len(source) != len(changed) || source == changed {
@@ -202,7 +217,11 @@ def unrelated() -> i64:
 // A newly introduced edge closes a cycle that the restored dependency graph did
 // not contain. Removing it again must also remove the old caller dependency.
 func TestRetainedReturnSummaryCycleTopologyChanges(t *testing.T) {
-	t.Setenv("ELISA_PARALLEL_BODIES", "0")
+	withOneAndTwoWorkers(t, checkRetainedReturnSummaryCycleTopologyChanges)
+}
+
+func checkRetainedReturnSummaryCycleTopologyChanges(t *testing.T) {
+	t.Helper()
 	source := retainedBorrowSummaryPrefix + `
 def cycle_a(value: i64&, count: i64) -> BorrowedBox:
     if count <= 0:
@@ -248,37 +267,18 @@ def escapes() -> BorrowedBox:
 	}
 }
 
-// The rounds of one cycle are limited, but many cycles, or a large one, can cost more
-// than a full analysis. The update then gives up and says so, before it spends more.
-func TestAnUpdateGivesUpWhenAFullAnalysisIsCheaper(t *testing.T) {
-	t.Setenv("ELISA_PARALLEL_BODIES", "0")
-	source := retainedBorrowSummaryPrefix + `
-def cycle_a(value: i64&, count: i64) -> BorrowedBox:
-    return cycle_b(value, count - 1)
-def cycle_b(value: i64&, count: i64) -> BorrowedBox:
-    if count <= 0:
-        return BorrowedBox{value: value}
-    return cycle_a(value, count)
-`
-	result, state := AnalyzeRetained(retainedParse(t, source), retainedParse(t, source), []byte(source), AnalyzeOptions{})
-	var component []*ast.FuncDecl
-	for _, sd := range state.decls {
-		component = append(component, bodyFunctions(sd.Decl)...)
-	}
-	if len(component) != 2 {
-		t.Fatalf("want the two functions of the cycle, got %d", len(component))
-	}
-	if got := retainedSummaryAllowance(state.decls); got != retainedSummaryMinAllowance {
-		t.Fatalf("a small program may analyze %d functions again, want %d", got, retainedSummaryMinAllowance)
-	}
-	for _, allowance := range []int{1, 3} {
-		replay := &retainedSummaryReplay{bodyReplay: bodyReplay{decls: state.decls}, allowance: allowance}
-		err := state.reanalyzeReturnBorrowSummaryCycle(result.analyzer, component, replay)
-		if err == nil || !strings.Contains(err.Error(), "a full analysis costs no more than") {
-			t.Fatalf("with %d functions allowed the cycle returned %v", allowance, err)
-		}
-		if replay.analyses > allowance {
-			t.Fatalf("%d functions were analyzed again, and %d were allowed", replay.analyses, allowance)
+// What an update spends on summaries is limited, whatever makes them grow. The update then
+// says that it gave up, and a full analysis runs.
+func TestAnUpdateGivesUpWhenItsSummariesKeepGrowing(t *testing.T) {
+	defer func(limit int) { retainedSummaryTableLimit = limit }(retainedSummaryTableLimit)
+	for limit, wantGivenUp := range map[int]bool{1: true, retainedSummaryTableLimit: false} {
+		retainedSummaryTableLimit = limit
+		_, state := AnalyzeRetained(retainedParse(t, retainedLinkedCycle), retainedParse(t, retainedLinkedCycle), []byte(retainedLinkedCycle), AnalyzeOptions{})
+		changed := strings.Replace(retainedLinkedCycle, "count - 1", "count - 2", 1)
+		_, err := state.Update(retainedParse(t, changed), retainedParse(t, changed), []byte(changed))
+		givenUp := err != nil && strings.Contains(err.Error(), "gave up after")
+		if givenUp != wantGivenUp || !wantGivenUp && err != nil {
+			t.Fatalf("with %d tables allowed the update returned %v", limit, err)
 		}
 	}
 }

@@ -105,6 +105,7 @@ type analyzerFunctionRegionState struct {
 	wrappedBody wrappedBodyFrame
 	// summary convergence state (region_summary_convergence.go)
 	convergeDepth       int
+	summaryWork         summaryWork // bounds what an update spends on summaries (retained_summary_groups.go)
 	storeFlowSummaries  map[*ast.FuncDecl]*storeFlowSummary
 	storeFlowInProgress map[*ast.FuncDecl]*storeFlowSummary
 	storeFlowActive     map[*ast.FuncDecl]bool

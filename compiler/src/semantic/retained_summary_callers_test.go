@@ -82,9 +82,10 @@ func retainedFunctionsByQualifiedName(t *testing.T, state *RetainedAnalysis) map
 }
 
 func TestRetainedSummaryCycleLeavesSameNamedCycleOfAnotherModule(t *testing.T) {
-	t.Setenv("ELISA_PARALLEL_BODIES", "0")
 	for name, example := range retainedSameNamedCycleCases {
-		t.Run(name, func(t *testing.T) { checkRetainedSameNamedCycles(t, example) })
+		t.Run(name, func(t *testing.T) {
+			withOneAndTwoWorkers(t, func(t *testing.T) { checkRetainedSameNamedCycles(t, example) })
+		})
 	}
 }
 
