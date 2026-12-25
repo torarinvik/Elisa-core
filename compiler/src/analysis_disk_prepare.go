@@ -154,6 +154,32 @@ func (p *analysisDiskRestoration) join() {
 	}
 }
 
+// release lets go of the restored analysis and of what was prepared to compare it with. The
+// request holds this future until its analysis ends, and a full analysis beside gigabytes that
+// nothing reads again is much slower: the garbage collector goes through them every time.
+func (p *analysisDiskRestoration) release() {
+	p.state = nil
+	p.preparation = analysisScratchPreparation{}
+}
+
+// startOver releases an analysis that cannot be followed to this source. It parses the program
+// again for a full one, and beside it the second tree that a full analysis in one go needs.
+func (p *analysisDiskRestoration) startOver(program *loadedProgram) (*ast.File, bool) {
+	p.release()
+	pristine := make(chan *ast.File, 1)
+	if p.coldPristine == nil && !analysisDiskBootstrapEnabled() {
+		go func() {
+			file, _ := parseAnalysisBuildPristine(program)
+			pristine <- file
+		}()
+	} else {
+		pristine <- p.coldPristine
+	}
+	file, ok := parseProgram(program.filename, program.source, io.Discard)
+	p.coldPristine = <-pristine
+	return file, ok
+}
+
 type analysisScratchPreparation struct {
 	file     *ast.File
 	prepared *semantic.RetainedScratch

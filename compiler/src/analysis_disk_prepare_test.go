@@ -5,8 +5,10 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 
 	"elisacore/src/ast"
 	"elisacore/src/semantic"
@@ -151,4 +153,42 @@ func TestAnalysisDiskRestoreJoinsPreparedScratch(t *testing.T) {
 			}
 		}
 	}
+}
+
+// An analysis that cannot be followed is gone before the full one ends, also while the request
+// still holds the future that restored it.
+func TestAnAnalysisThatDoesNotFitIsLetGo(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ELISAC_BUILD_CACHE_DIR", filepath.Join(dir, "cache"))
+	t.Setenv("ELISACORE_ANALYSIS_BOOTSTRAP", "0")
+	t.Setenv("ELISACORE_ANALYSIS_CACHE_DEBUG", "1")
+	filename := filepath.Join(dir, "program.elisa")
+	before := "effect Meter:\n    def read() -> i64\n\ndef main() -> i64:\n    0\n"
+	after := strings.Replace(before, "read() -> i64", "read() -> i32", 1)
+	options := semantic.AnalyzeOptions{}
+	publishAnalysisDiskBuildTestBaseline(t, filename, []byte(before), options)
+	program := analysisDiskBuildTestProgram(filename, []byte(after))
+	pending := startAnalysisDiskRestoration(program, options)
+	pending.join()
+	if pending.state == nil || pending.err != nil {
+		t.Fatalf("the stored analysis was not restored: %v", pending.err)
+	}
+	old := weak.Make(pending.state)
+	file, ok := parseProgram(filename, program.source, io.Discard)
+	if !ok {
+		t.Fatal("fixture parse failed")
+	}
+	var log bytes.Buffer
+	result := analyzeSemanticFromDisk(program, file, options, &log, pending)
+	if result == nil || !strings.Contains(log.String(), "fallback: ") || !strings.Contains(log.String(), "cold analysis in=") {
+		t.Fatalf("the edit did not lead to a full analysis:\n%s", log.String())
+	}
+	runtime.GC()
+	if old.Value() != nil {
+		t.Error("the old analysis is still held after the full one")
+	}
+	if pending.preparation.file != nil || pending.preparation.prepared != nil {
+		t.Error("the prepared declarations are still held after the full analysis")
+	}
+	runtime.KeepAlive(pending)
 }

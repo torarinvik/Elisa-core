@@ -431,16 +431,17 @@ func analyzeSemanticFromDisk(program *loadedProgram, file *ast.File, options sem
 					if pending != nil {
 						rememberAnalysisReplayDecline(pending.shadowed)
 					}
-					state = nil
+					state, restored, preparation = nil, nil, analysisScratchPreparation{}
 					result = nil
 					// Update can consume its parse even on a late fallback.
-					if fresh, ok := parseProgram(program.filename, program.source, io.Discard); ok {
+					if fresh, ok := pending.startOver(program); ok {
 						file = fresh
 					}
 				}
 			}
 		} else {
 			debugAnalysisDisk(stderr, "declined state: %v", err)
+			pending.release()
 		}
 	}
 	if result == nil {
