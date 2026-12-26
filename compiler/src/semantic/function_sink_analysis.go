@@ -238,6 +238,8 @@ func (a *Analyzer) appendImplicitSinkCallInstrs(block *CFGBlock, call *ast.CallE
 	}
 }
 
+// resolveSinkFuncDecl finds the declaration behind the function that a call names. A parameter that
+// is a function has none: its symbol refers to the function whose parameter it is.
 func (a *Analyzer) resolveSinkFuncDecl(expr ast.Expr) (*ast.FuncDecl, *FuncType, bool) {
 	if a == nil || expr == nil {
 		return nil, nil, false
@@ -251,7 +253,7 @@ func (a *Analyzer) resolveSinkFuncDecl(expr ast.Expr) (*ast.FuncDecl, *FuncType,
 		if a.currentScope != nil {
 			if sym, ok := a.currentScope.Lookup(n.Name); ok {
 				fnType, _ := sym.Type.(*FuncType)
-				if decl, ok := sym.Node.(*ast.FuncDecl); ok {
+				if decl, ok := sym.Node.(*ast.FuncDecl); ok && sym.Kind == SymbolFunc {
 					return decl, a.workerLocalSinkFuncType(decl, fnType), true
 				}
 				if fnType != nil {
@@ -262,7 +264,7 @@ func (a *Analyzer) resolveSinkFuncDecl(expr ast.Expr) (*ast.FuncDecl, *FuncType,
 		if a.globalScope != nil {
 			if sym, ok := a.globalScope.Lookup(n.Name); ok {
 				fnType, _ := sym.Type.(*FuncType)
-				if decl, ok := sym.Node.(*ast.FuncDecl); ok {
+				if decl, ok := sym.Node.(*ast.FuncDecl); ok && sym.Kind == SymbolFunc {
 					return decl, a.workerLocalSinkFuncType(decl, fnType), true
 				}
 				if fnType != nil {

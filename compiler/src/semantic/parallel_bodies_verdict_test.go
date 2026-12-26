@@ -212,3 +212,27 @@ func TestRetainedVerdictOfARecursiveCallee(t *testing.T) {
 		}
 	}
 }
+
+// A parameter that is a function has no declaration, so nothing is concluded about the arguments
+// of its calls, neither from the function whose parameter it is nor in another order of the bodies.
+func TestSinkArgumentsOfAFunctionParameterStayUnknown(t *testing.T) {
+	source := `def apply(f: fn(i64) -> i64, value: i64) -> i64:
+    return f(value)
+
+def use(offset: i64) -> i64:
+    return apply(fn(n) => n + offset, 3)
+`
+	for range 20 {
+		result := analyzeTreeTestSourceWithSemanticErrors(t, "apply.elisa", source)
+		if len(result.Errors()) != 0 {
+			t.Fatal(result.Errors())
+		}
+		symbol, ok := result.GlobalScope.Lookup("apply")
+		if !ok {
+			t.Fatal("apply is not declared")
+		}
+		if given := symbol.Type.(*FuncType).Params[0].(*FuncType); given.SinkParamsKnown || given.SinkParams != nil {
+			t.Fatalf("noted %v for the parameter f", given.SinkParams)
+		}
+	}
+}
