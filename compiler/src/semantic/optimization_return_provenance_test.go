@@ -6,7 +6,6 @@ import (
 )
 
 func TestReturnedRecursiveCallRecordsLazilyInferredProvenance(t *testing.T) {
-	t.Setenv("ELISA_PARALLEL_BODIES", "0")
 	source := `struct BorrowedBox:
     value: i64&
 def pack(value: i64&) -> BorrowedBox:
@@ -18,7 +17,10 @@ def cycle_a(value: i64&, count: i64) -> BorrowedBox:
 def cycle_b(value: i64&, count: i64) -> BorrowedBox:
     return cycle_a(value, count)
 `
-	result := AnalyzeWithOptions(retainedParse(t, source), AnalyzeOptions{})
+	// A session that audits its reads takes the bodies as they are written, so the summary of
+	// cycle_b is missing until the return statement of cycle_a asks for it.
+	session := NewIncrementalAnalysisSessionWithOptions(IncrementalAnalysisSessionOptions{AuditLexicalReads: true})
+	result := session.Analyze(retainedParse(t, source), AnalyzeOptions{})
 	if errors := result.Errors(); len(errors) != 0 {
 		t.Fatalf("fresh analysis: %v", errors)
 	}

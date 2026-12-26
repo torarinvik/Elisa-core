@@ -15,13 +15,14 @@ import (
 )
 
 // parallelBodyWorkers is the number of workers that analyze function bodies
-// concurrently: ELISA_PARALLEL_BODIES when set (<= 1 keeps the serial path),
+// concurrently: ELISA_PARALLEL_BODIES when set (less than one means one),
 // otherwise one per CPU this process may use (GOMAXPROCS) up to eight, past which the
-// seed stops scaling.
+// seed stops scaling. One worker takes the bodies by the same schedule as several, so
+// the number decides about time and memory only, never about what is refused.
 func parallelBodyWorkers() int {
 	if v, set := os.LookupEnv("ELISA_PARALLEL_BODIES"); set {
 		n, _ := strconv.Atoi(v)
-		return n
+		return max(n, 1)
 	}
 	// Body analysis is allocation-bound: workers on efficiency cores slow the
 	// performance-core workers down more than they add. Keep one worker per P core;
@@ -35,35 +36,36 @@ func parallelBodyWorkers() int {
 // analyzeDeclsParallel analyzes non-function declarations serially, then splits
 // the function-bearing declarations into contiguous chunks in source order. Each
 // chunk runs on its own copy of the Analyzer; the copies' state is merged back in
-// chunk order, so diagnostics keep source order.
-func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
+// chunk order, so diagnostics keep source order. It returns what each function-bearing
+// declaration reported.
+func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) []diagnosticSpan {
 	if a.optimizationSymbolIdentityOverlay != nil {
 		a.rejectOptimizationSymbolIdentityOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.storeScanBinderOverlay != nil {
 		a.rejectStoreScanBinderOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.storeScanParamFactsOverlay != nil {
 		a.rejectStoreScanParamFactsOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.noStorageOverlay != nil {
 		a.rejectNoStorageOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.iterBinderElementOverlay != nil {
 		a.rejectIterBinderElementOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.exprFactsOverlay != nil {
 		a.rejectExprFactsOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	if a.exprTypeOverlay != nil {
 		a.rejectExprTypeOverlayOperation("parallel declaration scheduling")
-		return
+		return nil
 	}
 	var bodies []scopedDecl
 	declOrder := make(map[*ast.FuncDecl]int)
@@ -296,17 +298,20 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 	// rebasing a retained analysis's windows (appendDiagnostic can drop a duplicate). Each
 	// span has its own row: one worker's neighbouring spans share a boundary index, but
 	// need not be neighbours in the merged list.
+	reported := make([]diagnosticSpan, len(spans))
 	var merged [][]int
 	if a.retained != nil {
 		merged = make([][]int, len(spans))
 	}
 	for i, s := range spans {
+		reported[i].From = len(a.diagnostics)
 		for _, d := range workerDiags[s.worker][s.from:s.to] {
 			if merged != nil {
 				merged[i] = append(merged[i], len(a.diagnostics))
 			}
 			a.appendDiagnostic(d)
 		}
+		reported[i].To = len(a.diagnostics)
 		if merged != nil {
 			merged[i] = append(merged[i], len(a.diagnostics))
 		}
@@ -341,4 +346,5 @@ func (a *Analyzer) analyzeDeclsParallel(decls []scopedDecl, workers int) {
 	if parallelReport {
 		fmt.Fprintf(os.Stderr, "[parallel-bodies] precompute %v, clone %v, bodies %v, merge %v\n", tp.Sub(t0).Round(time.Millisecond), t1.Sub(tp).Round(time.Millisecond), t2.Sub(t1).Round(time.Millisecond), time.Since(t2).Round(time.Millisecond))
 	}
+	return reported
 }

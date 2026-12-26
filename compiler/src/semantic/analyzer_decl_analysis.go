@@ -19,13 +19,29 @@ func (a *Analyzer) analyzeDecls(decls []scopedDecl) {
 	// for a summary of a later-declared function.
 	a.recordVerifiedTaskGroupSubmitsInDecls(decls)
 	// An incremental session records per-body products as bodies finish and is not built
-	// for concurrent writers, so it keeps the serial path. A retained analysis's first
-	// analysis runs in parallel, its workers recording into shells merged after the join
+	// for concurrent writers, so it takes the bodies as they are written. Every other full
+	// analysis takes callees first, also with a single worker: what a caller learns of a
+	// callee whose body is not analyzed yet is more cautious, and would refuse programs by
+	// the order of their functions. A retained analysis's first analysis runs in parallel, its workers recording into shells merged after the join
 	// (analyzeDeclsParallel). Its updates stay serial: a worker clones the whole retained
 	// analyzer, which costs more than the few bodies an update re-analyzes (18 bodies on the
 	// compiler tree: 45 s in parallel, 1 s serial).
-	if workers := parallelBodyWorkers(); workers > 1 && a.incrementalBodies == nil && a.lexicalReads == nil && !a.retainedProofsScoped {
-		a.analyzeDeclsParallel(decls, workers)
+	if a.incrementalBodies == nil && a.lexicalReads == nil && !a.retainedProofsScoped {
+		a.analyzeDeclsParallel(decls, parallelBodyWorkers())
+		return
+	}
+	if a.retainedProofsScoped {
+		// The functions that an edit touches are few, and their groups are derived anew after
+		// this (retainedSummaryGroups).
+		steps, _ := calleesFirst(decls)
+		for _, step := range steps {
+			for _, place := range step.Places {
+				a.analyzeScopedDecl(decls[place])
+			}
+			if len(step.Recursive) != 0 {
+				a.forgetScansOf(step.Recursive)
+			}
+		}
 		return
 	}
 	for _, scoped := range decls {

@@ -267,8 +267,10 @@ func (a *Analyzer) funcParamAllowsImplicitSink(funcExpr ast.Expr, fnType *FuncTy
 			return index < len(sinkParams) && sinkParams[index]
 		}
 		fnType = resolvedType
-	} else if a.parallel != nil {
-		fnType = a.workerLocalSinkFuncType(nil, fnType)
+	} else if !fnType.SinkParamsKnown {
+		// No declaration says that the callee takes the argument over. The type can be shared,
+		// also with other workers, so nothing is noted in it.
+		return false
 	}
 	if !fnType.SinkParamsKnown {
 		a.inferFuncSinkParamsForExpr(funcExpr, fnType)

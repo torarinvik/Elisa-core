@@ -113,26 +113,23 @@ func (groups *retainedSummaryGroups) analyzeAgain(group int, members []*ast.Func
 		forgetFunctionResult(a, fn, again[fn])
 	}
 	a.forgetReturnBorrowQueries()
-	parts := [][]*ast.FuncDecl{members}
-	if parallelBodyWorkers() > 1 {
-		// The parts of a large group are analyzed side by side, after a first summary of
-		// each function was inferred. A single worker takes the bodies as they are written.
-		parts = nil
-		var bodies []scopedDecl
-		for _, unit := range groups.plan.sccUnits[group] {
-			parts = append(parts, groups.plan.funcs[unit])
-			for _, body := range groups.plan.units[unit] {
-				bodies = append(bodies, groups.bodies[body])
-			}
+	// The parts of a large group are analyzed side by side, after a first summary of each
+	// function was inferred, as the full analysis does.
+	var parts [][]*ast.FuncDecl
+	var bodies []scopedDecl
+	for _, unit := range groups.plan.sccUnits[group] {
+		parts = append(parts, groups.plan.funcs[unit])
+		for _, body := range groups.plan.units[unit] {
+			bodies = append(bodies, groups.bodies[body])
 		}
-		a.precomputeSharedCalleeFacts(bodies, groups.plan.cyclic)
-		// What the inference noted for single returns is scratch for the analysis of their bodies.
-		for _, fn := range members {
-			walkFunctionReturns(fn.Body, func(ret *ast.ReturnStmt) {
-				delete(a.returnElementStmtStates, ret)
-				a.clearReturnElementStmtUnknown(ret)
-			})
-		}
+	}
+	a.precomputeSharedCalleeFacts(bodies, groups.plan.cyclic)
+	// What the inference noted for single returns is scratch for the analysis of their bodies.
+	for _, fn := range members {
+		walkFunctionReturns(fn.Body, func(ret *ast.ReturnStmt) {
+			delete(a.returnElementStmtStates, ret)
+			a.clearReturnElementStmtUnknown(ret)
+		})
 	}
 	inferred := map[*ast.FuncDecl]retainedFunctionResult{}
 	for fn := range finished {

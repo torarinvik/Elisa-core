@@ -217,13 +217,8 @@ func (a *Analyzer) appendImplicitSinkCallInstrs(block *CFGBlock, call *ast.CallE
 	}
 	fnType, decl, ok := a.resolveSinkFuncType(call.Func)
 	if ok && fnType != nil {
-		if !fnType.SinkParamsKnown {
-			if decl != nil {
-				a.inferFuncSinkParams(decl, fnType)
-			} else {
-				fnType.SinkParams = make([]bool, len(fnType.Params))
-				fnType.SinkParamsKnown = true
-			}
+		if !fnType.SinkParamsKnown && decl != nil {
+			a.inferFuncSinkParams(decl, fnType)
 		}
 		for i, arg := range call.Args {
 			if i >= len(fnType.SinkParams) || !fnType.SinkParams[i] {

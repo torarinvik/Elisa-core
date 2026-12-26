@@ -25,6 +25,8 @@ type AnalysisBuild struct {
 	retained             *RetainedAnalysis
 	file                 *ast.File
 	loweredFile          *ast.File
+	steps                []analysisStep   // callees first
+	spans                []diagnosticSpan // what each declaration reported, by its place
 	next                 int
 	postNext             int
 	started              bool
@@ -62,16 +64,18 @@ func BeginAnalysisBuild(file, pristine *ast.File, src []byte, options AnalyzeOpt
 	if r.a == nil || build.file == nil {
 		return nil, fmt.Errorf("declaration phase did not create a resumable analysis")
 	}
+	build.steps, _ = calleesFirst(r.decls)
 	return build, nil
 }
 
-// Advance analyzes at most maxDeclarations source-order declarations, or stops
+// Advance analyzes at most maxDeclarations declarations, callees first, or stops
 // at the next declaration or final-check boundary after budget expires. Each
 // final-check phase also counts against the unit limit. The late return-borrow
-// phase can yield between frame checks when its time budget expires. A non-positive limit
-// means no limit. A declaration is indivisible: callers must still enforce their
-// process timeout. Bounded calls leave finishing checks for a subsequent step
-// after the last body, so publication need not share that body's time budget.
+// phase can yield between frame checks when its time budget expires. A non-positive
+// limit means no limit. A declaration is indivisible, and functions that call each
+// other count as one: callers must still enforce their process timeout. Bounded calls
+// leave finishing checks for a subsequent step after the last body, so publication
+// need not share that body's time budget.
 // Calls may not overlap any other semantic analysis.
 func (b *AnalysisBuild) Advance(maxDeclarations int, budget time.Duration) (*Result, *RetainedAnalysis, error) {
 	return b.AdvanceBefore(maxDeclarations, budget, -1)
@@ -108,28 +112,34 @@ func (b *AnalysisBuild) AdvanceBefore(maxDeclarations int, budget time.Duration,
 	if !b.started {
 		a.recordVerifiedTaskGroupSubmitsInDecls(r.decls)
 		a.bodyDiagnosticsStart = len(a.diagnostics)
+		b.spans = make([]diagnosticSpan, len(r.decls))
 		b.started = true
 	}
 	completed := 0
-	for b.next < len(r.decls) {
+	for b.next < len(b.steps) {
 		if completed > 0 && (maxDeclarations > 0 && completed >= maxDeclarations || budget > 0 && time.Since(started) >= budget || b.next == stopBefore) {
 			break
 		}
 		declStart := time.Now()
 		analysisBuildRunning.Store(int64(b.next))
-		a.analyzeScopedDecl(r.decls[b.next])
+		step := b.steps[b.next]
+		a.analyzeStep(r.decls, step, b.spans)
 		analysisBuildRunning.Store(-1)
 		if elapsed := time.Since(declStart); elapsed > b.LastStats.Slowest {
-			b.LastStats.Slowest, b.LastStats.SlowestPosition = elapsed, r.decls[b.next].Decl.Pos()
+			b.LastStats.Slowest, b.LastStats.SlowestPosition = elapsed, r.decls[step.Places[0]].Decl.Pos()
 		}
 		b.LastStats.Declarations++
 		b.next++
 		completed++
+		if b.next == len(b.steps) {
+			a.putBackInWrittenOrder(r.decls, b.spans, a.bodyDiagnosticsStart)
+			b.spans = nil
+		}
 	}
 	if b.postNext == 0 && !b.lateStarted {
 		r.bodyEnd = len(a.diagnostics)
 	}
-	if b.next < len(r.decls) || completed > 0 && (maxDeclarations > 0 && completed >= maxDeclarations || budget > 0 && time.Since(started) >= budget) {
+	if b.next < len(b.steps) || completed > 0 && (maxDeclarations > 0 && completed >= maxDeclarations || budget > 0 && time.Since(started) >= budget) {
 		return nil, nil, nil
 	}
 	// Give final checks their own bounded step after the last body, even when
@@ -220,7 +230,7 @@ func (b *AnalysisBuild) Progress() (completed, total int) {
 	if b == nil || b.retained == nil {
 		return 0, 0
 	}
-	return b.next, len(b.retained.decls)
+	return b.next, len(b.steps)
 }
 
 // PostProgress reports completed whole-program checks. Body progress stays at
@@ -243,8 +253,11 @@ func (b *AnalysisBuild) MatchesInvocation(filename string, src []byte, options A
 }
 
 func (b *AnalysisBuild) validate() error {
-	if b == nil || b.retained == nil || b.retained.a == nil || b.file == nil || b.loweredFile == nil || b.retained.a.retained != b.retained || b.next < 0 || b.next > len(b.retained.decls) {
+	if b == nil || b.retained == nil || b.retained.a == nil || b.file == nil || b.loweredFile == nil || b.retained.a.retained != b.retained || b.next < 0 || b.next > len(b.steps) {
 		return fmt.Errorf("incomplete analysis build")
+	}
+	if b.started && b.next < len(b.steps) && len(b.spans) != len(b.retained.decls) {
+		return fmt.Errorf("analysis build has no record of what its declarations reported")
 	}
 	if b.retained.plainDefaults != nil && (b.retained.plainDefaults.Updating || b.retained.plainDefaults.Poisoned) {
 		return fmt.Errorf("analysis build retains an active/poisoned default contribution transaction")
@@ -270,10 +283,10 @@ func (b *AnalysisBuild) validate() error {
 	if b.retained.a.exprTypeOverlay != nil {
 		return fmt.Errorf("analysis build retains a construction expression-type overlay")
 	}
-	if b.postNext < 0 || b.postNext > len(analysisPostPhaseNames) || b.postNext > 0 && b.next != len(b.retained.decls) || b.done && b.postNext != len(analysisPostPhaseNames) {
+	if b.postNext < 0 || b.postNext > len(analysisPostPhaseNames) || b.postNext > 0 && b.next != len(b.steps) || b.done && b.postNext != len(analysisPostPhaseNames) {
 		return fmt.Errorf("analysis build phase mismatch")
 	}
-	if !b.lateStarted && (b.lateNext != 0 || b.postNext > 0) || b.lateStarted && (b.next != len(b.retained.decls) || b.lateNext < 0 || b.lateNext > len(b.retained.lateFrames) || b.postNext > 0 && b.lateNext != len(b.retained.lateFrames)) {
+	if !b.lateStarted && (b.lateNext != 0 || b.postNext > 0) || b.lateStarted && (b.next != len(b.steps) || b.lateNext < 0 || b.lateNext > len(b.retained.lateFrames) || b.postNext > 0 && b.lateNext != len(b.retained.lateFrames)) {
 		return fmt.Errorf("analysis build late-frame mismatch")
 	}
 	if !b.lateStarted && b.lateLast != nil || b.postNext > 0 && b.lateLast != nil || b.lateStarted && b.postNext == 0 && b.lateNext < len(b.retained.lateFrames) && b.lateLast == nil {
