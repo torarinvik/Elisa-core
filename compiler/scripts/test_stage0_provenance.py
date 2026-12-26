@@ -10,6 +10,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -178,6 +179,21 @@ class Stage0ProvenanceTests(Stage0ProvenanceFixture):
         with patch.object(stage0_provenance.os, "kill") as kill:
             self.assertEqual(self.build_commands()[0][:2], ["go", "build"])
         kill.assert_not_called()
+
+    def test_a_cold_build_asks_for_the_longer_limit_while_it_still_lists_its_inputs(self) -> None:
+        os.environ.update(ELISA_REBUILD_SUPERVISED="1", ELISA_REBUILD_EXTENDABLE="1")
+        self.cold_reason.return_value = "this tree has not been built here yet"
+        asked = threading.Event()
+        listed = stage0_provenance.list_build_inputs
+
+        def list_after_the_request(*arguments):
+            self.assertTrue(asked.wait(10), "the listing ended before the guard was asked")
+            return listed(*arguments)
+
+        with patch.object(stage0_provenance.os, "kill", side_effect=lambda *_: asked.set()), \
+                patch.object(stage0_provenance, "list_build_inputs", side_effect=list_after_the_request), \
+                redirect_stderr(io.StringIO()):
+            self.build_commands()
 
     def test_a_guard_with_a_fixed_limit_leaves_the_cache_unexamined(self) -> None:
         os.environ["ELISA_REBUILD_SUPERVISED"] = "1"

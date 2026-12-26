@@ -67,10 +67,11 @@ endif
 endif
 
 # The supervised build starts from an empty environment so only declared inputs reach
-# Go. The C compilers and cgo flags are declared inputs (the provenance records them), so
-# a caller's own CC, CXX or cgo flags are passed on. Freshness checks compare them too:
-# set them persistently with `go env -w CC=gcc CXX=g++` so every check sees the same.
-STAGE0_FORWARDED_VARIABLES := CC CXX CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
+# Go. The tools, the cgo flags and the choice of Go toolchain are declared inputs (the
+# provenance records them), so a caller's own are passed on. Freshness checks compare them
+# too: set them persistently with `go env -w CC=gcc CXX=g++` so every check sees the same.
+STAGE0_FORWARDED_VARIABLES := GOTOOLCHAIN GO_EXTLINK_ENABLED CC CXX FC AR LD PKG_CONFIG
+STAGE0_FORWARDED_VARIABLES += CGO_CFLAGS CGO_CPPFLAGS CGO_CXXFLAGS CGO_FFLAGS CGO_LDFLAGS
 # The build runs Go's compiles through cmd/compilereuse (internal/compilereuse explains when it
 # reuses an archive). These switches change no output: ELISA_COMPILE_REUSE=0 builds without
 # it, VERIFY=1 compiles anyway and fails on a difference, and LOG names a file that records

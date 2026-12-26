@@ -367,16 +367,19 @@ def build(root: Path, binary: Path) -> Path:
     uses_compile_reuse = compile_reuse_enabled(root)
     # A build that applies its own deadline asks whether its cache is cold while it lists and reads
     # its inputs. Neither compiles anything, so the answer describes the cache Go is about to use.
+    # It asks its guard for more time as soon as it knows: on a machine that has read none of these
+    # files yet, listing them alone can outlast the limit of a rebuild.
     # Under a supervisor the compile-reuse program builds meanwhile; on its own, the build bounds
     # that program's build by its deadline, which it knows only after the cache answers.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        cache_state = pool.submit(_cold_reason, root) if not _is_supervised() or _guard_extends_on_request() else None
+        applies_deadline = not _is_supervised() or _guard_extends_on_request()
+        decided_deadline = pool.submit(lambda: _deadline_for(_cold_reason(root))) if applies_deadline else None
         reuse_tool = pool.submit(_build_compile_reuse_tool, root, None) if uses_compile_reuse and _is_supervised() else None
         environment, source_files = list_build_inputs(root, closures)
         # The stamps and receipt describe the same pre-build contents. The final
         # receipt check reads the sources again after Go exits.
         digests_before = digest_files(source_files)
-        deadline = _deadline_for(cache_state.result()) if cache_state is not None else None
+        deadline = decided_deadline.result() if decided_deadline is not None else None
         if uses_compile_reuse and reuse_tool is None:
             reuse_tool = pool.submit(_build_compile_reuse_tool, root, deadline)
         reuse = (reuse_tool.result(), compile_reuse_directory(environment)) if reuse_tool is not None else None

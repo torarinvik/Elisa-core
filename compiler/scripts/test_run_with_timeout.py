@@ -143,6 +143,20 @@ class RunWithTimeoutTests(unittest.TestCase):
         self.assertIn('"$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1', hook)
         self.assertNotIn("ELISA_REBUILD_EXTENDABLE", hook)
 
+    def test_a_stage0_build_sees_every_recorded_tool_setting_of_its_caller(self) -> None:
+        # The receipt records these as Go reports them. One that the build does not see differs
+        # from what a later check in the caller's own environment finds.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from stage0_sources import GO_ENV_CONTEXT_KEYS
+        settings = {key for key in GO_ENV_CONTEXT_KEYS if not key.startswith("GO") and key != "CGO_ENABLED"}
+        settings |= {"GOTOOLCHAIN", "GO_EXTLINK_ENABLED"}
+        environment = {**os.environ, **{key: f"set-{key}" for key in settings}}
+        planned = subprocess.run(
+            ["make", "-n", "build"], cwd=ROOT, env=environment, capture_output=True, text=True, check=True,
+        ).stdout
+        for key in settings:
+            self.assertIn(f"'{key}=set-{key}'", planned)
+
 
 class RebuildDeadlineTests(unittest.TestCase):
     """The deadline script, with a stand-in `go` that lists the given stale packages."""
