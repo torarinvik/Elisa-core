@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"elisacore/src/ast"
+	"slices"
 	"strings"
 )
 
@@ -72,25 +73,45 @@ func (a *Analyzer) shadowedByLocal(name string) bool {
 // call unless the number of arguments fits, so an accepted call can only mean this one. Every
 // module counts because a body is also scanned for callers in other modules.
 func (a *Analyzer) overloadForArgumentCount(call *ast.CallExpr, name string) (*ast.FuncDecl, bool) {
-	if call.HasArgForward || call.NamedArgCount() != 0 {
-		return nil, false
+	if fitting := a.overloadsForArgumentCount(call, name); len(fitting) == 1 {
+		return fitting[0], true
 	}
-	var only *ast.FuncDecl
+	return nil, false
+}
+
+// overloadsForArgumentCount returns all of them, or none when one of that name has no
+// declaration to read or the number of arguments is not known.
+func (a *Analyzer) overloadsForArgumentCount(call *ast.CallExpr, name string) []*ast.FuncDecl {
+	if call.HasArgForward || call.NamedArgCount() != 0 {
+		return nil
+	}
+	var fitting []*ast.FuncDecl
 	for _, symbol := range a.ufcsFunctionsWithLastSegment(fillMayAdoptLastSegment(name)) {
 		decl, declared := symbol.Node.(*ast.FuncDecl)
 		fnType, typed := symbol.Type.(*FuncType)
 		if !declared || decl == nil || !typed || fnType.Variadic || funcTypeExplicitParamCount(fnType) != len(decl.Params) {
-			return nil, false
+			return nil
 		}
-		if decl == only || !takesArgumentCount(decl, len(call.Args)) {
-			continue
+		if takesArgumentCount(decl, len(call.Args)) && !slices.Contains(fitting, decl) {
+			fitting = append(fitting, decl)
 		}
-		if only != nil {
-			return nil, false
-		}
-		only = decl
 	}
-	return only, only != nil
+	return fitting
+}
+
+// storeScanCallees returns the functions that call, written in decl, can mean: the one that
+// resolve finds, or else every function of that name that takes as many arguments. The call
+// stores at most what one of them stores. None means that the call can do anything.
+func (a *Analyzer) storeScanCallees(decl *ast.FuncDecl, call *ast.CallExpr, resolve func(*ast.CallExpr) (*ast.FuncDecl, bool)) []*ast.FuncDecl {
+	if callee, ok := resolve(call); ok && callee != nil {
+		return []*ast.FuncDecl{callee}
+	}
+	name, ok := call.Func.(*ast.Ident)
+	if !ok || name == nil || a.shadowedByLocal(name.Name) || a.storeFlowBinderIndexFor(decl).binderNames()[name.Name] ||
+		slices.ContainsFunc(decl.Params, func(param ast.ParamDecl) bool { return param.Name == name.Name }) {
+		return nil
+	}
+	return a.overloadsForArgumentCount(call, name.Name)
 }
 
 // takesArgumentCount reports whether count positional arguments leave only parameters of decl

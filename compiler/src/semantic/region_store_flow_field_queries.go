@@ -466,10 +466,9 @@ func storeFlowCallFitsParams(decl *ast.FuncDecl, call *ast.CallExpr) bool {
 }
 
 // storeFlowDefaultCallArgIsIndependent reports defaults that cannot introduce a borrow from
-// this call's arguments. Scalar defaults are always independent. A string literal used for an
-// unregioned sview is also independent: it refers to static literal storage, while an explicitly
-// region-bound view remains conservative. So are an empty list literal and a member of the
-// parameter's own type.
+// this call's arguments. Scalar defaults are always independent. A string literal for a sview is
+// also independent, whatever region the parameter names: it refers to static literal storage. So
+// are an empty list literal and a member of the parameter's own type.
 func storeFlowDefaultCallArgIsIndependent(param ast.ParamDecl) bool {
 	if param.DefaultValue == nil {
 		return false
@@ -488,7 +487,13 @@ func storeFlowDefaultCallArgIsIndependent(param ast.ParamDecl) bool {
 		return true
 	}
 	typ, ok := param.Type.(*ast.NamedType)
-	if !ok || typ == nil || typ.Region != "" {
+	if !ok || typ == nil {
+		return false
+	}
+	if _, literal := param.DefaultValue.(*ast.StringLit); literal && typ.Name == "sview" {
+		return true
+	}
+	if typ.Region != "" {
 		return false
 	}
 	// `growth: Growth = Growth.Exact`: a member of the parameter's own type, such as an enum
@@ -499,11 +504,7 @@ func storeFlowDefaultCallArgIsIndependent(param ast.ParamDecl) bool {
 		return ok && owner != nil && (owner.Name == typ.Name ||
 			strings.HasSuffix(owner.Name, "."+typ.Name) || strings.HasSuffix(typ.Name, "."+owner.Name))
 	}
-	if typ.Name != "sview" {
-		return false
-	}
-	_, ok = param.DefaultValue.(*ast.StringLit)
-	return ok
+	return false
 }
 
 func (a *Analyzer) storeFlowCallee(call *ast.CallExpr) *ast.FuncDecl {
