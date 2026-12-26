@@ -245,19 +245,18 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 		header = map[string]bool{decl.Params[other].Name: true}
 		content = header
 		targets = map[string]bool{}
-		if targetName != "" {
-			targets[targetName] = true
-		}
 		views = a.storeScanViewLocalsCached(decl, other)
 		a.storeScanLastHolders = map[string]bool{}
+		storeScanBeginTarget(targetName, targets, a.storeScanLastHolders)
 		return params, header, content, targets, views
 	}
 	header = map[string]bool{decl.Params[other].Name: true}
 	content = map[string]bool{decl.Params[other].Name: true}
 	targets = map[string]bool{}
-	if targetName != "" {
-		targets[targetName] = true
-	}
+	// holders: locals that CONTAIN parts of the target (`holder.push(t.lists)`): their own buffer
+	// is fresh, but a part read out of them (`holder[0]`) is target storage.
+	holders := map[string]bool{}
+	storeScanBeginTarget(targetName, targets, holders)
 	scalars := a.storeScanScalarLocals(decl)
 	add := func(set map[string]bool, name string) bool {
 		if name == "" || params[name] || set[name] || scalars[name] {
@@ -330,9 +329,6 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 		}
 		return changed
 	}
-	// holders: locals that CONTAIN parts of the target (`holder.push(t.lists)`): their own buffer
-	// is fresh, but a part read out of them (`holder[0]`) is target storage.
-	holders := map[string]bool{}
 	bind := func(name string, value ast.Expr) bool {
 		changed := taint(name, value)
 		// None of the target/holder sets accepts parameters, scalar locals,
@@ -340,7 +336,7 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 		if name == "" || params[name] || scalars[name] {
 			return changed
 		}
-		if storeScanMayAliasPlace(idx, value, targets) {
+		if storeScanMayAliasPlace(idx, value, targets) && !a.storeScanReturnsStruct(value) {
 			changed = add(targets, name) || changed
 		} else if storeScanMayAliasPlace(idx, value, holders) {
 			if storeScanPlaceDepth(value) >= 1 {
@@ -348,6 +344,8 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 			} else {
 				changed = add(holders, name) || changed // `x = holder`: another holder
 			}
+		} else if !targets[name] && !holders[name] && a.storeScanHandsPlace(decl, idx, value, targets, holders) {
+			changed = add(holders, name) || changed // `x = Link{table: t}`: holds a reference to the target
 		}
 		return changed
 	}
@@ -371,8 +369,32 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 					continue
 				}
 				// A store into part of a local taints the local.
-				if root := rootIdentExpr(n.Target); root != nil && !params[root.Name] && taint(root.Name, n.Value) {
+				if root := rootIdentExpr(n.Target); root != nil && !params[root.Name] {
+					if taint(root.Name, n.Value) {
+						changed = true
+					}
+					// `x.table <- t`: from then on x holds a part of the target.
+					if !targets[root.Name] && !holders[root.Name] && a.storeScanHandsPlace(decl, idx, n.Value, targets, holders) && add(holders, root.Name) {
+						changed = true
+					}
+				}
+			case *ast.OptionalBindExpr:
+				// `if maybe is found:` binds what the optional holds.
+				if n != nil && bind(n.Name, n.Value) {
 					changed = true
+				}
+			case *ast.BinaryExpr:
+				// `if value is Some(part):` binds parts of the value.
+				for _, name := range storeScanTestedNames(n) {
+					if idx.mentions(n.Left, content) && add(content, name) {
+						changed = true
+					}
+					if storeScanUnpacksLocal(n.Left, header, params) && !views[name] && add(header, name) {
+						changed = true
+					}
+					if (idx.mentions(n.Left, targets) || idx.mentions(n.Left, holders)) && a.storeScanNameMayWrite(decl, name) && add(targets, name) {
+						changed = true
+					}
 				}
 			case *ast.CallExpr:
 				// A method call on a local receiver may store its arguments into it. A receiver
@@ -389,7 +411,7 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 							// A receiver given (part of) the target place holds the target's storage
 							// (`holder.push(table.deep.lists)`; an `extend` copies element headers that
 							// still share it): stores through the receiver then reach the target.
-							if !storeScanReadOnlyMethods[field.Field] && (storeScanMayAliasPlace(idx, arg, targets) || storeScanMayAliasPlace(idx, arg, holders)) && a.storeScanContainerElemsMayShare(decl, field.Object) && add(holders, root.Name) {
+							if !storeScanReadOnlyMethods[field.Field] && (storeScanMayAliasPlace(idx, arg, targets) || storeScanMayAliasPlace(idx, arg, holders) || a.storeScanHandsPlace(decl, idx, arg, targets, holders)) && a.storeScanContainerElemsMayShare(decl, field.Object) && add(holders, root.Name) {
 								changed = true
 								if storeScanTrace {
 									fmt.Fprintf(os.Stderr, "TGTRECV %s src=%s local=%s at %s\n", decl.Name, a.storeScanTraceParameters.source, root.Name, n.Pos())
@@ -440,11 +462,17 @@ func (a *Analyzer) storeScanTaint(decl *ast.FuncDecl, other int, targetName stri
 				// bounds), which carries nothing, however its header mentions the source
 				// (`for i in 0..<src.count |src|`).
 			case ast.Stmt:
+				// `if holder.table is found:` binds a part of the target.
+				for _, name := range a.storeScanTargetBinders(decl, idx, n, targets, holders) {
+					if add(targets, name) {
+						changed = true
+					}
+				}
 				// Any other binding construct: its binders may hold the whole source.
 				if !idx.headerMentions(n, content) {
 					continue
 				}
-				a.storeScanTaintBinders(decl, idx, n, header, content, add, &changed)
+				a.storeScanTaintBinders(decl, idx, n, params, header, content, add, &changed)
 			}
 		}
 	}

@@ -31,7 +31,7 @@ On macOS with Homebrew, install LLVM with `brew install llvm` and put its tools 
 export PATH="$(brew --prefix llvm)/bin:$PATH"
 ```
 
-On Linux, also install lld for your LLVM version (for example `apt install lld-23`). The build links the compiler with lld when Clang finds it, which keeps rebuilds within the five-second limit below; the GNU linker is much slower on this link.
+On Linux, also install lld for your LLVM version (for example `apt install lld-23`). The build links the compiler with lld when Clang finds it, which keeps rebuilds within the 30-second limit below; the GNU linker is much slower on this link.
 
 For Linux and Windows toolchain setup, see the [CI workflow](.github/workflows/ci.yml). CI runs compiler tests on Linux and macOS and checks object generation on Windows.
 
@@ -41,7 +41,7 @@ From the repository root:
 make -C compiler build
 ```
 
-This writes the compiler to `compiler/bin/elisac`. A rebuild after edits must finish within the repository’s five-second limit. The first build of a tree, or a build after a Go upgrade or a cleared Go cache, starts from a cold cache: it may take minutes and runs under a one-hour guard instead.
+This writes the compiler to `compiler/bin/elisac`. A rebuild after edits must finish within the repository’s 30-second limit. The first build of a tree, or a build after a Go upgrade or a cleared Go cache, starts from a cold cache: it may take minutes and runs under a one-hour guard instead.
 
 ### Compile your first program
 

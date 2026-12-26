@@ -108,12 +108,17 @@ func TestStoreFlowCallFitsTrailingScalarDefaults(t *testing.T) {
 		t.Fatal("a call that omits a trailing scalar default should use the callee store-flow summary")
 	}
 
-	unsafeDecl := &ast.FuncDecl{Params: []ast.ParamDecl{
-		{Name: "source", Type: &ast.NamedType{Name: "sview"}},
-		{Name: "borrow", Type: &ast.NamedType{Name: "sview", Region: "r"}, DefaultValue: &ast.StringLit{Value: ""}},
-	}}
-	if storeFlowCallFitsParams(unsafeDecl, call) {
+	borrowing := func(value ast.Expr) *ast.FuncDecl {
+		return &ast.FuncDecl{Params: []ast.ParamDecl{
+			{Name: "source", Type: &ast.NamedType{Name: "sview"}},
+			{Name: "borrow", Type: &ast.NamedType{Name: "sview", Region: "r"}, DefaultValue: value},
+		}}
+	}
+	if storeFlowCallFitsParams(borrowing(&ast.Ident{Name: "source"}), call) {
 		t.Fatal("an omitted non-scalar default must not be ignored by a store-flow summary")
+	}
+	if !storeFlowCallFitsParams(borrowing(&ast.StringLit{Value: ""}), call) {
+		t.Fatal("a string literal is static storage, whatever region the parameter names")
 	}
 
 	if storeFlowCallFitsParams(decl, &ast.CallExpr{Args: call.Args, ArgNames: []string{"source"}}) {

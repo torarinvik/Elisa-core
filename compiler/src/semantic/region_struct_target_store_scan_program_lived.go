@@ -95,6 +95,10 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 				return
 			}
 			root := rootIdentExpr(n.Target)
+			if root == nil && a.storeScanStoresThroughCall(decl, idx, n.Target, targets, holders) {
+				fail("store-through-call", n.Value)
+				return
+			}
 			if root == nil || !(targets[root.Name] || (holders[root.Name] && a.storeScanLeavesHolder(decl, n.Target))) {
 				return
 			}

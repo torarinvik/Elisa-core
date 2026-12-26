@@ -104,7 +104,7 @@ func (a *Analyzer) checkCallArgumentStructTargetStoreEscape(call *ast.CallExpr, 
 			}
 		}
 	}
-	return rejected
+	return rejected || a.checkCallStoresBehindHeldReference(call, args, index)
 }
 
 // Complete view provenance means a view-only store cannot add regions beyond

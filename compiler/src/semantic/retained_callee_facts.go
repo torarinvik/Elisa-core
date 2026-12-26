@@ -24,6 +24,7 @@ type calleeFacts struct {
 	views        []storageViewCalleeWrites
 	// By source and target parameter.
 	stored       [][]storeMode
+	storedInHeld [][]storeMode // in what the target holds, also of what itself holds
 	programLived [][]bool
 }
 
@@ -36,9 +37,14 @@ func (a *Analyzer) calleeFactsOf(fn *ast.FuncDecl) calleeFacts {
 		facts.written = append(facts.written, a.storeScanParamMayBeWritten(fn, source))
 		facts.views = append(facts.views, a.storageViewCalleeWritesFor([]*ast.FuncDecl{fn}, source))
 		stored := make([]storeMode, len(fn.Params))
+		storedInHeld := make([]storeMode, len(fn.Params))
 		programLived := make([]bool, len(fn.Params))
 		for target := range fn.Params {
-			if source == target || facts.flow != nil && !facts.flow.reaches(source, target) {
+			if facts.flow != nil && !facts.flow.reaches(source, target) {
+				continue
+			}
+			storedInHeld[target] = a.calleeStoreModeInto(fn, source, storeScanPartsHeldBy(target))
+			if source == target {
 				continue
 			}
 			stored[target] = a.calleeStoreModeInto(fn, source, target)
@@ -47,6 +53,7 @@ func (a *Analyzer) calleeFactsOf(fn *ast.FuncDecl) calleeFacts {
 			}
 		}
 		facts.stored = append(facts.stored, stored)
+		facts.storedInHeld = append(facts.storedInHeld, storedInHeld)
 		facts.programLived = append(facts.programLived, programLived)
 	}
 	return facts

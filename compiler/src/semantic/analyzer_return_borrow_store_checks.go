@@ -143,7 +143,7 @@ func (a *Analyzer) queueCallArgumentStoreChecks(call *ast.CallExpr, regionReject
 			}
 		}
 		place := returnBorrowStripAddr(args[index])
-		if place == nil || !a.lvalueStorageOutlivesFunction(place) {
+		if place == nil || !a.lvalueStorageOutlivesFunction(place) && !a.callStoresInCallersStorage(call, args, index) {
 			continue
 		}
 		message := fmt.Sprintf("call may store a reference to function-local storage into longer-lived storage through argument %d", index+1)

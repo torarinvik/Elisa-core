@@ -101,6 +101,10 @@ func (a *Analyzer) storeFlowUnitWithNested(stmt reflect.Value, c *storeFlowCtx, 
 	for k := len(calls) - 1; k >= 0; k-- {
 		if retNames, ok := a.applyCallStoreFlow(calls[k], c, handled); ok {
 			handled[calls[k]] = retNames
+		} else {
+			// The call may store any of its arguments in any other. It says so itself, since a
+			// settled call around it (`rows.push(f(value, table))`) keeps only its result.
+			c.link(a.storeFlowArgNames(calls[k], handled))
 		}
 	}
 	if assign, ok := stmt.Interface().(*ast.AssignStmt); ok && assign != nil && a.storeFlowPointerFreePlace(assign.Target) {

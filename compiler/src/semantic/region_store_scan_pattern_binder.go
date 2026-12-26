@@ -49,6 +49,9 @@ func (a *Analyzer) storeScanPatternBinderTypeUncached(decl *ast.FuncDecl, name s
 		return nil, false
 	}
 	for _, node := range idx.flat {
+		if test, ok := node.(*ast.OptionalBindExpr); ok && test != nil && test.Name == name {
+			return a.storeScanTestedValueType(decl, test)
+		}
 		match, ok := node.(*ast.MatchStmt)
 		if !ok || match == nil {
 			continue
@@ -60,6 +63,20 @@ func (a *Analyzer) storeScanPatternBinderTypeUncached(decl *ast.FuncDecl, name s
 		}
 	}
 	return nil, false
+}
+
+// storeScanTestedValueType types the name that `value is name` binds: what the optional value
+// holds when it is there.
+func (a *Analyzer) storeScanTestedValueType(decl *ast.FuncDecl, test *ast.OptionalBindExpr) (Type, bool) {
+	tested, known := a.storeScanExprType(decl, test.Value)
+	if !known {
+		return nil, false
+	}
+	held, ok := conditionOptionalBindType(tested)
+	if !ok || containsTypeParam(held) {
+		return nil, false
+	}
+	return held, true
 }
 
 // storeScanArmBinderType types name where arm binds it directly in a variant pattern of match's

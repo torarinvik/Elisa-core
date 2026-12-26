@@ -263,6 +263,11 @@ func returnBorrowBoundMachineInputs(fn *ast.FuncDecl) map[string]bool {
 // returnBorrowCountOnlyDArrayMethod reports a darray `reserve`/`clear`/`truncate` whose arguments
 // are all integers: it changes the receiver's length or capacity and stores no borrow.
 func (a *Analyzer) returnBorrowCountOnlyDArrayMethod(call *ast.CallExpr) bool {
+	if a.isCompilerBuiltinHelperCall(call, "darray.reserve") {
+		// A reserve that was inserted before a loop. The types of its count are gone when the body
+		// is analysed a second time, as in a group of functions that call each other.
+		return true
+	}
 	field, ok := call.Func.(*ast.FieldExpr)
 	if !ok || field == nil || !returnBorrowCountOnlyMethods[field.Field] || !a.returnBorrowBuiltinMethodCall(call) {
 		return false

@@ -3,13 +3,14 @@ package semantic
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"elisacore/src/ast"
 )
 
 func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int, seen map[storeScanKey]bool) storeMode {
 	decl = a.storeScanDecl(decl)
+	key := storeScanKey{decl, other, index}
+	index, held := storeScanTargetOf(index)
 	if decl == nil || other < 0 || index < 0 || other >= len(decl.Params) || index >= len(decl.Params) || len(decl.Body) == 0 {
 		return storeHeader
 	}
@@ -19,7 +20,6 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	if a.declParamIsProgramLived(decl, other) {
 		return storeNone
 	}
-	key := storeScanKey{decl, other, index}
 	// seen is the DFS STACK, not a visited set: a key finished on another path (left uncached
 	// because its own subtree met a cycle) is no cycle of a later query and must be rescanned,
 	// never read as "stores nothing".
@@ -38,7 +38,11 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	}
 	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
 	defer a.enterDeclarationNamespace(decl)()
-	params, header, content, targets, views := a.storeScanTaint(decl, other, decl.Params[index].Name, seen)
+	target := decl.Params[index].Name
+	if held {
+		target = storeScanHeldTarget(target)
+	}
+	params, header, content, targets, views := a.storeScanTaint(decl, other, target, seen)
 	holders := a.storeScanLastHolders
 	// targetsOrHolders: anything that mentions the target or a holder of its parts.
 	targetsOrHolders := targets
@@ -255,6 +259,14 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			}
 			return mode
 		}
+		// So does an enum value that is built here.
+		if payloads, built := a.storeScanEnumPayloads(decl, inner); built {
+			mode := storeNone
+			for _, payload := range payloads {
+				mode = maxStoreMode(mode, valueMode(payload))
+			}
+			return mode
+		}
 		// `t.f.push(v)` on a builtin darray yields the receiver with v appended: it stores what
 		// the receiver and the arguments store (rule 177's per-argument view of the same call).
 		if call, isCall := inner.(*ast.CallExpr); isCall && call != nil && len(returnBorrowCallArgs(call)) == len(call.Args) {
@@ -338,6 +350,10 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 				return
 			}
 			root := rootIdentExpr(n.Target)
+			if root == nil && a.storeScanStoresThroughCall(decl, scanIdx, n.Target, targets, holders) {
+				mode = a.storeScanRaise(decl, 344, n, mode, valueMode(n.Value))
+				return
+			}
 			// Through a holder, a place two projections deep is inside a target part
 			// (`holder[0][0] <- v`); `holder[0] <- v` writes the holder's own buffer.
 			if root == nil || !(targets[root.Name] || (holders[root.Name] && a.storeScanLeavesHolder(decl, n.Target))) {
@@ -373,7 +389,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 					return
 				}
 			}
-			if a.storeScanThreadsVoidCalls(n.Value) {
+			if a.storeScanThreadsVoidCalls(n.Value) || a.storeScanPlaceKeepsNoBorrow(decl, n.Target) {
 				return
 			}
 			mode = a.storeScanRaise(decl, 167, n, mode, valueMode(n.Value))
@@ -383,6 +399,9 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			}
 			args := returnBorrowCallArgs(n)
 			field, isMethod := n.Func.(*ast.FieldExpr)
+			if a.storeScanIsBuiltinClone(n) || isMethod && field != nil && a.storeScanGrowthKeepsNoBorrow(decl, field) {
+				return
+			}
 			// A builtin darray's `extend(xs)` copies xs's ELEMENTS into the receiver; it never
 			// retains xs's own header.
 			copiesElements, copiesElementsKnown := false, false
@@ -470,8 +489,14 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			if len(targetArgs) == 0 || len(taintedArgs) == 0 {
 				return
 			}
-			callee, ok := resolvePayloadCallee(n)
-			if !ok || callee == nil || !storeFlowCallFitsParams(callee, n) || hasArenaParam(callee) {
+			callees := a.storeScanCallees(decl, n, resolvePayloadCallee)
+			for _, callee := range callees {
+				if !storeFlowCallFitsParams(callee, n) || hasArenaParam(callee) {
+					callees = nil
+					break
+				}
+			}
+			if len(callees) == 0 {
 				for _, s := range taintedArgs {
 					mode = a.storeScanRaise(decl, 218, n, mode, s.mode)
 					if mode == storeHeader {
@@ -480,45 +505,61 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 				}
 				return
 			}
-			for _, ti := range targetArgs {
-				if !carriesStorage(callee, ti) || !writableParam(callee, ti) {
-					// The target-side parameter cannot hold region storage, or is passed by
-					// value: the callee's writes land in its own copy, never the caller's place.
-					continue
-				}
-				for _, s := range taintedArgs {
-					if s.index != ti && !carriesStorage(callee, s.index) && !a.declParamMayEncodeAddress(callee, s.index) {
-						continue // only plain non-address scalars (such as a size) are skipped
-					}
-					if ti == s.index {
-						// One argument derived from both sides (`f(table.types[id])`) is not a
-						// store between them, unless it BUNDLES both into a fresh aggregate the
-						// callee could then split and store.
-						if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(decl, args[ti], targetsOrHolders) &&
-							!a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
-							// A fresh record passed to a read-only parameter cannot
-							// publish a component through that parameter. Other
-							// parameters are still checked by their directed summaries.
-							if _, freshRecord := stripParenExpr(args[ti]).(*ast.StructLitExpr); freshRecord &&
-								!a.storeScanParamMayBeWritten(callee, ti) {
-								continue
-							}
-							mode = a.storeScanRaise(decl, 225, n, mode, s.mode)
-							if mode == storeHeader {
-								return
-							}
-						}
+			for _, callee := range callees {
+				for _, ti := range targetArgs {
+					if !carriesStorage(callee, ti) || !writableParam(callee, ti) {
+						// The target-side parameter cannot hold region storage, or is passed by
+						// value: the callee's writes land in its own copy, never the caller's place.
 						continue
 					}
-					// The callee stores at most what this argument carried (an element value of an
-					// element-mode argument is never this source's header).
-					inner := narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, s.index, ti, seen))
-					if storeChainTrace && inner != storeNone && s.index < len(callee.Params) && ti < len(callee.Params) {
-						fmt.Fprintf(os.Stderr, "CHAIN %s(%s->%s) -> %s(%s->%s) at %s\n", decl.Name, decl.Params[other].Name, decl.Params[index].Name, callee.Name, callee.Params[s.index].Name, callee.Params[ti].Name, n.Pos())
-					}
-					mode = a.storeScanRaise(decl, 233, n, mode, inner)
-					if mode == storeHeader {
-						return
+					for _, s := range taintedArgs {
+						if s.index != ti && !carriesStorage(callee, s.index) && !a.declParamMayEncodeAddress(callee, s.index) {
+							continue // only plain non-address scalars (such as a size) are skipped
+						}
+						if ti == s.index {
+							if name := storeScanHolderArgument(args[ti], targets, holders); name != "" {
+								// It holds both: the callee may store the one behind a reference to the other.
+								if a.storeScanParamHoldsReference(callee, ti) {
+									mode = a.storeScanRaise(decl, 234, n, mode, narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, ti, storeScanPartsHeldBy(ti), seen)))
+									if mode == storeHeader {
+										return
+									}
+								}
+								continue
+							}
+							// One argument derived from both sides (`f(table.types[id])`) is not a
+							// store between them, unless it BUNDLES both into a fresh aggregate the
+							// callee could then split and store.
+							if scanIdx.bundles(args[ti]) && a.storeScanBundleHasWritableTarget(decl, args[ti], targetsOrHolders) &&
+								!a.storeScanCallResultDropsTarget(args[ti], targetsOrHolders, seen) {
+								// A fresh aggregate passed to a read-only parameter cannot
+								// publish a component through that parameter. Other
+								// parameters are still checked by their directed summaries.
+								if a.storeScanIsFreshAggregate(decl, args[ti]) &&
+									!a.storeScanParamMayBeWritten(callee, ti) {
+									continue
+								}
+								mode = a.storeScanRaise(decl, 225, n, mode, s.mode)
+								if mode == storeHeader {
+									return
+								}
+							}
+							continue
+						}
+						// The callee stores at most what this argument carried (an element value of an
+						// element-mode argument is never this source's header).
+						into := ti
+						if storeScanHolderArgument(args[ti], targets, holders) != "" {
+							into = storeScanPartsHeldBy(ti)
+						}
+						inner := narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, s.index, into, seen))
+						if storeChainTrace && inner != storeNone && s.index < len(callee.Params) && ti < len(callee.Params) {
+							fmt.Fprintf(os.Stderr, "CHAIN %s(%s->%s) -> %s(%s->%s) at %s\n", decl.Name, decl.Params[other].Name, decl.Params[index].Name, callee.Name, callee.Params[s.index].Name, callee.Params[ti].Name, n.Pos())
+						}
+						mode = a.storeScanRaise(decl, 233, n, mode, inner)
+						if mode == storeHeader {
+							return
+						}
 					}
 				}
 			}
@@ -531,39 +572,6 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 		visitPayload(node)
 	}
 	return mode
-}
-
-// ELISA_STORE_PAYLOAD_TRACE=1 traces failed payload proofs; any other nonempty
-// value filters by declaration-name prefix. Logging reads existing facts only.
-var storePayloadTracePrefix = os.Getenv("ELISA_STORE_PAYLOAD_TRACE")
-
-func (a *Analyzer) traceStorePayloadFailure(decl *ast.FuncDecl, other, index int, reason string, expr ast.Expr) {
-	if storePayloadTracePrefix == "" {
-		return
-	}
-	name, source, target, position := "<unknown>", "?", "?", "<unknown>"
-	if decl != nil {
-		name = decl.Name
-		position = fmt.Sprint(decl.Pos())
-		if other >= 0 && other < len(decl.Params) {
-			source = decl.Params[other].Name
-		}
-		if index >= 0 && index < len(decl.Params) {
-			target = decl.Params[index].Name
-		}
-	}
-	if storePayloadTracePrefix != "1" && !strings.HasPrefix(name, storePayloadTracePrefix) {
-		return
-	}
-	existingType := "<missing>"
-	inner := storeScanUnwrap(expr)
-	if expr != nil {
-		position = fmt.Sprint(expr.Pos())
-	}
-	if t := a.exprType(inner); t != nil {
-		existingType = typeString(t)
-	}
-	fmt.Fprintf(os.Stderr, "STOREPAYLOAD decl=%s source=%s[%d] target=%s[%d] reason=%s at=%s kind=%T existingType=%s\n", name, source, other+1, target, index+1, reason, position, inner, existingType)
 }
 
 // calleeStoresProgramLivedElements proves that every value from source parameter `other` which
