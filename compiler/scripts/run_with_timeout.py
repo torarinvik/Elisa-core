@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Run a command with a hard timeout and kill its whole process group on expiry."""
+"""Run a command with a hard timeout and kill it on expiry, with everything it started.
+
+What the command started stops with it, in whatever process group or session it runs."""
 
 from __future__ import annotations
 
@@ -20,7 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Run a command with a timeout. On expiry the wrapper sends SIGTERM to "
-            "the child's process group, waits briefly, then sends SIGKILL if needed."
+            "the child's process group, waits briefly, then sends SIGKILL to whatever it "
+            "started that still runs, also in another process group or session."
         )
     )
     parser.add_argument(
@@ -84,15 +87,55 @@ def signal_group(process: subprocess.Popen[object], signum: int) -> None:
             raise
 
 
-def terminate_process_group(process: subprocess.Popen[object], grace_seconds: float) -> None:
+def running_processes() -> dict[int, tuple[int, int]]:
+    """The parent and the process group of every process; empty when they cannot be listed."""
+    try:
+        listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    rows = [[int(number) for number in line.split()] for line in listed.splitlines()]
+    return {pid: (parent, group) for pid, parent, group in rows}
+
+
+def with_descendants(roots: set[int], running: dict[int, tuple[int, int]]) -> set[int]:
+    """`roots`, what they started directly or through others, and the groups these processes lead."""
+    found = set(roots)
+    while new := {pid for pid, (parent, group) in running.items() if pid not in found and (parent in found or group in found)}:
+        found |= new
+    return found
+
+
+def kill_started(process: subprocess.Popen[object], known: dict[int, int]) -> None:
+    """Kill what the command started, wherever it runs. The command itself still stands, so that
+    nothing has lost its parent. `known` gives the groups of processes that ran earlier: one that
+    lost its parent since is no longer found through it. Another look finds what started meanwhile."""
+    for _ in range(3):
+        running = running_processes()
+        remaining = {pid for pid, group in known.items() if pid in running and running[pid][1] == group}
+        started = with_descendants({process.pid} | remaining, running) - {process.pid}
+        if not started:
+            return
+        for pid in started:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+def terminate_command(process: subprocess.Popen[object], grace_seconds: float) -> None:
+    known: dict[int, int] = {}
     if grace_seconds:
+        running = running_processes()
+        known = {pid: running[pid][1] for pid in with_descendants({process.pid}, running) - {process.pid}}
         signal_group(process, signal.SIGTERM)
         try:
             process.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
             pass
 
-    # The leader may exit on SIGTERM while a descendant stays alive.
+    # A stopped command starts nothing more while the others are looked for.
+    signal_group(process, signal.SIGSTOP)
+    kill_started(process, known)
     signal_group(process, signal.SIGKILL)
     process.wait()
 
@@ -164,22 +207,22 @@ def main() -> int:
     except subprocess.TimeoutExpired as expired:
         print(
             (
-                f"timeout: exceeded {expired.timeout:g}s; terminating process group "
-                f"for pid {process.pid}"
+                f"timeout: exceeded {expired.timeout:g}s; terminating pid {process.pid} "
+                "and what it started"
             ),
             file=sys.stderr,
         )
-        terminate_process_group(process, args.grace_seconds)
+        terminate_command(process, args.grace_seconds)
         return TIMEOUT_EXIT_CODE
     except InterruptedBySignal as interruption:
-        terminate_process_group(process, args.grace_seconds)
+        terminate_command(process, args.grace_seconds)
         return 128 + interruption.signum
     except KeyboardInterrupt:
-        print("interrupted: terminating child process group", file=sys.stderr)
-        terminate_process_group(process, args.grace_seconds)
+        print("interrupted: terminating the command and what it started", file=sys.stderr)
+        terminate_command(process, args.grace_seconds)
         return 130
     except BaseException:
-        terminate_process_group(process, args.grace_seconds)
+        terminate_command(process, args.grace_seconds)
         raise
 
     if return_code >= 0:

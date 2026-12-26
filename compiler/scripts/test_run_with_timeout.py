@@ -44,30 +44,69 @@ class RunWithTimeoutTests(unittest.TestCase):
 
     def test_parent_signal_terminates_nested_process_group(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            marker = Path(temporary) / "nested-child-finished"
+            marker, ready = Path(temporary) / "nested-child-finished", Path(temporary) / "ready"
             child = (
                 "import pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                "time.sleep(0.6); "
+                "pathlib.Path(sys.argv[2]).write_text('ready'); time.sleep(0.6); "
                 "pathlib.Path(sys.argv[1]).write_text('alive')"
             )
             parent = (
                 "import subprocess,sys,time; "
-                "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]); "
+                "subprocess.Popen([sys.executable,'-c',*sys.argv[1:]]); "
                 "time.sleep(10)"
             )
             wrapper = subprocess.Popen(
-                [sys.executable, str(RUNNER), "10", "--", sys.executable, "-c", parent, child, str(marker)],
+                [sys.executable, str(RUNNER), "10", "--", sys.executable, "-c", parent, child, str(marker), str(ready)],
                 start_new_session=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
-            time.sleep(0.1)
+            while not ready.exists() and wrapper.poll() is None:
+                time.sleep(0.02)
             os.killpg(wrapper.pid, signal.SIGTERM)
             stdout, stderr = wrapper.communicate(timeout=5)
             self.assertEqual(wrapper.returncode, 128 + signal.SIGTERM, stderr or stdout)
             time.sleep(0.7)
             self.assertFalse(marker.exists(), "a nested descendant survived the parent signal")
+
+    def outlives(self, *guard: str, interrupt: bool = False) -> bool:
+        """Whether a process in a session of its own goes on after `guard` ended the command that
+        started it. It ignores SIGTERM, as a second guard's own child can."""
+        with tempfile.TemporaryDirectory() as temporary:
+            marker, ready = Path(temporary) / "finished", Path(temporary) / "ready"
+            child = (
+                "import pathlib,signal,sys,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "pathlib.Path(sys.argv[2]).write_text('ready'); time.sleep(2.5); "
+                "pathlib.Path(sys.argv[1]).write_text('alive')"
+            )
+            parent = (
+                "import subprocess,sys,time; "
+                "subprocess.Popen([sys.executable,'-c',*sys.argv[1:]], start_new_session=True); "
+                "time.sleep(10)"
+            )
+            wrapper = subprocess.Popen(
+                [sys.executable, str(RUNNER), *guard, "--", sys.executable, "-c", parent, child, str(marker), str(ready)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            if interrupt:
+                while not ready.exists() and wrapper.poll() is None:
+                    time.sleep(0.02)
+                wrapper.send_signal(signal.SIGTERM)
+            _, stderr = wrapper.communicate(timeout=8)
+            self.assertEqual(wrapper.returncode, 128 + signal.SIGTERM if interrupt else 124, stderr)
+            self.assertTrue(ready.exists(), "the process in another session never started")
+            time.sleep(2.7)
+            return marker.exists()
+
+    def test_the_deadline_reaches_a_process_in_a_session_of_its_own(self) -> None:
+        # The guards of `make build` and of the install hook leave no time after the deadline.
+        self.assertFalse(self.outlives("1", "--grace-seconds", "0"))
+        self.assertFalse(self.outlives("1", "--grace-seconds", "0.2"))
+
+    def test_an_interruption_reaches_a_process_in_a_session_of_its_own(self) -> None:
+        self.assertFalse(self.outlives("20", "--grace-seconds", "0", interrupt=True))
+        self.assertFalse(self.outlives("20", "--grace-seconds", "0.2", interrupt=True))
 
     def test_exit_status_and_missing_command_are_preserved(self) -> None:
         result = subprocess.run(
