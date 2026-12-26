@@ -102,9 +102,10 @@ FAST_PKGS := ./src/semantic/ ./src/smt/ ./src/backend/ ./src/parser/ ./src/lexer
              ./test/backend/ ./test/semantic/ ./test/lexer/ ./internal/compilereuse/
 
 # test: fast inner-loop suite. The default. Does NOT run the slow ./src native-runtime tests.
+# The semantic package takes five minutes on a machine with three cores, and Go's own limit is ten.
 .PHONY: test
 test:
-	go test $(FAST_PKGS)
+	go test -timeout 30m $(FAST_PKGS)
 	$(PYTHON_BIN) scripts/test_run_with_timeout.py
 
 # test-semantic: tightest loop for verification-engine / prover work (~10s). The src/semantic
