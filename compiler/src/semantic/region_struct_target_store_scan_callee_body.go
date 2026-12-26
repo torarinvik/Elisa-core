@@ -10,6 +10,8 @@ import (
 
 func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int, seen map[storeScanKey]bool) storeMode {
 	decl = a.storeScanDecl(decl)
+	key := storeScanKey{decl, other, index}
+	index, held := storeScanTargetOf(index)
 	if decl == nil || other < 0 || index < 0 || other >= len(decl.Params) || index >= len(decl.Params) || len(decl.Body) == 0 {
 		return storeHeader
 	}
@@ -19,7 +21,6 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	if a.declParamIsProgramLived(decl, other) {
 		return storeNone
 	}
-	key := storeScanKey{decl, other, index}
 	// seen is the DFS STACK, not a visited set: a key finished on another path (left uncached
 	// because its own subtree met a cycle) is no cycle of a later query and must be rescanned,
 	// never read as "stores nothing".
@@ -38,7 +39,11 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 	}
 	// Resolve the body's calls in decl's own module (as computeStoreFlow does).
 	defer a.enterDeclarationNamespace(decl)()
-	params, header, content, targets, views := a.storeScanTaint(decl, other, decl.Params[index].Name, seen)
+	target := decl.Params[index].Name
+	if held {
+		target = storeScanHeldTarget(target)
+	}
+	params, header, content, targets, views := a.storeScanTaint(decl, other, target, seen)
 	holders := a.storeScanLastHolders
 	// targetsOrHolders: anything that mentions the target or a holder of its parts.
 	targetsOrHolders := targets
@@ -338,6 +343,10 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 				return
 			}
 			root := rootIdentExpr(n.Target)
+			if root == nil && a.storeScanStoresThroughCall(decl, scanIdx, n.Target, targets, holders) {
+				mode = a.storeScanRaise(decl, 344, n, mode, valueMode(n.Value))
+				return
+			}
 			// Through a holder, a place two projections deep is inside a target part
 			// (`holder[0][0] <- v`); `holder[0] <- v` writes the holder's own buffer.
 			if root == nil || !(targets[root.Name] || (holders[root.Name] && a.storeScanLeavesHolder(decl, n.Target))) {
@@ -491,6 +500,16 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						continue // only plain non-address scalars (such as a size) are skipped
 					}
 					if ti == s.index {
+						if name := storeScanHolderArgument(args[ti], targets, holders); name != "" {
+							// It holds both: the callee may store the one behind a reference to the other.
+							if a.storeScanParamHoldsReference(callee, ti) {
+								mode = a.storeScanRaise(decl, 234, n, mode, narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, ti, storeScanPartsHeldBy(ti), seen)))
+								if mode == storeHeader {
+									return
+								}
+							}
+							continue
+						}
 						// One argument derived from both sides (`f(table.types[id])`) is not a
 						// store between them, unless it BUNDLES both into a fresh aggregate the
 						// callee could then split and store.
@@ -512,7 +531,11 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 					}
 					// The callee stores at most what this argument carried (an element value of an
 					// element-mode argument is never this source's header).
-					inner := narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, s.index, ti, seen))
+					into := ti
+					if storeScanHolderArgument(args[ti], targets, holders) != "" {
+						into = storeScanPartsHeldBy(ti)
+					}
+					inner := narrowStoreMode(s.mode, a.calleeStoreModeIntoSeen(callee, s.index, into, seen))
 					if storeChainTrace && inner != storeNone && s.index < len(callee.Params) && ti < len(callee.Params) {
 						fmt.Fprintf(os.Stderr, "CHAIN %s(%s->%s) -> %s(%s->%s) at %s\n", decl.Name, decl.Params[other].Name, decl.Params[index].Name, callee.Name, callee.Params[s.index].Name, callee.Params[ti].Name, n.Pos())
 					}

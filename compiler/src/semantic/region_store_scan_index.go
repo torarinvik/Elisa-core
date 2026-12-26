@@ -379,8 +379,12 @@ func (idx *storeScanDeclIndex) bindingEffectNodes() []any {
 			switch n := node.(type) {
 			case *ast.ForStmt:
 				// The closure's ForStmt case has no effect.
-			case *ast.VarDeclStmt, *ast.AssignStmt, *ast.CallExpr:
+			case *ast.VarDeclStmt, *ast.AssignStmt, *ast.CallExpr, *ast.OptionalBindExpr:
 				idx.bindingNodes = append(idx.bindingNodes, node)
+			case *ast.BinaryExpr:
+				if len(storeScanTestedNames(n)) != 0 {
+					idx.bindingNodes = append(idx.bindingNodes, node)
+				}
 			case ast.Stmt:
 				if n != nil && len(idx.boundNames(n)) != 0 {
 					idx.bindingNodes = append(idx.bindingNodes, node)

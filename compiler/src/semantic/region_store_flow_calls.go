@@ -326,6 +326,8 @@ func (a *Analyzer) storeFlowWritten(decl *ast.FuncDecl, scalars map[string]bool)
 				written[n] = true
 			}
 		}
+		referred, shared := a.storeFlowHeldGroups(decl, stmt)
+		groups, elemGroups = append(groups, referred...), append(elemGroups, shared...)
 		groups = append(groups, queryScan.result(a, stmt)...)
 		if binds && !a.storeFlowScalarDecl(stmt) {
 			if target, _ := a.storeFlowElementCopy(stmt); target == "" {

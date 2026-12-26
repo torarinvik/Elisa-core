@@ -91,6 +91,25 @@ type storeScanKey struct {
 	other, index int
 }
 
+// storeScanHeldTargets sets apart, in place of a target's index, the question what a callee
+// stores in the parts that this parameter holds, but not in the parameter's own storage: with
+// `link = Link{table: t}` a callee that writes `link.table.rows` reaches t, one that writes
+// `link.name` does not.
+const storeScanHeldTargets = -16
+
+func storeScanPartsHeldBy(index int) int {
+	return storeScanHeldTargets - index
+}
+
+// storeScanTargetOf is the parameter that a target index names, and whether only the parts that
+// it holds are meant.
+func storeScanTargetOf(index int) (position int, held bool) {
+	if index <= storeScanHeldTargets {
+		return storeScanHeldTargets - index, true
+	}
+	return index, false
+}
+
 func (a *Analyzer) cacheStoreScan(key storeScanKey, mode storeMode) {
 	if a.storeScanCache == nil {
 		a.storeScanCache = map[storeScanKey]storeMode{}
@@ -120,7 +139,7 @@ func (a *Analyzer) calleeStoreModeIntoSeen(decl *ast.FuncDecl, other, index int,
 		a.cacheStoreScan(key, storeNone)
 		return storeNone
 	}
-	if a.storeScanSummaryNeverReaches(decl, other, index) && !a.declParamMayEncodeAddress(decl, other) {
+	if position, _ := storeScanTargetOf(index); other != position && a.storeScanSummaryNeverReaches(decl, other, position) && !a.declParamMayEncodeAddress(decl, other) {
 		// The (completed, least-fixpoint) store-flow summary proves no flow from other into
 		// index at all -- the same proof the call-site gate accepts. Final.
 		a.cacheStoreScan(key, storeNone)
