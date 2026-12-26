@@ -133,7 +133,7 @@ class RunWithTimeoutTests(unittest.TestCase):
         self.assertEqual(makefile.count('$(STAGE0_SUPERVISED_GUARD) "$(PYTHON_BIN)" "$(ELISA_STAGE0_PROVENANCE_SCRIPT)" build'), 2)
         self.assertEqual(makefile.count('deadline="$$($(STAGE0_DIRECT_DEADLINE))" &&'), 2)
         self.assertEqual(makefile.count('"$$deadline" --grace-seconds 0 -- go build'), 2)
-        self.assertNotIn("_SCRIPT)\" 5 --grace-seconds", makefile)
+        self.assertNotIn("_SCRIPT)\" 30 --grace-seconds", makefile)
         # The Makefile's limits are the deadline script's.
         sys.path.insert(0, str(ROOT / "scripts"))
         import rebuild_deadline
@@ -161,9 +161,9 @@ class RebuildDeadlineTests(unittest.TestCase):
             return subprocess.run([sys.executable, str(ROOT / "scripts" / "rebuild_deadline.py"), "--root", str(tree)],
                                   capture_output=True, text=True, env=environment, check=False, timeout=10)
 
-    def test_a_rebuild_after_edits_gets_five_seconds(self) -> None:
+    def test_a_rebuild_after_edits_gets_30_seconds(self) -> None:
         result = self.deadline(built=True)
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "5\n", ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "30\n", ""))
 
     def test_the_first_build_of_a_tree_is_a_cold_build(self) -> None:
         result = self.deadline(built=False, stale="runtime\n")

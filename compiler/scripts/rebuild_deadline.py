@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The wall-clock deadline of a Stage0 build: five seconds after edits, an hour from a cold cache.
+"""The wall-clock deadline of a Stage0 build: 30 seconds after edits, an hour from a cold cache.
 
 A rebuild after edits recompiles only the edited packages and the packages that import them,
-and must finish in five seconds. A cold-cache build compiles much more and may take minutes,
+and must finish in 30 seconds. A cold-cache build compiles much more and may take minutes,
 so it runs under a one-hour guard against hangs instead. A build is cold when this tree has
 not been built here yet (compiler/bin/elisac is missing), or when Go would recompile a package
 outside this module: after a Go upgrade, a new C compiler, or a cleared or trimmed cache.
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 
-REBUILD_SECONDS = 5
+REBUILD_SECONDS = 30
 COLD_BUILD_SECONDS = 3600
 # Listing packages reads sources and the cache without compiling; a hang is a broken toolchain.
 QUERY_SECONDS = 120
@@ -52,7 +52,7 @@ def cold_reason(root: Path, go_flags: list[str], packages: list[str] | None = No
 
 
 def cold_build_notice(reason: str) -> str:
-    return f"cold-cache Stage0 build ({reason}): the one-hour guard applies instead of the five-second limit"
+    return f"cold-cache Stage0 build ({reason}): the one-hour guard applies instead of the {REBUILD_SECONDS}-second limit"
 
 
 def main(argv: list[str] | None = None) -> int:

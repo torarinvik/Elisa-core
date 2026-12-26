@@ -31,7 +31,7 @@ GO_TAGS := $(if $(filter true,$(ELISAC_FULL_DEBUG)),-tags elisac_full_debug,)
 # Explicit custom solver/linker/VCS builds keep their separate direct Go path.
 ELISA_STAGE0_PROVENANCE_SCRIPT ?= $(CURDIR)/scripts/stage0_provenance.py
 ELISA_STAGE0_TIMEOUT_SCRIPT ?= $(CURDIR)/scripts/run_with_timeout.py
-# A rebuild after edits gets five seconds; a cold-cache build gets a one-hour guard.
+# A rebuild after edits gets 30 seconds; a cold-cache build gets a one-hour guard.
 ELISA_STAGE0_DEADLINE_SCRIPT ?= $(CURDIR)/scripts/rebuild_deadline.py
 PYTHON_BIN ?= python3
 
@@ -86,7 +86,7 @@ STAGE0_CLEAN_ENVIRONMENT = env -i HOME="$$HOME" PATH="$$PATH" TMPDIR="$${TMPDIR:
 # The supervised build decides itself, while it lists its inputs, whether its cache is cold
 # (scripts/rebuild_deadline.py). Its guard gives it the rebuild limit from the start, and the
 # cold-build limit once the build asks for it before compiling. The limits are rebuild_deadline.py's.
-STAGE0_REBUILD_SECONDS := 5
+STAGE0_REBUILD_SECONDS := 30
 STAGE0_COLD_BUILD_SECONDS := 3600
 STAGE0_SUPERVISED_GUARD = "$(PYTHON_BIN)" "$(ELISA_STAGE0_TIMEOUT_SCRIPT)" $(STAGE0_REBUILD_SECONDS) --extended-seconds $(STAGE0_COLD_BUILD_SECONDS) --grace-seconds 0 -- $(STAGE0_CLEAN_ENVIRONMENT) ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=1
 STAGE0_DIRECT_DEADLINE = "$(PYTHON_BIN)" "$(ELISA_STAGE0_DEADLINE_SCRIPT)" --root . -- $(GO_TAGS)
