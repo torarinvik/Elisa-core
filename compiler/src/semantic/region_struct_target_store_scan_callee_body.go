@@ -399,7 +399,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			}
 			args := returnBorrowCallArgs(n)
 			field, isMethod := n.Func.(*ast.FieldExpr)
-			if isMethod && field != nil && a.storeScanGrowthKeepsNoBorrow(decl, field) {
+			if a.storeScanIsBuiltinClone(n) || isMethod && field != nil && a.storeScanGrowthKeepsNoBorrow(decl, field) {
 				return
 			}
 			// A builtin darray's `extend(xs)` copies xs's ELEMENTS into the receiver; it never

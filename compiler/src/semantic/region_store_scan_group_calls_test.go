@@ -348,3 +348,32 @@ def takes(scope: mutable Scope&, given: darray[darray[usize]]) -> void:
 		}
 	}
 }
+
+// The copied list comes out of a call that is given both parameters.
+func TestCloneOfWhatACallGives(t *testing.T) {
+	const program = `struct Table:
+    lists: mutable darray[darray[usize]] = []
+
+struct Reach:
+    lists: darray[darray[usize]]
+
+def reach(carried: darray[darray[usize]], table: mutable Table&) -> Reach:
+    can Memory.Allocate, Abort.Panic:
+        STORE
+        Reach{lists: carried}
+
+def follow(table: mutable Table&, carried: darray[darray[usize]]) -> void:
+    can Memory.Allocate, Abort.Panic:
+        kept: darray[darray[usize]] = reach(carried, table).lists.clone()
+        table.lists.push([1.usize()]) if kept.count > 3.usize()
+`
+	for store, stores := range map[string]bool{"pass": false, "table.lists.push(carried[0])": true} {
+		result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "clone.elisa", strings.Replace(program, "STORE", store, 1), AnalyzeOptions{})
+		a := result.analyzer
+		a.currentScope = a.globalScope
+		mode := a.calleeStoreModeIntoBody(storeScanFindFunc(t, result, "follow"), 1, 0, map[storeScanKey]bool{})
+		if (mode != storeNone) != stores {
+			t.Errorf("%s: stores carried: %v, want %v", store, mode != storeNone, stores)
+		}
+	}
+}

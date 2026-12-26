@@ -33,6 +33,14 @@ func (a *Analyzer) storeScanGrowthKeepsNoBorrow(decl *ast.FuncDecl, method *ast.
 	return ok && list != nil && a.storeScanTypeKeepsNoBorrow(list.Elem)
 }
 
+// storeScanIsBuiltinClone: call copies its argument (`rows.clone()`, once analyzed `clone(rows)`)
+// and so stores nothing in it. A call inside the argument is judged by itself.
+func (a *Analyzer) storeScanIsBuiltinClone(call *ast.CallExpr) bool {
+	callee, ok := cloneCallIdent(call)
+	return ok && len(call.Args) == 1 &&
+		(a.cloneMethodCallees[callee] || a.isCompilerBuiltinHelperCall(call, "clone") || a.callNameIsUnshadowed("clone"))
+}
+
 // storeScanEnumPayloads returns the payloads of an enum value that is built where it stands
 // (`Statement.Assign(target, value)`).
 func (a *Analyzer) storeScanEnumPayloads(decl *ast.FuncDecl, value ast.Expr) ([]ast.Expr, bool) {
