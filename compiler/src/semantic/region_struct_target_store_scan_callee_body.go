@@ -340,7 +340,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			root := rootIdentExpr(n.Target)
 			// Through a holder, a place two projections deep is inside a target part
 			// (`holder[0][0] <- v`); `holder[0] <- v` writes the holder's own buffer.
-			if root == nil || !(targets[root.Name] || (holders[root.Name] && storeScanPlaceDepth(n.Target) >= 2)) {
+			if root == nil || !(targets[root.Name] || (holders[root.Name] && a.storeScanLeavesHolder(decl, n.Target))) {
 				return
 			}
 			// A plain rebind of a non-param local alias is not a store into the target.
@@ -417,7 +417,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 			var taintedStorage [8]side
 			targetArgs, taintedArgs := targetStorage[:0], taintedStorage[:0]
 			for i, arg := range args {
-				if scanIdx.mentions(arg, targetsOrHolders) {
+				if scanIdx.mentions(arg, targetsOrHolders) && !a.storeScanCarriesNoStorage(decl, arg) {
 					targetArgs = append(targetArgs, i)
 				}
 			}
@@ -462,7 +462,7 @@ func (a *Analyzer) calleeStoreModeIntoBody(decl *ast.FuncDecl, other, index int,
 						}
 					}
 				}
-				if recvMode != storeNone && len(targetArgs) > 0 {
+				if recvMode != storeNone && len(targetArgs) > 0 && !a.storeScanOnlyGrowsReceiver(decl, field.Object, field.Field) {
 					mode = a.storeScanRaise(decl, 208, n, mode, recvMode)
 				}
 				return

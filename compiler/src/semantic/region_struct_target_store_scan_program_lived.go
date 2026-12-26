@@ -95,7 +95,7 @@ func (a *Analyzer) calleeStoresProgramLivedElementsActive(decl *ast.FuncDecl, ot
 				return
 			}
 			root := rootIdentExpr(n.Target)
-			if root == nil || !(targets[root.Name] || (holders[root.Name] && storeScanPlaceDepth(n.Target) >= 2)) {
+			if root == nil || !(targets[root.Name] || (holders[root.Name] && a.storeScanLeavesHolder(decl, n.Target))) {
 				return
 			}
 			if id, ok := n.Target.(*ast.Ident); ok && !params[id.Name] && !n.WriteThrough {
