@@ -15,7 +15,7 @@ def bad(array: darray[i32, row]) -> darray[i32, row]:
 	if len(errs) == 0 {
 		t.Fatal("expected semantic error, got none")
 	}
-	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_out#") {
+	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_out]") {
 		t.Fatalf("expected fresh resize witness diagnostic, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
@@ -30,7 +30,7 @@ def bad(array: darray[i32, row]) -> darray[i32, row]:
 	if len(errs) == 0 {
 		t.Fatal("expected semantic error, got none")
 	}
-	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_out#") {
+	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_out]") {
 		t.Fatalf("expected fresh push witness diagnostic, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
@@ -45,7 +45,7 @@ def bad(left: darray[i32, row], right: darray[i32, col]) -> darray[i32, row]:
 	if len(errs) == 0 {
 		t.Fatal("expected semantic error, got none")
 	}
-	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_result#") {
+	if !strings.Contains(strings.Join(errs, "\n"), "return type expects darray[i32, row], got darray[i32, shape_result]") {
 		t.Fatalf("expected fresh concat witness diagnostic, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
@@ -86,7 +86,7 @@ def bad(left: cstr[row], right: cstr[col]) -> cstr[row]:
 	if len(errs) == 0 {
 		t.Fatal("expected semantic error, got none")
 	}
-	if !strings.Contains(strings.Join(errs, "\n"), "return type expects cstr[row], got cstr[shape_result#") {
+	if !strings.Contains(strings.Join(errs, "\n"), "return type expects cstr[row], got cstr[shape_result]") {
 		t.Fatalf("expected fresh DStr concat witness diagnostic, got:\n%s", strings.Join(errs, "\n"))
 	}
 }
@@ -128,7 +128,7 @@ def bad(array: darray[i32, row]) -> void:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "argument 2 to \"same\" expects darray[i32, shape_after#") || !strings.Contains(all, "got darray[i32, shape_after#") {
+	if !strings.Contains(all, "argument 2 to \"same\" expects darray[i32, shape_after]") || !strings.Contains(all, "got darray[i32, shape_after]") {
 		t.Fatalf("expected fresh wrapper array shape diagnostic, got:\n%s", all)
 	}
 }
@@ -150,7 +150,7 @@ def bad(left: cstr[row], right: cstr[col]) -> void:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "argument 2 to \"same\" expects cstr[shape_after#") || !strings.Contains(all, "got cstr[shape_after#") {
+	if !strings.Contains(all, "argument 2 to \"same\" expects cstr[shape_after]") || !strings.Contains(all, "got cstr[shape_after]") {
 		t.Fatalf("expected fresh wrapper string shape diagnostic, got:\n%s", all)
 	}
 }
@@ -197,7 +197,7 @@ def bad_clear(array: darray[i32, row]) -> darray[i32, row]:
 	}
 	all := strings.Join(errs, "\n")
 	for _, want := range []string{
-		"return type expects darray[i32, row], got darray[i32, shape_out#",
+		"return type expects darray[i32, row], got darray[i32, shape_out]",
 		"note: append_many returns a fresh logical shape for shape_out",
 		"note: truncate returns a fresh logical shape for shape_out",
 		"note: clear returns a fresh logical shape for shape_out",
@@ -230,7 +230,7 @@ def bad(a: Arena&, da: darray[i32, row]&) -> darray[i32, row]&:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "return type expects darray[i32, row]&, got darray[i32, shape_out#") || !strings.Contains(all, "note: arena_da_append returns a fresh logical shape for shape_out") {
+	if !strings.Contains(all, "return type expects darray[i32, row]&, got darray[i32, shape_out]") || !strings.Contains(all, "note: arena_da_append returns a fresh logical shape for shape_out") {
 		t.Fatalf("expected fresh arena append diagnostic, got:\n%s", all)
 	}
 }
@@ -250,7 +250,7 @@ def bad(left: cstr[row], right: cstr[col]) -> cstr[row]:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "return type expects cstr[row], got cstr[shape_result#") || !strings.Contains(all, "note: rt_concat2 returns a fresh logical shape for shape_result") {
+	if !strings.Contains(all, "return type expects cstr[row], got cstr[shape_result]") || !strings.Contains(all, "note: rt_concat2 returns a fresh logical shape for shape_result") {
 		t.Fatalf("expected fresh stage1 string concat diagnostic, got:\n%s", all)
 	}
 }

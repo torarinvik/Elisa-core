@@ -50,7 +50,7 @@ def bad(text: cstr[row]) -> cstr[row]:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "return type expects cstr[row], got cstr[shape_out#") || !strings.Contains(all, "note: ctx_string_from_view returns a fresh logical shape for shape_out") {
+	if !strings.Contains(all, "return type expects cstr[row], got cstr[shape_out]") || !strings.Contains(all, "note: ctx_string_from_view returns a fresh logical shape for shape_out") {
 		t.Fatalf("expected bounded string view fresh-shape diagnostic, got:\n%s", all)
 	}
 }

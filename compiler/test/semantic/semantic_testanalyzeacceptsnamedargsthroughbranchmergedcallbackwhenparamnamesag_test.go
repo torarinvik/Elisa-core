@@ -49,7 +49,7 @@ def bad(flag: bool) -> i64:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, `function "func" does not expose parameter names for named argument calls`) {
+	if !strings.Contains(all, `function "local_fn" does not expose parameter names for named argument calls`) {
 		t.Fatalf("expected differing-name branch-merged callback named-arg diagnostic, got:\n%s", all)
 	}
 }

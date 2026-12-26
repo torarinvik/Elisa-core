@@ -382,14 +382,22 @@ extern puts(text: u8&) -> u64
 }
 
 func TestExternRejectsConflictingDeclarationsOfOneNativeName(t *testing.T) {
-	result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "extern_native_name_conflict.elisa", `
+	for symbol, source := range map[string]string{
+		"abs": `
 extern abs(value: i32) -> i32
 extern abs(value: i64) -> i64
-`)
-
-	allErrors := strings.Join(result.Errors(), "\n")
-	if !strings.Contains(allErrors, "extern link_name \"abs\"") || !strings.Contains(allErrors, "avoid native symbol splitting") {
-		t.Fatalf("expected two signatures for the native symbol abs to be refused, got:\n%s", allErrors)
+`,
+		// A pointer and the integer that holds its address are different native parameters.
+		"free": `
+extern free(ptr: heap void&) can[Memory.Release]
+extern free(address: uintptr) -> void
+`,
+	} {
+		result := analyzeFunctionAnalysisTestSourceWithSemanticErrors(t, "extern_native_name_conflict.elisa", source)
+		allErrors := strings.Join(result.Errors(), "\n")
+		if !strings.Contains(allErrors, `extern link_name "`+symbol+`"`) || !strings.Contains(allErrors, "avoid native symbol splitting") {
+			t.Fatalf("expected two signatures for the native symbol %s to be refused, got:\n%s", symbol, allErrors)
+		}
 	}
 }
 

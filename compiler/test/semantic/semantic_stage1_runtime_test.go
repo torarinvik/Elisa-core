@@ -81,7 +81,7 @@ def bad(a: Arena&, values: darray[i32, row]&) -> darray[i32, row]:
 		t.Fatal("expected semantic error, got none")
 	}
 	all := strings.Join(errs, "\n")
-	if !strings.Contains(all, "return type expects darray[i32, row], got darray[i32, shape_out#") || !strings.Contains(all, "note: arena_da_from_view returns a fresh logical shape for shape_out") {
+	if !strings.Contains(all, "return type expects darray[i32, row], got darray[i32, shape_out]") || !strings.Contains(all, "note: arena_da_from_view returns a fresh logical shape for shape_out") {
 		t.Fatalf("expected fresh arena from-view diagnostic, got:\n%s", all)
 	}
 }

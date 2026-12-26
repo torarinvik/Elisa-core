@@ -163,11 +163,14 @@ def inspect(owner: Arena, buf: array[i32, 4]) -> int:
 	if result.ExprsHaveSameExtent(leftExpr, rightExpr) {
 		t.Fatalf("expected split view payloads recovered through allocated-wrapper packed move-as to retain distinct exact bounds")
 	}
-	if !childFacts.FrozenPackedStoreOnly {
-		t.Fatalf("expected packed child payload recovered through allocated-wrapper frozen move-as to stay frozen-store-only, got %#v", childFacts)
+	// The box lies in scratch and its provenance does not tell its fields apart, so the node read
+	// through it counts as held by scratch too, and the child taken from the node with it. Claiming
+	// only the frozen store needs the provenance of an allocation to name what its fields hold.
+	if childFacts.FrozenPackedStoreOnly || !childFacts.PackedStoreProvenance.HasNonStoreProvenance {
+		t.Fatalf("expected the child read through a box in a region to depend on that region, got %#v", childFacts)
 	}
-	if !result.ExprDependsOnlyOnFrozenPackedStores(childExpr) {
-		t.Fatalf("expected result query to report frozen-store-only provenance for packed child payload recovered through allocated-wrapper move-as")
+	if result.ExprDependsOnlyOnFrozenPackedStores(childExpr) {
+		t.Fatalf("expected the result query to report the region of the box for the child read through it")
 	}
 }
 func TestAnalyzePreservesOptimizationFactsThroughIndexedFieldProjectionExpressions(t *testing.T) {

@@ -1,6 +1,6 @@
 # C functions used as values: passed, stored in a struct and compared. They take arguments in
 # registers and on the stack, return a struct in memory, and one C function has two
-# declarations with different types. The exit code names the first check that fails.
+# declarations with names of their own. The exit code names the first check that fails.
 struct Ramp:
     first: i64
     second: i64
@@ -21,15 +21,12 @@ extern c_ramp(start: i64) -> Ramp
 extern c_odd_addresses() -> i32
 
 @link_name(c_triple)
-extern c_triple_wide(value: i64) -> i64
+extern c_triple_again(value: i32) -> i32
 
 struct Table:
     action: fn(i32) -> i32
 
 def apply(action: fn(i32) -> i32, value: i32) -> i32:
-    action(value)
-
-def apply_wide(action: fn(i64) -> i64, value: i64) -> i64:
     action(value)
 
 def apply_floats(action: fn(f64, f64) -> f64, left: f64, right: f64) -> f64:
@@ -50,7 +47,7 @@ def main() -> i32:
     return 4 if apply(c_add_many, 1) != 100001
     table = Table{action: c_triple}
     return 5 if apply(table.action, 2) != 6
-    return 6 if apply_wide(c_triple_wide, 2) != 6
+    return 6 if apply(c_triple_again, 2) != 6 or not same(c_triple_again, c_triple)
     return 7 if apply_floats(c_add_floats, 1.5, 2.0) != 3.5
     return 8 if apply_eight(c_weigh) != 204
     ramp = apply_ramp(c_ramp, 10)
