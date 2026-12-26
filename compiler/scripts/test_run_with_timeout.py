@@ -178,9 +178,12 @@ class RunWithTimeoutTests(unittest.TestCase):
         import rebuild_deadline
         self.assertIn(f"STAGE0_REBUILD_SECONDS := {rebuild_deadline.REBUILD_SECONDS}\n", makefile)
         self.assertIn(f"STAGE0_COLD_BUILD_SECONDS := {rebuild_deadline.COLD_BUILD_SECONDS}\n", makefile)
-        # The install hook keeps its own longer deadline, so an LLVM backend rebuild can finish.
-        self.assertIn('"$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1', hook)
-        self.assertNotIn("ELISA_REBUILD_EXTENDABLE", hook)
+        # So are the install hook's, unless its caller sets one.
+        self.assertIn(
+            f"set -- {rebuild_deadline.REBUILD_SECONDS} --extended-seconds {rebuild_deadline.COLD_BUILD_SECONDS} "
+            "--grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=1\n",
+            hook,
+        )
 
     def test_a_stage0_build_sees_every_recorded_tool_setting_of_its_caller(self) -> None:
         # The receipt records these as Go reports them. One that the build does not see differs

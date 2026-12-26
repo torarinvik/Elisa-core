@@ -130,9 +130,11 @@ func (p *Parser) parseExprBlockBody(pos lexer.Pos, flattenSingle, discard bool) 
 	// docs/119 §4: a trailing `if`/`match` statement is the block's value.
 	value, ok := p.tailStmtToExpr(body[len(body)-1])
 	if !ok {
-		if _, isIf := body[len(body)-1].(*ast.IfStmt); !isIf {
-			// ifStmtToExpr already emitted the specific E7 diagnostic for a
+		switch body[len(body)-1].(type) {
+		case *ast.IfStmt, *ast.StaticIfStmt:
+			// The conversion already emitted the specific E7 diagnostic for a
 			// value `if` without `else`; don't pile the generic error on top.
+		default:
 			p.errorf("expression block requires a final expression statement in the block")
 		}
 		return &ast.NullLit{Position: pos}

@@ -237,6 +237,7 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 	activeDecls := a.flattenScopedDecls(activeFile.Decls, "", nil)
 	a.collectProgramRegions(activeDecls)
 	a.collectConstValues(activeDecls)
+	a.settleStaticValues(activeDecls)
 	a.validateModuleExtensions(activeFile.Decls)
 	a.collectPermissionDecls(activeDecls)
 	a.collectOverlayLayouts(activeDecls)
@@ -276,6 +277,7 @@ func analyzeWithLookupRecorder(file *ast.File, options AnalyzeOptions, bodies *i
 			}
 		}
 		a.collectConstValues(generatedScopedDecls)
+		a.settleStaticValues(generatedScopedDecls)
 		a.collectPermissionDecls(generatedScopedDecls)
 		a.collectOverlayLayouts(generatedScopedDecls)
 		a.collectNamedTypes(generatedScopedDecls)

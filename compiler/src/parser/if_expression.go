@@ -26,6 +26,8 @@ func (p *Parser) tailStmtToExpr(s ast.Stmt) (ast.Expr, bool) {
 		return n.Expr, true
 	case *ast.IfStmt:
 		return p.ifStmtToExpr(n)
+	case *ast.StaticIfStmt:
+		return p.staticIfToExpr(n)
 	case *ast.MatchStmt:
 		// docs/119 §4: a block-tail `match` becomes the block's value. Its arm bodies were
 		// parsed as statements, so recursively convert each arm's tail into a value
@@ -59,6 +61,10 @@ func (p *Parser) valueBlockTail(body []ast.Stmt) []ast.Stmt {
 	}
 	last := body[len(body)-1]
 	if _, ok := last.(*ast.ExprStmt); ok {
+		return body
+	}
+	// Nothing may be wanted of the arm, as in `_ = match`, so its `static if` need not give a value.
+	if choice, ok := last.(*ast.StaticIfStmt); ok && !staticIfGivesValue(choice) {
 		return body
 	}
 	value, ok := p.tailStmtToExpr(last)
@@ -136,4 +142,75 @@ func branchTailDiverges(s ast.Stmt) bool {
 		return true
 	}
 	return false
+}
+
+// staticIfToExpr makes a `static if` the value of the block that it ends. Which branch the target
+// takes is known only with the program's constants, so the value is a block of the `static if`
+// alone, each branch ending in its own value, and analysis puts the taken branch in its place
+// (settleStaticValues). Like an `if`, it needs an `else`, whichever branch the target takes:
+// otherwise a program would build on one system and not on another.
+func (p *Parser) staticIfToExpr(n *ast.StaticIfStmt) (ast.Expr, bool) {
+	if len(n.Else) == 0 {
+		p.errorf("an `if` used as a value must have a final `else` (docs/119 E7)")
+		return nil, false
+	}
+	choice := *n
+	var ok bool
+	if choice.Then, ok = p.staticBranchToValue(n.Then); !ok {
+		return nil, false
+	}
+	choice.Elifs = append([]ast.StaticElifClause(nil), n.Elifs...)
+	for i := range choice.Elifs {
+		if choice.Elifs[i].Body, ok = p.staticBranchToValue(n.Elifs[i].Body); !ok {
+			return nil, false
+		}
+	}
+	if choice.Else, ok = p.staticBranchToValue(n.Else); !ok {
+		return nil, false
+	}
+	return &ast.ExprBlock{Position: n.Position, Stmts: []ast.Stmt{&choice}}, true
+}
+
+func (p *Parser) staticBranchToValue(body []ast.Stmt) ([]ast.Stmt, bool) {
+	if staticBranchDiverges(body) {
+		return body, true
+	}
+	value, ok := p.branchBlockToExpr(body)
+	if !ok {
+		return nil, false
+	}
+	if block, isBlock := value.(*ast.ExprBlock); isBlock && len(body) > 1 {
+		return append(append([]ast.Stmt(nil), block.Stmts...), &ast.ExprStmt{Position: block.Value.Pos(), Expr: block.Value}), true
+	}
+	return []ast.Stmt{&ast.ExprStmt{Position: value.Pos(), Expr: value}}, true
+}
+
+func staticBranchDiverges(body []ast.Stmt) bool {
+	if len(body) == 0 {
+		return false
+	}
+	_, refuses := body[len(body)-1].(*ast.StaticErrorStmt)
+	return refuses || branchTailDiverges(body[len(body)-1])
+}
+
+// staticIfGivesValue reports whether every branch, the `static else` among them, ends in a value
+// or leaves.
+func staticIfGivesValue(n *ast.StaticIfStmt) bool {
+	for _, body := range n.Branches() {
+		if len(body) == 0 {
+			return false
+		}
+		switch last := body[len(body)-1].(type) {
+		case *ast.ExprStmt, *ast.IfStmt, *ast.MatchStmt:
+		case *ast.StaticIfStmt:
+			if !staticIfGivesValue(last) {
+				return false
+			}
+		default:
+			if !staticBranchDiverges(body) {
+				return false
+			}
+		}
+	}
+	return true
 }

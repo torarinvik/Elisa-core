@@ -74,7 +74,9 @@ func normalizeFunctionTailStatement(statement ast.Stmt) ast.Stmt {
 		copy.Else = normalizeFunctionTailReturnsInBlock(node.Else)
 		return &copy
 	case *ast.StaticIfStmt:
-		if node == nil {
+		// Without a `static else` it is no end of the function, whichever branch the target takes:
+		// otherwise the function would build on one system and not on another.
+		if node == nil || len(node.Else) == 0 {
 			return statement
 		}
 		copy := *node

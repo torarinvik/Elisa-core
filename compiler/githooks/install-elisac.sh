@@ -78,9 +78,14 @@ INSTALL_BIN="${HOME}/.elisac/elisac-stage0"
 PROVENANCE_SCRIPT="${ELISA_STAGE0_PROVENANCE_SCRIPT:-$COMPILER_DIR/scripts/stage0_provenance.py}"
 PYTHON_TOOL="${PYTHON_BIN:-python3}"
 TIMEOUT_SCRIPT="$COMPILER_DIR/scripts/run_with_timeout.py"
-# A rebuild that recompiles the cgo LLVM backend takes minutes, not seconds; a deadline
-# shorter than that leaves the installed binary behind the commit it was built for.
-BUILD_DEADLINE_SECONDS="${ELISA_STAGE0_HOOK_TIMEOUT:-900}"
+# The limits of `make build` (scripts/rebuild_deadline.py): 30 seconds after an edit, and an hour once
+# the build has found its tree or its caches cold and asks its guard for it. A limit that the caller
+# sets holds for every build.
+if [ -n "${ELISA_STAGE0_HOOK_TIMEOUT:-}" ]; then
+    set -- "$ELISA_STAGE0_HOOK_TIMEOUT" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=0
+else
+    set -- 30 --extended-seconds 3600 --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 ELISA_REBUILD_EXTENDABLE=1
+fi
 
 # The bundled helper stages a fresh build and atomically publishes a checked
 # binary/receipt pair. Do not fall back to VCS timestamps: default binary bytes
@@ -89,7 +94,7 @@ if [ ! -f "$PROVENANCE_SCRIPT" ] || ! command -v "$PYTHON_TOOL" >/dev/null 2>&1;
     echo "[hook] Stage0 provenance helper/Python unavailable; installed compiler retained" >&2
     exit 0
 fi
-if ! "$PYTHON_TOOL" "$TIMEOUT_SCRIPT" "$BUILD_DEADLINE_SECONDS" --grace-seconds 0 -- env ELISA_REBUILD_SUPERVISED=1 "$PYTHON_TOOL" "$PROVENANCE_SCRIPT" build --root "$COMPILER_DIR" --binary "$INSTALL_BIN" >/tmp/elisac-autoinstall.log 2>&1; then
+if ! "$PYTHON_TOOL" "$TIMEOUT_SCRIPT" "$@" "$PYTHON_TOOL" "$PROVENANCE_SCRIPT" build --root "$COMPILER_DIR" --binary "$INSTALL_BIN" >/tmp/elisac-autoinstall.log 2>&1; then
     echo "[hook] elisac provenance build FAILED; the installed Stage0 is older than this commit. Rerun compiler/githooks/install-elisac.sh; see /tmp/elisac-autoinstall.log" >&2
     exit 0
 fi

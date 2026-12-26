@@ -353,6 +353,11 @@ Mostly falls out of §1+§2; specified for completeness.
   be statement-position `void`). Mismatch: **error E6** with both types and both lines.
 - An `if` expression **must** have an `else` (otherwise it has no value on the false
   path): **error E7**. Statement `if` needs no `else`, as today.
+- A block that is a value may end in a `static if` too: its value is the last one of the
+  branch that the target takes. It must have a `static else`, whichever branch is taken, so a
+  program that builds on one system builds on the others. This holds for the value at the end
+  of a function as well. The condition may use the program's constants, not a type parameter.
+  The other branches are not checked.
 - A `match` expression must be exhaustive — the existing exhaustiveness machinery
   applies; arms may be blocks with payload destructuring (this is the previously broken
   stage0 path — §1.5 closes it by construction).
