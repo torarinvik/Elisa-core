@@ -5,6 +5,7 @@ package backend
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -78,4 +79,38 @@ func TestResolvedTargetIdentityMatchesTargetSelection(t *testing.T) {
 	if generic.Triple != native.Triple || generic.CPU != "generic" || generic.Features != "" {
 		t.Fatalf("generic inherited host features: %+v", generic)
 	}
+}
+
+// processorUnlikeHost names a processor whose code the host runs but whose target differs from
+// the one `native` resolves to. A virtual machine can hide its processor, and then `native`
+// resolves to `generic` itself.
+func processorUnlikeHost(t *testing.T) string {
+	t.Helper()
+	t.Setenv(TargetCPUEnv, "native")
+	native, err := ResolveTargetIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]string{"amd64": "x86-64-v2", "arm64": "cortex-a53"}[runtime.GOARCH]
+	for _, processor := range []string{"generic", named} {
+		t.Setenv(TargetCPUEnv, processor)
+		target, err := ResolveTargetIdentity("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target != native {
+			return processor
+		}
+	}
+	t.Fatalf("every processor resolves to the host's target %+v", native)
+	return ""
+}
+
+// linkArguments are clang's arguments to link a program from the backend's objects. They hold
+// absolute addresses, so Linux links them as the compiler does, without position independence.
+func linkArguments(arguments ...string) []string {
+	if runtime.GOOS == "linux" {
+		return append([]string{"-no-pie"}, arguments...)
+	}
+	return arguments
 }

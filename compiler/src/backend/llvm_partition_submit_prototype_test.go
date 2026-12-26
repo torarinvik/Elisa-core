@@ -143,7 +143,7 @@ func TestExperimentalSubmitGenericCannotBeInterposed(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "exe")
-	if data, err := exec.Command("clang", c, out, "-o", exe).CombinedOutput(); err != nil {
+	if data, err := exec.Command("clang", linkArguments(c, out, "-o", exe)...).CombinedOutput(); err != nil {
 		t.Fatalf("link: %v %s", err, data)
 	}
 	if data, err := exec.Command(exe).CombinedOutput(); err != nil {

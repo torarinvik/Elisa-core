@@ -3,12 +3,14 @@
 package backend
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"elisacore/src/backend/llvm"
 )
@@ -100,7 +102,7 @@ func TestPartitionImportsPersistAcrossProcesses(t *testing.T) {
 	for _, debug := range []string{"0", "1"} {
 		root := t.TempDir()
 		for _, revision := range []string{"initial", "body", "body-repeat", "revert", "repeat"} {
-			cmd := exec.Command("timeout", "30s", os.Args[0], "-test.run=^TestPartitionImportsPersistAcrossProcesses$")
+			cmd := exec.Command(os.Args[0], "-test.run=^TestPartitionImportsPersistAcrossProcesses$", "-test.timeout=30s")
 			cmd.Env = append(os.Environ(), "ELISACORE_TEST_NATIVE_WORKERS=1", "ELISA_IMPORT_CHILD=1", "ELISA_IMPORT_ROOT="+root, "ELISA_IMPORT_REV="+revision, "ELISA_IMPORT_DEBUG="+debug)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("debug=%s revision=%s: %v %s", debug, revision, err, out)
@@ -152,11 +154,12 @@ export fn from_b() -> fn(i64) -> i64 = from_b
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "client")
-	cmd := exec.Command("timeout", "30s", "clang", object, client, "-o", binary)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "clang", linkArguments(object, client, "-o", binary)...).CombinedOutput(); err != nil {
 		t.Fatalf("link %v %s", err, out)
 	}
-	if out, err := exec.Command("timeout", "30s", binary).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, binary).CombinedOutput(); err != nil {
 		t.Fatalf("identity %v %s", err, out)
 	}
 }

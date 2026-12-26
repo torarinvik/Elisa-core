@@ -34,7 +34,7 @@ func incrementalObjectNativeStatus(t *testing.T, object string) int {
 		t.Fatal("native qualification requires clang:", err)
 	}
 	executable := object + ".exe"
-	if output, err := exec.CommandContext(ctx, clang, object, "-o", executable).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(ctx, clang, linkArguments(object, "-o", executable)...).CombinedOutput(); err != nil {
 		t.Fatalf("native link: %v\n%s", err, output)
 	}
 	err = exec.CommandContext(ctx, executable).Run()
@@ -96,6 +96,7 @@ func TestIncrementalObjectPartialReuseAndNativeParity(t *testing.T) {
 }
 
 func TestIncrementalObjectGlobalAndTargetChanges(t *testing.T) {
+	otherProcessor := processorUnlikeHost(t)
 	t.Setenv(TargetCPUEnv, "native")
 	session := NewIncrementalObjectSession(4, 1<<20)
 	session.minWeight = 0
@@ -117,7 +118,7 @@ func TestIncrementalObjectGlobalAndTargetChanges(t *testing.T) {
 		}
 	}
 	before := session.Stats()
-	t.Setenv(TargetCPUEnv, "generic")
+	t.Setenv(TargetCPUEnv, otherProcessor)
 	result := parseAndAnalyzeBackendTest(t, "global_edit.elisa", base)
 	if err := session.WriteObject(result, filepath.Join(t.TempDir(), "generic.o"), LLVMObjectEmitOptions{}); err != nil {
 		t.Fatal(err)

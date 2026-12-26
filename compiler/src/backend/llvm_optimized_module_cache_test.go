@@ -18,10 +18,11 @@ func TestOptimizedModuleDiskCacheAcrossProcesses(t *testing.T) {
 	if os.Getenv("ELISA_TEST_OPTIMIZED_CACHE_CHILD") == "1" {
 		root := os.Getenv("ELISA_TEST_OPTIMIZED_CACHE_ROOT")
 		revision := os.Getenv("ELISA_TEST_OPTIMIZED_CACHE_REVISION")
-		t.Setenv(TargetCPUEnv, "native")
-		if revision == "generic" {
-			t.Setenv(TargetCPUEnv, "generic")
+		processor := "native"
+		if revision == "processor" {
+			processor = processorUnlikeHost(t)
 		}
+		t.Setenv(TargetCPUEnv, processor)
 		debug := revision == "debug" || revision == "debug-lines"
 		source := incrementalObjectFixture(32)
 		want := 54
@@ -123,7 +124,7 @@ func TestOptimizedModuleDiskCacheAcrossProcesses(t *testing.T) {
 	for _, revision := range []struct {
 		name string
 		hit  bool
-	}{{"base", false}, {"repeat", true}, {"lines", true}, {"body", false}, {"body", true}, {"base", true}, {"O2", false}, {"O2", true}, {"compiler", false}, {"compiler", true}, {"generic", false}, {"generic", true}, {"debug", false}, {"debug", true}, {"debug-lines", false}, {"debug-lines", true}} {
+	}{{"base", false}, {"repeat", true}, {"lines", true}, {"body", false}, {"body", true}, {"base", true}, {"O2", false}, {"O2", true}, {"compiler", false}, {"compiler", true}, {"processor", false}, {"processor", true}, {"debug", false}, {"debug", true}, {"debug-lines", false}, {"debug-lines", true}} {
 		t.Run(revision.name, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestOptimizedModuleDiskCacheAcrossProcesses$", "-test.timeout=30s")
 			hit := "0"

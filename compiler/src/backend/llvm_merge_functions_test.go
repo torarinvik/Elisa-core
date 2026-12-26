@@ -170,7 +170,9 @@ func TestOptimizationPipelineKeepsLevelsAndMergesOnlyO3(t *testing.T) {
 }
 
 // Loop rotation would otherwise separate a loop condition's division from the body's
-// remainder, so an optimized trial-division loop divided twice per iteration.
+// remainder, so an optimized trial-division loop divided twice per iteration. The target is one
+// without an instruction for both: for x86, which has one, LLVM keeps the remainder, and rotation
+// still leaves the two in different blocks.
 func TestOptimizedTrialDivisionLoopSharesOneDivision(t *testing.T) {
 	source := `def is_prime(value: i64) -> bool:
     if value < 2:
@@ -185,7 +187,7 @@ func TestOptimizedTrialDivisionLoopSharesOneDivision(t *testing.T) {
 export fn trial_division_probe(value: i64) -> bool = is_prime
 `
 	result := parseAndAnalyzeBackendTest(t, "trial_division_probe.elisa", source)
-	ir, err := GenerateLLVMIRWithOpt(result, OptimizationLevel3)
+	ir, err := GenerateLLVMIRWithOptAndPackedLoweringProfileForTarget(result, OptimizationLevel3, DefaultPackedLoweringProfile(), "aarch64-unknown-linux-gnu")
 	if err != nil {
 		t.Fatal(err)
 	}

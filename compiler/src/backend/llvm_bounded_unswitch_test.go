@@ -110,6 +110,8 @@ func TestBoundedUnswitchNativeAliasEarlyExitAndPreheaderEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.dispose()
+	// The header names another target, and this program runs here.
+	g.requestedTargetTriple = ""
 	if n := boundedLoopUnswitch(g); n != 1 {
 		t.Fatalf("changed %d", n)
 	}

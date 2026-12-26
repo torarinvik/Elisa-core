@@ -229,7 +229,7 @@ func TestPartitionedStoreCapturingSubmitRuntime(t *testing.T) {
 		executable := filepath.Join(dir, "program")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		args := []string{shim, object, "-o", executable}
+		args := linkArguments(shim, object, "-o", executable)
 		if strings.Contains(os.Getenv("ELISA_TEST_SUBMIT_RUNTIME_MODE"), "generic-") {
 			args = append([]string{"-DGENERIC_FIXTURE"}, args...)
 		}

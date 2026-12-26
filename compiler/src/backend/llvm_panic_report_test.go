@@ -36,7 +36,7 @@ func TestPanicReportHelperIsOutlinedAndCold(t *testing.T) {
 	// any memory effect that writes nothing but inaccessible memory.
 	reporter := functionBody(t, ir, "elisa.panic.report")
 	reporterHeader := reporter[:strings.Index(reporter, "{")]
-	reporterAttr := strings.TrimSpace(reporterHeader[strings.LastIndex(reporterHeader, "#"):])
+	reporterAttr := attributeGroup(reporterHeader)
 	reporterOK := false
 	for _, line := range strings.Split(ir, "\n") {
 		if strings.HasPrefix(line, "attributes "+reporterAttr+" ") {
@@ -53,8 +53,7 @@ func TestPanicReportHelperIsOutlinedAndCold(t *testing.T) {
 		t.Fatalf("panic arm must not inline printf/backtrace into the caller:\n%s", lookup)
 	}
 	header := lookup[:strings.Index(lookup, "{")]
-	attrRef := header[strings.LastIndex(header, "#"):]
-	attrRef = strings.TrimSpace(attrRef)
+	attrRef := attributeGroup(header)
 	for _, line := range strings.Split(ir, "\n") {
 		if strings.HasPrefix(line, "attributes "+attrRef+" ") {
 			if !strings.Contains(line, "memory(read") && !strings.Contains(line, "memory(argmem: read") {
@@ -64,4 +63,10 @@ func TestPanicReportHelperIsOutlinedAndCold(t *testing.T) {
 		}
 	}
 	t.Fatalf("attribute group %s of lookup not found:\n%s", attrRef, ir)
+}
+
+// attributeGroup is the reference to an attribute group in a function's header, such as `#3`.
+// On some targets an alignment follows it.
+func attributeGroup(header string) string {
+	return strings.Fields(header[strings.LastIndex(header, "#"):])[0]
 }

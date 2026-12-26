@@ -10,6 +10,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestLLVMLibraryIdentityStable(t *testing.T) {
@@ -60,8 +61,24 @@ func TestPinnedLLVMLibraryRejectsMutationAndWrongImage(t *testing.T) {
 	if err := os.WriteFile(path, []byte("modified LLVM"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
+	// The file system stamps changes from a coarse clock, so a change right after the creation
+	// can carry the same time. Restore the modification time until the change time has moved on.
+	createdSeconds, createdNanoseconds := llvmFileCTime(stat)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seconds, nanoseconds := llvmFileCTime(changed.Sys().(*syscall.Stat_t))
+		if seconds != createdSeconds || nanoseconds != createdNanoseconds {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the change time of the file never moved on")
+		}
 	}
 	if got, err := pin.stamp(); err == nil {
 		t.Fatalf("accepted modified loaded LLVM: before=%s after=%s", before, got)

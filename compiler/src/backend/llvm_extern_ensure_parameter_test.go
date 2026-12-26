@@ -73,7 +73,7 @@ export fn elisa_call(value: i64) -> i64 = caller
 				}
 				binary := filepath.Join(dir, "client")
 				ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-				output, err := exec.CommandContext(ctx, "clang", object, client, "-o", binary).CombinedOutput()
+				output, err := exec.CommandContext(ctx, "clang", linkArguments(object, client, "-o", binary)...).CombinedOutput()
 				cancel()
 				if err != nil {
 					t.Fatalf("link: %v\n%s", err, output)

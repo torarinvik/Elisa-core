@@ -115,7 +115,7 @@ func TestExternFunctionValuesAtOddAddresses(t *testing.T) {
 			executable := filepath.Join(dir, "program")
 			arguments := append([]string{"-Oz"}, clangTarget...)
 			arguments = append(arguments, filepath.Join("testdata", "extern_function_values.c"), runtimeStubs, object, "-o", executable)
-			if output, err := exec.Command(clang, arguments...).CombinedOutput(); err != nil {
+			if output, err := exec.Command(clang, linkArguments(arguments...)...).CombinedOutput(); err != nil {
 				t.Fatalf("link: %v\n%s", err, output)
 			}
 			if output, err := exec.Command(executable).CombinedOutput(); err != nil {

@@ -1,3 +1,5 @@
+target triple = "arm64-apple-macosx"
+
 ; A guarded power search leaves an unnecessary zero-exponent select unless
 ; late loop cleanup propagates the facts established by its entry branch.
 

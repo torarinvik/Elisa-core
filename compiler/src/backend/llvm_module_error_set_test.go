@@ -72,7 +72,7 @@ def main() -> i32:
 		t.Skip("clang required to execute error ordinal test")
 	}
 	program := filepath.Join(dir, "ordinal")
-	if out, err := exec.Command(clang, object, "-o", program).CombinedOutput(); err != nil {
+	if out, err := exec.Command(clang, linkArguments(object, "-o", program)...).CombinedOutput(); err != nil {
 		t.Fatalf("link: %v %s", err, out)
 	}
 	if err := exec.Command(program).Run(); err != nil {
@@ -125,7 +125,7 @@ def main() -> i32:
 		t.Skip("clang required to execute error equality test")
 	}
 	program := filepath.Join(dir, "equality")
-	if out, err := exec.Command(clang, object, "-o", program).CombinedOutput(); err != nil {
+	if out, err := exec.Command(clang, linkArguments(object, "-o", program)...).CombinedOutput(); err != nil {
 		t.Fatalf("link: %v %s", err, out)
 	}
 	if err := exec.Command(program).Run(); err != nil {

@@ -7,6 +7,8 @@ package backend
 
 import (
 	"fmt"
+	"runtime"
+	"strings"
 	"unsafe"
 
 	"elisacore/src/backend/llvm"
@@ -47,7 +49,27 @@ func parseLLVMIRForSplitHalfTest(ir string) (*llvmGenerator, error) {
 	if message != nil {
 		llvm.DisposeMessage(message)
 	}
-	return &llvmGenerator{context: context, module: module}, nil
+	return &llvmGenerator{context: context, module: module, requestedTargetTriple: foreignTargetNamedBy(ir)}, nil
+}
+
+// foreignTargetNamedBy is the triple that textual IR states when it is one of an architecture
+// other than the host's, and "" otherwise. A pass that serves one architecture must see it in its
+// tests on every host, while a test that runs its program needs the host's own target.
+func foreignTargetNamedBy(ir string) string {
+	_, after, found := strings.Cut(ir, "target triple = \"")
+	if !found {
+		return ""
+	}
+	triple, _, _ := strings.Cut(after, "\"")
+	architecture, _, _ := strings.Cut(triple, "-")
+	if architecture == "arm64" {
+		architecture = "aarch64"
+	}
+	host := map[string]string{"arm64": "aarch64", "amd64": "x86_64"}[runtime.GOARCH]
+	if architecture == host {
+		return ""
+	}
+	return triple
 }
 
 // Late loop rewrites expose new branch facts after LLVM's default pipeline.
