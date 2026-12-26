@@ -40,6 +40,7 @@ if name == "git":
     sys.exit(0)
 
 if name == "fake-python":
+    (root / "build-arguments").write_text("\n".join(arguments), encoding="utf-8")
     if failure == "build":
         sys.exit(1)
     output = Path(arguments[arguments.index("--binary") + 1])
@@ -83,7 +84,8 @@ sys.exit(subprocess.run(["/bin/" + name, *arguments], check=False).returncode)
 
 
 class Stage0InstallHookTests(unittest.TestCase):
-    def run_case(self, failure="", previous_state="pair", restore_succeeds=True):
+    def run_case(self, failure="", previous_state="pair", restore_succeeds=True, hook_timeout=None):
+        """Runs the hook and returns the arguments of its guarded build."""
         with tempfile.TemporaryDirectory(prefix="elisac-hook-injection-") as temporary:
             # Resolve symlinks so fake --absolute-git-dir agrees with pwd -P.
             root = Path(temporary).resolve()
@@ -136,6 +138,9 @@ class Stage0InstallHookTests(unittest.TestCase):
                 # Keep another shell session's helper override out of the case.
                 ELISA_STAGE0_PROVENANCE_SCRIPT=str(scripts / "stage0_provenance.py"),
             )
+            environment.pop("ELISA_STAGE0_HOOK_TIMEOUT", None)
+            if hook_timeout is not None:
+                environment["ELISA_STAGE0_HOOK_TIMEOUT"] = hook_timeout
             completed = subprocess.run(
                 ["/bin/sh", str(HOOK_PATH)],
                 cwd=root,
@@ -165,9 +170,21 @@ class Stage0InstallHookTests(unittest.TestCase):
             if restore_succeeds:
                 self.assertFalse(backups, completed.stderr)
             self.assertFalse(list(binary_directory.glob("elisac.tmp.*")), completed.stderr)
+            return (root / "build-arguments").read_text(encoding="utf-8").split("\n")
 
     def test_success_publishes_binary_and_receipt(self):
         self.run_case()
+
+    def test_build_has_the_limits_of_make_build(self):
+        arguments = self.run_case()
+        limits = arguments[1:arguments.index("--")]
+        self.assertEqual(limits, ["30", "--extended-seconds", "3600", "--grace-seconds", "0"])
+        self.assertIn("ELISA_REBUILD_EXTENDABLE=1", arguments)
+
+    def test_limit_of_the_caller_holds_for_every_build(self):
+        arguments = self.run_case(hook_timeout="77")
+        self.assertEqual(arguments[1:arguments.index("--")], ["77", "--grace-seconds", "0"])
+        self.assertIn("ELISA_REBUILD_EXTENDABLE=0", arguments)
 
     def test_publication_failures_keep_previous_pair(self):
         for phase in (

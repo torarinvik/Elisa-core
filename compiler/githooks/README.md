@@ -8,9 +8,10 @@ so the name on a command line says which compiler ran. There is no bare
 `elisac`: scripts name the stage they want. A warm rebuild takes about a second.
 On a build failure the last-good binary is kept and errors go to
 `/tmp/elisac-autoinstall.log`.
-Every compiler rebuild has a process-group deadline of 900 seconds, long enough
-for a rebuild that recompiles the cgo LLVM backend; set
-`ELISA_STAGE0_HOOK_TIMEOUT` (seconds) to change it. A timeout or build failure
+A rebuild has the limits of `make build`: it is stopped after 30 seconds, or
+after an hour where `scripts/rebuild_deadline.py` finds the tree or its caches
+cold. Set `ELISA_STAGE0_HOOK_TIMEOUT` (seconds) for one limit of your own that
+holds for every build. A timeout or build failure
 keeps the last-good binary and prints that it is older than the commit; rerun
 `compiler/githooks/install-elisac.sh` to bring it up to date.
 
