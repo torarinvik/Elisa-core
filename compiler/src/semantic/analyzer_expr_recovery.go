@@ -66,6 +66,10 @@ func (a *Analyzer) analyzeExprBlockWithExpected(expr *ast.ExprBlock, expected Ty
 		}
 		expr.CursorFold = nil
 	}
+	if choice := staticValueChoice(expr); choice != nil {
+		a.errorf(choice.Pos(), "a `static if` used as a value needs a condition that is known before the program is built")
+		return invalidType
+	}
 	// A diverging branch block (docs/119 §4.1): no value, its last statement leaves.
 	diverging := expr.Value == nil
 	if diverging && (len(expr.Stmts) == 0 || !stmtDefinitelyExits(expr.Stmts[len(expr.Stmts)-1])) {

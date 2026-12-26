@@ -152,6 +152,9 @@ func (r *RetainedAnalysis) fastPathBodies(a *Analyzer, edits [][3]*ast.FuncDecl,
 		if classifierFoldShape(old) || classifierFoldShape(edit) {
 			return nil, nil, nil, edit.Name + " may fold into a classifier table"
 		}
+		if hasStaticValue(edit) {
+			return nil, nil, nil, edit.Name + " has a value that depends on a constant"
+		}
 		if r.appendOnlyReports(a, edit, scoped[live]) {
 			return nil, nil, nil, edit.Name + " breaks an append-only store rule"
 		}
