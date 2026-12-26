@@ -33,45 +33,8 @@ jobs:
           go-version: '1.26'
           cache-dependency-path: compiler/go.sum
 
-      # ---- LLVM / clang per platform (matches the #cgo stanzas) ----
-      - name: Install LLVM 19 + clang (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y llvm-19-dev clang-19
-          # Ubuntu folds the C API into libLLVM.so, but the #cgo stanza links -lLLVM-C
-          sudo ln -sf libLLVM.so /usr/lib/llvm-19/lib/libLLVM-C.so
-          # the test runner execs unversioned clang
-          sudo ln -sf /usr/bin/clang-19  /usr/local/bin/clang
-          sudo ln -sf /usr/bin/clang++-19 /usr/local/bin/clang++
+      - uses: ./.github/actions/llvm-and-z3
 
-      - name: Install LLVM (macOS)
-        if: runner.os == 'macOS'
-        run: brew install llvm
-
-      - name: Install MinGW gcc + LLVM (Windows; MSYS2 preinstalled at C:\msys64)
-        if: runner.os == 'Windows'
-        run: |
-          C:/msys64/usr/bin/bash.exe -lc "pacman -Sy --noconfirm && pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-llvm"
-
-      # ---- z3 4.16 (pinned). Distro z3 (e.g. apt 4.8) is too old and returns
-      # WRONG verification results, so we fetch the official release on the
-      # platforms that run the test suite. ----
-      - name: Install z3 4.16 (Linux / macOS)
-        if: runner.os != 'Windows'
-        run: |
-          set -e
-          case "${{ runner.os }}" in
-            Linux) Z=z3-4.16.0-x64-glibc-2.39.zip ;;
-            macOS) Z=z3-4.16.0-arm64-osx-15.7.3.zip ;;
-          esac
-          # curl (system certs) instead of python urllib, which fails SSL on macOS runners
-          curl -fsSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-4.16.0/$Z"
-          unzip -q z3.zip
-          D="${Z%.zip}"
-          chmod +x "$D/bin/z3"
-          echo "$PWD/$D/bin" >> "$GITHUB_PATH"
-          "$D/bin/z3" --version
       - name: Build + test (Linux / macOS)
         if: runner.os != 'Windows'
         run: |
@@ -87,10 +50,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:CGO_ENABLED = "1"
-          $env:CC  = "C:\msys64\mingw64\bin\gcc.exe"
-          $env:CXX = "C:\msys64\mingw64\bin\g++.exe"
-          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"   # libLLVM-22.dll at build + run time
           Set-Location compiler
           go build -o elisac.exe ./src
           $src = "$env:RUNNER_TEMP\hello.elisa"

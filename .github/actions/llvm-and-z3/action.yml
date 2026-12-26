@@ -1,0 +1,87 @@
+name: LLVM and Z3
+description: >-
+  Installs the LLVM that Stage0 is built against and the Z3 that proves its contracts. The parity checks of
+  Elisa-compiler use this action too, from their checkout of Elisa-core.
+
+inputs:
+  llvm-series:
+    description: The LLVM series. The passes under compiler/src/backend/llvmnative need its headers.
+    default: '23'
+
+runs:
+  using: composite
+  steps:
+    # The LLVM of the distribution is older, so the packages come from the LLVM project.
+    - name: Install LLVM (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        LLVM_SERIES: ${{ inputs.llvm-series }}
+      run: |
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.asc"
+        echo "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  $RUNNER_TEMP/llvm.asc" | sha256sum --check
+        sudo install -m 644 "$RUNNER_TEMP/llvm.asc" /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+        release=$(. /etc/os-release && echo "$VERSION_CODENAME")
+        echo "deb https://apt.llvm.org/$release/ llvm-toolchain-$release-$LLVM_SERIES main" |
+          sudo tee /etc/apt/sources.list.d/llvm.list
+        sudo apt-get update
+        sudo apt-get install -y "llvm-$LLVM_SERIES-dev" "clang-$LLVM_SERIES" "lld-$LLVM_SERIES"
+        echo "LLVM_CONFIG=/usr/lib/llvm-$LLVM_SERIES/bin/llvm-config" >> "$GITHUB_ENV"
+        echo "/usr/lib/llvm-$LLVM_SERIES/bin" >> "$GITHUB_PATH"
+
+    - name: Install LLVM (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        LLVM_SERIES: ${{ inputs.llvm-series }}
+      run: |
+        brew install llvm
+        config="$(brew --prefix llvm)/bin/llvm-config"
+        case "$("$config" --version)" in
+          "$LLVM_SERIES".*) echo "LLVM_CONFIG=$config" >> "$GITHUB_ENV" ;;
+          *) echo "::error::Homebrew has LLVM $("$config" --version), and Stage0 is built against $LLVM_SERIES"; exit 1 ;;
+        esac
+        # The clang of Xcode does not read the textual IR that this LLVM writes.
+        dirname "$config" >> "$GITHUB_PATH"
+
+    # MSYS2 is preinstalled at C:\msys64. It names LLVM's import library after its version, so the #cgo lines of
+    # the backend cannot name it, and the library comes from llvm-config, as it does in compiler/Makefile.
+    - name: Install MinGW GCC and LLVM (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      env:
+        LLVM_SERIES: ${{ inputs.llvm-series }}
+      run: |
+        C:/msys64/usr/bin/bash.exe -lc "pacman -Sy --noconfirm && pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-llvm mingw-w64-x86_64-llvm-tools"
+        tools=C:/msys64/mingw64/bin
+        export PATH="/c/msys64/mingw64/bin:$PATH"
+        version=$("$tools/llvm-config.exe" --version | tr -d '\r')
+        case "$version" in
+          "$LLVM_SERIES".*) ;;
+          *) echo "::error::MSYS2 has LLVM $version, and Stage0 is built against $LLVM_SERIES"; exit 1 ;;
+        esac
+        {
+          echo "CGO_ENABLED=1"
+          echo "CC=$tools/gcc.exe"
+          echo "CXX=$tools/g++.exe"
+          echo "CGO_LDFLAGS=-LC:/msys64/mingw64/lib $("$tools/llvm-config.exe" --link-shared --libs | tr -d '\r')"
+        } | tee -a "$GITHUB_ENV"
+        # The LLVM DLL is found on PATH, at build time and whenever the compiler runs.
+        echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+
+    # Older versions of Z3 leave obligations of the tests unproven or give wrong answers.
+    - name: Install Z3 (Linux, macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) build=x64-glibc-2.43 digest=fad139a681b8cbf5bb3a26e910238235b4a7a6e4dff592e76dc15321f128740e ;;
+          macOS-ARM64) build=arm64-osx-13.3 digest=ee0afc8a316653cf3b81a6aeb715d69fe910b761465d2e9f0d8d42de2e6bc44b ;;
+          *) echo "::error::no pinned Z3 for $RUNNER_OS on $RUNNER_ARCH"; exit 1 ;;
+        esac
+        archive="$RUNNER_TEMP/z3.zip"
+        curl -fsSL -o "$archive" "https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/z3-5.5.0-$build.zip"
+        echo "$digest  $archive" | shasum -a 256 --check
+        unzip -q "$archive" -d "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/z3-5.5.0-$build/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/z3-5.5.0-$build/bin/z3" --version
