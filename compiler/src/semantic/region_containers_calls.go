@@ -174,16 +174,11 @@ func (a *Analyzer) destinationPlaceRegion(target ast.Expr, targetType Type) stri
 	if _, isStruct := peelToStructType(sym.Type); !isStruct {
 		return ""
 	}
-	region := a.fieldObjectRegion(sym.Type)
-	if region == "" || !a.lookupRegionParam(region) {
+	region := ReferredRegion(sym.Type, a.currentFuncDecl.RegionParams)
+	if !a.lookupRegionParam(region) {
 		return ""
 	}
-	for _, rp := range a.currentFuncDecl.RegionParams {
-		if rp == region {
-			return region
-		}
-	}
-	return ""
+	return region
 }
 
 // destinationAllocatedInto reports whether value is a region-polymorphic call whose hidden

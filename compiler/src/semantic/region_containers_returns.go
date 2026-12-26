@@ -465,7 +465,9 @@ func (a *Analyzer) checkRegionContainerEscape(valueExpr ast.Expr, valueType Type
 		// data (a container/ref field, possibly inside a returned struct), it escapes exactly like a
 		// region-stamped container. Recover the region from the active alloc scope so the checks below
 		// fire. Gated callers already restrict this to targets that outlive the function.
-		if a.activeContainerRegionName() != "" && a.exprIsRegionPolyResultCarryingRegionData(valueExpr, valueType) {
+		// So does a literal or comprehension that is assigned to a place whose type names no region.
+		if a.activeContainerRegionName() != "" && (a.exprIsRegionPolyResultCarryingRegionData(valueExpr, valueType) ||
+			a.assignedValue == valueExpr && a.buildsStorage(valueExpr) && typeCarriesRegionStorage(valueType)) {
 			region = a.activeContainerRegionName()
 		}
 	}

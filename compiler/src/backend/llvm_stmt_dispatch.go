@@ -249,7 +249,9 @@ func (s *functionState) emitStmtInner(stmt ast.Stmt) error {
 				s.currentDArraySinkTag = binding.stackTag
 			}
 		}
+		leaveDestination := s.enterStoreDestination(n.Target, n.Value)
 		value, _, err := s.emitExpr(n.Value, targetType)
+		leaveDestination()
 		s.currentDArraySinkTag = savedAssignSink
 		if err != nil {
 			return err

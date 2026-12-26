@@ -235,6 +235,8 @@ type Analyzer struct {
 	// storeTargetRegion is the container region of the place a checked store writes into,
 	// set only for the duration of checkStoredRegionContainerEscapeInto.
 	storeTargetRegion string
+	// assignedValue is the value of the assignment whose escape is being checked.
+	assignedValue ast.Expr
 	// storeScanCache memoizes calleeStoreModeInto; storeScanCycleHit: the search read an open frame.
 	storeScanCache    map[storeScanKey]storeMode
 	storeScanCycleHit bool

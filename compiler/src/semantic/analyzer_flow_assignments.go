@@ -82,6 +82,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt, analyzedRHS Type) {
 				}
 			}
 		}
+		leaveDestination := a.enterStoreDestination(n.Target, n.Value, targetType)
 		savedThread := a.conditionalThread
 		thread := a.conditionalAssignment(n)
 		a.conditionalThread = thread
@@ -98,6 +99,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt, analyzedRHS Type) {
 		a.conditionalThread = savedThread
 		a.destinationCalls, a.destinationRegion = savedDestCalls, savedDestRegion
 		a.reassignTargets = savedReassignTargets
+		leaveDestination()
 		a.recordLocalContainerElementAssign(n)
 		if restoreAllocExpr {
 			a.currentAllocExpr = savedAllocExpr
@@ -209,7 +211,7 @@ func (a *Analyzer) analyzeAssignmentStmt(stmt ast.Stmt, analyzedRHS Type) {
 			if targetRegion == "" {
 				targetRegion = a.destinationPlaceRegion(n.Target, targetType)
 			}
-			a.checkStoredRegionContainerEscapeInto(n.Value, valueType, targetRegion)
+			a.checkAssignedStorage(n, targetType, valueType, targetRegion)
 		}
 		// Nested-region escape: storing an inner-@r value into an outer-region
 		// slot dangles once the inner region is freed. Decided by the region
