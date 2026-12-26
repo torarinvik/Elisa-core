@@ -58,6 +58,9 @@ func astWalkVal_ast_TupleBindStmt(p *ast.TupleBindStmt, visit func(any), seen ma
 	if p.Value != nil {
 		astWalkIface_ast_Expr(p.Value, visit, seen)
 	}
+	if p.Threaded != nil {
+		astWalkIface_ast_Stmt(p.Threaded, visit, seen)
+	}
 }
 
 func astWalkPtr_ast_TupleBindStmt(p *ast.TupleBindStmt, visit func(any), seen map[uintptr]bool) {

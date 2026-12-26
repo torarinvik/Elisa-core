@@ -95,6 +95,11 @@ func proofBindingWalkVal_ast_TupleBindStmt(p *ast.TupleBindStmt, visit func(any,
 			proofBindingWalkReflect(reflect.ValueOf(p.Value), visit, seen, owner)
 		}
 	}
+	if p.Threaded != nil {
+		if !proofBindingWalkAny(p.Threaded, visit, seen, owner) {
+			proofBindingWalkReflect(reflect.ValueOf(p.Threaded), visit, seen, owner)
+		}
+	}
 }
 
 func proofBindingWalkPtr_ast_TupleExpr(p *ast.TupleExpr, visit func(any, reflect.Type, ast.Decl, uint8, string, string, bool), seen map[uintptr]bool, owner ast.Decl) {

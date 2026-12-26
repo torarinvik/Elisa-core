@@ -210,6 +210,9 @@ func astCanonicalWalkVal_ast_TupleBindStmt(p *ast.TupleBindStmt, visit func(any)
 	if p.Value != nil {
 		astCanonicalWalkIface_ast_Expr(p.Value, visit, seen)
 	}
+	if p.Threaded != nil {
+		astCanonicalWalkIface_ast_Stmt(p.Threaded, visit, seen)
+	}
 }
 
 func astCanonicalWalkPtr_ast_TupleBindStmt(p *ast.TupleBindStmt, visit func(any) bool, seen map[uintptr]bool) {

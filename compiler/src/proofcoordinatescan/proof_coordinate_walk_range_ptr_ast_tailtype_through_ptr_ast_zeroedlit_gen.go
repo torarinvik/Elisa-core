@@ -140,6 +140,11 @@ func proofCoordinateWalkVal_ast_TupleBindStmt(p *ast.TupleBindStmt, add func(lex
 			proofCoordinateWalkReflect(reflect.ValueOf(p.Value), add, seen)
 		}
 	}
+	if p.Threaded != nil {
+		if !proofCoordinateWalkAny(p.Threaded, add, seen) {
+			proofCoordinateWalkReflect(reflect.ValueOf(p.Threaded), add, seen)
+		}
+	}
 }
 
 func proofCoordinateWalkPtr_ast_TupleExpr(p *ast.TupleExpr, add func(lexer.Pos), seen map[uintptr]bool) {
