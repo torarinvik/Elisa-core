@@ -207,6 +207,12 @@ func (a *Analyzer) recordStorageViewPlaceStoreForRoot(root *ast.Ident, sym *Symb
 	if !ok || len(dep.Sources) == 0 {
 		return
 	}
+	// A view has no header of its own. The list it was read from may share its buffer with others,
+	// but growing the holder moves only the holder's buffer.
+	switch stripStorageViewRefs(a.exprType(value)).(type) {
+	case *SViewType, *CStrType, *ViewType:
+		dep.ContainerAliases = nil
+	}
 	if a.currentStorageViewDeps == nil {
 		a.currentStorageViewDeps = map[*Symbol]storageViewDependencyState{}
 	}

@@ -59,3 +59,44 @@ def use(reader: mutable Reader&, end: usize) -> sview can[Memory.Allocate, Abort
 `
 	analyzeFunctionAnalysisTestSource(t, "forwarded.elisa", source)
 }
+
+// A list of views read out of another list grows by itself: that moves neither the views' bytes nor
+// the list they came from. Growing the storage they view, or a list that shares the holder's
+// buffer, still makes them stale.
+func TestGrowingAListOfViewsKeepsTheViews(t *testing.T) {
+	const program = `struct Labels:
+    names: mutable darray[sview]
+    lines: mutable darray[i64]
+
+struct Table:
+    labels: mutable Labels
+
+def labels_at(line: i64, table: mutable Table&) -> darray[sview] can[Abort.Panic, Memory.Allocate]:
+    labels: Labels& = &table.labels
+    result: mutable darray[sview] = []
+    for row in 0..<labels.lines.count |labels, line, result|:
+        result.push(labels.names[row]) if labels.lines[row] == line
+    return result
+
+def chosen(table: mutable Table&, text: mutable darray[u8]&) -> usize can[Abort.Panic, Memory.Allocate]:
+    labels: darray[sview] = labels_at(1, table)
+    window: mutable darray[sview] = []
+    window.push(labels[0])
+    CHANGE
+    return window.count
+`
+	const stale = "cannot be used: storage dependency facts were invalidated by darray push of "
+	for change, message := range map[string]string{
+		"window.push(labels[1])": "",
+		"for index in 0..<4 |window|:\n        window.push(labels[index.usize()])":                                               "",
+		"window.push(text.as_sview())\n    window.push(labels[1])":                                                               "",
+		"window.push(text.as_sview())\n    text.push(1)":                                                                         `"window" ` + stale + "text",
+		"shared: mutable darray[sview] = window\n    seen: sview& = &window[0]\n    shared.push(labels[1])\n    return seen.len": `"seen" ` + stale + "shared",
+	} {
+		result := analyzeFunctionAnalysisTestSourceWithOptionsAllowingDiagnostics(t, "window.elisa", strings.Replace(program, "CHANGE", change, 1), AnalyzeOptions{})
+		all := strings.Join(result.Errors(), "\n")
+		if message == "" && all != "" || !strings.Contains(all, message) {
+			t.Errorf("%s: got %q, want %q", change, all, message)
+		}
+	}
+}
