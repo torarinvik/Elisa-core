@@ -6,7 +6,7 @@ import (
 
 // normalizeFunctionTailReturns gives block-bodied value functions the same tail
 // semantics as an explicit return.  A final expression in the function body is
-// a return value; a final if/match/catch inherits that meaning in each branch/arm, and a
+// a return value; a final if/static if/match/catch inherits that meaning in each branch/arm, and a
 // final permission-only `can` block (which runs its body once, in place) in its tail.
 // Loops and other nested blocks deliberately do not inherit it: an expression
 // inside a loop is not proof that the function returns after the loop.
@@ -68,6 +68,18 @@ func normalizeFunctionTailStatement(statement ast.Stmt) ast.Stmt {
 		copy := *node
 		copy.Then = normalizeFunctionTailReturnsInBlock(node.Then)
 		copy.Elifs = append([]ast.ElifClause(nil), node.Elifs...)
+		for index := range copy.Elifs {
+			copy.Elifs[index].Body = normalizeFunctionTailReturnsInBlock(copy.Elifs[index].Body)
+		}
+		copy.Else = normalizeFunctionTailReturnsInBlock(node.Else)
+		return &copy
+	case *ast.StaticIfStmt:
+		if node == nil {
+			return statement
+		}
+		copy := *node
+		copy.Then = normalizeFunctionTailReturnsInBlock(node.Then)
+		copy.Elifs = append([]ast.StaticElifClause(nil), node.Elifs...)
 		for index := range copy.Elifs {
 			copy.Elifs[index].Body = normalizeFunctionTailReturnsInBlock(copy.Elifs[index].Body)
 		}

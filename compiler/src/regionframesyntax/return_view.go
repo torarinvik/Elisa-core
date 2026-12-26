@@ -62,6 +62,10 @@ func FunctionReturnsSliceOfParam(stmts []ast.Stmt, name string) bool {
 					collect(elif.Body)
 				}
 				collect(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					collect(branch)
+				}
 			case *ast.WhileStmt:
 				collect(s.Body)
 			case *ast.ForStmt:

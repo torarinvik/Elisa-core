@@ -63,8 +63,10 @@ def outer() -> bool can[Memory.Allocate, Abort.Panic]:
 	}
 }
 
-func TestStaticBranchLocalRegionEscapeRejected(t *testing.T) {
-	source := `def leak() -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+// A list built in a static branch lies in the region that the caller provides, as one built in
+// a branch of a plain if does, so returning it is no escape.
+func TestStaticBranchReturnsAListItBuilt(t *testing.T) {
+	source := `def built() -> darray[u8] can[Memory.Allocate, Abort.Panic]:
     static if true:
         storage: mutable darray[u8] = []
         storage.push(1)
@@ -72,8 +74,34 @@ func TestStaticBranchLocalRegionEscapeRejected(t *testing.T) {
     static else:
         return []
 `
-	errs := analyzeTreeTestSourceWithSemanticErrors(t, "region_proof_blocker_escape.elisa", source).Errors()
-	if joined := strings.Join(errs, " | "); !strings.Contains(joined, "value escapes its inferred region via return") {
-		t.Fatalf("function-local auto-region storage must not escape through a static branch, got: %s", joined)
+	if errs := analyzeTreeTestSourceWithSemanticErrors(t, "static_branch_built.elisa", source).Errors(); len(errs) != 0 {
+		t.Fatalf("a list built in a static branch must be returnable: %v", errs)
+	}
+}
+
+func TestStaticBranchLocalRegionEscapeRejected(t *testing.T) {
+	for want, source := range map[string]string{
+		"value escapes its inferred region via return": `def leak() -> view[u8] can[Memory.Allocate, Abort.Panic]:
+    static if true:
+        storage: mutable darray[u8] = []
+        storage.push(1)
+        return storage[:]
+    static else:
+        panic("none")
+`,
+		`its backing was allocated in local arena "kept"`: `def leak() -> darray[u8] can[Memory.Allocate, Abort.Panic]:
+    static if true:
+        region kept:
+            storage: mutable darray[u8] @kept = []
+            storage.push(1)
+            return storage
+    static else:
+        return []
+`,
+	} {
+		errs := analyzeTreeTestSourceWithSemanticErrors(t, "static_branch_escape.elisa", source).Errors()
+		if joined := strings.Join(errs, " | "); !strings.Contains(joined, want) {
+			t.Fatalf("local storage must not escape through a static branch, want %q, got: %s", want, joined)
+		}
 	}
 }

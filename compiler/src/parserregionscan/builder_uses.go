@@ -140,6 +140,10 @@ func stmtUsesDArrayBuilderLocal(stmt ast.Stmt, name string) bool {
 				visitStmts(elif.Body)
 			}
 			visitStmts(s.Else)
+		case *ast.StaticIfStmt:
+			for _, branch := range s.Branches() {
+				visitStmts(branch)
+			}
 		case *ast.ForStmt:
 			visitExpr(s.Start)
 			visitExpr(s.End)

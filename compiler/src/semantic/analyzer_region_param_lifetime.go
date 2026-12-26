@@ -89,6 +89,10 @@ func (a *Analyzer) regionValueTester(fn *ast.FuncDecl, funcByName map[string]*as
 					collectBindings(elif.Body)
 				}
 				collectBindings(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					collectBindings(branch)
+				}
 			case *ast.WhileStmt:
 				bindRefinements(s.Cond)
 				collectBindings(s.Body)

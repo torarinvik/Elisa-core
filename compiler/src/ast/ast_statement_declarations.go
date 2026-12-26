@@ -341,6 +341,16 @@ type StaticIfStmt struct {
 	Elifs    []StaticElifClause
 	Else     []Stmt
 }
+
+// Branches lists the bodies of all branches, whichever of them the condition selects.
+func (s *StaticIfStmt) Branches() [][]Stmt {
+	branches := [][]Stmt{s.Then}
+	for _, elif := range s.Elifs {
+		branches = append(branches, elif.Body)
+	}
+	return append(branches, s.Else)
+}
+
 type StaticErrorStmt struct {
 	Position lexer.Pos
 	Message  Expr

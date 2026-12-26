@@ -66,3 +66,24 @@ func TestNormalizeFunctionTailReturnsInCatchArms(t *testing.T) {
 		t.Fatal("mutated the original catch")
 	}
 }
+
+// A final static if passes the return into every branch, whichever the condition selects.
+func TestNormalizeFunctionTailReturnsInStaticIfBranches(t *testing.T) {
+	value := func(name string) []ast.Stmt { return []ast.Stmt{&ast.ExprStmt{Expr: &ast.Ident{Name: name}}} }
+	original := &ast.StaticIfStmt{Then: value("first"), Elifs: []ast.StaticElifClause{{Body: value("second")}}, Else: value("third")}
+	got := NormalizeFunctionTailReturns([]ast.Stmt{original}, &ast.NamedType{Name: "i64"})
+	normalized, ok := got[0].(*ast.StaticIfStmt)
+	if !ok {
+		t.Fatalf("a final static if became %T", got[0])
+	}
+	for i, branch := range normalized.Branches() {
+		if _, ok := branch[0].(*ast.ReturnStmt); !ok {
+			t.Fatalf("branch %d ends in %T, want a return", i, branch[0])
+		}
+	}
+	for _, branch := range original.Branches() {
+		if _, ok := branch[0].(*ast.ExprStmt); !ok {
+			t.Fatal("mutated the original static if")
+		}
+	}
+}

@@ -48,6 +48,10 @@ func BuildsAndReturnsLocalStruct(fn *ast.FuncDecl, unwrap func(ast.Expr) ast.Exp
 					collect(elif.Body, inAuto)
 				}
 				collect(s.Else, inAuto)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					collect(branch, inAuto)
+				}
 			case *ast.WhileStmt:
 				collect(s.Body, inAuto)
 			case *ast.ForStmt:
@@ -106,6 +110,10 @@ func BuildsAndReturnsLocalStruct(fn *ast.FuncDecl, unwrap func(ast.Expr) ast.Exp
 					walk(elif.Body)
 				}
 				walk(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					walk(branch)
+				}
 			case *ast.WhileStmt:
 				walk(s.Body)
 			case *ast.ForStmt:

@@ -138,6 +138,10 @@ func (a *Analyzer) tightenRegionPolyLoopBodies(stmts []ast.Stmt) {
 		case *ast.IfStmt:
 			a.tightenRegionPolyLoopBodies(s.Then)
 			a.tightenRegionPolyLoopBodies(s.Else)
+		case *ast.StaticIfStmt:
+			for _, branch := range s.Branches() {
+				a.tightenRegionPolyLoopBodies(branch)
+			}
 		case *ast.CanStmt:
 			a.tightenRegionPolyLoopBodies(s.Body)
 		case *ast.ScopeStmt:

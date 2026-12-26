@@ -35,6 +35,10 @@ func BuildsAndReturnsLocalContainer(fn *ast.FuncDecl, owned func(ast.TypeExpr) b
 					collect(elif.Body)
 				}
 				collect(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					collect(branch)
+				}
 			case *ast.WhileStmt:
 				collect(s.Body)
 			case *ast.ForStmt:
@@ -79,6 +83,10 @@ func BuildsAndReturnsLocalContainer(fn *ast.FuncDecl, owned func(ast.TypeExpr) b
 					walk(elif.Body)
 				}
 				walk(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					walk(branch)
+				}
 			case *ast.WhileStmt:
 				walk(s.Body)
 			case *ast.ForStmt:

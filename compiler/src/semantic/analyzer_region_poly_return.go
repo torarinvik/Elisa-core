@@ -387,6 +387,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					collect(elif.Body)
 				}
 				collect(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					collect(branch)
+				}
 			case *ast.WhileStmt:
 				collectConditionBindings(s.Cond)
 				collect(s.Body)
@@ -457,6 +461,10 @@ func (a *Analyzer) functionReturnsRegionAllocatedValue(fn *ast.FuncDecl) bool {
 					walk(elif.Body)
 				}
 				walk(s.Else)
+			case *ast.StaticIfStmt:
+				for _, branch := range s.Branches() {
+					walk(branch)
+				}
 			case *ast.WhileStmt:
 				walk(s.Body)
 			case *ast.ForStmt:
