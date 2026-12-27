@@ -57,3 +57,31 @@ def score(maybe: Expr?) -> i64:
 		}
 	}
 }
+
+func TestGenerateLLVMIRTestsOptionalFieldsAgainstLiterals(t *testing.T) {
+	result := parseAndAnalyzeBackendTest(t, "backend_optional_field_literals.elisa", `
+enum Node:
+    Count(name: i64, number: usize?)
+    Letters(text: sview?)
+
+def score(node: Node) -> i64:
+    return match node:
+        Node.Count(name, null):
+            name
+        Node.Count(_, 7):
+            2
+        Node.Letters("one"):
+            3
+        Node.Letters(null):
+            4
+        _:
+            5
+`)
+	output, err := GenerateLLVMIRWithOpt(result, OptimizationLevel0)
+	if err != nil {
+		t.Fatalf("GenerateLLVMIRWithOpt returned error: %v", err)
+	}
+	if count := strings.Count(output, "match.literal.present"); count == 0 {
+		t.Fatalf("expected the literals to be compared only with a value that is there, got:\n%s", output)
+	}
+}

@@ -75,7 +75,13 @@ func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actual
 		return fmt.Errorf("missing literal pattern expression")
 	}
 	actualType = semantic.StripAggregateStateType(actualType)
+	if optionalType, ok := actualType.(*semantic.OptionalType); ok {
+		return s.emitOptionalLiteralPatternTest(literalExpr, actualValue, optionalType, successBB, failureBB)
+	}
 	literalType := s.exprType(literalExpr)
+	if optionalLiteral, ok := literalType.(*semantic.OptionalType); ok {
+		literalType = optionalLiteral.Value
+	}
 	// A string pattern nested inside a tuple/payload position is a parser/backend-synthesized
 	// StringLit with no analyzer type-table entry; without a type it would fall through to the
 	// scalar icmp below and compare the view AGGREGATE (invalid IR). Compare it as the
@@ -146,6 +152,28 @@ func (s *functionState) emitLiteralMatchPatternTest(literalExpr ast.Expr, actual
 	llvm.BuildCondBr(s.builder, cmp, successBB, failureBB)
 	return nil
 }
+
+// emitOptionalLiteralPatternTest tests an optional field against a literal: `null` fits an
+// absent value, and any other literal a value that is present and equal to it.
+func (s *functionState) emitOptionalLiteralPatternTest(literalExpr ast.Expr, actualValue llvm.ValueRef, optionalType *semantic.OptionalType, successBB llvm.BlockRef, failureBB llvm.BlockRef) error {
+	presentValue, err := s.extractOptionalPresent(actualValue, optionalType)
+	if err != nil {
+		return err
+	}
+	if _, isNull := literalExpr.(*ast.NullLit); isNull {
+		llvm.BuildCondBr(s.builder, presentValue, failureBB, successBB)
+		return nil
+	}
+	payloadBB := llvm.AppendBasicBlockInContext(s.g.context, s.fnValue, cStringFree("match.literal.present"))
+	llvm.BuildCondBr(s.builder, presentValue, payloadBB, failureBB)
+	llvm.PositionBuilderAtEnd(s.builder, payloadBB)
+	payloadValue, err := s.extractOptionalPayload(actualValue, optionalType)
+	if err != nil {
+		return err
+	}
+	return s.emitLiteralMatchPatternTest(literalExpr, payloadValue, optionalType.Value, successBB, failureBB)
+}
+
 func (s *functionState) emitRuntimeStringCompareLiteralValue(actualValue llvm.ValueRef, literalExpr ast.Expr, literalType semantic.Type, helperName string, firstType semantic.Type, secondType semantic.Type, swap bool) (llvm.ValueRef, error) {
 	firstValue := actualValue
 	secondValue, _, err := s.emitExpr(literalExpr, literalType)
