@@ -403,6 +403,23 @@ func (s *functionState) emitBuiltinStoreFieldDArrayPtr(storePtr llvm.ValueRef, s
 	fieldPtr := llvm.BuildStructGEP2(s.builder, containerType, storePtr, llvm.Unsigned(index), cStringFree("store."+fieldName+".ptr"))
 	return fieldPtr, darrayType, nil
 }
+
+// firstDArrayCapacity is the room for the first elements of an array, by the size of one: about
+// one cache line, but no more than 16 and no fewer than 2 elements. Keep it in lockstep with
+// `arena_first_capacity` in elisacore_std.collections.
+func firstDArrayCapacity(elementBytes uint64) uint64 {
+	switch {
+	case elementBytes <= 4:
+		return 16
+	case elementBytes <= 8:
+		return 8
+	case elementBytes <= 16:
+		return 4
+	default:
+		return 2
+	}
+}
+
 func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvm.ValueRef, darrayType *semantic.DArrayType, arenaRef llvm.ValueRef, neededValue llvm.ValueRef, name string) error {
 	if darrayType == nil {
 		return fmt.Errorf("missing darray type")
@@ -422,20 +439,19 @@ func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvm.ValueRef,
 	llvm.BuildCondBr(s.builder, hasCapacity, contBB, growBB)
 
 	llvm.PositionBuilderAtEnd(s.builder, growBB)
-	zero := llvm.ConstInt(usizeLLVMType, 0, 0)
-	// Keep the compiler's builtin push lowering in lockstep with
-	// elisacore_std.collections' ARENA_DA_INIT_CAP. A stale 256 here defeats
-	// the runtime's small-seed policy and multiplies peak memory during the
-	// recursive AST construction that motivated that policy.
-	initCap := llvm.ConstInt(usizeLLVMType, 8, 0)
+	elemSizeBytes, err := s.sizeOfType(darrayType.Elem)
+	if err != nil {
+		return err
+	}
+	firstCapacity := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(firstDArrayCapacity(elemSizeBytes)), 0)
 	doubledOrNeeded, err := s.emitSafeDoubledCapacity(currentCapacity, neededValue, usizeLLVMType, name)
 	if err != nil {
 		return err
 	}
 	baseCapacity := llvm.BuildSelect(
 		s.builder,
-		llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntEQ), currentCapacity, zero, cStringFree(name+".capacity.zero")),
-		initCap,
+		llvm.BuildICmp(s.builder, llvm.IntPredicate(llvm.IntULT), doubledOrNeeded, firstCapacity, cStringFree(name+".capacity.small")),
+		firstCapacity,
 		doubledOrNeeded,
 		cStringFree(name+".capacity.base"),
 	)
@@ -446,10 +462,6 @@ func (s *functionState) emitBuiltinDArrayEnsureCapacity(darrayPtr llvm.ValueRef,
 		baseCapacity,
 		cStringFree(name+".capacity.new"),
 	)
-	elemSizeBytes, err := s.sizeOfType(darrayType.Elem)
-	if err != nil {
-		return err
-	}
 	oldSize, err := s.emitCheckedElemByteCount(currentCapacity, elemSizeBytes, name+".old")
 	if err != nil {
 		return err

@@ -148,15 +148,9 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 		return nil, nil, err
 	}
 	literalCount := len(expr.Elems)
-	// Small headroom so a literal-then-push builder does not realloc on its first push, but
-	// never a fixed large floor: a 256-element floor made every `[a, b, c, d]` reserve
-	// 256*sizeof(elem) bytes (2 KiB for usize), which dominated memory for loop-local literals.
-	// Later growth doubles (emitSafeDoubledCapacity), so this only affects the first realloc.
-	literalCapacity := literalCount
-	if literalCapacity < darrayLiteralMinCapacity {
-		literalCapacity = darrayLiteralMinCapacity
-	}
-	byteCount := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(uint64(literalCapacity)*elemSize), 0)
+	// A literal gets room for its elements and no more. Few of them grow later, and those get
+	// firstDArrayCapacity with their first push.
+	byteCount := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(uint64(literalCount)*elemSize), 0)
 	arenaType := s.g.namedType("Arena")
 	voidType := s.g.namedType("void")
 	voidRefType := &semantic.RefType{Elem: voidType, State: semantic.RefStateNonNull, Storage: semantic.RefStorageAny, ExplicitStorage: true}
@@ -188,7 +182,7 @@ func (s *functionState) emitListLitExpr(expr *ast.ListLitExpr, expected semantic
 		llvm.BuildStore(s.builder, elemValue, elemPtr)
 	}
 	countValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(literalCount), 0)
-	capacityValue := llvm.ConstInt(usizeLLVMType, llvm.UnsignedLongLong(literalCapacity), 0)
+	capacityValue := countValue
 	current := llvm.GetUndef(llvmType)
 	current = llvm.BuildInsertValue(s.builder, current, allocPtr, 0, cStringFree("darray.literal.items"))
 	current = llvm.BuildInsertValue(s.builder, current, countValue, 1, cStringFree("darray.literal.count"))
@@ -208,9 +202,6 @@ func (s *functionState) attachDarrayAndComprehensionScope(inst llvm.ValueRef, do
 	defer llvm.Free(unsafe.Pointer(noAliasC))
 	llvm.AttachDarrayAndComprehensionScope(inst, s.g.context, domainC, aliasC, noAliasC)
 }
-
-// darrayLiteralMinCapacity is the minimum element capacity reserved for a darray literal.
-const darrayLiteralMinCapacity = 8
 
 func (s *functionState) emitSpreadListLitExpr(expr *ast.ListLitExpr, darrayType *semantic.DArrayType) (llvm.ValueRef, semantic.Type, error) {
 	resultName := s.g.nextSyntheticName("list.spread.result.")
