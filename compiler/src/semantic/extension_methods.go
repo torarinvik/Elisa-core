@@ -188,12 +188,13 @@ func funcTypeAcceptsArgCount(ft *FuncType, n int) bool {
 }
 
 // receiverMatchRank scores how specifically a receiver-parameter type matches an
-// actual receiver. 0 = no match. Otherwise the score is 1 + typeSpecificityScore,
-// so a bare type parameter (`T`, wildcard) scores lowest (1), a concrete leaf
-// (`f64`, a struct) scores 2, and a generic instance scores higher the more of its
+// actual receiver. 0 = no match. Otherwise the score is twice 1 + typeSpecificityScore,
+// so a bare type parameter (`T`, wildcard) scores lowest (2), a concrete leaf
+// (`f64`, a struct) scores 4, and a generic instance scores higher the more of its
 // type arguments are themselves concrete — e.g. for a `Box[i64,i64]` receiver,
 // `Box[i64,i64]&` (fully bound) outranks `Box[A,B]&` (both args generic). Higher is
-// more specific, so "most concrete wins" overload resolution prefers it.
+// more specific, so "most concrete wins" overload resolution prefers it. How directly
+// the receiver is handed on (receiverPassingScore) decides among equally concrete ones.
 func (a *Analyzer) receiverMatchRank(expected, actual Type) int {
 	if !a.ufcsReceiverAssignableTo(expected, actual) {
 		return 0
@@ -213,13 +214,24 @@ func (a *Analyzer) receiverMatchRank(expected, actual Type) int {
 			}
 		}
 	}
-	rank := 1 + typeSpecificityScore(eBase)
-	if expectedRef, ok := expected.(*RefType); ok && expectedRef != nil {
-		if actualRef, ok := actual.(*RefType); ok && actualRef != nil && expectedRef.Mutable == actualRef.Mutable {
-			rank++
-		}
+	return 2*(1+typeSpecificityScore(eBase)) + receiverPassingScore(expected, actual)
+}
+
+// receiverPassingScore scores how directly a receiver of the type actual is handed to a parameter
+// of the type expected: 2 for a reference to the same reference, 1 for a reference to one that
+// differs in whether it may be written through and for a value to a value, and 0 where a value has
+// to be borrowed or a reference read. One step of specificity counts as much as 2.
+func receiverPassingScore(expected, actual Type) int {
+	expectedRef, takesReference := expected.(*RefType)
+	actualRef, isReference := actual.(*RefType)
+	switch {
+	case takesReference != isReference:
+		return 0
+	case takesReference && expectedRef.Mutable == actualRef.Mutable:
+		return 2
+	default:
+		return 1
 	}
-	return rank
 }
 
 func unwrapReceiverRef(t Type) Type {
