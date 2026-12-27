@@ -31,3 +31,17 @@ func (s *functionState) enterStoreDestination(target, value ast.Expr) func() {
 	s.treeAllocOwner = owner
 	return func() { s.treeAllocOwner = saved }
 }
+
+// pushedValueOwner returns where a value pushed onto container is built: in the region of the
+// container, and not on a stack of its own that the container grows on. Only the container may
+// grow there, so its next growth would find the value behind it and stop the program. growth is
+// where the container grows, for one that has no such stack.
+func (s *functionState) pushedValueOwner(container ast.Expr, containerType *semantic.DArrayType, growth treeAllocOwnerBinding) treeAllocOwnerBinding {
+	if _, ownStack := s.containerStackOwner(container); !ownStack {
+		return growth
+	}
+	if owner, ok := s.regionArenaOwner(containerType.Region); ok {
+		return owner
+	}
+	return s.treeAllocOwner
+}

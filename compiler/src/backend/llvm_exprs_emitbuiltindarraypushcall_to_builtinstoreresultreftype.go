@@ -72,7 +72,7 @@ func (s *functionState) emitBuiltinDArrayPushCall(expr *ast.CallExpr) (llvm.Valu
 	// element lives in its own store, which the ambient owner keeps choosing.
 	savedTreeOwner := s.treeAllocOwner
 	if darrayType.Region != "" && backendTypeCarriesRegionStorage(darrayType.Elem) {
-		s.treeAllocOwner = owner
+		s.treeAllocOwner = s.pushedValueOwner(fieldExpr.Object, darrayType, owner)
 	}
 	itemValue, _, err := s.emitExpr(expr.Args[0], darrayType.Elem)
 	s.treeAllocOwner = savedTreeOwner
